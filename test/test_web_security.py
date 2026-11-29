@@ -90,20 +90,41 @@ def test_auth_works_behind_tls_terminating_proxy():
     assert r.status_code == 403
 
 
-def test_loopback_bypass_is_desktop_only():
-    token = "T" * 40
-    guard = AccessGuard(_app, token=token, headless=False)
-    client = Client(guard, Response)
-    r = client.get("/api/private", environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
-    assert r.status_code == 200
+def test_loopback_is_not_a_credential_even_in_desktop_mode():
+    """127.0.0.1 is host-wide (every local user, and any same-host proxy).
 
-    guard = AccessGuard(_app, token=token, headless=True)
+    The desktop window logs in with the token in its launch URL, so loopback
+    must never skip the token — that was a full API + extension-install RCE
+    for any local account.
+    """
+    token = "T" * 40
+    for headless in (False, True):
+        guard = AccessGuard(_app, token=token, headless=headless)
+        client = Client(guard, Response)
+        r = client.get("/api/private", environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
+        assert r.status_code == 401
+        r = client.get("/api/private", headers={"Authorization": f"Bearer {token}"},
+                       environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
+        assert r.status_code == 200
+
+
+def test_backoff_never_blocks_a_correct_token():
+    """Five bad guesses must not lock out a caller with the right token.
+
+    Behind a reverse proxy every client shares one remote_addr, so an
+    attacker's misses used to 429 the legitimate login forever.
+    """
+    token = "T" * 40
+    guard = AccessGuard(_app, token=token)
     client = Client(guard, Response)
-    r = client.get("/api/private", environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
-    assert r.status_code == 401
-    r = client.get("/api/private", headers={"Authorization": f"Bearer {token}"},
-                   environ_overrides={"REMOTE_ADDR": "127.0.0.1"})
-    assert r.status_code == 200
+    loopback = {"REMOTE_ADDR": "127.0.0.1"}
+    for _ in range(6):
+        r = client.post("/auth", data=json.dumps({"token": "wrong"}),
+                        content_type="application/json", environ_overrides=loopback)
+        assert r.status_code in (401, 429)
+    r = client.post("/auth", data=json.dumps({"token": token}),
+                    content_type="application/json", environ_overrides=loopback)
+    assert r.status_code == 204
 
 
 def test_generated_token_is_marked_but_explicit_token_is_not(monkeypatch):

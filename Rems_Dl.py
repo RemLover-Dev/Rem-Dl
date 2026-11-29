@@ -274,6 +274,10 @@ class _KeepAliveHandler(WSGIRequestHandler):
     # 6 connections across all of them.
     protocol_version = "HTTP/1.1"
 
+    def version_string(self):
+        # Don't advertise the exact framework/runtime on every response.
+        return "RemsDl"
+
 _BROWSER_FALLBACK = False
 
 shutdown_timer = None
@@ -1193,14 +1197,16 @@ _SETTINGS_MASK = "\u2022\u2022\u2022\u2022"
 def _mask_api_settings(data):
     masked = dict(data)
     for k in _SECRET_SETTING_KEYS:
-        v = str(masked.get(k) or "")
-        masked[k] = (_SETTINGS_MASK + v[-4:]) if v else ""
+        # A fixed sentinel, not a value tail: revealing the last 4 characters
+        # of a key/password narrows a brute-force and is unnecessary — the UI
+        # only needs to know the field is set, and POST keeps it on the sentinel.
+        masked[k] = _SETTINGS_MASK if str(masked.get(k) or "") else ""
     # x_cookies must stay a readable PATH, but if the user pasted the cookie
     # STRING instead (has = / ; separators, like auth_token=...; ct0=...) it
     # is a live session — mask it like any other secret
     xv = str(masked.get("x_cookies") or "")
     if xv and ("=" in xv or ";" in xv):
-        masked["x_cookies"] = _SETTINGS_MASK + xv[-4:]
+        masked["x_cookies"] = _SETTINGS_MASK
     return masked
 
 

@@ -57,8 +57,8 @@ def test_api_settings_masks_secrets_and_preserves_them_on_roundtrip(lib, client,
     monkeypatch.setattr(Rems_Dl, "settings", stub)
 
     got = client.get("/api/api-settings").get_json()
-    assert got["gelbooru_api_key"] == "\u2022\u2022\u2022\u20221234"
-    assert got["pixiv_refresh_token"] == "\u2022\u2022\u2022\u20221234"
+    assert got["gelbooru_api_key"] == "\u2022\u2022\u2022\u2022"
+    assert got["pixiv_refresh_token"] == "\u2022\u2022\u2022\u2022"
     assert got["konachang_password" if False else "konachan_password"] == ""
     # file PATHS and logins stay readable — the frontend shows them
     assert got["x_cookies"] == "cookies.json"

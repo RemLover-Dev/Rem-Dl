@@ -156,25 +156,31 @@ class AccessGuard:
                 candidate = data.get('token') if isinstance(data, dict) else None
             except (ValueError, TypeError):
                 candidate = None
-            # brute-force backoff: 5 misses are free, then each further attempt
-            # waits out an exponential window (max 30s)
             import time as _time
             client_ip = (req.remote_addr or 'unknown')[:64]
             fails = self._auth_fails.get(client_ip, 0)
-            if fails >= 5:
-                wait = min(2 ** (fails - 5), 30)
-                remaining = int(self._auth_last.get(client_ip, 0) + wait - _time.time())
-                if remaining > 0:
-                    blocked = Response('Too many attempts', status=429)
-                    blocked.headers['Retry-After'] = str(remaining)
-                    return respond(blocked)
-            if len(self._auth_fails) > 1000:
-                # trim oldest, never bulk-clear: a reset lets an attacker
-                # clear their own backoff by spamming past the cap
-                for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
-                    self._auth_fails.pop(k, None)
-                    self._auth_last.pop(k, None)
             if not self._valid(candidate, self.token):
+                # Backoff applies to WRONG tokens only. Checking it before the
+                # token (as before) let 5 bad guesses lock out every client
+                # sharing this address — behind a reverse proxy that is all of
+                # them — including a caller holding the correct token.
+                # 5 misses are free, then each further attempt waits out an
+                # exponential window (max 30s).
+                if fails >= 5:
+                    wait = min(2 ** (fails - 5), 30)
+                    remaining = self._auth_last.get(client_ip, 0) + wait - _time.time()
+                    if remaining > 0:
+                        blocked = Response('Too many attempts', status=429)
+                        # int() truncates a sub-second window to 0, which let
+                        # one extra guess through every round.
+                        blocked.headers['Retry-After'] = str(int(remaining) or 1)
+                        return respond(blocked)
+                if len(self._auth_fails) > 1000:
+                    # trim oldest, never bulk-clear: a reset lets an attacker
+                    # clear their own backoff by spamming past the cap
+                    for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
+                        self._auth_fails.pop(k, None)
+                        self._auth_last.pop(k, None)
                 self._auth_fails[client_ip] = fails + 1
                 self._auth_last[client_ip] = _time.time()
                 return respond(Response('Unauthorized', status=401))
@@ -194,13 +200,10 @@ class AccessGuard:
         if authorization.startswith('Bearer '):
             authenticated = authenticated or self._valid(authorization[7:], self.token)
         if not authenticated:
-            # Desktop only: a loopback connection is the user's own machine, so
-            # skip the token. Headless mode cannot use this test — a same-host
-            # reverse proxy (and every local account) also arrives from
-            # 127.0.0.1, which would disable auth on a public deployment.
-            if not self.headless and (req.remote_addr or '') in ('127.0.0.1', '::1'):
-                authenticated = True
-        if not authenticated:
+            # Loopback is NOT a credential: 127.0.0.1 is host-wide, so every
+            # local account (and any same-host reverse proxy) shares it. The
+            # desktop window authenticates with the token in its launch URL
+            # (#rems-token=…), which the login page exchanges for the cookie.
             if req.path == '/' and req.method == 'GET':
                 page = LOGIN_PAGE.replace('__REMS_BASE__', self.base_path)
                 return respond(Response(page, content_type='text/html; charset=utf-8'))
