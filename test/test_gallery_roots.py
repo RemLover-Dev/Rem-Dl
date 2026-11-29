@@ -150,7 +150,9 @@ def test_startup_rescan_keeps_rows_of_offline_roots(client, roots_env, monkeypat
     # be KEPT instead of pruned as dead
     ghost = "/mnt/definitely_not_a_mounted_rems_test_root"
     roots_added.append(ghost)
-    key = Rems_Dl._root_key(ghost)
+    # rows and _configured_gallery_roots() both key off realpath; on Windows
+    # realpath("/mnt/x") is "\mnt\x", so the raw string would hash differently
+    key = Rems_Dl._root_key(os.path.realpath(ghost))
     gal = {"images": [
         {"id": "1", "filename": "a.png", "filepath": os.path.join("Zerochan", "a.png"),
          "site": "Zerochan", "tags": {}, "downloaded_at": ""},
