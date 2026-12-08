@@ -16,6 +16,11 @@ ENV REMS_HEADLESS=1 \
     REMS_HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1
 
+# ffmpeg/ffprobe: video thumbnails, hover-preview remuxes and 16-bit JXL
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.docker.txt .
 RUN pip install --no-cache-dir -r requirements.docker.txt
 

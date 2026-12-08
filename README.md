@@ -180,7 +180,7 @@ Source code only (docs, build output, downloads, and per-user data are not liste
 Rems Dl/
 ├── Rems_Dl.py              # App entry point: native desktop window + internal backend
 ├── Rems_Dl.spec            # PyInstaller build spec (Windows .exe / Linux binary)
-├── Rems_Dl.desktop         # Linux desktop launcher (uses icon/icon.png)
+├── install-desktop.sh      # Linux desktop launcher installer (writes the .desktop file)
 ├── Dockerfile              # Headless server image (REMS_HEADLESS=1)
 ├── requirements.txt        # Desktop dependencies
 ├── requirements.docker.txt # Server-only dependencies (no pywebview)
@@ -300,11 +300,7 @@ To add Rems Dl to your application launcher with its custom icon automatically:
 # Run the included installer script
 ./install-desktop.sh
 ```
-Or manually:
-```bash
-cp Rems_Dl.desktop ~/.local/share/applications/
-update-desktop-database ~/.local/share/applications/
-```
+The script writes a `.desktop` entry with this machine's absolute paths and copies the icon, so launch it from the folder where Rems Dl lives.
 
 ### 4. Running from Source on Linux
 ```bash

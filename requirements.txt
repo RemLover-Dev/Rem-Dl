@@ -1,5 +1,9 @@
 # Core runtime dependencies. Keep an existing working environment for updates.
 # Desktop GUI backends and optional service integrations are documented separately.
+# Native desktop window (Rems_Dl falls back to a browser tab when it is missing).
+pywebview>=5,<7
+# socks5:// proxies for requests-based code (watchers, extension downloads)
+PySocks>=1.7,<2
 Flask>=3.0,<4
 Flask-SocketIO>=5.3,<6
 requests>=2.32,<3

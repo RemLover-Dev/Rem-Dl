@@ -21,16 +21,17 @@ def test_icons_exist_and_are_valid():
         assert img.format == "PNG"
 
 
-def test_desktop_entry():
-    desktop_file = "Rems_Dl.desktop"
-    assert os.path.isfile(desktop_file)
-    with open(desktop_file, "r", encoding="utf-8") as f:
+def test_desktop_entry_is_generated_by_installer():
+    # the launcher is generated at install time with this machine's paths —
+    # a static file shipped in the repo pointed at the developer's folder
+    sh_file = "install-desktop.sh"
+    assert os.path.isfile(sh_file)
+    with open(sh_file, "r", encoding="utf-8") as f:
         content = f.read()
-
     assert "[Desktop Entry]" in content
     assert "Name=Rems Dl" in content
-    assert "Icon=" in content
-    assert "StartupWMClass=Rems_Dl" in content or "StartupWMClass=Rems Dl" in content
+    assert "Icon=$INSTALLED_ICON" in content
+    assert "StartupWMClass=Rems_Dl" in content
 
 
 def test_github_workflow_naming():

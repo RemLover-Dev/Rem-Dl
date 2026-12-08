@@ -49,7 +49,7 @@ def run(request_path, response_path):
                 raise ValueError('Choose a JXL image to restore')
             record = read_record(source)
             if record is None:
-                raise ValueError('This file has no Rems conversion record. Use JPEG XL Lab to export it as PNG.')
+                raise ValueError('This file has no Rems conversion record, so the original format is unknown and it cannot be restored.')
             extension = record.get('original_extension')
             if extension not in ('.jpg', '.jpeg', '.png', '.webp'):
                 raise ValueError('Unsupported previous format in conversion record')

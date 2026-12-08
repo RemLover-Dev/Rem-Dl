@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import math
 import os
-import shutil
 import tempfile
 import time
 import warnings
@@ -17,13 +16,14 @@ import pillow_jxl
 from PIL import Image, ImageChops, ImageCms, ImageOps
 from pillow_jxl import JpegXLImagePlugin
 
+from core.atomic_io import install_no_clobber
 from core.jxl_cpu import MAX_THREADS
 from core.jxl_resources import MAX_PIXELS
 
 THREADS = max(1, min(2, os.cpu_count() or 1))
 JpegXLImagePlugin.DECODE_THREADS = THREADS
 MAX_FILE = 512 * 1024 * 1024
-MODES = ('lossless', 'lossy', 'jpeg', 'png', 'restore')
+MODES = ('lossless', 'lossy', 'jpeg', 'restore')
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
 
 
@@ -129,38 +129,7 @@ def compare_pixels(original, decoded):
 
 def suffix(options):
     return {'lossless': '-lossless.jxl', 'lossy': f'-q{options.quality}-e{options.effort}.jxl',
-            'jpeg': '-jpeg-repack.jxl', 'png': '-decoded.png', 'restore': '-restored.jpg'}[options.mode]
-
-
-def publish(staged, directory, name):
-    """Install without replacing any existing file, including during name races."""
-    directory = Path(directory).expanduser().resolve()
-    directory.mkdir(parents=True, exist_ok=True)
-    stem, ext = os.path.splitext(name)
-    for number in range(10000):
-        target = directory / (name if number == 0 else f'{stem} ({number}){ext}')
-        try:
-            # Atomic no-clobber publication on filesystems supporting hard links.
-            os.link(staged, target)
-            return target
-        except FileExistsError:
-            continue
-        except OSError:
-            # Cross-filesystem/FAT fallback; exclusive creation still protects originals.
-            try:
-                stream = target.open('xb')
-            except FileExistsError:
-                continue
-            try:
-                with stream, open(staged, 'rb') as source:
-                    shutil.copyfileobj(source, stream, 1024 * 1024)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                return target
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-    raise ValueError('Too many files with this output name')
+            'jpeg': '-jpeg-repack.jxl', 'restore': '-restored.jpg'}[options.mode]
 
 
 def convert(source, output_directory, options=Options()):
@@ -169,7 +138,7 @@ def convert(source, output_directory, options=Options()):
     started = time.monotonic()
     original_size = source.stat().st_size
     metrics = None
-    if options.mode in ('png', 'restore') and source.suffix.lower() != '.jxl':
+    if options.mode == 'restore' and source.suffix.lower() != '.jxl':
         raise ValueError('Choose a .jxl file for this operation')
     if options.mode == 'restore':
         jpeg, info, payload, _icc, _boxes = pillow_jxl.Decoder(num_threads=options.threads)(source.read_bytes())
@@ -179,15 +148,6 @@ def convert(source, output_directory, options=Options()):
             raise ValueError('Invalid JPEG reconstruction')
         note = 'Original JPEG bitstream restored; its original metadata is retained.'
         size = (info.width, info.height)
-    elif options.mode == 'png':
-        image = open_still(source)
-        size = image.size
-        buffer = io.BytesIO()
-        clean = Image.frombytes(image.mode, image.size, image.tobytes())
-        profile = image.info.get('icc_profile')
-        clean.save(buffer, format='PNG', icc_profile=profile)
-        payload = buffer.getvalue()
-        note = 'Decoded pixels and ICC profile exported to PNG; other metadata is removed.'
     elif options.mode == 'jpeg':
         image = open_still(source, decode=False)
         if image.format != 'JPEG':
@@ -225,7 +185,7 @@ def convert(source, output_directory, options=Options()):
     with tempfile.TemporaryDirectory(prefix='.jxl-lab-', dir=directory) as work:
         staged = Path(work) / 'encoded'
         staged.write_bytes(payload)
-        target = publish(staged, directory, source.stem + suffix(options))
+        target = install_no_clobber(staged, directory, source.stem + suffix(options))
     return {'source': str(source), 'output': str(target), 'mode': options.mode,
             'input_bytes': original_size, 'output_bytes': len(payload),
             'saving_percent': 100 * (1 - len(payload) / max(original_size, 1)),

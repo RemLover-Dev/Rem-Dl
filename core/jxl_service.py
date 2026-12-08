@@ -17,40 +17,28 @@ from pathlib import Path
 from typing import Any
 
 from core import jxl_progress
+from core.atomic_io import install_no_clobber
 from core.runtime_paths import resource_root
 
 ENCODE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
 MAX_FILES = 100000
 
 
-def install_file(staged, directory, name):
-    # Match codec no-clobber publishing without loading the optional native codec
-    # in the app server (a native codec failure stays inside the worker).
-    import shutil
-    directory.mkdir(parents=True, exist_ok=True)
-    stem, extension = os.path.splitext(name)
-    for index in range(10000):
-        target = directory / (name if index == 0 else f'{stem} ({index}){extension}')
+def _kill_tree(process):
+    """Kill the worker and any encoder child it spawned (same process group)."""
+    if os.name != 'nt':
         try:
-            os.link(staged, target)
-            return target
-        except FileExistsError:
-            continue
-        except OSError:
-            try:
-                stream = target.open('xb')
-            except FileExistsError:
-                continue
-            try:
-                with stream, open(staged, 'rb') as source:
-                    shutil.copyfileobj(source, stream, 1024 * 1024)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                return target
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-    raise ValueError('Too many output name collisions')
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            process.kill()
+    else:
+        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False)
+        if process.poll() is None:
+            process.kill()
+    process.wait()
+
 
 
 def file_hash(path):
@@ -123,7 +111,7 @@ def commit_replacement(source, staged, name, source_hash, preview_directory, rel
     undo = None
     snapshot = Path(preview_directory) / ('original' + source.suffix)
     try:
-        target = install_file(staged, source.parent, name)
+        target = install_no_clobber(staged, source.parent, name)
         if file_hash(target) != file_hash(staged):
             raise ValueError('Installed file verification failed; original retained')
         if shared.read_image_metadata(str(target)) != metadata:
@@ -365,15 +353,7 @@ class JxlService:
             except subprocess.TimeoutExpired:
                 pass
         for item in active:
-            process = item['process']
-            if os.name != 'nt':
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            elif process.poll() is None:
-                process.kill()
-            process.wait()
+            _kill_tree(item['process'])
             item['work'].cleanup()
 
     def run(self, source, mode, quality, effort, recursive):
@@ -426,8 +406,9 @@ class JxlService:
                 for item in list(active):
                     process = item['process']
                     if process.poll() is None and time.monotonic() - item['started'] > 1800:
-                        process.kill()
-                        process.wait()
+                        # kill the whole tree: a hung encoder child must not
+                        # outlive its worker and hold the output file open
+                        _kill_tree(process)
                     if process.poll() is not None:
                         self.finish(item)
                         active.remove(item)

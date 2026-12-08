@@ -55,6 +55,47 @@ def test_zip_slip_security_prevention(tmp_path):
         _safe_extract_zip(str(evil_zip), str(extract_target))
 
 
+def test_clean_ext_id_rejects_traversal_and_reserved_names():
+    from core.extension_downloader import _clean_ext_id
+    for bad in ("../../downloads", "..", "a/b", "a\\b", "", "x" * 101, "CON", "lpt9"):
+        assert _clean_ext_id(bad) is None, bad
+    assert _clean_ext_id("mock-addon") == "mock-addon"
+
+
+def test_zip_rejects_symlink_entries(tmp_path):
+    evil = tmp_path / "link.zip"
+    with zipfile.ZipFile(str(evil), "w") as zf:
+        info = zipfile.ZipInfo("link")
+        info.external_attr = 0o120777 << 16
+        zf.writestr(info, "/etc/passwd")
+    with pytest.raises(SecurityError, match="Unsafe archive path"):
+        _safe_extract_zip(str(evil), str(tmp_path / "t1"))
+
+
+def test_zip_rejects_duplicate_paths_casefolded(tmp_path):
+    dup = tmp_path / "dup.zip"
+    with zipfile.ZipFile(str(dup), "w") as zf:
+        zf.writestr("a.txt", "1")
+        zf.writestr("A.txt", "2")
+    with pytest.raises(SecurityError, match="Duplicate archive path"):
+        _safe_extract_zip(str(dup), str(tmp_path / "t2"))
+
+
+def test_github_redirect_must_stay_on_github(monkeypatch):
+    import core.extension_downloader as dl
+
+    class Redirect:
+        status_code = 302
+        headers = {"Location": "https://evil.example/x.zip"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(dl.requests, "get", lambda *a, **k: Redirect())
+    with pytest.raises(SecurityError, match="Invalid GitHub download URL"):
+        dl._github_get("https://api.github.com/repos/a/b/releases/latest")
+
+
 def test_install_from_local_archive_and_lifecycle(temp_ext_dir, tmp_path):
     _ext_dir, manager = temp_ext_dir
 

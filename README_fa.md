@@ -153,7 +153,7 @@ python Rems_Dl.py
 Rems Dl/
 ├── Rems_Dl.py            # هسته پایتون (Flask + Socket.IO + پنجره pywebview)
 ├── Rems_Dl.spec          # فایل بیلد PyInstaller (خروجی exe ویندوز)
-├── Rems_Dl.desktop       # لانچر دسکتاپ لینوکس (با icon/icon.png)
+├── install-desktop.sh    # نصب لانچر دسکتاپ لینوکس (فایل .desktop را می‌سازد)
 ├── core/
 │   ├── shared.py         # ابزارهای مشترک، مدیریت تگ، موتور BaseDownloader و لاگ
 │   ├── database.py       # مدیریت متمرکز دیتابیس‌های JSON
@@ -284,7 +284,8 @@ cd Rems_Dl
 ```
 یا به صورت دستی:
 ```bash
-cp Rems_Dl.desktop ~/.local/share/applications/
+# اسکریپت، فایل .desktop را با مسیرهای مطلق همین سیستم می‌سازد
+./install-desktop.sh
 update-desktop-database ~/.local/share/applications/
 ```
 

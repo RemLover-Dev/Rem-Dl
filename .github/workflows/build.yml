@@ -9,14 +9,13 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  packages: write
-
 jobs:
   build-windows:
     name: Build Windows (x64) Installer & Portable
     runs-on: windows-latest
+    # Only the release upload needs write; the test steps run PR code.
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -90,6 +89,8 @@ jobs:
   build-linux:
     name: Build Linux (x86_64) Binary & Tarball
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -137,7 +138,6 @@ jobs:
       - name: Prepare Linux distribution bundle
         run: |
           mkdir -p dist_linux
-          cp Rems_Dl.desktop dist/Rems_Dl/
           if [ -f install-desktop.sh ]; then
             cp install-desktop.sh dist/Rems_Dl/
             chmod +x dist/Rems_Dl/install-desktop.sh
@@ -165,6 +165,9 @@ jobs:
   docker:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -197,3 +200,18 @@ jobs:
           push: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Smoke-test the image
+        run: |
+          docker build -t rems-dl-smoke .
+          docker run -d --rm --name rems-dl-smoke \
+            -e REMS_ACCESS_TOKEN="$(openssl rand -hex 32)" \
+            -e REMS_ALLOWED_HOSTS=localhost,127.0.0.1 \
+            -p 127.0.0.1:5000:5000 rems-dl-smoke
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:5000/; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then docker logs rems-dl-smoke; docker stop rems-dl-smoke; exit 1; fi
+          docker stop rems-dl-smoke

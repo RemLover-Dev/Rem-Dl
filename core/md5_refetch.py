@@ -25,6 +25,7 @@ import html
 import os
 import signal
 import sys
+import tempfile
 import time
 import urllib.parse
 from collections import Counter
@@ -308,10 +309,22 @@ def _upgrade(path, post):
     data = cast(bytes, _get(url, {}, parse="content", timeout=300))
     if hashlib.md5(data).hexdigest() != str(post["md5"]).lower():
         return False
-    tmp = path + ".fullsize"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.',
+                                  suffix='.fullsize', dir=os.path.dirname(path) or '.')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
     return True
 
 
@@ -327,6 +340,7 @@ def refetch_entries(entries, *, dry=False, embed=True, caches=None, progress=Non
     fetched. tags_map is a bulk-read {id: tags} the caller already has —
     without it every is_bare() re-query is one SELECT per entry."""
     stats = Counter()
+    _dead_hosts.clear()  # one bad host is skipped for THIS run, retried next run
     caches = shared.load_tag_caches() if caches is None else caches
     total = len(entries)
     started = time.monotonic()

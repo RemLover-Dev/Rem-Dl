@@ -57,7 +57,19 @@ def plan(path, mode, budget=0):
         record = read_record(path)
         if record is None:
             if mode == 'display':
-                return budget, 0, 'lossless'
+                # Estimate from the header instead of returning the budget
+                # itself (which made the budget check a no-op): a legacy JXL
+                # still decodes to a full RGBA frame in the app process.
+                try:
+                    from PIL import Image
+                    import pillow_jxl  # noqa: F401 - registers the JXL codec
+                    with Image.open(path) as image:
+                        pixels = image.width * image.height
+                except Exception:
+                    return budget, 0, 'lossless'
+                if not 0 < pixels <= MAX_PIXELS:
+                    raise ValueError('Image exceeds the 160 megapixel limit')
+                return 128 * MIB + pixels * 32 + size * 3, pixels, 'lossless'
             raise ValueError('This JXL has no Rems conversion record')
         width, height = record.get('width'), record.get('height')
         if type(width) is not int or type(height) is not int:

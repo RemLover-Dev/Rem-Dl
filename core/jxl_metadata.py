@@ -74,26 +74,55 @@ def write_record(path, record):
     if len(payload) > MAX_METADATA:
         raise ValueError('Rems tag metadata exceeds 4 MiB; conversion stopped')
     path = Path(path)
-    data = path.read_bytes()
-    # Validate all boxes before replacing anything, and put our box before the
-    # codestream. No source pixels, JPEG reconstruction data or other boxes change.
-    chunks = list(boxes(data))
-    prefix = bytearray()
-    remainder = bytearray()
-    for kind, _body, raw in chunks:
-        if kind == BOX:
-            continue
-        if kind in (b'JXL ', b'ftyp'):
-            prefix.extend(raw)
-        else:
-            remainder.extend(raw)
-    encoded = bytes(prefix) + (len(payload) + 8).to_bytes(4, 'big') + BOX + payload + remainder
+    box = (len(payload) + 8).to_bytes(4, 'big') + BOX + payload
     fd, temporary = tempfile.mkstemp(prefix='.rems-jxl-meta-', dir=path.parent)
     try:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
+        with os.fdopen(fd, 'wb') as out, open(path, 'rb') as source:
+            # Stream box by box: the source is never held in memory, and every
+            # box is validated before anything is replaced. Our box goes before
+            # the codestream; no source pixels or other boxes change.
+            if source.read(12) != SIGNATURE:
+                raise ValueError('A JPEG XL container is required for embedded Rems tags')
+            total = os.fstat(source.fileno()).st_size
+            offset = 12
+            out.write(SIGNATURE)
+            placed = False
+            while offset < total:
+                start = offset
+                header = source.read(8)
+                if len(header) != 8:
+                    raise ValueError('Truncated JXL box')
+                size, kind, length = int.from_bytes(header[:4], 'big'), header[4:], 8
+                extra = b''
+                if size == 1:
+                    extra = source.read(8)
+                    if len(extra) != 8:
+                        raise ValueError('Truncated extended JXL box')
+                    size, length = int.from_bytes(extra, 'big'), 16
+                if size == 0:
+                    size = total - start
+                body = size - length
+                if body < 0 or start + size > total:
+                    raise ValueError('Invalid JXL box length')
+                if kind == BOX:
+                    source.seek(body, 1)  # drop a stale record from an earlier write
+                else:
+                    if not placed and kind not in (b'JXL ', b'ftyp'):
+                        out.write(box)
+                        placed = True
+                    out.write(header + extra)
+                    remaining = body
+                    while remaining:
+                        chunk = source.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise ValueError('Truncated JXL box')
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                offset = start + size
+            if not placed:
+                out.write(box)
+            out.flush()
+            os.fsync(out.fileno())
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)

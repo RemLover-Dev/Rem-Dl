@@ -12,12 +12,11 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from core.extensions import EXTENSIONS_DIR, get_extension_manager, _log_safe
+from core.extensions import EXTENSIONS_DIR, get_extension_manager
 
 logger = logging.getLogger("RemsDl.ExtensionDownloader")
 
 GITHUB_API_URL = "https://api.github.com/repos/{repo}/releases/latest"
-GITHUB_ARCHIVE_URL = "https://github.com/{repo}/archive/refs/heads/main.zip"
 
 
 def _get_request_proxies():
@@ -72,46 +71,37 @@ def _github_get(url, **kwargs):
 
 
 def fetch_release_info(repo: str) -> dict[str, Any]:
-    """Query GitHub API for latest release info or fall back to main branch archive."""
+    """Query GitHub API for the latest release info.
+
+    No main-branch fallback: installing a "release" must never execute
+    whatever unpinned code main points at right now.
+    """
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(part in (".", "..") for part in repo.split("/")):
         raise SecurityError("Use a GitHub owner/repository name")
     proxies = _get_request_proxies()
     headers = {"User-Agent": "RemsDl-ExtensionDownloader/1.0"}
 
-    # Attempt 1: GitHub Releases API
-    try:
-        url = GITHUB_API_URL.format(repo=repo)
-        resp = _github_get(url, headers=headers, proxies=proxies, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            tag = data.get("tag_name", "1.0.0")
-            version = tag.lstrip("v")
-            zip_url = data.get("zipball_url")
-            # Look for an explicit .zip asset
-            for asset in data.get("assets", []):
-                if asset.get("name", "").endswith(".zip"):
-                    zip_url = asset.get("browser_download_url")
-                    break
-
-            if zip_url:
-                return {
-                    "version": version,
-                    "download_url": zip_url,
-                    "name": data.get("name", tag),
-                    "body": data.get("body", ""),
-                    "published_at": data.get("published_at", "")
-                }
-    except Exception as e:
-        logger.warning(f"Failed to fetch GitHub release for {_log_safe(repo)}: {_log_safe(e)}")
-
-    # Fallback: Main branch zipball
-    fallback_url = GITHUB_ARCHIVE_URL.format(repo=repo)
+    url = GITHUB_API_URL.format(repo=repo)
+    resp = _github_get(url, headers=headers, proxies=proxies, timeout=10)
+    if resp.status_code != 200:
+        raise RuntimeError(f"GitHub has no release for {repo} (HTTP {resp.status_code})")
+    data = resp.json()
+    tag = data.get("tag_name", "1.0.0")
+    version = tag.lstrip("v")
+    zip_url = data.get("zipball_url")
+    # Look for an explicit .zip asset
+    for asset in data.get("assets", []):
+        if asset.get("name", "").endswith(".zip"):
+            zip_url = asset.get("browser_download_url")
+            break
+    if not zip_url:
+        raise RuntimeError(f"GitHub release for {repo} has no downloadable archive")
     return {
-        "version": "latest",
-        "download_url": fallback_url,
-        "name": f"{repo} (main)",
-        "body": "Latest development archive from main branch.",
-        "published_at": ""
+        "version": version,
+        "download_url": zip_url,
+        "name": data.get("name", tag),
+        "body": data.get("body", ""),
+        "published_at": data.get("published_at", "")
     }
 
 
@@ -138,8 +128,21 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
                 if key in seen:
                     raise SecurityError("Duplicate archive path")
                 seen.add(key)
-            zip_ref.extractall(temp_dir_abs)
-
+            # Extract by hand and cap the bytes actually written: the declared
+            # file_size comes from the archive itself and can lie.
+            written = 0
+            for member in members:
+                dest = os.path.join(temp_dir_abs, *member.filename.rstrip("/").split("/"))
+                if member.is_dir():
+                    os.makedirs(dest, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with zip_ref.open(member) as src, open(dest, "wb") as out:
+                    for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                        written += len(chunk)
+                        if written > MAX_EXTRACTED:
+                            raise SecurityError("Extension archive exceeds extraction limits")
+                        out.write(chunk)
         # 2. Check if archive is wrapped in a single root folder (GitHub standard)
         extracted_entries = [os.path.join(temp_dir_abs, e) for e in os.listdir(temp_dir_abs)]
         source_dir = temp_dir_abs
