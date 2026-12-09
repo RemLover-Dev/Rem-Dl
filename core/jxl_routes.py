@@ -15,26 +15,28 @@ _view_lock = threading.Lock()
 _log = logging.getLogger("RemsDl.Jxl")
 
 # Curated user-facing messages raised by JxlService.start()'s synchronous
-# validation (core/jxl_service.py). Anything else (notably OSError text with
-# filesystem paths) is logged server-side and replaced with a generic error.
-_KNOWN_JXL_ERRORS = frozenset({
-    'Choose an image or folder first',
-    'Choose a path in the gallery, or use the desktop picker to select another location',
-    'A JPEG XL job is already running',
-    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
-    'Unknown conversion mode',
-    'Quality must be 1–99 and effort 1–9',
-    'Subfolder selection must be true or false',
-    'Choose a regular image file or folder',
-})
+# validation (core/jxl_service.py), mapped to themselves: the response
+# value always comes from this literal dict, never from the exception
+# object, so unlisted errors (e.g. OSError paths) become the generic
+# fallback and are only logged server-side.
+_KNOWN_JXL_ERRORS = {
+    'Choose an image or folder first': 'Choose an image or folder first',
+    'Choose a path in the gallery, or use the desktop picker to select another location': 'Choose a path in the gallery, or use the desktop picker to select another location',
+    'A JPEG XL job is already running': 'A JPEG XL job is already running',
+    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'Unknown conversion mode': 'Unknown conversion mode',
+    'Quality must be 1–99 and effort 1–9': 'Quality must be 1–99 and effort 1–9',
+    'Subfolder selection must be true or false': 'Subfolder selection must be true or false',
+    'Choose a regular image file or folder': 'Choose a regular image file or folder',
+}
 
 
 def _jxl_error_message(exc, fallback):
-    msg = str(exc)
-    if msg in _KNOWN_JXL_ERRORS:
-        return msg
-    _log.warning("JXL start failed: %r", exc)
-    return fallback
+    msg = _KNOWN_JXL_ERRORS.get(str(exc))
+    if msg is None:
+        _log.warning("JXL start failed: %r", exc)
+        return fallback
+    return msg
 
 
 def browser_png(path, cache, difference_with=None):

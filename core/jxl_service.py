@@ -182,12 +182,9 @@ class JxlService:
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
+        # bare startswith is CodeQL's containment barrier (a helper call is not)
         for root in roots:
-            try:
-                contained = os.path.commonpath([str(root), str(path)]) == str(root)
-            except ValueError:
-                continue  # e.g. different Windows drives — not contained
-            if contained:
+            if path == root or str(path).startswith(str(root) + os.sep):
                 return path
         raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
 
