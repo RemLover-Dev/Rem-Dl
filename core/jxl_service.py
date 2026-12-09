@@ -178,7 +178,8 @@ class JxlService:
     def allowed_path(self, value):
         if not isinstance(value, str) or not value.strip() or '\x00' in value:
             raise ValueError('Choose an image or folder first')
-        path = Path(value).expanduser().resolve(strict=True)  # codeql[py/path-injection] resolved (symlinks collapsed) then constrained to master/picker-grant roots below before any use
+        # codeql[py/path-injection]
+        path = Path(value).expanduser().resolve(strict=True)
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
