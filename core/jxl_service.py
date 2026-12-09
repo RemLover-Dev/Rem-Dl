@@ -183,11 +183,16 @@ class JxlService:
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
-        # bare startswith is CodeQL's containment barrier (a helper call is not)
+        # bare startswith is CodeQL's containment barrier (a helper call is not);
+        # negative-guard form mirroring the gallery routes in Rems_Dl.py
+        matched = None
         for root in roots:
             if path == root or str(path).startswith(str(root) + os.sep):
-                return path
-        raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
+                matched = root
+                break
+        if matched is None:
+            raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
+        return path
 
     def snapshot(self):
         with self.lock:
