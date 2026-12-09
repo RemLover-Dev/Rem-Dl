@@ -112,13 +112,23 @@ class AccessGuard:
         def secure_start(status, headers, exc_info=None):
             headers += [('X-Content-Type-Options', 'nosniff'),
                         ('X-Frame-Options', 'DENY'), ('Referrer-Policy', 'no-referrer'),
-                        ('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"),
+                        ('Content-Security-Policy',
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                         "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; "
+                         "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"),
                         ('Cross-Origin-Resource-Policy', 'same-origin')]
             if req.path == '/' or req.path == '/auth' or req.path.startswith('/api/'):
                 # Keep media caches fast, but never cache credentials or API state.
-                if not req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/')):
+                _media = req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/'))
+                if not _media:
                     headers = [(k, v) for k, v in headers if k.lower() != 'cache-control']
                     headers.append(('Cache-Control', 'no-store'))
+                elif status[:3] in ('403', '404'):
+                    # media successes set their own caching; error bodies
+                    # (bare strings from the routes) must not be cached
+                    headers = [(k, v) for k, v in headers if k.lower() != 'cache-control']
+                    headers.append(('Cache-Control', 'private, no-cache'))
             return start_response(status, headers, exc_info)
 
         try:

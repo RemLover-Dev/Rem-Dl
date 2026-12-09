@@ -232,11 +232,3 @@ def _touch_marker():
             fh.write("folder naming policy v2\n")
     except OSError:
         pass
-
-
-def reset_marker():
-    """Testing helper — forget that the migration already ran."""
-    try:
-        os.remove(MARKER_FILE)
-    except OSError:
-        pass

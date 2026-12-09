@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import zlib
@@ -490,20 +491,20 @@ _DIRS_LOCK = threading.Lock()
 # conversion on, a download instead stays unpublished until its own .jxl
 # commit is done (PUBLISH_HOLD_MAX_S caps the wait; encode failures publish
 # the original file from the converter).
-PUBLISH_GRACE_S = float(os.getenv("PUBLISH_GRACE_S", "2"))
-PUBLISH_HOLD_MAX_S = float(os.getenv("PUBLISH_HOLD_MAX_S", "180"))
+def _env_float(name, default):
+    """Float env var with fallback — a typo in .env must not crash import."""
+    try:
+        return float(str(os.getenv(name, "")).strip())
+    except (TypeError, ValueError):
+        return float(default)
+
+
+PUBLISH_GRACE_S = _env_float("PUBLISH_GRACE_S", 2)
+PUBLISH_HOLD_MAX_S = _env_float("PUBLISH_HOLD_MAX_S", 180)
 
 _PUBLISH_HOLD_LOCK = threading.Lock()
 _PENDING_PUBLISH = {}
 _PUBLISHING = {}  # filepath -> site: popped but its card not appended yet
-
-def _publish_left(site: str) -> int:
-    """Held/graced specs for a site, including ones already popped whose
-    cards are still mid-publish — popping alone must not look drained."""
-    with _PUBLISH_HOLD_LOCK:
-        pending = sum(1 for s in _PENDING_PUBLISH.values() if s.get("site") == site)
-        in_flight = sum(1 for st in _PUBLISHING.values() if st == site)
-    return pending + in_flight
 
 def mark_download_held(abs_fp):
     """Rems_Dl queues a conversion for this download — hold its cards until
@@ -1455,6 +1456,97 @@ def _ebml_find_rems(data):
 EMBEDDABLE = (".jxl", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".webm", ".mov", ".avi", ".mkv")
 
 
+def _write_mp4_metadata_streaming(filepath, payload):
+    """Copy an MP4/MOV dropping any existing `rems` box and appending ours
+    at EOF, streaming box payloads in chunks (videos can be gigabytes —
+    never hold the file in RAM). Returns False for non-ftyp files.
+
+    Appending at the END matters: inserting before mdat shifts every
+    absolute stco/co64 chunk offset and makes the video undecodable
+    (readers walk all top-level boxes, so trailing works)."""
+    tmp = filepath + ".meta"
+    with open(filepath, "rb") as src, open(tmp, "wb") as out:
+        def copy_n(n):
+            while n > 0:
+                chunk = src.read(min(n, 1 << 20))
+                if not chunk:
+                    return False
+                out.write(chunk)
+                n -= len(chunk)
+            return True
+
+        header = src.read(8)
+        if len(header) < 8 or header[4:8] != b"ftyp":
+            out.close()
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return False
+        wrote_any = False
+        pending = header
+        while True:
+            hdr = pending
+            if len(hdr) < 8:
+                out.write(hdr)
+                break
+            sz = int.from_bytes(hdr[:4], "big")
+            typ = hdr[4:8]
+            if sz == 1:  # 64-bit largesize follows the header
+                ext = src.read(8)
+                if len(ext) < 8:
+                    if typ != b"rems":
+                        out.write(hdr + ext)
+                    break
+                hdr += ext
+                body = int.from_bytes(ext, "big") - len(hdr)
+                if body < 0:
+                    if typ != b"rems":
+                        out.write(hdr)
+                        shutil.copyfileobj(src, out, 1 << 20)
+                    break
+                if typ == b"rems":
+                    src.seek(body, os.SEEK_CUR)
+                else:
+                    out.write(hdr)
+                    wrote_any = True
+                    if not copy_n(body):
+                        break
+            elif sz == 0:  # box runs to EOF
+                if typ != b"rems":
+                    out.write(hdr)
+                    wrote_any = True
+                    shutil.copyfileobj(src, out, 1 << 20)
+                break
+            elif sz < 8:  # malformed size — copy the rest verbatim and stop
+                if typ != b"rems":
+                    out.write(hdr)
+                    wrote_any = True
+                    shutil.copyfileobj(src, out, 1 << 20)
+                break
+            else:
+                body = sz - 8
+                if typ == b"rems":
+                    src.seek(body, os.SEEK_CUR)
+                else:
+                    out.write(hdr)
+                    wrote_any = True
+                    if not copy_n(body):
+                        break
+            pending = src.read(8)
+            if not pending:
+                break
+        if not wrote_any:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return False
+        out.write((len(payload) + 8).to_bytes(4, "big") + b"rems" + payload)
+    os.replace(tmp, filepath)
+    return True
+
+
 def write_image_metadata(filepath, tags_list, artists, site, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, *, extra_sites=None, raw_metadata=None):
     ext = filepath.rsplit('.', 1)[-1].lower() if '.' in filepath else ''
     tags_dict = tags_dict_from_lists(tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
@@ -1471,6 +1563,11 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None, co
         if ext == 'jxl':
             from core.jxl_metadata import write_text
             write_text(filepath, meta_text)
+            return
+        if ext in ('mp4', 'mov'):
+            # streaming path: never load a whole video into RAM
+            _write_mp4_metadata_streaming(
+                filepath, b"Rems_Dl\n" + meta_text.encode("utf-8"))
             return
         with open(filepath, "rb") as f:
             data = f.read()
@@ -1559,35 +1656,6 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None, co
                     continue  # drop a stale comment from a previous write
                 rest += data[s:e]
             out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(out)
-            os.replace(tmp, filepath)
-        elif ext in ('mp4', 'mov'):
-            # custom box appended at the END — inserting before mdat shifts
-            # every absolute stco/co64 chunk offset and makes the video
-            # undecodable (readers walk all top-level boxes, so trailing works)
-            payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-            if data[4:8] != b"ftyp":
-                return
-            boxes, i, n = [], 0, len(data)
-            while i + 8 <= n:
-                sz = int.from_bytes(data[i:i + 4], "big")
-                if sz == 1:
-                    if i + 16 > n:
-                        boxes.append(data[i:])
-                        break
-                    sz = int.from_bytes(data[i + 8:i + 16], "big")
-                if sz == 0 or i + sz > n:
-                    boxes.append(data[i:])
-                    break
-                if data[i + 4:i + 8] != b"rems":
-                    boxes.append(data[i:i + sz])
-                i += sz
-            if not boxes:
-                return
-            rems = (len(payload) + 8).to_bytes(4, "big") + b"rems" + payload
-            out = b"".join(boxes) + rems
             tmp = filepath + ".meta"
             with open(tmp, "wb") as f:
                 f.write(out)
@@ -1960,6 +2028,12 @@ def pace_session(session):
     return session
 
 
+def _write_prefetched(path, data):
+    """Write worker-supplied bytes to the .part file (no transfer)."""
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 def _seed_hash_state(path, digests):
     """Resume support: feed the bytes already on disk into every hasher."""
     with open(path, 'rb') as pf:
@@ -2022,13 +2096,13 @@ class BaseDownloader:
         if pct > 0:
             socketio_emit("dl_progress", {"worker": self.name, "pct": round(pct, 1)})
 
-    def check_amount_warning(self, total_found):
-        """Helper to warn the user if they requested more images than were retrieved."""
+    def check_amount_warning(self, total_found, noun="images"):
+        """Helper to warn the user if they requested more items than were retrieved."""
         if total_found > 0:
             self.log(f"Total valid items found: {total_found}")
             if self.amount > 0 and total_found < self.amount:
                 extra = f" ({self.failed_count} failed)" if self.failed_count else ""
-                self.log(f"⚠️ Notice: You requested {self.amount} images, but only {total_found} were downloaded{extra}. The site may have blocked further pages, or downloads failed.")
+                self.log(f"⚠️ Notice: You requested {self.amount} {noun}, but only {total_found} were downloaded{extra}. The site may have blocked further pages, or downloads failed.")
 
     @property
     def _session(self) -> aiohttp.ClientSession:
@@ -2051,7 +2125,7 @@ class BaseDownloader:
             proxy = os.environ.get("https_proxy") or os.environ.get("http_proxy") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
 
         connector = aiohttp.TCPConnector(
-            ssl=bool(self.net_config.get("verify_tls", True)),
+            ssl=bool(self.net_config.get("verify_tls", False)),
             limit=10,
         )
         trace = aiohttp.TraceConfig()
@@ -2144,7 +2218,7 @@ class BaseDownloader:
             store.release_source_md5(fp)
             self._src_claims.discard(fp)
 
-    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None):
+    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None, prefetched=None):
         if artists is None: artists = []
         
         # Defensive sanitization against prohibited filesystem characters in folders and filenames
@@ -2179,7 +2253,7 @@ class BaseDownloader:
         # content_length handling below).
         file_size = 0
         self.queued_items.add(filename)
-        item = (url, filepath, filename, tags_list, artists, file_size, characters, copyrights, metadata_tags, outfits, groups, hair, eyes, rating)
+        item = (url, filepath, filename, tags_list, artists, file_size, characters, copyrights, metadata_tags, outfits, groups, hair, eyes, rating, prefetched)
         queue = self.download_queue
         if queue is None:
             self.queued_items.discard(filename)
@@ -2196,7 +2270,93 @@ class BaseDownloader:
         self.queued_items.discard(filename)
         return False
 
-    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None):
+    async def _finish_download(self, filepath, filename, url, source_md5,
+                               tags_list, artists=None, characters=None,
+                               copyrights=None, metadata_tags=None, outfits=None,
+                               groups=None, hair=None, eyes=None, rating=None,
+                               dup=None):
+        """Shared tail for a kept download: replaced-file cleanup, counts,
+        notification prune, batched history, metadata embed, then the
+        deferred publish spec (auto-JXL hook fires via post_download_callback).
+
+        Every download path must end here — the curl_cffi custom paths
+        (anime_dl/zerochan) and pixiv ugoira previously copied this tail
+        and drifted: no replaced-file cleanup (ghost rows), no auto-JXL,
+        and a full history rewrite per file."""
+        if artists is None:
+            artists = []
+        # keep-larger may have removed an older file which was already
+        # published. Clean its gallery/history/caches only after the
+        # dedup store confirms that unlink succeeded; hook failures are
+        # isolated from this successful download.
+        replaced = getattr(dup, "replaced_path", None) if dup is not None else None
+        if replaced and not os.path.exists(replaced):
+            await asyncio.to_thread(cleanup_replaced, replaced,
+                                     getattr(dup, "replaced_stat", None))
+
+        self.downloaded_count += 1
+        # the post that produced this file is no longer "new" — drop
+        # its watcher notification (the URL/filename carry the site's
+        # hash or the post id, so no post_id plumbing is needed)
+        try:
+            from core import notifications as _notif
+            await asyncio.to_thread(_notif.drop_downloaded,
+                                    _notif.source_for_worker(self.name),
+                                    url, filename, source_md5 or "")
+        except Exception as e:
+            print(f"[NOTIF] prune skipped for {filename}: {e}")
+        # batched history: rewriting the whole file per download is
+        # O(history) each time — _remember_filename flushes every 10
+        await asyncio.to_thread(self._remember_filename, filename)
+
+        if self.is_scanning and self.amount > 0:
+            target_total = max(self.amount, self.enqueued_count)
+        else:
+            target_total = max(self.enqueued_count, self.downloaded_count)
+        pct = int((self.downloaded_count / target_total) * 100) if target_total > 0 else 0
+
+        try:
+            rel_path = os.path.relpath(filepath, MASTER_FOLDER)
+        except ValueError:
+            rel_path = filepath
+        top_tags = ", ".join(tags_list[:5]) if tags_list else "No tags"
+        tagd = build_tagd(artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes, tags_list)
+
+        # bake the image's own metadata into the bytes BEFORE the
+        # auto-conversion pipeline can transform the file — the JXL
+        # commit reads and carries this chunk into the .jxl
+        await asyncio.to_thread(write_image_metadata, filepath, tags_list,
+                                artists, self.name, characters, copyrights,
+                                metadata_tags, outfits, groups, hair, eyes,
+                                extra_sites=extract_site_tags(tags_list, metadata_tags, self.name))
+        spec = {
+            "filepath": filepath, "rel_path": rel_path, "filename": filename,
+            "site": self.name, "tags_list": tags_list, "artists": artists,
+            "characters": characters, "copyrights": copyrights,
+            "metadata_tags": metadata_tags, "outfits": outfits,
+            "groups": groups, "hair": hair, "eyes": eyes, "rating": rating,
+            "count_head": f"({self.downloaded_count}/{target_total}) [{pct}%]",
+            "top_tags": top_tags, "tagd": tagd, "log": self.log,
+            "write_metadata": False, "held": 0.0,
+        }
+
+        # the conversion hook queues immediately (bytes verified); a
+        # queued file's cards publish only after its own conversion
+        # commits — every held download owns its release, so no other
+        # image's completion can pull this one into view early
+        with _PUBLISH_HOLD_LOCK:
+            spec["grace_at"] = time.time()
+            _PENDING_PUBLISH[filepath] = spec
+        _start_publish_reaper()
+        if post_download_callback is not None:
+            try: post_download_callback(filepath)
+            except Exception: pass
+
+        # the single reaper thread (_start_publish_reaper) publishes
+        # this spec when its grace window closes — no per-file timers
+        return True
+
+    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, prefetched=None):
         if self.stop_event.is_set():
             self.enqueued_count -= 1
             return False
@@ -2219,76 +2379,98 @@ class BaseDownloader:
             raise RuntimeError("download session not initialized")
         for attempt in range(self.dl_retries):
             try:
-                referer = session.headers.get("Referer") or url
-                # a truncated attempt keeps its .part — the retry resumes it
-                # with a Range request instead of restarting a big file at 0
-                headers = {"Referer": referer}
-                base = os.path.getsize(part_path) if os.path.exists(part_path) else 0
-                if base:
-                    headers["Range"] = f"bytes={base}-"
-                # ponytail: downloads need way more than the API's 30s total timeout
-                # sock_read kills stalled/trickling connections fast; a bare
-                # total timeout lets a dead stream hang for minutes looking
-                # like the worker "stopped"
-                async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
-                    resumed = bool(base) and getattr(resp, "status", None) == 206
-                    resp.raise_for_status()
-                    if resumed:
-                        downloaded = base
-                        total_expected = (base + int(resp.headers.get('Content-Length', 0))) or file_size
-                    else:
-                        downloaded = 0
-                        total_expected = int(resp.headers.get('Content-Length', 0)) or file_size
+                h_md5, h_sha1, h_sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
+                if prefetched is not None:
+                    # worker already fetched these bytes (X strips stitched into one image)
+                    h_md5.update(prefetched); h_sha1.update(prefetched); h_sha256.update(prefetched)
+                    downloaded = total_expected = len(prefetched)
+                    await asyncio.to_thread(_write_prefetched, part_path, prefetched)
+                else:
+                    referer = session.headers.get("Referer") or url
+                    # a truncated attempt keeps its .part — the retry resumes it
+                    # with a Range request instead of restarting a big file at 0
+                    headers = {"Referer": referer}
+                    base = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+                    if base:
+                        headers["Range"] = f"bytes={base}-"
+                    # ponytail: downloads need way more than the API's 30s total timeout
+                    # sock_read kills stalled/trickling connections fast; a bare
+                    # total timeout lets a dead stream hang for minutes looking
+                    # like the worker "stopped"
+                    async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
+                        resumed = bool(base) and getattr(resp, "status", None) == 206
+                        resp.raise_for_status()
+                        range_total = 0
+                        if resumed:
+                            # Trust the resume only when Content-Range starts
+                            # exactly at the bytes held: a 206 from a wrong
+                            # offset would silently corrupt the file (only
+                            # md5-named booru files have a later hash check).
+                            cr = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)",
+                                          resp.headers.get("Content-Range", "") or "")
+                            if not cr or int(cr.group(1)) != base:
+                                resumed = False
+                            elif cr.group(3) != "*":
+                                range_total = int(cr.group(3))
+                        if resumed:
+                            downloaded = base
+                            clen = int(resp.headers.get('Content-Length', 0) or 0)
+                            # no Content-Length on a resumed reply: the range
+                            # total (or enqueue size) is the expectation; 0 =
+                            # unknown length, and the size check below skips
+                            total_expected = (base + clen) if clen else (range_total or file_size)
+                        else:
+                            downloaded = 0
+                            total_expected = int(resp.headers.get('Content-Length', 0) or 0) or file_size
 
-                    h_md5, h_sha1, h_sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
-                    if resumed:
-                        # seed the incremental hashes with the bytes already on disk
-                        await asyncio.to_thread(
-                            _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
-                    f = await asyncio.to_thread(open, part_path, 'ab' if resumed else 'wb')
-                    # buffered writes: blocking f.write per 64KB chunk on the
-                    # event loop stalls every other worker — flush ~1MB at a
-                    # time in a thread instead
-                    write_buf, write_len = [], 0
-                    try:
+                        if resumed:
+                            # seed the incremental hashes with the bytes already on disk
+                            await asyncio.to_thread(
+                                _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
+                        f = await asyncio.to_thread(open, part_path, 'ab' if resumed else 'wb')
+                        # buffered writes: blocking f.write per 64KB chunk on the
+                        # event loop stalls every other worker — flush ~1MB at a
+                        # time in a thread instead
+                        write_buf, write_len = [], 0
                         try:
-                            async for chunk in resp.content.iter_chunked(65536):
-                                if self.stop_event.is_set(): break
-                                write_buf.append(chunk)
-                                write_len += len(chunk)
-                                if write_len >= (1 << 20):
-                                    data = b"".join(write_buf)
+                            try:
+                                async for chunk in resp.content.iter_chunked(65536):
+                                    if self.stop_event.is_set(): break
+                                    write_buf.append(chunk)
+                                    write_len += len(chunk)
+                                    if write_len >= (1 << 20):
+                                        data = b"".join(write_buf)
+                                        write_buf = []
+                                        write_len = 0
+                                        await asyncio.to_thread(f.write, data)
+                                    h_md5.update(chunk)
+                                    h_sha1.update(chunk)
+                                    h_sha256.update(chunk)
+                                    downloaded += len(chunk)
+                                    # live bar updates ~5/s while bytes stream in
+                                    now = time.monotonic()
+                                    if total_expected and now - self._last_progress_emit >= 0.2:
+                                        self._last_progress_emit = now
+                                        self._inflight[filepath] = downloaded / total_expected
+                                        self._emit_progress()
+                            except BaseException:
+                                # chunks already yielded belong in the file — flush
+                                # so a truncated stream resumes where it broke
+                                if write_buf:
+                                    await asyncio.to_thread(f.write, b"".join(write_buf))
                                     write_buf = []
-                                    write_len = 0
-                                    await asyncio.to_thread(f.write, data)
-                                h_md5.update(chunk)
-                                h_sha1.update(chunk)
-                                h_sha256.update(chunk)
-                                downloaded += len(chunk)
-                                # live bar updates ~5/s while bytes stream in
-                                now = time.monotonic()
-                                if total_expected and now - self._last_progress_emit >= 0.2:
-                                    self._last_progress_emit = now
-                                    self._inflight[filepath] = downloaded / total_expected
-                                    self._emit_progress()
-                        except BaseException:
-                            # chunks already yielded belong in the file — flush
-                            # so a truncated stream resumes where it broke
+                                raise
                             if write_buf:
                                 await asyncio.to_thread(f.write, b"".join(write_buf))
-                                write_buf = []
-                            raise
-                        if write_buf:
-                            await asyncio.to_thread(f.write, b"".join(write_buf))
-                    finally:
-                        await asyncio.to_thread(f.close)
+                        finally:
+                            await asyncio.to_thread(f.close)
 
-                    # ponytail: proxies can drop the tail silently; verify against
-                    # Content-Length, or against the enqueue-time HEAD size when the
-                    # response is content-encoded (CL then describes compressed bytes)
-                    if not resp.headers.get('Content-Encoding') or file_size:
-                        if total_expected and downloaded != total_expected:
-                            raise Exception(f"Incomplete download: got {downloaded} of {total_expected} bytes")
+                        # ponytail: proxies can drop the tail silently; verify against
+                        # Content-Length, or against the enqueue-time HEAD size when the
+                        # response is content-encoded (CL then describes compressed bytes)
+                        if not resp.headers.get('Content-Encoding') or file_size:
+                            if total_expected and downloaded != total_expected:
+                                raise Exception(f"Incomplete download: got {downloaded} of {total_expected} bytes")
 
                 if self.stop_event.is_set():
                     if os.path.exists(part_path): os.remove(part_path)
@@ -2331,83 +2513,10 @@ class BaseDownloader:
                                             outfits, groups, hair, eyes)
                     return False
 
-                # keep-larger may have removed an older file which was already
-                # published. Clean its gallery/history/caches only after the
-                # dedup store confirms that unlink succeeded; hook failures are
-                # isolated from this successful download.
-                replaced = getattr(dup, "replaced_path", None) if dup is not None else None
-                if replaced and not os.path.exists(replaced):
-                    await asyncio.to_thread(cleanup_replaced, replaced,
-                                             getattr(dup, "replaced_stat", None))
-
-                self.downloaded_count += 1
-                # the post that produced this file is no longer "new" — drop
-                # its watcher notification (the URL/filename carry the site's
-                # hash or the post id, so no post_id plumbing is needed)
-                try:
-                    from core import notifications as _notif
-                    await asyncio.to_thread(_notif.drop_downloaded,
-                                            _notif.source_for_worker(self.name),
-                                            url, filename, served["md5"])
-                except Exception as e:
-                    print(f"[NOTIF] prune skipped for {filename}: {e}")
-                self.dl_history.add(filename)
-                # ponytail: rewriting the whole history file per download is
-                # O(history) each time — flush every 10, plus a final flush
-                # when the loop ends
-                self._history_dirty += 1
-                if self._history_dirty >= 10:
-                    await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-                    self._history_dirty = 0
-
-                # درصدگیری بی‌نقص بر اساس Limit
-                if self.is_scanning and self.amount > 0:
-                    target_total = max(self.amount, self.enqueued_count)
-                else:
-                    target_total = max(self.enqueued_count, self.downloaded_count)
-
-                pct = int((self.downloaded_count / target_total) * 100) if target_total > 0 else 0
-
-                try:
-                    rel_path = os.path.relpath(filepath, MASTER_FOLDER)
-                except ValueError:
-                    rel_path = filepath
-                top_tags = ", ".join(tags_list[:5]) if tags_list else "No tags"
-                tagd = build_tagd(artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes, tags_list)
-
-                # bake the image's own metadata into the bytes BEFORE the
-                # auto-conversion pipeline can transform the file — the JXL
-                # commit reads and carries this chunk into the .jxl
-                await asyncio.to_thread(write_image_metadata, filepath, tags_list,
-                                        artists, self.name, characters, copyrights,
-                                        metadata_tags, outfits, groups, hair, eyes,
-                                        extra_sites=extract_site_tags(tags_list, metadata_tags, self.name))
-                spec = {
-                    "filepath": filepath, "rel_path": rel_path, "filename": filename,
-                    "site": self.name, "tags_list": tags_list, "artists": artists,
-                    "characters": characters, "copyrights": copyrights,
-                    "metadata_tags": metadata_tags, "outfits": outfits,
-                    "groups": groups, "hair": hair, "eyes": eyes, "rating": rating,
-                    "count_head": f"({self.downloaded_count}/{target_total}) [{pct}%]",
-                    "top_tags": top_tags, "tagd": tagd, "log": self.log,
-                    "write_metadata": False, "held": 0.0,
-                }
-
-                # the conversion hook queues immediately (bytes verified); a
-                # queued file's cards publish only after its own conversion
-                # commits — every held download owns its release, so no other
-                # image's completion can pull this one into view early
-                with _PUBLISH_HOLD_LOCK:
-                    spec["grace_at"] = time.time()
-                    _PENDING_PUBLISH[filepath] = spec
-                _start_publish_reaper()
-                if post_download_callback is not None:
-                    try: post_download_callback(filepath)
-                    except Exception: pass
-
-                # the single reaper thread (_start_publish_reaper) publishes
-                # this spec when its grace window closes — no per-file timers
-                return True
+                return await self._finish_download(
+                    filepath, filename, url, served["md5"], tags_list,
+                    artists, characters, copyrights, metadata_tags, outfits,
+                    groups, hair, eyes, rating, dup)
 
             except Exception as e:
                 if self.stop_event.is_set():

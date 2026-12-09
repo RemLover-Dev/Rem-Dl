@@ -144,6 +144,9 @@ function imageContextMenu(e, img, historyMode) {
         .sort((a, b) => catRank(a) - catRank(b))
         .map(c => ({ label: CTX_CATEGORY_LABELS[c] || c, run: () => copyTextToClipboard(dict[c].map(cleanTagDisplay).join(", "), `Copied ${dict[c].length} ${CTX_CATEGORY_LABELS[c] || c} tag(s)`) }));
     showContextMenu(e, [
+        ...(img.id && !historyMode
+            ? [{ label: "Open image", run: () => openGalleryViewer(img.id, true) }, { sep: true }]
+            : []),
         { label: "Copy", items: [
             { label: "Image hash", run: () => copyTextToClipboard(stem, "Copied image hash") },
             { label: "Image", run: () => copyToClipboard(fullImageUrl(img.filepath, img.filename), img.filename) },
@@ -201,7 +204,7 @@ function historyImageContextMenu(e, filepath) {
     if (img) imageContextMenu(e, img, true);
 }
 
-function multiImageContextMenu(e, imgs) {
+function multiImageContextMenu(e, imgs, openImg) {
     const stems = imgs.map(img => String(img.filename || "").replace(/\.[^.]+$/, ""));
     const tagsOf = img => {
         const dict = normalizeTags(img.tags || {});
@@ -209,6 +212,9 @@ function multiImageContextMenu(e, imgs) {
     };
     const n = imgs.length;
     showContextMenu(e, [
+        ...(openImg && openImg.id
+            ? [{ label: "Open image", run: () => openGalleryViewer(openImg.id, true) }, { sep: true }]
+            : []),
         { label: `Copy ${n} images`, items: [
             { label: "Hashes", run: () => copyTextToClipboard(stems.join("\n"), `Copied ${n} hashes`) },
             { label: "Files", run: () => selectCopy() },
@@ -270,7 +276,11 @@ document.addEventListener('contextmenu', e => {
     const ids = [...gallerySelected.keys()].map(String);
     if (ids.length < 2) return;
     const imgs = ids.map(x => galleryState.images.find(i => String(i.id) === x)).filter(Boolean);
-    if (imgs.length > 1) { e.preventDefault(); e.stopPropagation(); multiImageContextMenu(e, imgs); }
+    if (imgs.length > 1) {
+        const card = e.target.closest && e.target.closest('.gallery-card');
+        const openImg = card ? galleryState.images.find(i => String(i.id) === String(card.dataset.id)) : null;
+        e.preventDefault(); e.stopPropagation(); multiImageContextMenu(e, imgs, openImg);
+    }
 }, true);
 
 async function favouriteTagsBulk(pairs) {

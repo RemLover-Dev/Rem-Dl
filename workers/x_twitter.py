@@ -1,5 +1,10 @@
+import asyncio
+import io
 import os
 import re
+
+import aiohttp
+from PIL import Image, ImageChops
 
 from core.database import DATABASE_DIR
 from core.shared import BaseDownloader, folder_component, media_subdir
@@ -8,6 +13,40 @@ from core.shared import BaseDownloader, folder_component, media_subdir
 TWSCRAPE_DB = os.path.join(DATABASE_DIR, "x_accounts.db")
 
 _HANDLE_RE = re.compile(r"(?:twitter\.com|x\.com)/@?([A-Za-z0-9_]+)", re.IGNORECASE)
+
+# Artists upload one wide artwork as a post of vertical strips (X caps image
+# size, so slicing preserves detail). Seams are continuous (mean edge diff
+# ~3-25); unrelated images score ~70+, so 35 separates them cleanly.
+_SEAM_MAX_DIFF = 35
+_STITCH_MAX_BYTES = 80 * 1024 * 1024
+
+
+def stitch_strips(blobs):
+    """Return one image (PNG bytes) when blobs are vertical strips of the same
+    picture, else None. Conservative: equal heights and every seam continuous."""
+    if len(blobs) < 2:
+        return None
+    try:
+        ims = [Image.open(io.BytesIO(b)).convert("RGB") for b in blobs]
+    except Exception:
+        return None
+    if len({im.height for im in ims}) != 1:
+        return None
+    for left, right in zip(ims, ims[1:]):
+        edge = ImageChops.difference(
+            left.crop((left.width - 1, 0, left.width, left.height)),
+            right.crop((0, 0, 1, right.height))).convert("L")
+        hist = edge.histogram()
+        if sum(i * n for i, n in enumerate(hist)) / left.height > _SEAM_MAX_DIFF:
+            return None
+    out = Image.new("RGB", (sum(im.width for im in ims), ims[0].height))
+    x = 0
+    for im in ims:
+        out.paste(im, (x, 0))
+        x += im.width
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")  # lossless: the strips are already X's JPEGs
+    return buf.getvalue()
 
 
 class XWorker(BaseDownloader):
@@ -72,6 +111,21 @@ class XWorker(BaseDownloader):
         # blocks) into the worker console so waiting is visible
         self.log(message.record["message"])
 
+    async def _fetch(self, url):
+        """Bytes for one photo, or None (the pipeline retries it by URL)."""
+        for _ in range(2):
+            try:
+                async with self._session.get(
+                        url, timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_read=30)) as r:
+                    r.raise_for_status()
+                    return await r.read()
+            except Exception:
+                await asyncio.sleep(1)
+        return None
+
+    async def _fetch_all(self, urls):
+        return await asyncio.gather(*(self._fetch(u) for u in urls))
+
     @staticmethod
     def auth_mode(net_config):
         if (net_config.get("x_cookies") or "").strip():
@@ -120,6 +174,14 @@ class XWorker(BaseDownloader):
         # session when the user rotates them
         await pool.add_account_cookies(
             username, self.load_cookie_string(self.net_config["x_cookies"]))
+        # the pool store holds live session cookies (auth_token/ct0) —
+        # sqlite creates it world-readable under a normal umask, so tighten
+        # it (and any WAL sidecars) like the staged import file and .env
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.chmod(TWSCRAPE_DB + suffix, 0o600)
+            except OSError:
+                pass
 
     async def scraper_task(self):
         if not self.handle:
@@ -177,8 +239,8 @@ class XWorker(BaseDownloader):
             async for tweet in api.search(q, limit=-1):
                 if self.stop_event.is_set():
                     break
-                # the amount is fulfilled by photos, but without this the scan
-                # kept paging the whole profile after the last wanted image
+                # the amount counts posts; without this the scan kept paging
+                # the whole profile after the last wanted post
                 if collected >= need:
                     break
                 scanned += 1
@@ -186,24 +248,45 @@ class XWorker(BaseDownloader):
                 if author != self.handle.lower() or tweet.retweetedTweet is not None:
                     continue  # retweets / quotes of other people
                 photos = tweet.media.photos if tweet.media else []
+                if not photos:
+                    continue
                 tags = self.build_tags(tweet)
-                for i, photo in enumerate(photos, 1):
-                    if self.stop_event.is_set() or collected >= need:
-                        break
-                    ext, url = self.orig_photo_url(photo.url)
-                    filename = self.build_filename(tweet.id, i, ext)
-                    filepath = os.path.join(self.profile_dir, media_subdir(ext), filename)
-                    if await self.enqueue_download(url, filepath, filename, tags,
-                                                   artists=[user.username]):
-                        collected += 1
+                pieces = [self.orig_photo_url(p.url) for p in photos]
+                # fetch a multi-photo post once: strips of one artwork get
+                # stitched into a single image; otherwise each piece is handed
+                # to the pipeline as already-fetched bytes (no second transfer)
+                blobs = None
+                if len(pieces) > 1:
+                    blobs = await self._fetch_all([u for _, u in pieces])
+                    if sum(len(b) for b in blobs if b) > _STITCH_MAX_BYTES:
+                        blobs = None  # shortcut: huge posts stream normally
+                stitched = stitch_strips(blobs) if blobs and all(blobs) else None
+                if stitched is not None:
+                    filename = f"{tweet.id}_1.png"
+                    filepath = os.path.join(self.profile_dir, media_subdir("png"), filename)
+                    got = await self.enqueue_download(
+                        pieces[0][1], filepath, filename, tags,
+                        artists=[user.username], prefetched=stitched)
+                else:
+                    got = False
+                    for i, (ext, url) in enumerate(pieces, 1):
+                        filename = self.build_filename(tweet.id, i, ext)
+                        filepath = os.path.join(self.profile_dir, media_subdir(ext), filename)
+                        got |= await self.enqueue_download(
+                            url, filepath, filename, tags, artists=[user.username],
+                            prefetched=blobs[i - 1] if blobs else None)
+                # the amount counts posts, not photos: one sliced artwork is one
+                # post, and its pieces must not eat the rest of the limit
+                if got:
+                    collected += 1
                 if scanned % 25 == 0:
-                    self.log(f"Scanned {scanned} media tweets ({collected} images enqueued).")
+                    self.log(f"Scanned {scanned} media tweets ({collected} posts enqueued).")
 
             if self.stop_event.is_set():
                 return
-            self.check_amount_warning(collected)
+            self.check_amount_warning(collected, "posts")
             self.log(f"Scanned {scanned} media tweets; enqueued {collected} "
-                     f"photo{'s' if collected != 1 else ''} from @{self.handle}.")
+                     f"post{'s' if collected != 1 else ''} from @{self.handle}.")
         except GqlFeaturesOutdatedError:
             self.log("twscrape's internal API definitions are outdated — run: pip install -U twscrape")
         finally:

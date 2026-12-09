@@ -349,14 +349,3 @@ def normalize_bulk_text(text, existing=None):
     # label lines at the top ('Dan:' with entries underneath) already
     # produced their rows; unresolved labels add nothing
     return rows
-
-
-def flag_duplicates(rows):
-    """Back-compat helper: recompute duplicate/exists flags in place."""
-    seen = set()
-    for row in rows:
-        key = (row.get("site"), (row.get("tags") or "").lower(),
-               row.get("rating") or "")
-        row["duplicate"] = key in seen
-        seen.add(key)
-    return rows

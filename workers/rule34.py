@@ -105,10 +105,10 @@ class Rule34Worker(BaseWorker):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             client.session.proxies = {"http": p, "https": p}
-            client.session.verify = self.net_config.get("verify_tls", True)
+            client.session.verify = self.net_config.get("verify_tls", False)
         else:
             client.session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-            client.session.verify = self.net_config.get("verify_tls", True)
+            client.session.verify = self.net_config.get("verify_tls", False)
 
         self.client = client
         return session

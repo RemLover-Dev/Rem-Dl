@@ -122,9 +122,11 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
     if host in _dead_hosts:
         raise HostDead(host)
     from curl_cffi import requests
-    verify = str(os.getenv("VERIFY_TLS", "true")).lower() not in ("0", "false", "no")
-    proxy = (os.getenv("PROXY_URL")
-             if str(os.getenv("USE_PROXY", "")).lower() in ("1", "true", "yes") else None)
+    from core.database import env_bool
+    # same env spelling/defaults as SettingsManager: TLS verify opt-in (off
+    # by default), proxy opt-in
+    verify = env_bool("VERIFY_TLS", False)
+    proxy = (os.getenv("PROXY_URL") or None) if env_bool("USE_PROXY", False) else None
     # proxy first, direct second — the direct route is what answers hosts the
     # proxy can't reach, so it is never skipped
     attempts = ([proxy] if proxy else []) + [None]

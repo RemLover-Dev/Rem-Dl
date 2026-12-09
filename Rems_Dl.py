@@ -9,6 +9,14 @@ if len(sys.argv) == 4 and sys.argv[1] == '--rems-jxl-worker':
     _run_jxl_worker(sys.argv[2], sys.argv[3])
     raise SystemExit(0)
 
+# Frozen builds cannot re-exec a Python interpreter for gallery-dl, so the
+# app re-execs ITSELF as the gallery-dl CLI (workers/zerochan launcher).
+# gallery_dl.main() parses sys.argv, so drop our flag and hand over.
+if len(sys.argv) > 1 and sys.argv[1] == '--rems-gallery-dl':
+    del sys.argv[1]
+    from gallery_dl import main as _gallery_dl_main
+    raise SystemExit(_gallery_dl_main() or 0)
+
 try:
     # ponytail: must run before GTK initializes (i.e. before import webview)
     import gi
@@ -225,9 +233,26 @@ def _api_json_404(e):
 @app.errorhandler(Exception)
 def _api_json_500(e):
     if request.path.startswith("/api/"):
+        # Client errors (malformed JSON → BadRequest 400, 405, ...) keep
+        # their status: rewriting every exception to 500 hid client bugs
+        # as server failures and spammed the error log for bad input.
+        from werkzeug.exceptions import HTTPException
+        code = getattr(e, "code", None) or 500
+        if isinstance(e, HTTPException) and code < 500:
+            return jsonify({"error": (e.name or "request error").lower()}), code
         logging.getLogger("RemsDl.Server").error("Unhandled route error: %r", e)
         return jsonify({"error": "internal server error"}), 500
     raise e
+
+
+def _json_dict():
+    """Request JSON body as a dict, else None (caller returns 400).
+
+    `request.json or {}` crashes with AttributeError on list/str/int bodies
+    and raises BadRequest on malformed JSON; both must surface as 400.
+    Silent parsing: malformed → None, never an exception."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
 
 # headless/server mode: no pywebview window, the UI is served over HTTP to
 # real browsers — the desktop-only gates below (UA check, tab-close shutdown,
@@ -387,7 +412,7 @@ def get_session(site, net_config):
     the connection instead."""
     use_proxy = bool(net_config.get("use_proxy"))
     p = net_config.get("proxy_url") if use_proxy else ""
-    key = (site, use_proxy, p, bool(net_config.get("verify_tls", True)))
+    key = (site, use_proxy, p, bool(net_config.get("verify_tls", False)))
     with _SESSIONS_LOCK:
         cached = _SESSIONS.get(key)
     if cached is not None:
@@ -397,7 +422,7 @@ def get_session(site, net_config):
         session.proxies = {"http": p, "https": p}
     else:
         session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-    session.verify = net_config.get("verify_tls", True)
+    session.verify = net_config.get("verify_tls", False)
 
     if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/5.0", "Accept": "application/json"})
     elif site == "zero":
@@ -519,16 +544,18 @@ def static_files(path): return send_from_directory(STATIC_FOLDER, path)
 @app.route("/api/config", methods=["GET", "POST"])
 def config_manager():
     if request.method == "POST":
-        data = request.json or {}
+        data = _json_dict()
+        if data is None:
+            return jsonify({"success": False, "error": "JSON object required"}), 400
         proxy_url = str(data.get("proxy_url") or "")
         if data.get("use_proxy") and proxy_url and not re.match(r"^https?://", proxy_url):
             return jsonify({"success": False,
                             "error": "proxy_url must start with http:// or https://"}), 400
         settings.update(data)
         settings.save_config()
-        if data.get("use_proxy"):
-            os.environ["HTTP_PROXY"] = str(data.get("proxy_url") or "")
-            os.environ["HTTPS_PROXY"] = str(data.get("proxy_url") or "")
+        if settings.get("use_proxy"):
+            os.environ["HTTP_PROXY"] = str(settings.get("proxy_url") or "")
+            os.environ["HTTPS_PROXY"] = str(settings.get("proxy_url") or "")
             # ponytail: broken proxy must never blackhole localhost UI — always bypass
             _np = {h.strip() for h in os.environ.get("no_proxy", "").split(",") if h.strip()}
             os.environ["no_proxy"] = ",".join(sorted(_np | {"127.0.0.1", "localhost"}))
@@ -1304,7 +1331,7 @@ def _pixiv_session(cookie=None):
     if settings.get("use_proxy"):
         p = settings.get("proxy_url") or "http://127.0.0.1:10808"
         session.proxies = {"http": p, "https": p}
-    session.verify = settings.get("verify_tls", True)
+    session.verify = settings.get("verify_tls", False)
     if cookie:
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -1349,8 +1376,13 @@ def pixiv_exchange_cookie():
     import re as _re
     import secrets as _secrets
 
-    body = request.json or {}
-    raw = (body.get("code") or body.get("cookie") or "").strip()
+    body = _json_dict() or {}
+    raw = ""
+    for _key in ("code", "cookie"):
+        _val = body.get(_key)
+        if isinstance(_val, str) and _val.strip():
+            raw = _val.strip()
+            break
     if not raw:
         return jsonify({"success": False, "error": "Nothing pasted"}), 400
 
@@ -2661,23 +2693,25 @@ def install_extension():
             install_from_github,
             install_from_local_path,
         )
-        data = request.json or {}
-        repo = (data.get("repo") or "").strip()
-        ext_id = (data.get("id") or "").strip()
-        local_path = (data.get("local_path") or "").strip()
+        data = _json_dict() or {}
+        def _s(v):
+            return v.strip() if isinstance(v, str) else ""
+        repo = _s(data.get("repo"))
+        ext_id = _s(data.get("id"))
+        local_path = _s(data.get("local_path"))
 
-        if local_path:
-            # Local-path install runs arbitrary plugin.py from that folder, so
-            # it is an opt-in switch — the UI only uses it when the user picks
-            # a folder from this same machine.
-            if os.environ.get("REMS_ALLOW_LOCAL_EXT") != "1":
-                return jsonify({"success": False,
-                                "error": "Local-path installs are disabled; set REMS_ALLOW_LOCAL_EXT=1 to allow them"}), 403
-            ok, msg = install_from_local_path(local_path, ext_id or os.path.basename(local_path))
-        elif repo:
-            ok, msg = install_from_github(repo, ext_id or None)
-        else:
+        if not local_path and not repo:
             return jsonify({"success": False, "error": "Missing 'repo' or 'local_path'"}), 400
+        # Installing an extension executes its plugin.py in this process, so
+        # EVERY install path (local folder or GitHub release) is opt-in:
+        # the access token alone must not silently become code execution.
+        if os.environ.get("REMS_ALLOW_LOCAL_EXT") != "1":
+            return jsonify({"success": False,
+                            "error": "Extension installs are disabled; set REMS_ALLOW_LOCAL_EXT=1 to allow them"}), 403
+        if local_path:
+            ok, msg = install_from_local_path(local_path, ext_id or os.path.basename(local_path))
+        else:
+            ok, msg = install_from_github(repo, ext_id or None)
 
         return jsonify({"success": ok, "message": msg})
     except Exception as e:
@@ -2687,8 +2721,9 @@ def install_extension():
 @app.route("/api/extensions/toggle", methods=["POST"])
 def toggle_extension():
     try:
-        data = request.json or {}
-        ext_id = (data.get("id") or "").strip()
+        data = _json_dict() or {}
+        _id = data.get("id")
+        ext_id = _id.strip() if isinstance(_id, str) else ""
         enabled = bool(data.get("enabled", True))
         if not ext_id:
             return jsonify({"success": False, "error": "Missing extension ID"}), 400
@@ -2707,8 +2742,9 @@ def toggle_extension():
 @app.route("/api/extensions/uninstall", methods=["POST"])
 def uninstall_extension():
     try:
-        data = request.json or {}
-        ext_id = (data.get("id") or "").strip()
+        data = _json_dict() or {}
+        _id = data.get("id")
+        ext_id = _id.strip() if isinstance(_id, str) else ""
         if not ext_id:
             return jsonify({"success": False, "error": "Missing extension ID"}), 400
 
@@ -2871,7 +2907,9 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
 
 @app.route("/api/gallery/delete_by_name", methods=["POST"])
 def delete_gallery_image_by_name():
-    data = request.json or {}
+    data = _json_dict()
+    if data is None:
+        return jsonify({"success": False, "error": "JSON object required"}), 400
     fn = str(data.get("filename") or "")
     filepath = data.get("filepath")
     return _delete_gallery_item(filename=fn, filepath=filepath)
@@ -4219,7 +4257,9 @@ def get_gallery_sources():
 
 @app.route("/api/gallery/delete", methods=["POST"])
 def delete_gallery_image():
-    data = request.json or {}
+    data = _json_dict()
+    if data is None:
+        return jsonify({"success": False, "error": "JSON object required"}), 400
     img_id = data.get("id")
     if not img_id:
         return jsonify({"success": False, "error": "id required"}), 400
@@ -4237,7 +4277,10 @@ def _tags_from_file(full):
     names (first = where it was downloaded from) — the reliable attribution
     when the user moved a tags directory out of its site folder.
     """
-    meta = shared.read_image_metadata(full)
+    # bounded reader: our metadata sits in the head/tail window, so a rescan
+    # never loads a whole video just to look for a tag block (full reader
+    # stays for verify-after-write paths in the JXL worker/md5 refetch)
+    meta = shared.read_image_metadata_bounded(full)
     if not meta:
         return [], {"tag": []}
     try:
@@ -4662,7 +4705,19 @@ def manage_ui_config():
             return jsonify({"error": "UI settings must be an object"}), 400
         if "performance_mode" in changes and changes["performance_mode"] not in ("lite", "full"):
             return jsonify({"error": "Invalid visual effects mode"}), 400
-        DatabaseManager.update_ui_config(changes)
+        # Allowlist: the frontend POSTs the whole loaded config back, so
+        # unlisted keys are dropped silently (never persisted) instead of
+        # rejecting the save. gallery_roots is deliberately NOT listed —
+        # it is managed only by /api/gallery/roots, whose confinement
+        # checks this route would bypass; dropping it here also means the
+        # frontend's echo of the stored roots cannot overwrite them.
+        _UI_CONFIG_KEYS = {
+            "theme_mode", "performance_mode", "mute_auth_warnings",
+            "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
+            "viewer_zoom_pct", "fullscreen_key",
+        }
+        DatabaseManager.update_ui_config(
+            {k: v for k, v in changes.items() if k in _UI_CONFIG_KEYS})
         return jsonify({"success": True})
     return jsonify(DatabaseManager.load_ui_config())
 
@@ -4774,7 +4829,7 @@ def watchers_list():
 
 @app.route("/api/watchers", methods=["POST"])
 def watchers_create():
-    w, err = watchers.create(request.json or {})
+    w, err = watchers.create(request.get_json(silent=True))
     if err:
         return jsonify({"error": err}), 400
     return jsonify({"watcher": w})
@@ -4782,7 +4837,7 @@ def watchers_create():
 
 @app.route("/api/watchers/<wid>", methods=["POST"])
 def watchers_update(wid):
-    w, err = watchers.update(wid, request.json or {})
+    w, err = watchers.update(wid, request.get_json(silent=True))
     if err:
         code = 404 if err == "watcher not found" else 400
         return jsonify({"error": err}), code
@@ -4846,7 +4901,7 @@ def _notif_thumb(url, referer, allow_host):
     try:
         # Never follow a provider redirect to an arbitrary local/network service.
         with requests.get(safe_url, timeout=15, headers={"Referer": referer,
-                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", True)) as r:
+                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", False)) as r:
             if r.status_code != 200:
                 raise ValueError("Unexpected thumbnail response")
             ctype = (r.headers.get("Content-Type") or "").split(";")[0].lower()
@@ -5452,33 +5507,66 @@ def _persist_generated_access_token():
     return token_path
 
 
+def _acquire_instance_lock(lock_path):
+    """Hold the one-instance lock for this process's lifetime.
+
+    Returns the open lock file (keep the reference), or None on an OS with
+    neither fcntl nor msvcrt. Raises BlockingIOError when another copy of
+    the app already holds it. The OS releases the lock when the process
+    dies or the file is closed, so no stale-lock cleanup is needed.
+    """
+    parent = os.path.dirname(os.path.abspath(lock_path))
+    os.makedirs(parent, exist_ok=True)
+    lock_file = open(lock_path, "a+")
+    try:
+        import fcntl
+    except ImportError:
+        try:
+            import msvcrt
+        except ImportError:
+            lock_file.close()
+            return None
+        # msvcrt locks byte ranges, so the file needs at least one byte.
+        lock_file.write("1")
+        lock_file.flush()
+        lock_file.seek(0)
+        try:
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+        except OSError:
+            lock_file.close()
+            raise BlockingIOError("instance lock held")
+        return lock_file
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        raise
+    return lock_file
+
+
 if __name__ == "__main__":
     _cap_malloc_arenas()
     # one instance at a time: a second process shares database/ (gallery.json,
     # dedup.sqlite3 WAL) and has its own sockets — deletes and auto-culls in
-    # one never reach the other, and the shared files race. flock auto-releases
-    # on process death; no liveness dance needed.
+    # one never reach the other, and the shared files race. The lock
+    # auto-releases on process death; no liveness dance needed.
     try:
-        import fcntl  # noqa: F401 — POSIX only; other OSes skip the guard
-        _instance_lock_f = open(os.path.join(DATABASE_DIR, "instance.lock"), "w")
+        _instance_lock_f = _acquire_instance_lock(
+            os.path.join(DATABASE_DIR, "instance.lock"))
+    except BlockingIOError:
+        # Terminal=false desktop launches hide the print — surface via
+        # notification when possible, otherwise it's "nothing happened"
+        print("Rems Dl is already running — refusing to start a second "
+              "instance (close the other window first)", flush=True)
         try:
-            fcntl.flock(_instance_lock_f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            # Terminal=false desktop launches hide the print — surface via
-            # notification when possible, otherwise it's "nothing happened"
-            print("Rems Dl is already running — refusing to start a second "
-                  "instance (close the other window first)", flush=True)
-            try:
-                import subprocess
-                subprocess.run(
-                    ["notify-send", "Rems Dl",
-                     "Already running — a second instance is refusing to start"],
-                    timeout=5, check=False)
-            except Exception:
-                pass
-            raise SystemExit(1)
-    except ImportError:
-        pass  # no flock on this OS: skip the guard entirely
+            import subprocess
+            subprocess.run(
+                ["notify-send", "Rems Dl",
+                 "Already running — a second instance is refusing to start"],
+                timeout=5, check=False)
+        except Exception:
+            pass
+        raise SystemExit(1)
 
     def _pick_loopback_port():
         import socket as _socket
@@ -5579,7 +5667,7 @@ if __name__ == "__main__":
             get_config=lambda: {
                 "use_proxy": settings.get("use_proxy"),
                 "proxy_url": settings.get("proxy_url"),
-                "verify_tls": settings.get("verify_tls"),
+                "verify_tls": settings.get("verify_tls", False),
                 "refresh_token": (settings.load_api_settings().get("pixiv_refresh_token")
                                   or os.getenv("PIXIV_REFRESH_TOKEN", "")),
             },
@@ -5593,7 +5681,10 @@ if __name__ == "__main__":
 
     is_headless = is_headless_mode()
 
-    port = int(os.environ.get("PORT", 0)) or _pick_loopback_port()
+    try:
+        port = int(os.environ.get("PORT", 0)) or _pick_loopback_port()
+    except (TypeError, ValueError):
+        port = _pick_loopback_port()  # malformed PORT must not brick startup
     host = os.environ.get("REMS_HOST", "127.0.0.1") if is_headless else "127.0.0.1"
     if host not in ("localhost", "127.0.0.1", "::1") and (not os.environ.get("REMS_ACCESS_TOKEN") or not os.environ.get("REMS_ALLOWED_HOSTS")):
         raise SystemExit("Network mode requires REMS_ACCESS_TOKEN (32+ characters) and REMS_ALLOWED_HOSTS.")

@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from core.database import get_settings
+from core import shared
 from core.dedup_store import (
     DedupStore,
     hash_bytes,
@@ -724,11 +725,11 @@ class TestAdapters:
         monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
         store = _mk_store(tmp_path, "anime.sqlite3")
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
-        import workers.anime_dl as adm
-        monkeypatch.setattr(adm, "write_image_metadata", lambda *a, **k: None)
-        monkeypatch.setattr(adm, "add_to_gallery", lambda *a, **k: None)
-        monkeypatch.setattr(adm, "send_tags", lambda *a, **k: None)
-        monkeypatch.setattr(adm, "save_history", lambda *a, **k: None)
+        # the custom path now ends in shared._finish_download — patch there
+        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)
         from workers.anime_dl import AnimeDlWorker
         w = AnimeDlWorker("rem", 10, {})
         wlog = []
@@ -768,6 +769,8 @@ class TestAdapters:
         assert (w.name, "md5", md5) in pairs
         for algo in ("md5", "sha1", "sha256"):
             assert (w.name, algo, served[algo]) in pairs
+        with shared._PUBLISH_HOLD_LOCK:
+            shared._PENDING_PUBLISH.clear()
 
     def test_zerochan_custom_download_persists_hashes(self, tmp_path, monkeypatch):
         # zerochan's API has no hash field: the served bytes' formats ARE its
@@ -776,10 +779,11 @@ class TestAdapters:
         store = _mk_store(tmp_path, "zerochan.sqlite3")
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
         import workers.zerochan as zmod
-        monkeypatch.setattr(zmod, "write_image_metadata", lambda *a, **k: None)
-        monkeypatch.setattr(zmod, "add_to_gallery", lambda *a, **k: None)
-        monkeypatch.setattr(zmod, "send_tags", lambda *a, **k: None)
-        monkeypatch.setattr(zmod, "save_history", lambda *a, **k: None)
+        # the custom path now ends in shared._finish_download — patch there
+        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)
 
         w = zmod.ZerochanWorker("rem", 10, {})
         setattr(w, "log", lambda m: None)
@@ -816,6 +820,8 @@ class TestAdapters:
         pairs = _pairs(store, fp)
         for algo in ("md5", "sha1", "sha256"):
             assert (w.name, algo, served[algo]) in pairs
+        with shared._PUBLISH_HOLD_LOCK:
+            shared._PENDING_PUBLISH.clear()
 
     def test_check_duplicate_resolves_claimed_md5(self, tmp_path, monkeypatch):
         # shared pipeline: the post-download check picks up the md5 claimed at

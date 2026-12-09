@@ -32,7 +32,7 @@ def fetch(encoded_tag, pid):
                           # a browser UA gets the "Checking browser..."
                           # interstitial; zerochan allows gallery-dl clients
                           "User-Agent": "gallery-dl"},
-                 verify=bool(st.get("verify_tls", True)))
+                 verify=bool(st.get("verify_tls", False)))
     text = resp.text or ""
     if not text or (resp.status_code != 200 and '"items"' not in text):
         raise RuntimeError(f"HTTP {resp.status_code}")

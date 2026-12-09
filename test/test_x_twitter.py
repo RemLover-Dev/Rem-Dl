@@ -141,6 +141,27 @@ def test_cookies_without_username_are_rejected(make_worker):
         asyncio.run(w._ensure_account(pool_stub))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes only")
+def test_session_db_is_chmodded_owner_only(make_worker, tmp_path, monkeypatch):
+    import asyncio
+    import os
+    import stat
+
+    db = tmp_path / "x_accounts.db"
+    db.write_bytes(b"")  # sqlite would create it 0644 under a normal umask
+    os.chmod(db, 0o644)
+    monkeypatch.setattr("workers.x_twitter.TWSCRAPE_DB", str(db))
+
+    async def _fake_add(_username, _cookies):
+        return None
+
+    w = make_worker()
+    w.net_config.update({"x_username": "rem", "x_cookies": "auth_token=abc; ct0=def"})
+    pool_stub = type("P", (), {"add_account_cookies": staticmethod(_fake_add)})()
+    asyncio.run(w._ensure_account(pool_stub))
+    assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+
+
 class TestSettingsRoundTrip:
     def test_x_credentials_persist(self, tmp_path):
         import os

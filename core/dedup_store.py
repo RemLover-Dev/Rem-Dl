@@ -26,7 +26,8 @@ removed; the result comes back with is_duplicate=False and replaced_path set.
 Performance & Stability:
   - Pure Python + Pillow: zero heavy scientific dependencies required (no scipy/pywt/numpy),
     meaning instant startup and lightweight RAM footprint (< 2MB).
-  - Optional imagehash interoperability: gracefully uses external imagehash if available.
+  - The pure implementation is the only hashing pipeline (see SIG_VERSION):
+    every install type must produce identical hashes for one shared database.
   - Thread-safe SQLite handling with WAL mode and in-memory phash index.
   - Auto-prunes ghost records if an original file was deleted from disk so redownload works.
 """
@@ -140,7 +141,11 @@ THRESHOLDS = {
 
 # bump when the hashing pipeline changes: rows stored with an older version are
 # recomputed in place by DedupStore.rehash_outdated()
-SIG_VERSION = 2
+# v3: the pure-Python hashes below are the only pipeline. v2 rows may have
+# been written by the external imagehash library (source/Docker installs),
+# whose values differ from the pure ones the frozen exe always used — one
+# shared database must not mix the two.
+SIG_VERSION = 3
 AUTO_UPGRADE_SIGNATURES = True      # get_store() rehashes old rows in a background thread
 
 # content-box trimming
@@ -289,18 +294,6 @@ def _compute_whash_pure(img: Image.Image) -> PureHash:
         if p > med:
             val |= (1 << i)
     return PureHash(val, bits=256)
-
-
-# Try importing external imagehash if available, else fallback cleanly
-_USE_EXTERNAL_IMAGEHASH = False
-try:
-    import imagehash
-    # Test if it actually functions without missing scipy/pywt
-    _test_img = Image.new('L', (16, 16))
-    imagehash.dhash(_test_img, hash_size=16)
-    _USE_EXTERNAL_IMAGEHASH = True
-except Exception:
-    _USE_EXTERNAL_IMAGEHASH = False
 
 
 @dataclass
@@ -499,25 +492,6 @@ def sizes_comparable(new_path: str, old_path: str) -> bool:
 
 def compute_signature(path: str) -> Signature:
     rgb, cw, ch = _prepare(path)
-
-    if _USE_EXTERNAL_IMAGEHASH:
-        import imagehash
-        try:
-            p = imagehash.phash(rgb, hash_size=HASH_SIZE)
-            d = imagehash.dhash(rgb, hash_size=HASH_SIZE)
-            a = imagehash.average_hash(rgb, hash_size=HASH_SIZE)
-            w = imagehash.whash(rgb, hash_size=HASH_SIZE if (HASH_SIZE & (HASH_SIZE - 1)) == 0 else 8)
-            return Signature(
-                phash=PureHash(int(str(p), 16), bits=HASH_SIZE*HASH_SIZE),
-                dhash=PureHash(int(str(d), 16), bits=HASH_SIZE*HASH_SIZE),
-                ahash=PureHash(int(str(a), 16), bits=HASH_SIZE*HASH_SIZE),
-                whash=PureHash(int(str(w), 16), bits=HASH_SIZE*HASH_SIZE),
-                color_hist=_color_histogram(rgb),
-                grid_hists=_grid_histograms(rgb),
-                content_w=cw, content_h=ch,
-            )
-        except Exception:
-            pass
 
     return Signature(
         phash=_compute_phash_pure(rgb),

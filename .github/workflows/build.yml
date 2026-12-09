@@ -13,9 +13,10 @@ jobs:
   build-windows:
     name: Build Windows (x64) Installer & Portable
     runs-on: windows-latest
-    # Only the release upload needs write; the test steps run PR code.
+    # Read-only: this job builds and tests (including PR code). The release
+    # upload lives in release-windows below, the only job with write access.
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -74,8 +75,24 @@ jobs:
             dist_installer/Rems-Dl-Windows-x64-Portable.zip
           retention-days: 14
 
+  release-windows:
+    name: Publish Windows Release Assets
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository (for release notes)
+        uses: actions/checkout@v4
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: Rems-Dl-Windows-x64
+          path: dist_installer
+
       - name: Upload to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: Rem 5.6 - Rems Dl ${{ github.ref_name }}
@@ -89,8 +106,9 @@ jobs:
   build-linux:
     name: Build Linux (x86_64) Binary & Tarball
     runs-on: ubuntu-latest
+    # Read-only build/test job; release upload is in release-linux below.
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -152,8 +170,24 @@ jobs:
           path: dist_linux/Rems-Dl-Linux-x86_64.tar.gz
           retention-days: 14
 
+  release-linux:
+    name: Publish Linux Release Assets
+    needs: build-linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository (for release notes)
+        uses: actions/checkout@v4
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Rems-Dl-Linux-x86_64
+          path: dist_linux
+
       - name: Upload to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: Rem 5.6 - Rems Dl ${{ github.ref_name }}

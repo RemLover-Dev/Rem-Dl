@@ -136,7 +136,7 @@ def _build_api(cfg):
     if cfg.get("use_proxy") and cfg.get("proxy_url"):
         p = cfg["proxy_url"]
         session.proxies = {"http": p, "https": p}
-    session.verify = cfg.get("verify_tls", True)
+    session.verify = cfg.get("verify_tls", False)
     log = lambda *a, **k: None
     return PixivAppAPI(session, log, cfg.get("refresh_token") or "")
 

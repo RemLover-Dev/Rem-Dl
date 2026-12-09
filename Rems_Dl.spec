@@ -34,7 +34,6 @@ hidden_imports = [
     'PIL.Image',
     'PIL.ImageResampling',
     'pillow_jxl',
-    'imagehash',
     'loguru',
     'urllib3',
     'requests',

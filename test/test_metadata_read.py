@@ -159,3 +159,26 @@ def test_webm_roundtrip(tmp_path):
     meta2 = read_image_metadata(str(p))
     # read returns only the newest Tags (searched from EOF)
     assert meta2 is not None and "tag:loop2" in meta2
+
+
+def test_mp4_largesize_mdat_survives_streaming_rewrite(tmp_path):
+    # mdat with a 64-bit largesize header (sz==1) must stream through intact
+    ftyp = (24).to_bytes(4, "big") + b"ftypisom" + (512).to_bytes(4, "big") + b"isomiso2"
+    largesize = (1).to_bytes(4, "big") + b"mdat" + (24).to_bytes(8, "big") + b"DATA" * 2
+    p = tmp_path / "big.mp4"
+    p.write_bytes(ftyp + largesize)
+    write_image_metadata(str(p), ["clip"], ["artist_v"], "dan")
+    data = p.read_bytes()
+    assert data[:24] == ftyp
+    assert data[24:48] == largesize
+    assert data.rfind(b"rems") > data.find(b"mdat")
+    meta = read_image_metadata(str(p))
+    assert meta is not None and "tag:clip" in meta
+
+
+def test_mp4_non_ftyp_is_left_unchanged(tmp_path):
+    p = tmp_path / "x.mp4"
+    p.write_bytes(b"not a video at all")
+    write_image_metadata(str(p), ["clip"], ["artist_v"], "dan")
+    assert p.read_bytes() == b"not a video at all"
+    assert not (tmp_path / "x.mp4.meta").exists()

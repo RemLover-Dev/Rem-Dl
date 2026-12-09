@@ -90,15 +90,17 @@ RULE34_API_KEY=your_api_key_here
 RULE34_USER_ID=your_user_id_here
 USE_PROXY=false
 PROXY_URL=http://127.0.0.1:10808
-VERIFY_TLS=true
+VERIFY_TLS=false
 API_TIMEOUT=10
 RETRY_WAIT=5
 ANTI_BAN_PAUSE=3.0
 ```
 
-Keep `VERIFY_TLS=true` during normal use. If a local proxy intercepts HTTPS,
-install and trust that proxy's CA certificate instead of disabling certificate
-verification; `VERIFY_TLS=false` should be a temporary troubleshooting exception.
+TLS certificate verification is **off by default** (opt-in): turn it on with
+`VERIFY_TLS=true` (Settings → Verify TLS certificates) when your hosts and
+proxy present certificates this machine can validate. With verification on,
+if a local proxy intercepts HTTPS, install and trust that proxy's CA
+certificate instead of turning verification back off.
 
 ### 4. Run
 

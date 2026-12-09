@@ -25,7 +25,7 @@ def _cf_get(url, **kw):
     s.cookies.set("time_zone", "UTC", domain=".anime-pictures.net")
     s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
     kw.setdefault("timeout", 30)
-    kw.setdefault("verify", bool(st.get("verify_tls", True)))
+    kw.setdefault("verify", bool(st.get("verify_tls", False)))
     return s.get(url, **kw)
 
 

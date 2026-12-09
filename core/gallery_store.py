@@ -455,11 +455,6 @@ class GalleryStore:
             return {r["filename"] for r in
                     self._connect().execute("SELECT filename FROM gallery")}
 
-    def favourite_filenames(self):
-        with self._lock:
-            return {r["filename"] for r in self._connect().execute(
-                "SELECT filename FROM gallery WHERE favourite = 1")}
-
     def all_entries_with_tags(self):
         """Full entries — offline scripts only; this is the resident-RAM path."""
         conn = self._connect()
@@ -776,12 +771,52 @@ class GalleryStore:
                     except Exception:
                         d["tags"] = {}
                 return rows, total
-            # shortcut: filtered search still decodes every row; move to FTS5
-            # if history grows past ~50k rows
+            # SQL prefilter: push term/date matching into SQLite so only
+            # candidate rows get their tags JSON decoded in Python below
+            # (the exact haystack check still decides). The prefilter is a
+            # superset of the exact match: each term tries its space and
+            # underscore spellings (stored tags keep underscores, the
+            # haystack swaps them for spaces) and, for '<', the u003c escape
+            # spelling some sites store verbatim. Non-ASCII terms skip the
+            # SQL filter entirely — SQLite LOWER() is ASCII-only while the
+            # haystack lowercases fully, so they fall back to the full scan.
+            where, params = [], []
+            if from_ts is not None:
+                where.append("COALESCE(downloaded_at, 0) >= ?")
+                params.append(from_ts)
+            if to_ts is not None:
+                where.append("COALESCE(downloaded_at, 0) <= ?")
+                params.append(to_ts)
+            for term in terms:
+                low = str(term).lower()
+                if not low.isascii():
+                    continue
+                variants = []
+                for base in (low, low.replace(" ", "_")):
+                    # '<' may be stored verbatim (a.png), as \u003c text, or
+                    # JSON-doubled as \\u003c in the tags column — try each
+                    # spelling; the exact pass below decides.
+                    for v in (base,
+                              base.replace("<", "u003c"),
+                              base.replace("<", "\\u003c"),
+                              base.replace("<", "\\\\u003c")):
+                        if v not in variants:
+                            variants.append(v)
+                ors = []
+                for v in variants:
+                    pat = "%" + v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                    for col in ("site", "filepath", "filename", "tags"):
+                        ors.append(f"lower({col}) LIKE ? ESCAPE '\\'")
+                        params.append(pat)
+                if ors:
+                    where.append("(" + " OR ".join(ors) + ")")
+            sql = ("SELECT seq AS history_id, site, filename, filepath, tags, downloaded_at "
+                   "FROM image_history")
+            if where:
+                sql += " WHERE " + " AND ".join(where)
+            sql += " ORDER BY seq DESC"
             rows = []
-            for row in conn.execute(
-                    "SELECT seq AS history_id, site, filename, filepath, tags, downloaded_at "
-                    "FROM image_history ORDER BY seq DESC"):
+            for row in conn.execute(sql, params):
                 d = dict(row)
                 try:
                     d["tags"] = json.loads(d.get("tags") or "{}")

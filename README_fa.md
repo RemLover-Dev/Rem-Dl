@@ -83,13 +83,13 @@ RULE34_API_KEY=your_api_key_here
 RULE34_USER_ID=your_user_id_here
 USE_PROXY=false
 PROXY_URL=http://127.0.0.1:10808
-VERIFY_TLS=true
+VERIFY_TLS=false
 API_TIMEOUT=10
 RETRY_WAIT=5
 ANTI_BAN_PAUSE=3.0
 ```
 
-اعتبارسنجی گواهی TLS را در حالت عادی روشن نگه دارید. اگر پراکسی محلی HTTPS را رهگیری می‌کند، گواهی CA همان پراکسی را به سیستم اضافه کنید؛ غیرفعال‌کردن `VERIFY_TLS` فقط باید برای عیب‌یابی موقت باشد.
+اعتبارسنجی گواهی TLS به‌طور پیش‌فرض خاموش است (opt-in)؛ با `VERIFY_TLS=true` یا از تنظیمات برنامه می‌توانید آن را روشن کنید. اگر پراکسی محلی HTTPS را رهگیری می‌کند، گواهی CA همان پراکسی را به سیستم اضافه کنید.
 
 ### ۴. اجرا
 

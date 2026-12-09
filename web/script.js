@@ -1,4 +1,4 @@
-let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": true, "dedup_enabled": true };
+let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
 // sees it, so the browser must prefix every same-origin URL itself. The server
@@ -2560,7 +2560,7 @@ window.onload = async function () {
         let config = await resp.json();
         if (config) {
             globalNetConfig = config;
-            document.getElementById("verifyTls").checked = config.verify_tls !== false;
+            document.getElementById("verifyTls").checked = config.verify_tls === true;
             document.getElementById("proxyEnabled").checked = config.use_proxy || false;
             document.getElementById("proxyUrl").value = config.proxy_url || "http://127.0.0.1:10808";
             document.getElementById("apiTimeout").value = config.api_timeout || 10;
@@ -5806,12 +5806,12 @@ function setGallerySelected(id, on) {
 function toggleGallerySelected(id) { setGallerySelected(id, !gallerySelected.has(id)); }
 
 function galleryCardContextmenu(e, id) {
+    const img = galleryState.images.find(i => String(i.id) === String(id));
     const ids = [...gallerySelected.keys()].map(String);
     if (ids.length > 1 && ids.includes(String(id))) {
         const imgs = ids.map(x => galleryState.images.find(i => String(i.id) === x)).filter(Boolean);
-        if (imgs.length > 1) { multiImageContextMenu(e, imgs); return; }
+        if (imgs.length > 1) { multiImageContextMenu(e, imgs, img); return; }
     }
-    const img = galleryState.images.find(i => String(i.id) === String(id));
     if (img) imageContextMenu(e, img);
 }
 
@@ -7683,3 +7683,57 @@ document.addEventListener("keydown", function (e) {
     e.preventDefault();
     e.stopImmediatePropagation();
 }, true);
+
+// General keyboard scrolling for every UI panel, not just the Gallery.
+// ArrowUp/ArrowDown move by a small step; PageUp/PageDown move by one viewport.
+// The Gallery's dedicated handler above gets first refusal, preserving its
+// grid-specific behavior. Text fields, selects, the image viewer and dialogs
+// keep their native/own keyboard controls.
+(function () {
+    function canScroll(el) {
+        if (!el || el.nodeType !== 1) return false;
+        const oy = getComputedStyle(el).overflowY;
+        return (oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1;
+    }
+
+    function findScroller(start) {
+        let el = start;
+        while (el && el !== document.body && el !== document.documentElement) {
+            if (canScroll(el)) return el;
+            el = el.parentElement;
+        }
+        return null;
+    }
+
+    document.addEventListener("keydown", function (e) {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(e.key)) return;
+        if (isTypingTarget(e.target)) return;
+
+        const viewer = document.getElementById("galleryViewer");
+        if (viewer && viewer.style.display === "flex") return;
+        if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open")) return;
+
+        // Prefer the panel containing the focused control (e.g. the sidebar).
+        // If focus is on the document body, use the currently visible tab.
+        let scroller = findScroller(e.target);
+        if (!scroller) scroller = findScroller(document.activeElement);
+
+        if (!scroller) {
+            const activeTab = document.querySelector(".tab-content:not([style*='display: none'])");
+            if (activeTab) {
+                const candidates = [...activeTab.querySelectorAll("*")].filter(canScroll);
+                // Prefer the largest visible scroll region, avoiding tiny chips/dropdowns.
+                candidates.sort((a, b) => (b.clientHeight * b.clientWidth) - (a.clientHeight * a.clientWidth));
+                scroller = candidates[0] || (canScroll(activeTab) ? activeTab : null);
+            }
+        }
+        if (!scroller) return;
+
+        const step = e.key.startsWith("Arrow") ? 64 : Math.max(100, scroller.clientHeight * 0.85);
+        const direction = (e.key === "ArrowDown" || e.key === "PageDown") ? 1 : -1;
+        e.preventDefault();
+        scroller.scrollBy({ top: direction * step, behavior: "smooth" });
+    });
+})();
+

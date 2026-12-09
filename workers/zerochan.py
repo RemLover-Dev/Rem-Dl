@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import urllib.parse
 from html.parser import HTMLParser
@@ -16,22 +15,15 @@ import urllib3
 import xml.etree.ElementTree as ET
 from curl_cffi import requests as curl_requests
 
-from core import shared
 from core.dedup_store import hash_bytes
 from core.shared import (
     BaseDownloader,
     absorb_duplicate,
-    add_to_gallery,
-    build_tagd,
     check_duplicate,
-    dims_log_token,
     folder_component,
     pace_session,
     safe_ensure_dir,
     sanitize_filename,
-    save_history,
-    send_tags,
-    write_image_metadata,
 )
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -302,7 +294,7 @@ class ZerochanWorker(BaseDownloader):
         return _DummyAsyncSession()
 
     def _verify_flag(self):
-        return bool(self.net_config.get("verify_tls", True))
+        return bool(self.net_config.get("verify_tls", False))
 
     def _blocking_get(self, url, headers=None, timeout=30, allow_redirects=True):
         session = self._ensure_curl_session()
@@ -375,8 +367,12 @@ class ZerochanWorker(BaseDownloader):
             return ZerochanWorker._gallery_dl_cmd
         launcher = None
         # A frozen executable is the application, not a Python interpreter:
-        # invoking it with -m would launch another application instance.
-        if not getattr(sys, 'frozen', False):
+        # `-m gallery_dl` would launch another app instance. The app's own
+        # --rems-gallery-dl self-dispatch (Rems_Dl.py top) runs the bundled
+        # gallery_dl module in the child instead.
+        if getattr(sys, 'frozen', False):
+            launcher = [sys.executable, "--rems-gallery-dl"]
+        else:
             try:
                 probe = subprocess.run(
                     [sys.executable, "-m", "gallery_dl", "--version"],
@@ -463,12 +459,16 @@ class ZerochanWorker(BaseDownloader):
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
-            watchdog = threading.Timer(600, proc.kill)
-            watchdog.start()
             try:
                 stdout, stderr = proc.communicate(timeout=580)
+            except subprocess.TimeoutExpired:
+                # kill here — a cancelled watchdog timer would leave the
+                # hung gallery-dl running (and still holding the site) forever
+                proc.kill()
+                proc.wait()
+                self.log("gallery-dl listing timed out — killed the process.")
+                return [], False
             finally:
-                watchdog.cancel()
                 for cfg_path in gdl_configs:
                     try:
                         os.unlink(cfg_path)
@@ -849,7 +849,7 @@ class ZerochanWorker(BaseDownloader):
     async def enqueue_download(self, url, filepath, filename, tags_list, artists=None,
                                characters=None, copyrights=None, metadata_tags=None,
                                outfits=None, groups=None, hair=None, eyes=None,
-                               rating=None, source_md5=None):
+                               rating=None, source_md5=None, prefetched=None):
         if artists is None:
             artists = []
         if outfits is None:
@@ -873,7 +873,8 @@ class ZerochanWorker(BaseDownloader):
         # base's backpressure: a full queue must stay responsive to Stop,
         # and a dropped item must not stay in queued_items forever
         item = (url, filepath, filename, tags_list, artists, file_size,
-                characters, copyrights, metadata_tags, outfits)
+                characters, copyrights, metadata_tags, outfits,
+                None, None, None, None, prefetched)
         queue = self.download_queue
         if queue is None:
             self.queued_items.discard(filename)
@@ -892,7 +893,7 @@ class ZerochanWorker(BaseDownloader):
     async def _async_download_file(self, url, filepath, filename, tags_list, artists,
                                    file_size=0, characters=None, copyrights=None,
                                    metadata_tags=None, outfits=None, groups=None,
-                                   hair=None, eyes=None, rating=None):
+                                   hair=None, eyes=None, rating=None, prefetched=None):
         if artists is None:
             artists = []
         if outfits is None:
@@ -989,44 +990,10 @@ class ZerochanWorker(BaseDownloader):
                                             metadata_tags, outfits)
                     return False
 
-                self.downloaded_count += 1
-                # the post that produced this file is no longer "new" — drop
-                # its watcher notification (URL/filename carry the site's
-                # hash or the post id, so no post_id plumbing is needed)
-                try:
-                    from core import notifications as _notif
-                    await asyncio.to_thread(_notif.drop_downloaded,
-                                            _notif.source_for_worker(self.name),
-                                            url, filename, generated["md5"])
-                except Exception as e:
-                    self.log(f"Notification prune skipped: {e}")
-                self.dl_history.add(filename)
-                await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-
-                if self.is_scanning and self.amount > 0:
-                    target_total = max(self.amount, self.enqueued_count)
-                else:
-                    target_total = max(self.enqueued_count, self.downloaded_count)
-
-                pct = int((self.downloaded_count / target_total) * 100) if target_total > 0 else 0
-
-                try:
-                    rel_path = os.path.relpath(filepath, shared.MASTER_FOLDER)
-                except ValueError:
-                    rel_path = filepath
-                top_tags = ", ".join(tags_list[:5]) if tags_list else "No tags"
-                tagd = build_tagd(artists, characters, copyrights, metadata_tags, outfits)
-
-                # send_tags first: history row must exist before the image is
-                # clickable in the viewer (its tag box reads imageHistory)
-                await asyncio.to_thread(send_tags, self.name, filename, tags_list, artists, rel_path,
-                          characters, copyrights, metadata_tags, outfits)
-                await asyncio.to_thread(write_image_metadata, filepath, tags_list, artists, self.name,
-                                     characters, copyrights, metadata_tags, outfits)
-                await asyncio.to_thread(add_to_gallery, self.name, filename, rel_path, tags_list, artists,
-                               characters, copyrights, metadata_tags, outfits)
-                self.log(f"[SUCCESS] Downloaded {filename} ({self.downloaded_count}/{target_total}) [{pct}%] |PATH| {rel_path} |TAGS| {top_tags} |TAGD| {tagd}{dims_log_token(filepath)}")
-                return True
+                return await self._finish_download(
+                    filepath, filename, url, generated["md5"], tags_list,
+                    artists, characters, copyrights, metadata_tags, outfits,
+                    groups, hair, eyes, rating, dup)
 
             except Exception as e:
                 try:

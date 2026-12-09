@@ -1,14 +1,18 @@
-"""Keep shipped configuration examples on the secure TLS/network defaults."""
+"""Keep shipped configuration examples on the documented TLS/network defaults.
+
+TLS certificate verification is opt-in (off by default, user turns it on),
+so examples ship VERIFY_TLS=false and must say how to turn it on.
+"""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_tls_examples_keep_certificate_verification_enabled():
+def test_tls_examples_default_to_verification_off_opt_in():
     for name in (".env.example", "README.md", "README_fa.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
-        assert "VERIFY_TLS=true" in text
-        assert "VERIFY_TLS=false" not in text or name == "README.md"  # troubleshooting warning only
+        assert "VERIFY_TLS=false" in text
+    assert "VERIFY_TLS=true" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_docker_quickstart_is_loopback_published_and_authenticated():

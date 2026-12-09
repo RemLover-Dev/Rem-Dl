@@ -30,18 +30,14 @@ from PIL import Image
 
 from core.pixiv_notify import _log_token_hint  # token steps, logged once per app run
 from core.shared import (
-    MASTER_FOLDER,
     BaseDownloader,
     absorb_duplicate,
-    add_to_gallery,
     check_duplicate,
     folder_component,
     media_subdir,
     pace_session,
     safe_ensure_dir,
     sanitize_filename,
-    save_history,
-    send_tags,
 )
 
 CLIENT_ID = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
@@ -154,18 +150,28 @@ class PixivAppAPI:
         return data.get("ugoira_metadata", {})
 
 
+_UGOIRA_MAX_FRAMES = 300
+_UGOIRA_MAX_SIDE = 720
+
+
 def _encode_ugoira(resp, frames, gif_path):
+    # Every frame is decoded and held until the GIF is written, so bound the
+    # total pixels: a 200-frame 3000px ugoira would otherwise take ~14 GB of
+    # RGBA frames and OOM the whole app. GIFs are preview-sized anyway.
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         names = zf.namelist()
         frame_images = []
         delays = []
         for f in frames:
+            if len(frame_images) >= _UGOIRA_MAX_FRAMES:
+                break
             fname = f.get("file", "")
             delay = f.get("delay", 50)
             if not fname or fname not in names:
                 continue
             try:
                 img = Image.open(io.BytesIO(zf.read(fname)))
+                img.thumbnail((_UGOIRA_MAX_SIDE, _UGOIRA_MAX_SIDE))
                 frame_images.append(img.convert("RGBA"))
                 delays.append(delay)
             except Exception:
@@ -197,7 +203,7 @@ class PixivWorker(BaseDownloader):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             self.api_session.proxies = {"http": p, "https": p}
-        self.api_session.verify = self.net_config.get("verify_tls", True)
+        self.api_session.verify = self.net_config.get("verify_tls", False)
         # login/_call/ugoira zip all funnel through this session — pace it
         pace_session(self.api_session)
 
@@ -477,19 +483,9 @@ class PixivWorker(BaseDownloader):
                 await asyncio.to_thread(absorb_duplicate, dup, self.name, tags, artists)
                 return False
 
-            self.downloaded_count += 1
-            try:
-                from core import notifications as _notif
-                await asyncio.to_thread(_notif.drop_downloaded, "pixiv", zip_src, gif_name)
-            except Exception as e:
-                self.log(f"Notification prune skipped: {e}")
-            self.dl_history.add(gif_name)
-            await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-            rel = os.path.relpath(gif_path, MASTER_FOLDER)
-            await asyncio.to_thread(add_to_gallery, self.name, gif_name, rel, tags, artists, rating=rating)
-            await asyncio.to_thread(send_tags, self.name, gif_name, tags, artists, rel)
-            self.log(f"[SUCCESS] Ugoira -> GIF: {gif_name}")
-            return True
+            return await self._finish_download(
+                gif_path, gif_name, zip_src, None, tags, artists,
+                rating=rating, dup=dup)
 
         except Exception as e:
             self.log(f"Ugoira conversion failed for {work_id}: {e}")

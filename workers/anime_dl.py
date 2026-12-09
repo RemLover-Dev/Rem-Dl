@@ -6,22 +6,15 @@ from typing import Any, cast
 
 from curl_cffi import requests as curl_requests
 
-from core import shared
 from core.dedup_store import hash_bytes
 from core.shared import (
     BaseDownloader,
     absorb_duplicate,
-    add_to_gallery,
-    build_tagd,
     check_duplicate,
-    dims_log_token,
     folder_component,
     pace_wait,
     safe_ensure_dir,
     sanitize_filename,
-    save_history,
-    send_tags,
-    write_image_metadata,
 )
 
 API = "https://api.anime-pictures.net/api/v3"
@@ -88,7 +81,7 @@ class AnimeDlWorker(BaseDownloader):
         return any(n.replace("_", " ").strip().lower() in self._exclude_norm for n in tag_names)
 
     # rating rides the base queue tuple (always None here) — arity must match
-    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None):
+    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, prefetched=None):
         if self.stop_event.is_set():
             self.enqueued_count -= 1
             return False
@@ -177,42 +170,10 @@ class AnimeDlWorker(BaseDownloader):
                                             metadata_tags, outfits, groups, hair, eyes)
                     return False
 
-                self.downloaded_count += 1
-                # the post that produced this file is no longer "new" — drop
-                # its watcher notification (URL/filename carry the site's
-                # hash or the post id, so no post_id plumbing is needed)
-                try:
-                    from core import notifications as _notif
-                    await asyncio.to_thread(_notif.drop_downloaded,
-                                            _notif.source_for_worker(self.name),
-                                            url, filename, generated["md5"])
-                except Exception as e:
-                    self.log(f"Notification prune skipped: {e}")
-                self.dl_history.add(filename)
-                await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-
-                if self.is_scanning and self.amount > 0:
-                    target_total = max(self.amount, self.enqueued_count)
-                else:
-                    target_total = max(self.enqueued_count, self.downloaded_count)
-
-                pct = int((self.downloaded_count / target_total) * 100) if target_total > 0 else 0
-
-                try:
-                    rel_path = os.path.relpath(filepath, shared.MASTER_FOLDER)
-                except ValueError:
-                    rel_path = filepath
-                top_tags = ", ".join(tags_list[:5]) if tags_list else "No tags"
-                tagd = build_tagd(artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes, tags_list)
-
-                # send_tags first: history row must exist before the image is
-                # clickable in the viewer (its tag box reads imageHistory)
-                await asyncio.to_thread(send_tags, self.name, filename, tags_list, artists, rel_path, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
-                # ponytail: metadata must land before gallery publish, else thumbs read a half-written file
-                await asyncio.to_thread(write_image_metadata, filepath, tags_list, artists, self.name, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
-                await asyncio.to_thread(add_to_gallery, self.name, filename, rel_path, tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
-                self.log(f"[SUCCESS] Downloaded {filename} ({self.downloaded_count}/{target_total}) [{pct}%] |PATH| {rel_path} |TAGS| {top_tags} |TAGD| {tagd}{dims_log_token(filepath)}")
-                return True
+                return await self._finish_download(
+                    filepath, filename, url, generated["md5"], tags_list,
+                    artists, characters, copyrights, metadata_tags, outfits,
+                    groups, hair, eyes, rating, dup)
 
             except Exception as e:
                 if self.stop_event.is_set():

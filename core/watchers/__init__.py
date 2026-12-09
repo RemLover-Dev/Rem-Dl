@@ -31,14 +31,14 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from core import notifications
-from core.database import DATABASE_DIR, DatabaseManager, get_settings
+from core.database import DATABASE_DIR, DatabaseManager, env_float, get_settings
 
 WATCHERS_FILE = os.path.join(DATABASE_DIR, "watchers.json")
 MAX_PAGES_PER_CHECK = 10   # bounded scan per check (resumable via scan_pid)
 # ponytail: unreachable checkpoint after 100 pages -> re-baseline instead
 # of paging through a site's whole history forever
 MAX_CYCLE_PAGES = 100
-ANTI_BAN_PAUSE = float(os.getenv("ANTI_BAN_PAUSE", "3.0"))
+ANTI_BAN_PAUSE = env_float("ANTI_BAN_PAUSE", 3.0)
 
 from core.watchers.net import RATING_TOKENS  # noqa: E402
 
@@ -131,16 +131,22 @@ def _set_runtime(wid, fields, snapshot=None):
 
 def _clean(data):
     """Validate + normalize patch fields. Returns (cleaned, error)."""
+    if not isinstance(data, dict):
+        return None, "JSON object required"
     out = {}
     if "tags" in data:
-        tags = [str(t).strip().lower() for t in (data.get("tags") or [])
-                if str(t).strip()]
+        raw_tags = data.get("tags")
+        if not isinstance(raw_tags, list) or not all(isinstance(t, str) for t in raw_tags):
+            return None, "tags must be a list of strings"
+        tags = [t.strip().lower() for t in raw_tags if t.strip()]
         if not tags:
             return None, "at least one tag is required"
         out["tags"] = tags
     if "ratings" in data:
-        ratings = [str(r).strip() for r in (data.get("ratings") or [])
-                   if str(r).strip()]
+        raw_ratings = data.get("ratings")
+        if not isinstance(raw_ratings, list) or not all(isinstance(r, str) for r in raw_ratings):
+            return None, "ratings must be a list of strings"
+        ratings = [r.strip() for r in raw_ratings if r.strip()]
         bad = [r for r in ratings if r not in RATING_TOKENS]
         if bad:
             return None, f"unknown rating: {bad[0]}"
@@ -157,6 +163,8 @@ def _clean(data):
 
 
 def create(data):
+    if not isinstance(data, dict):
+        return None, "JSON object required"
     source = str(data.get("source") or "")
     if source not in SOURCES:
         return None, f"unsupported source: {source or '?'}"

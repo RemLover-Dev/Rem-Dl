@@ -18,6 +18,35 @@ DATABASE_DIR = os.path.join(_app_base_dir(), "database")
 # and save_json writes atomically so a crash can't truncate a store
 _DB_LOCK = threading.RLock()
 
+
+def env_bool(name, default=False):
+    """Parse a boolean env var; unset or unrecognized falls back to default.
+
+    Accepted true spellings: 1/true/yes/on (any case, padded). Everything
+    else — 0/false/no/off/junk — is False unless the caller defaulted True
+    for the unset case."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_int(name, default):
+    """Parse an int env var; a malformed value falls back to default
+    instead of crashing startup (a typo in .env must not brick the app)."""
+    try:
+        return int(str(os.getenv(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def env_float(name, default):
+    """Float twin of env_int."""
+    try:
+        return float(str(os.getenv(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+
 TAG_HISTORY_FILE = os.path.join(DATABASE_DIR, "tag_history.json")
 FAV_TAGS_FILE = os.path.join(DATABASE_DIR, "fav_tags.json")
 IMAGE_HISTORY_FILE = os.path.join(DATABASE_DIR, "image_history.json")
@@ -515,48 +544,80 @@ class SettingsManager:
         if base_dir is None:
             base_dir = _app_base_dir()
         self.base_dir = base_dir
-        _jxl_effort_env = os.getenv("JXL_EFFORT", "5").strip()
         self.config = {
-            "use_proxy": os.getenv("USE_PROXY", "false").lower() == "true",
+            "use_proxy": env_bool("USE_PROXY", False),
             "proxy_url": os.getenv("PROXY_URL", "http://127.0.0.1:10808"),
-            "verify_tls": os.getenv("VERIFY_TLS", "true").lower() == "true",
-            "api_timeout": int(os.getenv("API_TIMEOUT", "10")),
-            "retry_wait": int(os.getenv("RETRY_WAIT", "5")),
-            "anti_ban_pause": float(os.getenv("ANTI_BAN_PAUSE", "3.0")),
-            "download_retries": int(os.getenv("DOWNLOAD_RETRIES", "3")),
-            "req_rate_limit": float(os.getenv("REQ_RATE_LIMIT", "4")),
-            "dedup_enabled": os.getenv("DEDUP_ENABLED", "true").lower() == "true",
-            "auto_convert_jxl": os.getenv("AUTO_CONVERT_JXL", "false").lower() == "true",
-            "jxl_effort": max(1, min(9, int(_jxl_effort_env))) if _jxl_effort_env.isdigit() else 5
+            # TLS certificate verification is OFF by default (opt-in): many
+            # image hosts/proxies present chains this app cannot validate,
+            # so the user turns it on deliberately (Settings → Verify TLS,
+            # or VERIFY_TLS=true/1). See env_bool for accepted spellings.
+            "verify_tls": env_bool("VERIFY_TLS", False),
+            "api_timeout": max(1, env_int("API_TIMEOUT", 10)),
+            "retry_wait": max(0, env_int("RETRY_WAIT", 5)),
+            "anti_ban_pause": max(0.0, env_float("ANTI_BAN_PAUSE", 3.0)),
+            "download_retries": max(1, env_int("DOWNLOAD_RETRIES", 3)),
+            "req_rate_limit": max(0.0, env_float("REQ_RATE_LIMIT", 4.0)),
+            "dedup_enabled": env_bool("DEDUP_ENABLED", True),
+            "auto_convert_jxl": env_bool("AUTO_CONVERT_JXL", False),
+            "jxl_effort": max(1, min(9, env_int("JXL_EFFORT", 5)))
         }
 
     def get(self, key, default=None):
         return self.config.get(key, default)
 
+    _BOOL_KEYS = frozenset({"use_proxy", "verify_tls", "dedup_enabled", "auto_convert_jxl"})
+    # key -> (cast, min, max); floats that land on a whole number store as int
+    # so the saved .env stays "7" not "7.0"
+    _NUMERIC_KEYS = {
+        "api_timeout": (int, 1, None),
+        "retry_wait": (int, 0, None),
+        "anti_ban_pause": (float, 0.0, None),
+        "download_retries": (int, 1, None),
+        "req_rate_limit": (float, 0.0, None),
+        "jxl_effort": (int, 1, 9),
+    }
+
+    def _coerce(self, key, value):
+        """(accepted, coerced) — junk values are refused, never stored, so a
+        bad API payload cannot write a value the next startup cannot parse."""
+        if key in self._BOOL_KEYS:
+            if isinstance(value, bool):
+                return True, value
+            if isinstance(value, str):
+                return True, value.strip().lower() in ("1", "true", "yes", "on")
+            if isinstance(value, (int, float)):
+                return True, bool(value)
+            return False, None
+        if key in self._NUMERIC_KEYS:
+            if isinstance(value, bool):
+                return False, None
+            cast, lo, hi = self._NUMERIC_KEYS[key]
+            try:
+                num = cast(str(value).strip()) if isinstance(value, str) else cast(value)
+            except (TypeError, ValueError):
+                return False, None
+            if cast is float and float(num).is_integer():
+                num = int(num)
+            if lo is not None:
+                num = max(lo, num)
+            if hi is not None:
+                num = min(hi, num)
+            return True, num
+        if key == "proxy_url":
+            return True, "" if value is None else str(value)
+        return True, value
+
     def update(self, data):
-        for key in data:
+        if not isinstance(data, dict):
+            return
+        for key, value in data.items():
             if key in self.config:
-                value = data[key]
-                if key == "jxl_effort":
-                    try:
-                        value = max(1, min(9, int(value)))
-                    except (TypeError, ValueError):
-                        value = self.config["jxl_effort"]
-                self.config[key] = value
+                accepted, coerced = self._coerce(key, value)
+                if accepted:
+                    self.config[key] = coerced
 
     def _env_path(self):
         return os.path.join(self.base_dir, ".env")
-
-    def _read_env_lines(self):
-        env_path = self._env_path()
-        if os.path.exists(env_path):
-            with open(env_path, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-        else:
-            lines = []
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        return lines
 
     def _write_env_lines(self, lines):
         write_lines(self._env_path(), lines)

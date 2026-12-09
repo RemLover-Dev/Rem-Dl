@@ -30,7 +30,7 @@ def _get_api():
     cfg = {
         "use_proxy": st.get("use_proxy"),
         "proxy_url": st.get("proxy_url"),
-        "verify_tls": st.get("verify_tls"),
+        "verify_tls": st.get("verify_tls", False),
         "refresh_token": (st.load_api_settings().get("pixiv_refresh_token")
                           or os.getenv("PIXIV_REFRESH_TOKEN", "")),
     }

@@ -536,9 +536,6 @@ def test_gallery_dl_error_record_is_engine_failure(tmp_path, monkeypatch):
             pass
 
     monkeypatch.setattr("workers.zerochan.subprocess.Popen", lambda *a, **k: _Proc())
-    monkeypatch.setattr("workers.zerochan.threading.Timer",
-                        lambda *a, **k: type("T", (), {"start": lambda s: None,
-                                                      "cancel": lambda s: None})())
     monkeypatch.setattr(w, "_gallery_dl_launcher", lambda: ["gallery-dl"])
 
     posts, ok = w._gallery_dl_enumerate("Tag", 1, 10)
@@ -564,3 +561,63 @@ def test_no_runtime_patcher_left():
         pass
     else:
         raise AssertionError("core/gallery_dl_interop.py must stay deleted")
+
+
+def test_gallery_dl_timeout_kills_the_process(tmp_path, monkeypatch):
+    """A hung listing must be killed, not orphaned by a cancelled watchdog."""
+    import subprocess
+
+    w, _logs = _worker(tmp_path, monkeypatch)
+    w._zerochan_user, w._zerochan_pass = "rem", "secret"
+    monkeypatch.setattr(w, "_gallery_dl_launcher", lambda: ["fake-gallery-dl"])
+
+    class _HungProc:
+        def __init__(self):
+            self.killed = False
+            self.waited = False
+            self.returncode = None
+
+        def communicate(self, timeout=None):
+            raise subprocess.TimeoutExpired("fake-gallery-dl", 580)
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self):
+            self.waited = True
+
+    proc = _HungProc()
+    monkeypatch.setattr("workers.zerochan.subprocess.Popen", lambda *a, **k: proc)
+    posts, ok = w._gallery_dl_list("Tag", 10)
+    assert (posts, ok) == ([], False)
+    assert proc.killed and proc.waited
+
+
+def test_frozen_launcher_reexecs_self_for_gallery_dl(tmp_path, monkeypatch):
+    import sys
+
+    w, _logs = _worker(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(ZerochanWorker, "_gallery_dl_cmd", None)
+    try:
+        assert w._gallery_dl_launcher() == [sys.executable, "--rems-gallery-dl"]
+    finally:
+        monkeypatch.setattr(ZerochanWorker, "_gallery_dl_cmd", None)
+
+
+def test_frozen_self_dispatch_runs_gallery_dl():
+    """`Rems_Dl.py --rems-gallery-dl --version` exits 0 (the frozen path)."""
+    import importlib.util
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    if importlib.util.find_spec("gallery_dl") is None:
+        import pytest
+        pytest.skip("gallery-dl not installed")
+    entry = Path(__file__).resolve().parents[1] / "Rems_Dl.py"
+    r = subprocess.run(
+        [sys.executable, str(entry), "--rems-gallery-dl", "--version"],
+        capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0
+    assert r.stdout.strip()[:1].isdigit()  # gallery-dl --version prints e.g. "1.32.3"

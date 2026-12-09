@@ -83,7 +83,7 @@ class EShuushuuWorker(BaseDownloader):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             s.proxies = {"http": p, "https": p}
-        s.verify = self.net_config.get("verify_tls", True)
+        s.verify = self.net_config.get("verify_tls", False)
         # tag-resolve + page scans share the global ISP pace
         return pace_session(s)
 

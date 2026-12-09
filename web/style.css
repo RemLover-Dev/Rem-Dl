@@ -1086,14 +1086,15 @@ body.blur-nsfw .gallery-card.is-nsfw:hover .gallery-hover-media {
     transition: inset 0.25s ease 0.2s, width 0.25s ease 0.2s, height 0.25s ease 0.2s,
                 filter 0.25s ease 0.2s;
 }
-/* instant switch: WebKitGTK blinks a filtered element while filter animates
-   (same lesson as the select-checkbox fade above) */
+/* same reveal as the gallery: rest on the thumb 0.2s, then fade the blur
+   out (WebKitGTK needs the will-change promotion below or the filter blinks) */
 body.blur-nsfw .image-card-log.is-nsfw img,
 body.blur-nsfw .image-card-log.is-nsfw .gallery-hover-media {
     /* 12px fully obscures a 100px thumb; 22px cost ~4x the gaussian work
        and the first History show rasterized thirty of them at once */
     filter: blur(12px);
     backface-visibility: hidden;
+    transition: filter 0.2s ease 0.12s;
 }
 /* only animating cards need the blur pre-promoted */
 body.blur-nsfw .image-card-log.is-nsfw:not(.no-anim) img,
@@ -1101,9 +1102,11 @@ body.blur-nsfw .image-card-log.is-nsfw:not(.no-anim) .gallery-hover-media {
     will-change: filter;
     transform: translateZ(0);
 }
-body.blur-nsfw .image-card-log.is-nsfw:hover img,
-body.blur-nsfw .image-card-log.is-nsfw:hover .gallery-hover-media {
+/* only the thumbnail reveals on hover — the rest of the log row is text */
+body.blur-nsfw .image-card-log.is-nsfw .img-card-left:hover img,
+body.blur-nsfw .image-card-log.is-nsfw .img-card-left:hover .gallery-hover-media {
     filter: blur(0);
+    transition: filter 0.25s ease 0.2s;
 }
 /* history rows: text stays readable — blur is for images, not tag names */
 

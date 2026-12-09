@@ -21,12 +21,13 @@ GITHUB_API_URL = "https://api.github.com/repos/{repo}/releases/latest"
 
 def _get_request_proxies():
     """Obtain proxy config from environment if present."""
-    # same accepted spellings as core/md5_refetch._get — 'USE_PROXY=1' must
-    # not silently bypass the proxy here
-    use_proxy = str(os.getenv("USE_PROXY", "")).lower() in ("1", "true", "yes")
-    proxy_url = os.getenv("PROXY_URL", "").strip()
-    if use_proxy and proxy_url:
-        return {"http": proxy_url, "https": proxy_url}
+    # same env spelling/default as SettingsManager (core.database.env_bool):
+    # USE_PROXY=1/true/yes/on enables, everything else is direct
+    from core.database import env_bool
+    if env_bool("USE_PROXY", False):
+        proxy_url = os.getenv("PROXY_URL", "").strip()
+        if proxy_url:
+            return {"http": proxy_url, "https": proxy_url}
     return None
 
 
@@ -56,7 +57,7 @@ def _github_get(url, **kwargs):
              "objects.githubusercontent.com", "release-assets.githubusercontent.com",
              "github-releases.githubusercontent.com"}
     from core.database import get_settings
-    kwargs.setdefault("verify", get_settings().get("verify_tls", True))
+    kwargs.setdefault("verify", get_settings().get("verify_tls", False))
     for _ in range(6):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username or parsed.password or parsed.port not in (None, 443):

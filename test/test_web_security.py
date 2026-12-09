@@ -135,3 +135,43 @@ def test_generated_token_is_marked_but_explicit_token_is_not(monkeypatch):
 
     explicit = AccessGuard(_app, token="X" * 40)
     assert explicit.token_generated is False
+
+
+def test_csp_restricts_to_self_with_inline_compat():
+    token = "T" * 40
+    _, client = _client(token=token)
+    r = client.get("/api/private", headers={"Authorization": f"Bearer {token}"})
+    csp = r.headers.get("Content-Security-Policy", "")
+    assert "default-src 'self'" in csp
+    assert "script-src 'self' 'unsafe-inline'" in csp  # inline onclick handlers remain
+    assert "frame-ancestors 'none'" in csp
+    assert "img-src 'self' data: blob:" in csp
+
+
+def test_gallery_media_error_responses_are_not_cached():
+    token = "T" * 40
+
+    def _missing_app(environ, start_response):
+        start_response("404 Not Found", [("Content-Type", "text/plain")])
+        return [b"Image was deleted"]
+
+    guard = AccessGuard(_missing_app, token=token)
+    client = Client(guard, Response)
+    r = client.get("/api/gallery/file/x.jpg", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 404
+    assert r.headers.get("Cache-Control") == "private, no-cache"
+
+
+def test_gallery_media_success_keeps_route_cache_header():
+    token = "T" * 40
+
+    def _media_app(environ, start_response):
+        start_response("200 OK", [("Content-Type", "image/jpeg"),
+                                  ("Cache-Control", "private, no-cache")])
+        return [b"\xff\xd8"]
+
+    guard = AccessGuard(_media_app, token=token)
+    client = Client(guard, Response)
+    r = client.get("/api/gallery/file/x.jpg", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.headers.get("Cache-Control") == "private, no-cache"
