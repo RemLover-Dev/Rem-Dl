@@ -5,6 +5,47 @@ import os
 import shutil
 import stat
 import tempfile
+from pathlib import Path
+
+
+def install_no_clobber(staged, directory, name):
+    """Publish `staged` under `name` (or a numeric variant) without replacing
+    any existing file. Hard-links when possible; otherwise copies to a temp
+    file in the target directory, fsyncs it, and links/renames it into place so
+    the final name never holds a partial file after a crash."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    stem, extension = os.path.splitext(name)
+    for index in range(10000):
+        target = directory / (name if index == 0 else f'{stem} ({index}){extension}')
+        try:
+            os.link(staged, target)
+            return target
+        except FileExistsError:
+            continue
+        except OSError:
+            # Cross-filesystem (or no hard links): stage the copy first.
+            fd, temporary = tempfile.mkstemp(prefix='.install-', suffix='.tmp', dir=directory)
+            try:
+                with os.fdopen(fd, 'wb') as stream, open(staged, 'rb') as source:
+                    shutil.copyfileobj(source, stream, 1024 * 1024)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                try:
+                    os.link(temporary, target)
+                    return target
+                except FileExistsError:
+                    continue
+                except OSError:
+                    os.replace(temporary, target)
+                    return target
+            finally:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+    raise ValueError('Too many files with this output name')
+
 
 
 def _write(path, writer):
@@ -45,9 +86,10 @@ def _write(path, writer):
                     pass
 
 
-def write_json(path, data):
+def write_json(path, data, backup=True):
     _write(path, lambda stream: json.dump(data, stream))
-    _backup(path)
+    if backup:
+        _backup(path)
 
 
 def write_lines(path, lines):

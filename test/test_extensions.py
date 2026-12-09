@@ -3,6 +3,8 @@ import zipfile
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("bypass_access_guard")
+
 from core.extension_downloader import (
     SecurityError,
     _safe_extract_zip,
@@ -53,8 +55,49 @@ def test_zip_slip_security_prevention(tmp_path):
         _safe_extract_zip(str(evil_zip), str(extract_target))
 
 
+def test_clean_ext_id_rejects_traversal_and_reserved_names():
+    from core.extension_downloader import _clean_ext_id
+    for bad in ("../../downloads", "..", "a/b", "a\\b", "", "x" * 101, "CON", "lpt9"):
+        assert _clean_ext_id(bad) is None, bad
+    assert _clean_ext_id("mock-addon") == "mock-addon"
+
+
+def test_zip_rejects_symlink_entries(tmp_path):
+    evil = tmp_path / "link.zip"
+    with zipfile.ZipFile(str(evil), "w") as zf:
+        info = zipfile.ZipInfo("link")
+        info.external_attr = 0o120777 << 16
+        zf.writestr(info, "/etc/passwd")
+    with pytest.raises(SecurityError, match="Unsafe archive path"):
+        _safe_extract_zip(str(evil), str(tmp_path / "t1"))
+
+
+def test_zip_rejects_duplicate_paths_casefolded(tmp_path):
+    dup = tmp_path / "dup.zip"
+    with zipfile.ZipFile(str(dup), "w") as zf:
+        zf.writestr("a.txt", "1")
+        zf.writestr("A.txt", "2")
+    with pytest.raises(SecurityError, match="Duplicate archive path"):
+        _safe_extract_zip(str(dup), str(tmp_path / "t2"))
+
+
+def test_github_redirect_must_stay_on_github(monkeypatch):
+    import core.extension_downloader as dl
+
+    class Redirect:
+        status_code = 302
+        headers = {"Location": "https://evil.example/x.zip"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(dl.requests, "get", lambda *a, **k: Redirect())
+    with pytest.raises(SecurityError, match="Invalid GitHub download URL"):
+        dl._github_get("https://api.github.com/repos/a/b/releases/latest")
+
+
 def test_install_from_local_archive_and_lifecycle(temp_ext_dir, tmp_path):
-    ext_dir, manager = temp_ext_dir
+    _ext_dir, manager = temp_ext_dir
 
     # Create a valid test extension archive
     ext_src = tmp_path / "mock_ext"
@@ -99,7 +142,7 @@ def setup(app, socketio, context):
         zf.writestr("mock-addon-1.2.0/plugin.py", plugin_code)
 
     # Install the extension
-    ok, msg = install_from_local_path(str(mock_zip), "mock-addon")
+    ok, _msg = install_from_local_path(str(mock_zip), "mock-addon")
     assert ok is True
 
     # Verify discovery
@@ -139,3 +182,34 @@ def test_api_extensions_endpoints():
     assert data["success"] is True
     assert "extensions" in data
     assert "contributions" in data
+
+
+def test_install_failed_messages_contract(monkeypatch, tmp_path):
+    # SecurityError = curated validation message, passed through verbatim;
+    # any other failure must come back generic — never raw exception text.
+    import core.extension_downloader as dl
+
+    def raiser(kind, text):
+        def boom(*_a, **_k):
+            raise kind(text)
+        return boom
+
+    monkeypatch.setattr(dl, "_install_source",
+                        raiser(dl.SecurityError, "Manifest ID must match the extension ID"))
+    ok, msg = dl.install_from_local_path(str(tmp_path), "x")
+    assert (ok, msg) == (False, "Manifest ID must match the extension ID")
+
+    monkeypatch.setattr(dl, "_install_source",
+                        raiser(RuntimeError, "boom reads /etc/passwd"))
+    ok, msg = dl.install_from_local_path(str(tmp_path), "x")
+    assert (ok, msg) == (False, "Extension installation failed.")
+
+    monkeypatch.setattr(dl, "fetch_release_info",
+                        raiser(dl.SecurityError, "Use a GitHub owner/repository name"))
+    ok, msg = dl.install_from_github("some/repo")
+    assert (ok, msg) == (False, "Use a GitHub owner/repository name")
+
+    monkeypatch.setattr(dl, "fetch_release_info",
+                        raiser(RuntimeError, "boom http://secret/token"))
+    ok, msg = dl.install_from_github("some/repo")
+    assert (ok, msg) == (False, "Extension installation from GitHub failed.")

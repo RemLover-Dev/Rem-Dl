@@ -80,8 +80,6 @@ class TestSettingsManager:
 
 
 def test_jxl_settings_defaults(tmp_path):
-    import importlib
-    import os
     monkey = __import__("pytest").MonkeyPatch()
     monkey.delenv("AUTO_CONVERT_JXL", raising=False)
     monkey.delenv("JXL_EFFORT", raising=False)
@@ -110,3 +108,42 @@ def test_jxl_settings_saved_to_env(tmp_path):
     text = open(manager._env_path(), encoding="utf-8").read()  # conftest redirects .env to a session dir
     assert "AUTO_CONVERT_JXL='true'" in text
     assert "JXL_EFFORT='7'" in text
+
+
+def test_malformed_numeric_env_falls_back_to_defaults(tmp_path, monkeypatch):
+    monkeypatch.setenv("API_TIMEOUT", "ten")
+    monkeypatch.setenv("RETRY_WAIT", "soon")
+    monkeypatch.setenv("ANTI_BAN_PAUSE", "eventually")
+    monkeypatch.setenv("DOWNLOAD_RETRIES", "")
+    monkeypatch.setenv("REQ_RATE_LIMIT", "fast")
+    monkeypatch.setenv("JXL_EFFORT", "max")
+    manager = SettingsManager(str(tmp_path))
+    assert manager.get("api_timeout") == 10
+    assert manager.get("retry_wait") == 5
+    assert manager.get("anti_ban_pause") == 3.0
+    assert manager.get("download_retries") == 3
+    assert manager.get("req_rate_limit") == 4
+    assert manager.get("jxl_effort") == 5
+
+
+def test_update_rejects_junk_and_coerces_types(tmp_path):
+    manager = SettingsManager(str(tmp_path))
+    manager.update({"api_timeout": "ten", "retry_wait": None, "download_retries": True})
+    assert manager.get("api_timeout") == 10  # unchanged, not "ten"
+    assert manager.get("retry_wait") == 5
+    assert manager.get("download_retries") == 3
+    manager.update({"api_timeout": "25", "anti_ban_pause": "1.5", "verify_tls": "1"})
+    assert manager.get("api_timeout") == 25
+    assert manager.get("anti_ban_pause") == 1.5
+    assert manager.get("verify_tls") is True
+
+
+def test_tls_verification_is_off_by_default_and_opt_in(tmp_path, monkeypatch):
+    monkeypatch.delenv("VERIFY_TLS", raising=False)
+    assert SettingsManager(str(tmp_path)).get("verify_tls") is False
+    for spelling in ("true", "1", "yes", "on"):
+        monkeypatch.setenv("VERIFY_TLS", spelling)
+        assert SettingsManager(str(tmp_path)).get("verify_tls") is True, spelling
+    for spelling in ("false", "0", "no", "off", "junk"):
+        monkeypatch.setenv("VERIFY_TLS", spelling)
+        assert SettingsManager(str(tmp_path)).get("verify_tls") is False, spelling

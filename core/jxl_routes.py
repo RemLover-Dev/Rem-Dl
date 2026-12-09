@@ -1,15 +1,42 @@
 """Authenticated JXL tools and browser-compatible comparison/gallery images."""
 import hashlib
+import logging
 import os
-from pathlib import Path
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 from flask import jsonify, request, send_file
+
 from core.jxl_service import JxlService
 
 _view_lock = threading.Lock()
+_log = logging.getLogger("RemsDl.Jxl")
+
+# Curated user-facing messages raised by JxlService.start()'s synchronous
+# validation (core/jxl_service.py), mapped to themselves: the response
+# value always comes from this literal dict, never from the exception
+# object, so unlisted errors (e.g. OSError paths) become the generic
+# fallback and are only logged server-side.
+_KNOWN_JXL_ERRORS = {
+    'Choose an image or folder first': 'Choose an image or folder first',
+    'Choose a path in the gallery, or use the desktop picker to select another location': 'Choose a path in the gallery, or use the desktop picker to select another location',
+    'A JPEG XL job is already running': 'A JPEG XL job is already running',
+    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'Unknown conversion mode': 'Unknown conversion mode',
+    'Quality must be 1–99 and effort 1–9': 'Quality must be 1–99 and effort 1–9',
+    'Subfolder selection must be true or false': 'Subfolder selection must be true or false',
+    'Choose a regular image file or folder': 'Choose a regular image file or folder',
+}
+
+
+def _jxl_error_message(exc, fallback):
+    msg = _KNOWN_JXL_ERRORS.get(str(exc))
+    if msg is None:
+        _log.warning("JXL start failed: %r", exc)
+        return fallback
+    return msg
 
 
 def browser_png(path, cache, difference_with=None):
@@ -33,8 +60,9 @@ def browser_png(path, cache, difference_with=None):
             cost += estimate_memory(difference_with, 'display', budget)
         if cost > budget:
             raise ValueError('Comparison exceeds the current available-memory budget; converted image is unchanged')
-        from core.jxl_codec import normalize
         from PIL import Image, ImageChops
+
+        from core.jxl_codec import normalize
         image = normalize(source)
         if difference_with:
             other = normalize(difference_with)
@@ -60,7 +88,8 @@ def browser_png(path, cache, difference_with=None):
     return target
 
 
-def register(app, master, folder_picker, image_picker, changed, cache, replaced=None):
+def register(app, master, folder_picker, image_picker, changed, cache, replaced=None,
+             local_only=None):
     service = JxlService(master, changed, replaced)
     app.extensions['rems_jxl'] = service
 
@@ -76,9 +105,9 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         try:
             return jsonify(job=service.start(data)), 202
         except RuntimeError as exc:
-            return jsonify(error=str(exc)), 409
+            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
         except (ValueError, OSError) as exc:
-            return jsonify(error=str(exc)), 400
+            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
 
     @app.route('/api/jxl/cancel', methods=['POST'])
     def jxl_cancel():
@@ -86,6 +115,10 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
 
     @app.route('/api/jxl/browse', methods=['POST'])
     def jxl_browse():
+        is_local = (local_only() if local_only is not None
+                    else request.remote_addr in ('127.0.0.1', '::1'))
+        if not is_local:
+            return jsonify(error='The file picker runs on the server machine — paste the path instead'), 501
         data = request.get_json(silent=True) or {}
         if not isinstance(data, dict) or data.get('kind') not in ('file', 'folder'):
             return jsonify(error='Choose file or folder'), 400
@@ -102,8 +135,13 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
 
     @app.route('/api/jxl/reveal', methods=['POST'])
     def jxl_reveal():
-        path = Path(service.snapshot().get('output', ''))
-        if not path.is_dir() or not service.snapshot().get('output'):
+        # xdg-open fires on the SERVER's desktop — a remote client gets
+        # nothing visible, so tell them to copy the path instead
+        if request.remote_addr not in ('127.0.0.1', '::1'):
+            return jsonify(error='Reveal runs on the server machine — copy the folder path instead'), 501
+        snapshot = service.snapshot()
+        path = Path(snapshot.get('output', ''))
+        if not path.is_dir() or not snapshot.get('output'):
             return jsonify(error='No completed replacement yet'), 404
         try:
             if sys.platform == 'win32':
