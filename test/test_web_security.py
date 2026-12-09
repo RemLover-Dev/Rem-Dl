@@ -146,6 +146,19 @@ def test_csp_restricts_to_self_with_inline_compat():
     assert "script-src 'self' 'unsafe-inline'" in csp  # inline onclick handlers remain
     assert "frame-ancestors 'none'" in csp
     assert "img-src 'self' data: blob:" in csp
+    assert "'unsafe-eval'" not in csp  # browsers stay strict
+
+
+def test_csp_allows_eval_only_for_desktop_pywebview():
+    # pywebview's _createApi bootstrap evals JS; without 'unsafe-eval' the
+    # desktop window's API bridge dies (EvalError in the console).
+    token = "T" * 40
+    _, client = _client(token=token)
+    r = client.get("/api/private", headers={
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "RemsDlDesktopApp/1.0",
+    })
+    assert "'unsafe-eval'" in r.headers.get("Content-Security-Policy", "")
 
 
 def test_gallery_media_error_responses_are_not_cached():

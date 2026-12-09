@@ -110,10 +110,17 @@ class AccessGuard:
             return response(environ, secure_start)
 
         def secure_start(status, headers, exc_info=None):
+            # pywebview's JS bridge (_createApi) evals its API bootstrap, so
+            # the desktop window needs 'unsafe-eval'; real browsers (headless
+            # mode) never do and stay strict. The desktop UA is pinned by
+            # pywebview.start(user_agent=...) in Rems_Dl.py.
+            _script_src = "'self' 'unsafe-inline'"
+            if 'RemsDlDesktopApp' in req.headers.get('User-Agent', ''):
+                _script_src += " 'unsafe-eval'"
             headers += [('X-Content-Type-Options', 'nosniff'),
                         ('X-Frame-Options', 'DENY'), ('Referrer-Policy', 'no-referrer'),
                         ('Content-Security-Policy',
-                         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                         f"default-src 'self'; script-src {_script_src}; "
                          "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                          "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; "
                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"),
