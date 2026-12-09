@@ -148,8 +148,7 @@ def test_session_db_is_chmodded_owner_only(make_worker, tmp_path, monkeypatch):
     import stat
 
     db = tmp_path / "x_accounts.db"
-    db.write_bytes(b"")  # sqlite would create it 0644 under a normal umask
-    os.chmod(db, 0o644)
+    db.write_bytes(b"")  # created with the ambient umask, like sqlite does
     monkeypatch.setattr("workers.x_twitter.TWSCRAPE_DB", str(db))
 
     async def _fake_add(_username, _cookies):

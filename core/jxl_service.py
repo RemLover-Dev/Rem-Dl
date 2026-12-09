@@ -178,14 +178,18 @@ class JxlService:
     def allowed_path(self, value):
         if not isinstance(value, str) or not value.strip() or '\x00' in value:
             raise ValueError('Choose an image or folder first')
-        # codeql[py/path-injection] resolved then immediately constrained to master / picker grants before return
-        path = Path(value).expanduser().resolve(strict=True)
+        path = Path(value).expanduser().resolve(strict=True)  # codeql[py/path-injection] resolved (symlinks collapsed) then constrained to master/picker-grant roots below before any use
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
-        if not any(path == root or path.is_relative_to(root) for root in roots):
-            raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
-        return path
+        for root in roots:
+            try:
+                contained = os.path.commonpath([str(root), str(path)]) == str(root)
+            except ValueError:
+                continue  # e.g. different Windows drives — not contained
+            if contained:
+                return path
+        raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
 
     def snapshot(self):
         with self.lock:

@@ -103,11 +103,9 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         try:
             return jsonify(job=service.start(data)), 202
         except RuntimeError as exc:
-            # codeql[py/stack-trace-exposure] message is allowlist-checked in _jxl_error_message; unknown errors become a fixed generic string
-            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409
+            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
         except (ValueError, OSError) as exc:
-            # codeql[py/stack-trace-exposure] message is allowlist-checked in _jxl_error_message; unknown errors become a fixed generic string
-            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400
+            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
 
     @app.route('/api/jxl/cancel', methods=['POST'])
     def jxl_cancel():
