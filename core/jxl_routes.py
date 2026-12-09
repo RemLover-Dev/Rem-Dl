@@ -1,5 +1,6 @@
 """Authenticated JXL tools and browser-compatible comparison/gallery images."""
 import hashlib
+import logging
 import os
 import subprocess
 import sys
@@ -11,6 +12,29 @@ from flask import jsonify, request, send_file
 from core.jxl_service import JxlService
 
 _view_lock = threading.Lock()
+_log = logging.getLogger("RemsDl.Jxl")
+
+# Curated user-facing messages raised by JxlService.start()'s synchronous
+# validation (core/jxl_service.py). Anything else (notably OSError text with
+# filesystem paths) is logged server-side and replaced with a generic error.
+_KNOWN_JXL_ERRORS = frozenset({
+    'Choose an image or folder first',
+    'Choose a path in the gallery, or use the desktop picker to select another location',
+    'A JPEG XL job is already running',
+    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'Unknown conversion mode',
+    'Quality must be 1–99 and effort 1–9',
+    'Subfolder selection must be true or false',
+    'Choose a regular image file or folder',
+})
+
+
+def _jxl_error_message(exc, fallback):
+    msg = str(exc)
+    if msg in _KNOWN_JXL_ERRORS:
+        return msg
+    _log.warning("JXL start failed: %r", exc)
+    return fallback
 
 
 def browser_png(path, cache, difference_with=None):
@@ -79,9 +103,11 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         try:
             return jsonify(job=service.start(data)), 202
         except RuntimeError as exc:
-            return jsonify(error=str(exc)), 409
+            # codeql[py/stack-trace-exposure] message is allowlist-checked in _jxl_error_message; unknown errors become a fixed generic string
+            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409
         except (ValueError, OSError) as exc:
-            return jsonify(error=str(exc)), 400
+            # codeql[py/stack-trace-exposure] message is allowlist-checked in _jxl_error_message; unknown errors become a fixed generic string
+            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400
 
     @app.route('/api/jxl/cancel', methods=['POST'])
     def jxl_cancel():

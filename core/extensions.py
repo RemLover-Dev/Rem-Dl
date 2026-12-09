@@ -12,7 +12,7 @@ logger = logging.getLogger("RemsDl.Extensions")
 
 def _log_safe(value):
     # collapse control chars so user text cannot forge log lines
-    return " ".join(str(value).split()) or "''"
+    return " ".join(str(value).replace("\r", " ").replace("\n", " ").split()) or "''"
 
 EXTENSIONS_DIR = os.path.join(_app_base_dir(), "extensions")
 EXTENSIONS_CONFIG_FILE = os.path.join(DATABASE_DIR, "extensions.json")
@@ -94,7 +94,7 @@ class ExtensionManager:
                 manifest["folder"] = entry_path
                 installed.append(manifest)
             except Exception as e:
-                logger.error(f"Error reading extension manifest at {manifest_path}: {e}")
+                logger.error(f"Error reading extension manifest at {_log_safe(manifest_path)}: {_log_safe(e)}")
 
         return installed
 

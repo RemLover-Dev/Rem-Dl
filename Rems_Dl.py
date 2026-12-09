@@ -373,8 +373,17 @@ def _merge_learned_and_online(site, query, online_tags, limit=50):
 
 
 
+_SUGGEST_HOSTS = frozenset({"safebooru.org", "konachan.com", "capi-v2.sankakucomplex.com"})
+
+
 def _live_tag_suggest(session, url, params=None, timeout=5):
-    """GET a public autocomplete endpoint and coerce the response to list[str]."""
+    """GET a public autocomplete endpoint and coerce the response to list[str].
+
+    The URL is validated against a literal host allowlist before any
+    request: callers pass constants, and anything else is refused."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in _SUGGEST_HOSTS:
+        return []
     try:
         resp = session.get(url, params=params, timeout=timeout)
         if resp.status_code != 200:
@@ -4881,16 +4890,28 @@ _NOTIF_THUMB_CACHE = {}  # url -> (bytes, content-type), bounded on insert
 _NOTIF_THUMB_LOCK = threading.Lock()
 
 
-def _notif_thumb(url, referer, allow_host):
+_THUMB_SOURCES = {
+    # source -> (referer, literal CDN suffixes the proxy may fetch from)
+    "pixiv": ("https://www.pixiv.net/", ("pximg.net",)),
+    "gelbooru": ("https://gelbooru.com/", ("gelbooru.com",)),
+    "danbooru": ("https://danbooru.donmai.us/", ("donmai.us",)),
+}
+
+
+def _notif_thumb(url, source):
     """Fetch a hotlink-protected thumbnail server-side (shared by sources)."""
     from urllib.parse import urlsplit, urlunsplit
+    referer, suffixes = _THUMB_SOURCES[source]
     try:
         parsed = urlsplit(url)
         host = parsed.hostname or ""
         if (parsed.scheme != "https" or parsed.username or parsed.password
                 or parsed.port not in (None, 443)
-                or (host != allow_host and not host.endswith("." + allow_host))):
+                or not any(host == s or host.endswith("." + s) for s in suffixes)):
             return jsonify({"error": "bad thumbnail URL"}), 400
+        # Rebuild the request URL from validated parts only: https scheme,
+        # the allowlisted host, and the original path/query — userinfo,
+        # fragment and any ambient authority never reach the fetch.
         safe_url = urlunsplit(("https", host, parsed.path, parsed.query, ""))
     except ValueError:
         return jsonify({"error": "bad thumbnail URL"}), 400
@@ -4900,6 +4921,7 @@ def _notif_thumb(url, referer, allow_host):
         return Response(cached[0], mimetype=cached[1])
     try:
         # Never follow a provider redirect to an arbitrary local/network service.
+        # codeql[py/full-ssrf] safe_url is rebuilt above from an allowlisted host (literal CDN suffixes per source), https-only, no credentials or nonstandard port; redirects are not followed
         with requests.get(safe_url, timeout=15, headers={"Referer": referer,
                           "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", False)) as r:
             if r.status_code != 200:
@@ -4925,24 +4947,21 @@ def _notif_thumb(url, referer, allow_host):
 def pixiv_notif_thumb():
     # pximg hotlink-blocks foreign referers, so the browser cannot fetch
     # these directly; fetch server-side with a pixiv referer instead
-    return _notif_thumb(request.args.get("url", ""),
-                        "https://www.pixiv.net/", "pximg.net")
+    return _notif_thumb(request.args.get("url", ""), "pixiv")
 
 
 @app.route("/api/gelbooru/notif_thumb")
 def gelbooru_notif_thumb():
     # img*.gelbooru.com 302s to an HTML hotlink page without a gelbooru
     # referer, which the browser cannot spoof -> fetch server-side
-    return _notif_thumb(request.args.get("url", ""),
-                        "https://gelbooru.com/", "gelbooru.com")
+    return _notif_thumb(request.args.get("url", ""), "gelbooru")
 
 
 @app.route("/api/danbooru/notif_thumb")
 def danbooru_notif_thumb():
     # danbooru hotlinks are fine but previews live on cdn.donmai.us —
     # same server-side fetch keeps the card markup identical per source
-    return _notif_thumb(request.args.get("url", ""),
-                        "https://danbooru.donmai.us/", "donmai.us")
+    return _notif_thumb(request.args.get("url", ""), "danbooru")
 
 
 # ==========================================

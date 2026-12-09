@@ -97,3 +97,31 @@ def test_extension_install_missing_input_is_400(client, monkeypatch):
     monkeypatch.delenv("REMS_ALLOW_LOCAL_EXT", raising=False)
     r = client.post("/api/extensions/install", json={})
     assert r.status_code == 400
+
+
+def test_live_tag_suggest_refuses_non_allowlisted_hosts():
+    calls = []
+
+    class _Session:
+        def get(self, url, **kw):
+            calls.append(url)
+            raise AssertionError("must not be called for refused hosts")
+
+    assert Rems_Dl._live_tag_suggest(_Session(), "https://evil.example/autocomplete.php") == []
+    assert Rems_Dl._live_tag_suggest(_Session(), "http://safebooru.org/autocomplete.php") == []
+    assert calls == []
+
+
+def test_jxl_error_message_allowlist():
+    from core.jxl_routes import _jxl_error_message
+
+    known = "A JPEG XL job is already running"
+    assert _jxl_error_message(RuntimeError(known), "fallback") == known
+    leaky = OSError("Permission denied: /home/rem/secret/path.png")
+    assert _jxl_error_message(leaky, "fallback") == "fallback"
+
+
+def test_log_safe_strips_newlines():
+    from core.extensions import _log_safe
+
+    assert _log_safe("a\nFAKE LOG\r\nb") == "a FAKE LOG b"

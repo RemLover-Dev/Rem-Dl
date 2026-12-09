@@ -242,7 +242,7 @@ def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
         # curated validation message — safe to show
         return False, str(exc)
     except Exception as exc:
-        logger.warning("Local extension installation failed: %s", exc)
+        logger.warning("Local extension installation failed (%s)", type(exc).__name__)
         return False, "Extension installation failed."
 
 
@@ -268,7 +268,7 @@ def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str
     except SecurityError as exc:
         return False, str(exc)
     except Exception as exc:
-        logger.warning("GitHub extension installation failed: %s", exc)
+        logger.warning("GitHub extension installation failed (%s)", type(exc).__name__)
         return False, "Extension installation from GitHub failed."
 
 

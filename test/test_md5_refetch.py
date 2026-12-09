@@ -244,13 +244,13 @@ def test_ctrl_c_stops_after_the_current_entry(monkeypatch):
 def test_a_ctrl_c_takedown_does_not_condemn_the_host(monkeypatch):
     monkeypatch.setattr(refetch, "STOP", False)
     refetch._mark_dead("example.com")
-    assert "example.com" in refetch._dead_hosts
+    assert any(h == "example.com" for h in refetch._dead_hosts)
     refetch._dead_hosts.discard("example.com")
 
     monkeypatch.setattr(refetch, "STOP", True)
     with pytest.raises(KeyboardInterrupt):
         refetch._mark_dead("yande.re")
-    assert "yande.re" not in refetch._dead_hosts  # healthy site stays usable
+    assert all(h != "yande.re" for h in refetch._dead_hosts)  # healthy site stays usable
 
 
 def test_dry_run_reports_but_changes_nothing(monkeypatch):
@@ -540,7 +540,7 @@ def test_an_empty_body_is_no_posts_not_a_dead_host(monkeypatch):
     refetch._dead_hosts.discard("safebooru.org")
 
     assert refetch._get("https://safebooru.org/index.php", {}) == []
-    assert "safebooru.org" not in refetch._dead_hosts
+    assert all(h != "safebooru.org" for h in refetch._dead_hosts)
 
 
 def test_a_garbage_body_still_condemns_the_host(monkeypatch):
@@ -550,7 +550,7 @@ def test_a_garbage_body_still_condemns_the_host(monkeypatch):
 
     with pytest.raises(refetch.HostDead):
         refetch._get("https://gelbooru.com/index.php", {})
-    assert "gelbooru.com" in refetch._dead_hosts
+    assert any(h == "gelbooru.com" for h in refetch._dead_hosts)
     refetch._dead_hosts.discard("gelbooru.com")
 
 

@@ -183,7 +183,7 @@ class JxlService:
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
-        if not any(path == root or root in path.parents for root in roots):
+        if not any(path == root or path.is_relative_to(root) for root in roots):
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
         return path
 
