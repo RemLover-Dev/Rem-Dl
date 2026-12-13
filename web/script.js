@@ -5682,14 +5682,33 @@ function viewerPrepareFitRaster(image, width, height) {
         console.warn('Viewer fit raster failed; using regular draw', error);
         scheduleViewerPaint();
     };
+    // Full-size readback can exceed an engine's canvas memory cap (a 4096x3485
+    // frame is 57MB); halve through drawImage until the engine accepts it.
+    const extract = () => {
+        let w = sw, h = sh;
+        for (;;) {
+            const input = document.createElement('canvas');
+            input.width = w; input.height = h;
+            const g = input.getContext('2d', { willReadFrequently: true });
+            g.drawImage(image, 0, 0, w, h);
+            let pixels = null;
+            try { pixels = g.getImageData(0, 0, w, h).data; } catch (error) {}
+            input.width = input.height = 1;
+            if (pixels || (w === 1 && h === 1)) {
+                if (!pixels) throw new Error('Viewer pixels are unavailable');
+                return { pixels, w, h };
+            }
+            w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
+        }
+    };
+    // The same filter outside the current paint, for engines without blob workers.
+    const runSoftware = source => setTimeout(() => {
+        if (viewerFitRaster !== job) return;
+        try { finish(viewerLanczosResize(source.pixels, source.w, source.h, width, height)); }
+        catch (error) { fail(error); }
+    }, 0);
     try {
-        // Extract native pixels with a 1:1 draw, never a browser resize.
-        const input = document.createElement('canvas');
-        input.width = sw; input.height = sh;
-        const g = input.getContext('2d', { willReadFrequently: true });
-        g.drawImage(image, 0, 0);
-        const pixels = g.getImageData(0, 0, sw, sh).data;
-        input.width = input.height = 1;
+        const source = extract();
         if (typeof Worker === 'function') {
             const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
                 'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
@@ -5700,24 +5719,21 @@ function viewerPrepareFitRaster(image, width, height) {
             catch (error) {
                 // Blob workers may be blocked by an embedding application's policy.
                 // Keep the software filter available in that environment too.
-                setTimeout(() => {
-                    if (viewerFitRaster !== job) return;
-                    try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                    catch (fallbackError) { fail(fallbackError); }
-                }, 0);
+                runSoftware(source);
                 return null;
             } finally { URL.revokeObjectURL(url); }
             job.worker = worker;
             worker.onmessage = e => { try { finish(new Uint8ClampedArray(e.data)); } catch (error) { fail(error); } };
-            worker.onerror = fail;
-            worker.postMessage({ pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
+            // A worker that fails to load or run must not downgrade the fit view
+            // to browser minification: rerun the same filter on the main thread.
+            worker.onerror = () => {
+                if (job.worker !== worker) return;
+                worker.terminate(); job.worker = null;
+                try { runSoftware(extract()); } catch (error) { fail(error); }
+            };
+            worker.postMessage({ pixels: source.pixels.buffer, sw: source.w, sh: source.h, dw: width, dh: height }, [source.pixels.buffer]);
         } else {
-            // Older engines still get the same filter, outside the current paint.
-            setTimeout(() => {
-                if (viewerFitRaster !== job) return;
-                try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                catch (error) { fail(error); }
-            }, 0);
+            runSoftware(source);
         }
     } catch (error) { fail(error); }
     return null;
