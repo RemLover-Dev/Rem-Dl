@@ -1905,6 +1905,25 @@ initAutosuggest({
     pick: pickAddTag(addDanTagName)
 });
 
+// E-Shuushuu: rows colored by tag type; a pick fills the box, then adds the chip
+const ESHU_TAG_COLOR = { 1: '#00e5e5', 2: '#ff69b4', 3: '#e67e00', 4: '#228b22' };
+initAutosuggest({
+    inputId: "eshuushuuTag", dropdownId: "eshuushuuAutosuggest", endpoint: "eshuushuu",
+    excludeSite: "eshuushuu",
+    clearOnInput: function(input) { delete input.dataset.raw; },
+    itemName: (item) => (item && item.title) || "",
+    itemColor: (item) => ESHU_TAG_COLOR[item && item.type] || "",
+    enter: () => addEshuushuuTag(),
+    pick: function(finalTag, input, dropdown) {
+        let neg = finalTag.startsWith('-');
+        input.value = (neg ? '-' : '') + cleanTagDisplay(neg ? finalTag.slice(1) : finalTag);
+        input.dataset.raw = finalTag;
+        dropdown.style.display = "none";
+        input.focus();
+        addEshuushuuTag();
+    }
+});
+
 
 function enhanceAllSelects() {
     document.querySelectorAll('select').forEach(enhanceSelect);
