@@ -5669,6 +5669,7 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
 let viewerFitRaster = null;
 function clearViewerFitRaster() {
     if (viewerFitRaster && viewerFitRaster.worker) viewerFitRaster.worker.terminate();
+    if (viewerFitRaster && viewerFitRaster.workerUrl) { try { URL.revokeObjectURL(viewerFitRaster.workerUrl); } catch (e) {} viewerFitRaster.workerUrl = null; }
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
 }
@@ -5678,12 +5679,13 @@ function viewerPrepareFitRaster(image, width, height) {
         viewerFitRaster.width === width && viewerFitRaster.height === height &&
         viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
     clearViewerFitRaster();
-    const job = { image, width, height, generation, canvas: null, worker: null, failed: false };
+    const job = { image, width, height, generation, canvas: null, worker: null, workerUrl: null, failed: false };
     viewerFitRaster = job;
     const sw = image.naturalWidth, sh = image.naturalHeight;
     const finish = pixels => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         if (job.worker) { job.worker.terminate(); job.worker = null; }
+        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         const c = document.createElement('canvas');
         c.width = width; c.height = height;
         const g = c.getContext('2d');
@@ -5698,6 +5700,7 @@ function viewerPrepareFitRaster(image, width, height) {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         job.failed = true;
         if (job.worker) { job.worker.terminate(); job.worker = null; }
+        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         console.warn('Viewer fit raster failed; using regular draw', error);
         scheduleViewerPaint();
     };
@@ -5719,16 +5722,41 @@ function viewerPrepareFitRaster(image, width, height) {
             catch (error) {
                 // Blob workers may be blocked by an embedding application's policy.
                 // Keep the software filter available in that environment too.
+                URL.revokeObjectURL(url);
                 setTimeout(() => {
                     if (viewerFitRaster !== job) return;
                     try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
                     catch (fallbackError) { fail(fallbackError); }
                 }, 0);
                 return null;
-            } finally { URL.revokeObjectURL(url); }
+            }
+            // Keep the blob URL alive until the worker loads and finishes:
+            // revoking it here races WebKitGTK's async worker fetch and the
+            // worker dies before its script ever runs (stage 2 then falls
+            // back to the browser painter — sharp display copy, bad original).
             job.worker = worker;
+            job.workerUrl = url;
             worker.onmessage = e => { try { finish(new Uint8ClampedArray(e.data)); } catch (error) { fail(error); } };
-            worker.onerror = fail;
+            worker.onerror = () => {
+                // Async worker failure (blocked blob worker, load race): the
+                // transferred pixel buffer is gone, so re-extract and run the
+                // same filter on this thread instead of the browser painter.
+                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+                if (job.worker) { job.worker.terminate(); job.worker = null; }
+                if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
+                setTimeout(() => {
+                    if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+                    try {
+                        const c = document.createElement('canvas');
+                        c.width = sw; c.height = sh;
+                        const g2 = c.getContext('2d', { willReadFrequently: true });
+                        g2.drawImage(image, 0, 0);
+                        const px = g2.getImageData(0, 0, sw, sh).data;
+                        c.width = c.height = 1;
+                        finish(viewerLanczosResize(px, sw, sh, width, height));
+                    } catch (fallbackError) { fail(fallbackError); }
+                }, 0);
+            };
             worker.postMessage({ pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
         } else {
             // Older engines still get the same filter, outside the current paint.
