@@ -62,6 +62,9 @@ def _store():
     from core.gallery_store import get_store
     return get_store()
 _learned_cache = None
+_learned_dirty = False
+_learned_timer = None
+_LEARNED_FLUSH_DELAY = 5.0
 
 
 class DatabaseManager:
@@ -84,11 +87,39 @@ class DatabaseManager:
 
     @staticmethod
     def save_learned_tags(data):
-        global _learned_cache
+        global _learned_cache, _learned_dirty, _learned_timer
         with _DB_LOCK:
             _learned_cache = data
+            _learned_dirty = False
+            if _learned_timer is not None:
+                _learned_timer.cancel()
+                _learned_timer = None
             # write atomically via save_json (.tmp + replace)
             DatabaseManager.save_json(LEARNED_TAGS_FILE, data)
+
+    @staticmethod
+    def _schedule_learned_flush():
+        global _learned_timer
+        if _learned_timer is not None:
+            return
+        timer = threading.Timer(_LEARNED_FLUSH_DELAY, DatabaseManager.flush_learned_tags)
+        timer.daemon = True
+        _learned_timer = timer
+        timer.start()
+
+    @staticmethod
+    def flush_learned_tags():
+        """Write the pending learned-tag cache once, on timer or exit."""
+        global _learned_dirty, _learned_timer
+        with _DB_LOCK:
+            timer = _learned_timer
+            _learned_timer = None
+            if timer is not None:
+                timer.cancel()
+            if not _learned_dirty or _learned_cache is None:
+                return
+            _learned_dirty = False
+            DatabaseManager.save_json(LEARNED_TAGS_FILE, _learned_cache)
 
     @staticmethod
     def add_learned_tag(site, tag):
@@ -96,7 +127,8 @@ class DatabaseManager:
 
     @staticmethod
     def add_learned_tags(site, new_tags):
-        """Persist one batch per download instead of rewriting once per tag."""
+        """Update in memory; a short timer batches the JSON rewrite."""
+        global _learned_dirty
         site = str(site).lower().strip()
         with _DB_LOCK:
             data = DatabaseManager.load_learned_tags()
@@ -113,7 +145,8 @@ class DatabaseManager:
                     changed = True
             if changed:
                 data[site] = site_list[:500]
-                DatabaseManager.save_learned_tags(data)
+                _learned_dirty = True
+                DatabaseManager._schedule_learned_flush()
 
     @staticmethod
     def get_learned_suggestions(site, query, limit=20):
@@ -723,4 +756,5 @@ def get_settings(base_dir=None):
 # same batched-write trap as gallery.json: a lost image_history record takes
 # the tags with it, so flush on every exit path that runs atexit
 atexit.register(DatabaseManager.flush_image_history)
+atexit.register(DatabaseManager.flush_learned_tags)
 

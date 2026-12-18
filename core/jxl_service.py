@@ -106,13 +106,17 @@ def commit_replacement(source, staged, name, source_hash, preview_directory, rel
     version = file_version(source)
     if file_hash(source) != source_hash:
         raise ValueError('Source changed during conversion; original retained')
+    if file_version(source) != version:
+        raise ValueError('Source changed during conversion; original retained')
     metadata = shared.read_image_metadata(str(source))
     target = None
     undo = None
     snapshot = Path(preview_directory) / ('original' + source.suffix)
     try:
         target = install_no_clobber(staged, source.parent, name)
-        if file_hash(target) != file_hash(staged):
+        if os.path.getsize(target) != os.path.getsize(staged):
+            raise ValueError('Installed file verification failed; original retained')
+        if not os.path.samefile(target, staged) and file_hash(target) != file_hash(staged):
             raise ValueError('Installed file verification failed; original retained')
         if shared.read_image_metadata(str(target)) != metadata:
             raise ValueError('Installed tag/category verification failed; original retained')
@@ -129,17 +133,21 @@ def commit_replacement(source, staged, name, source_hash, preview_directory, rel
             finally:
                 if descriptor is not None:
                     os.close(descriptor)
+        if source.is_symlink() or file_version(source) != version:
+            raise ValueError('Source changed before replacement; original retained')
         # A bounded, temporary comparison snapshot, never an output directory.
         try:
             os.link(source, snapshot)
         except OSError:
             shutil.copy2(source, snapshot)
-        if file_hash(snapshot) != source_hash:
+        if not os.path.samefile(source, snapshot) and file_hash(snapshot) != source_hash:
             raise ValueError('Comparison snapshot differs; original retained')
+        # Hard-linking the snapshot bumps source ctime; re-read the version
+        # before relocate and rely on stat identity for the final check.
         version = file_version(source)
         if relocate:
             undo = relocate(source, target)
-        if source.is_symlink() or file_version(source) != version or file_hash(source) != source_hash:
+        if source.is_symlink() or file_version(source) != version:
             raise ValueError('Source changed before replacement; original retained')
         source.unlink()
         return target, snapshot

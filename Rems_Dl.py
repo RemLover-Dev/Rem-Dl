@@ -2276,7 +2276,10 @@ def _build_filepath_cache(force=False):
         return _walk_filepaths()          # cold start: must walk once
     # TTL expired: serve the stale copy right here — re-walking a 21k-file
     # library inside the request blocks /api/gallery behind it every 30s
-    if time.time() - _fp_cache["at"] >= _FP_CACHE_TTL and not _fp_refreshing:
+    # Downloads update paths constantly; keep serving the stale cache instead
+    # of re-walking the whole tree between batches.
+    if (time.time() - _fp_cache["at"] >= _FP_CACHE_TTL and not _fp_refreshing
+            and not ACTIVE_JOBS):
         _fp_refreshing = True
         def _bg():
             global _fp_refreshing
@@ -2339,8 +2342,9 @@ def _image_timestamp(img):
                 ts = os.path.getmtime(full)
     _TS_CACHE[key] = ts
     if len(_TS_CACHE) > 20000:
-        # churned library = one new key per delete/re-add, forever otherwise
-        _TS_CACHE.clear()
+        # A full clear drops the whole library's keys once the cache passes the
+        # library size; evict only the oldest key so sorts stay warm.
+        _TS_CACHE.pop(next(iter(_TS_CACHE)), None)
     return ts
 
 
@@ -3552,6 +3556,7 @@ def _make_display_copy(full):
         return None
     finally:
         _trim_decode_heap()
+    _prune_generated_caches()
     return cache_path
 
 
@@ -3626,6 +3631,62 @@ def _thumb_cache_path(full, thumb_ext=".jpg"):
     # flattened JPEG of a transparent source must never be mistaken for a
     # transparency-preserving thumbnail
     return os.path.join(THUMB_CACHE, hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{THUMB_PX}" + thumb_ext)
+
+
+DISPLAY_CACHE_MAX_BYTES = 512 * 1024 * 1024
+THUMB_CACHE_MAX_BYTES = 256 * 1024 * 1024
+_CACHE_PRUNE_EVERY = 100
+_cache_writes_since_prune = 0
+_cache_prune_lock = threading.Lock()
+
+
+def _prune_cache_dir(cache_dir, max_bytes):
+    """Delete the oldest cache files until the directory fits max_bytes."""
+    try:
+        names = os.listdir(cache_dir)
+    except OSError:
+        return 0
+    entries = []
+    total = 0
+    for name in names:
+        if name.endswith(".tmp"):
+            continue
+        path = os.path.join(cache_dir, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        entries.append((st.st_mtime, st.st_size, path))
+        total += st.st_size
+    if total <= max_bytes:
+        return 0
+    removed = 0
+    for _mtime, size, path in sorted(entries):
+        if total <= max_bytes:
+            break
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def _prune_generated_caches(force=False):
+    """Bound display and thumbnail caches; called at startup and periodically."""
+    global _cache_writes_since_prune
+    with _cache_prune_lock:
+        if not force:
+            _cache_writes_since_prune += 1
+            if _cache_writes_since_prune < _CACHE_PRUNE_EVERY:
+                return 0
+        _cache_writes_since_prune = 0
+        removed = _prune_cache_dir(DISPLAY_CACHE_DIR, DISPLAY_CACHE_MAX_BYTES)
+        removed += _prune_cache_dir(THUMB_CACHE, THUMB_CACHE_MAX_BYTES)
+        return removed
 
 
 def _evict_caches(full, stat_info=None):
@@ -3960,6 +4021,7 @@ def _thumb_cache_write(data, thumb_ext, full):
         except OSError:
             pass
     _remember_thumb_kind(full, thumb_ext)
+    _prune_generated_caches()
     return _thumb_cache_path(full, thumb_ext)
 
 
@@ -4312,8 +4374,24 @@ def _scan_and_merge_gallery():
     images = gallery.setdefault("images", [])
     count_added = count_fixed = count_checked = 0
 
+    initial_ids = [item.get("id") or item.get("filename") for item in images]
+    initial_ids = [gid for gid in initial_ids if gid is not None]
+    initial_id_set = set(initial_ids)
+    cached_tags = shared.gallery_tags_for(initial_ids) if initial_ids else {}
+
     def _stored(img):
+        if img.get("tags") is not None:
+            return img["tags"]
+        gid = img.get("id") or img.get("filename")
+        if gid is None:
+            return {}
+        if gid in initial_id_set:
+            return cached_tags.get(gid) or {}
         return shared.entry_tags(img)
+
+    fp_cache = {}
+    fp_by_name = {}
+    fp_paths = set()
 
     roots = _gallery_roots()
     for root in roots:
@@ -4365,6 +4443,17 @@ def _scan_and_merge_gallery():
                 except OSError:
                     continue
                 rel = os.path.relpath(full, walk_root)
+                cache_stored = rel if is_master else full
+                cache_key = shared.gallery_path_key(full)
+                if cache_key:
+                    fp_cache["__path__:" + cache_key] = cache_stored
+                fp_paths.add(cache_stored)
+                if not is_master:
+                    fp_paths.add("/".join([
+                        _ROOTS_LINK_DIR, _root_key(walk_root),
+                        rel.replace("\\", "/")]))
+                fp_by_name.setdefault(fn, []).append(cache_stored)
+                fp_cache.setdefault(fn, cache_stored)
                 if is_master:
                     stored = rel
                     master_names.add(fn)
@@ -4563,6 +4652,10 @@ def _scan_and_merge_gallery():
                 prev["favourite"] = True
             count_fixed += 1
         gallery["images"] = unique
+    fp_cache["__by_name__"] = fp_by_name
+    fp_cache["__paths__"] = fp_paths
+    _fp_cache["data"] = fp_cache
+    _fp_cache["at"] = time.time()
     return gallery, count_added, count_fixed, count_checked
 
 def _hash_missing_dedup(gallery):
@@ -4613,7 +4706,7 @@ def rescan_gallery():
             return
         try:
             gallery, count_added, count_fixed, _checked = _scan_and_merge_gallery()
-            _invalidate_fp_cache()
+            _TS_CACHE.clear()
             # deleted files must not linger as empty gallery cards until the
             # next restart — the startup prune alone left them visible all
             # session (manual rescans run far more often)
@@ -4976,6 +5069,29 @@ def is_headless_mode():
         or any(arg in sys.argv for arg in ("--headless", "--server", "--no-window"))
     )
 
+def _close_stores():
+    """Flush buffered state and fold SQLite WALs before process exit."""
+    jxl_service.close()
+    try:
+        DatabaseManager.flush_learned_tags()
+    except Exception:
+        pass
+    try:
+        DatabaseManager.flush_image_history()
+    except Exception:
+        pass
+    try:
+        from core.gallery_store import close_store as close_gallery
+        close_gallery()
+    except Exception:
+        pass
+    try:
+        from core.dedup_store import close_store as close_dedup
+        close_dedup()
+    except Exception:
+        pass
+
+
 @socketio.on("connect")
 def handle_connect():
     global shutdown_timer
@@ -4997,16 +5113,7 @@ def handle_disconnect():
 
     def shutdown_server():
         print(">>> No active tabs. Killing Rems Dl Server... <<<")
-        jxl_service.close()
-        try:
-            from core.gallery_store import get_store
-            get_store().close()
-        except Exception:
-            pass
-        try:
-            DatabaseManager.flush_image_history()
-        except Exception:
-            pass
+        _close_stores()
         os._exit(0)
 
     # cancel the previous timer: without this a quick reconnect+disconnect
@@ -5017,13 +5124,9 @@ def handle_disconnect():
     shutdown_timer.start()
 
 def _flush_before_sigterm(signum, frame):
-    jxl_service.close()
-    # SIGTERM (systemctl stop, kill): flush the buffered image history or
-    # the next scan rebuilds those records from the folder name alone
-    try:
-        DatabaseManager.flush_image_history()
-    except Exception:
-        pass
+    # SIGTERM (systemctl stop, kill): flush history/learned tags and close
+    # the SQLite stores so their WALs are checkpointed.
+    _close_stores()
     os._exit(128 + signum)
 
 try:
@@ -5462,7 +5565,7 @@ def startup_rescan():
         return  # a manual rescan is already running — it covers this pass
     try:
         gallery, count, _fixed, checked = _scan_and_merge_gallery()
-        _invalidate_fp_cache()
+        _TS_CACHE.clear()
         if count:
             print(f"Rescanned {count} new images into gallery")
 
@@ -5619,12 +5722,12 @@ if __name__ == "__main__":
             """Move the first-interaction cold costs off the user's first click.
 
             load_gallery warms the resident copy immediately (a save never drops
-            it). The sort keys, filepath walk, and search index wait for the
-            rescan to finish because it ends in save_gallery (drops the index)
-            and _invalidate_fp_cache (drops the filepath cache) — warming before
-            that would just be undone. Measured on the real library: ~837ms
-            index build, ~75ms os.walk, ~63ms gallery load — all three were
-            paid on the first search / first gallery page load.
+            it). The sort keys and search index wait for the rescan to finish
+            because it ends in save_gallery (drops the index) — warming before
+            that would just be undone. The rescan also fills the filepath cache
+            from its own walk, so no second tree walk is needed. Measured on the
+            real library: ~837ms index build, ~75ms os.walk, ~63ms gallery load
+            — all three were paid on the first search / first gallery page load.
             """
             # bound the hover-remux cache: previews not served for 30 days go;
             # serving touches the file, so an opened preview is never pruned
@@ -5634,6 +5737,12 @@ if __name__ == "__main__":
                     print(f"Preview cache: removed {pruned} stale remuxes", flush=True)
             except Exception as e:
                 print(f"Preview cache prune failed: {e}", flush=True)
+            try:
+                pruned = _prune_generated_caches(force=True)
+                if pruned:
+                    print(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
+            except Exception as e:
+                print(f"Image cache prune failed: {e}", flush=True)
             # the History tab's first 30 rows are warmable NOW (thumb files on
             # disk survive the rescan's save) — after the rescan was too late:
             # an immediate History open sent 30 uncached thumb requests down the
@@ -5764,7 +5873,6 @@ if __name__ == "__main__":
     _teardown_done = False
 
     def _teardown():
-        jxl_service.close()
         # stop workers + flush only — must stay safe to run inside the GTK
         # 'closed' callback (no os._exit there: WebKit still has to terminate
         # its WebProcess, and killing the UI process mid-teardown makes it
@@ -5788,10 +5896,7 @@ if __name__ == "__main__":
                         pass
         except Exception:
             pass
-        try:
-            DatabaseManager.flush_image_history()
-        except Exception:
-            pass
+        _close_stores()
 
     def _shutdown_now():
         _teardown()

@@ -32,6 +32,7 @@ Performance & Stability:
   - Auto-prunes ghost records if an original file was deleted from disk so redownload works.
 """
 
+import atexit
 import hashlib
 import json
 import math
@@ -1417,3 +1418,15 @@ def get_store() -> DedupStore:
                     kwargs={"workers": max(1, DEFAULT_WORKERS // 2)},
                     name="dedup-rehash", daemon=True).start()
         return _store_instance
+
+
+def close_store():
+    """Close the live singleton, committing and truncating its WAL."""
+    global _store_instance
+    with _store_lock:
+        if _store_instance is not None:
+            _store_instance.close()
+            _store_instance = None
+
+
+atexit.register(close_store)

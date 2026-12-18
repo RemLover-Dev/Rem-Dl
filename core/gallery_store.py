@@ -17,6 +17,7 @@ The original JSON files are renamed to *.migrated, never deleted, and
 migration verifies every entry's tags round-trip before it commits — on any
 mismatch it raises and leaves the JSON in place to be retried.
 """
+import atexit
 import json
 import os
 import re
@@ -1004,6 +1005,18 @@ def get_store():
         if _store is None:
             _store = GalleryStore()
         return _store
+
+
+def close_store():
+    """Close the live singleton, folding its WAL back into the main DB."""
+    global _store
+    with _store_lock:
+        if _store is not None:
+            _store.close()
+            _store = None
+
+
+atexit.register(close_store)
 
 
 def use_store_path(db_path=None):
