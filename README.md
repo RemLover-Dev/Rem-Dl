@@ -41,9 +41,21 @@ local tag database you can search without hitting the sites again.
 |---|---|
 | ![Rem-Dl gallery grid](screenshots/gallery.png) | ![Rem-Dl image viewer](screenshots/viewer.png) |
 
+| Viewer toolbar and tags | Gallery selection and context menu |
+|---|---|
+| ![Rem-Dl viewer toolbar and tag hover](screenshots/viewer-tags.png) | ![Rem-Dl gallery selection and right-click menu](screenshots/gallery-selection.png) |
+
 | Downloading | Settings |
 |---|---|
 | ![Rem-Dl download queue](screenshots/downloader.png) | ![Rem-Dl settings](screenshots/settings.png) |
+
+| Main tab | Customize |
+|---|---|
+| ![Rem-Dl main tab with system setup and favourite tags](screenshots/main.png) | ![Rem-Dl customize tab with theme and wallpaper options](screenshots/customize.png) |
+
+| Tag history | |
+|---|---|
+| ![Rem-Dl tag search history and downloaded images archive](screenshots/history.png) | |
 
 ---
 
