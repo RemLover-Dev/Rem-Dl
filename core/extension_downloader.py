@@ -1,14 +1,14 @@
 import json
-import stat
-import threading
-from urllib.parse import urlsplit, urljoin
 import logging
 import os
 import re
 import shutil
+import stat
 import tempfile
+import threading
 import zipfile
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -17,17 +17,17 @@ from core.extensions import EXTENSIONS_DIR, get_extension_manager
 logger = logging.getLogger("RemsDl.ExtensionDownloader")
 
 GITHUB_API_URL = "https://api.github.com/repos/{repo}/releases/latest"
-GITHUB_ARCHIVE_URL = "https://github.com/{repo}/archive/refs/heads/main.zip"
 
 
 def _get_request_proxies():
     """Obtain proxy config from environment if present."""
-    # same accepted spellings as core/md5_refetch._get — 'USE_PROXY=1' must
-    # not silently bypass the proxy here
-    use_proxy = str(os.getenv("USE_PROXY", "")).lower() in ("1", "true", "yes")
-    proxy_url = os.getenv("PROXY_URL", "").strip()
-    if use_proxy and proxy_url:
-        return {"http": proxy_url, "https": proxy_url}
+    # same env spelling/default as SettingsManager (core.database.env_bool):
+    # USE_PROXY=1/true/yes/on enables, everything else is direct
+    from core.database import env_bool
+    if env_bool("USE_PROXY", False):
+        proxy_url = os.getenv("PROXY_URL", "").strip()
+        if proxy_url:
+            return {"http": proxy_url, "https": proxy_url}
     return None
 
 
@@ -57,7 +57,7 @@ def _github_get(url, **kwargs):
              "objects.githubusercontent.com", "release-assets.githubusercontent.com",
              "github-releases.githubusercontent.com"}
     from core.database import get_settings
-    kwargs.setdefault("verify", get_settings().get("verify_tls", True))
+    kwargs.setdefault("verify", get_settings().get("verify_tls", False))
     for _ in range(6):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username or parsed.password or parsed.port not in (None, 443):
@@ -72,46 +72,37 @@ def _github_get(url, **kwargs):
 
 
 def fetch_release_info(repo: str) -> dict[str, Any]:
-    """Query GitHub API for latest release info or fall back to main branch archive."""
+    """Query GitHub API for the latest release info.
+
+    No main-branch fallback: installing a "release" must never execute
+    whatever unpinned code main points at right now.
+    """
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(part in (".", "..") for part in repo.split("/")):
         raise SecurityError("Use a GitHub owner/repository name")
     proxies = _get_request_proxies()
     headers = {"User-Agent": "RemsDl-ExtensionDownloader/1.0"}
 
-    # Attempt 1: GitHub Releases API
-    try:
-        url = GITHUB_API_URL.format(repo=repo)
-        resp = _github_get(url, headers=headers, proxies=proxies, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            tag = data.get("tag_name", "1.0.0")
-            version = tag.lstrip("v")
-            zip_url = data.get("zipball_url")
-            # Look for an explicit .zip asset
-            for asset in data.get("assets", []):
-                if asset.get("name", "").endswith(".zip"):
-                    zip_url = asset.get("browser_download_url")
-                    break
-
-            if zip_url:
-                return {
-                    "version": version,
-                    "download_url": zip_url,
-                    "name": data.get("name", tag),
-                    "body": data.get("body", ""),
-                    "published_at": data.get("published_at", "")
-                }
-    except Exception as e:
-        logger.warning(f"Failed to fetch GitHub release for {repo}: {e}")
-
-    # Fallback: Main branch zipball
-    fallback_url = GITHUB_ARCHIVE_URL.format(repo=repo)
+    url = GITHUB_API_URL.format(repo=repo)
+    resp = _github_get(url, headers=headers, proxies=proxies, timeout=10)
+    if resp.status_code != 200:
+        raise RuntimeError(f"GitHub has no release for {repo} (HTTP {resp.status_code})")
+    data = resp.json()
+    tag = data.get("tag_name", "1.0.0")
+    version = tag.lstrip("v")
+    zip_url = data.get("zipball_url")
+    # Look for an explicit .zip asset
+    for asset in data.get("assets", []):
+        if asset.get("name", "").endswith(".zip"):
+            zip_url = asset.get("browser_download_url")
+            break
+    if not zip_url:
+        raise RuntimeError(f"GitHub release for {repo} has no downloadable archive")
     return {
-        "version": "latest",
-        "download_url": fallback_url,
-        "name": f"{repo} (main)",
-        "body": "Latest development archive from main branch.",
-        "published_at": ""
+        "version": version,
+        "download_url": zip_url,
+        "name": data.get("name", tag),
+        "body": data.get("body", ""),
+        "published_at": data.get("published_at", "")
     }
 
 
@@ -138,8 +129,21 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
                 if key in seen:
                     raise SecurityError("Duplicate archive path")
                 seen.add(key)
-            zip_ref.extractall(temp_dir_abs)
-
+            # Extract by hand and cap the bytes actually written: the declared
+            # file_size comes from the archive itself and can lie.
+            written = 0
+            for member in members:
+                dest = os.path.join(temp_dir_abs, *member.filename.rstrip("/").split("/"))
+                if member.is_dir():
+                    os.makedirs(dest, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with zip_ref.open(member) as src, open(dest, "wb") as out:
+                    for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                        written += len(chunk)
+                        if written > MAX_EXTRACTED:
+                            raise SecurityError("Extension archive exceeds extraction limits")
+                        out.write(chunk)
         # 2. Check if archive is wrapped in a single root folder (GitHub standard)
         extracted_entries = [os.path.join(temp_dir_abs, e) for e in os.listdir(temp_dir_abs)]
         source_dir = temp_dir_abs
@@ -168,7 +172,9 @@ def _install_source(local_path, ext_id):
         raise SecurityError("Invalid extension ID")
     root = os.path.realpath(EXTENSIONS_DIR)
     os.makedirs(root, exist_ok=True)
-    target = os.path.join(root, ext_id)
+    target = os.path.realpath(os.path.join(root, ext_id))
+    if os.path.commonpath([root, target]) != root:
+        raise SecurityError("Extension target escapes extension directory")
     if os.path.islink(target):
         raise SecurityError("Extension target cannot be a symbolic link")
     with _INSTALL_LOCK, tempfile.TemporaryDirectory(prefix=".install-", dir=root) as work:
@@ -224,11 +230,20 @@ def _install_source(local_path, ext_id):
 
 
 def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
+    # Arbitrary user-picked paths are the feature; validate shape, not location.
+    if not isinstance(local_path, str) or not local_path or "\x00" in local_path:
+        return False, "Invalid local path."
+    local_path = os.path.realpath(os.path.abspath(local_path))
+    if not os.path.exists(local_path):
+        return False, "Local path does not exist."
     try:
-        return _install_source(os.path.abspath(local_path), ext_id)
-    except Exception as exc:
-        logger.warning("Local extension installation failed: %s", exc)
+        return _install_source(local_path, ext_id)
+    except SecurityError as exc:
+        # curated validation message — safe to show
         return False, str(exc)
+    except Exception as exc:
+        logger.warning("Local extension installation failed (%s)", type(exc).__name__)
+        return False, "Extension installation failed."
 
 
 def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str]:
@@ -250,9 +265,11 @@ def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str
                             raise SecurityError("Extension archive exceeds download limit")
                         stream.write(chunk)
             return _install_source(archive, ext_id)
-    except Exception as exc:
-        logger.warning("GitHub extension installation failed: %s", exc)
+    except SecurityError as exc:
         return False, str(exc)
+    except Exception as exc:
+        logger.warning("GitHub extension installation failed (%s)", type(exc).__name__)
+        return False, "Extension installation from GitHub failed."
 
 
 def check_for_updates(ext_id: str, repo: str) -> dict[str, Any]:

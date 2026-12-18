@@ -30,18 +30,14 @@ from PIL import Image
 
 from core.pixiv_notify import _log_token_hint  # token steps, logged once per app run
 from core.shared import (
-    MASTER_FOLDER,
     BaseDownloader,
     absorb_duplicate,
-    add_to_gallery,
     check_duplicate,
     folder_component,
     media_subdir,
     pace_session,
     safe_ensure_dir,
     sanitize_filename,
-    save_history,
-    send_tags,
 )
 
 CLIENT_ID = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
@@ -154,18 +150,28 @@ class PixivAppAPI:
         return data.get("ugoira_metadata", {})
 
 
+_UGOIRA_MAX_FRAMES = 300
+_UGOIRA_MAX_SIDE = 720
+
+
 def _encode_ugoira(resp, frames, gif_path):
+    # Every frame is decoded and held until the GIF is written, so bound the
+    # total pixels: a 200-frame 3000px ugoira would otherwise take ~14 GB of
+    # RGBA frames and OOM the whole app. GIFs are preview-sized anyway.
     with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
         names = zf.namelist()
         frame_images = []
         delays = []
         for f in frames:
+            if len(frame_images) >= _UGOIRA_MAX_FRAMES:
+                break
             fname = f.get("file", "")
             delay = f.get("delay", 50)
             if not fname or fname not in names:
                 continue
             try:
                 img = Image.open(io.BytesIO(zf.read(fname)))
+                img.thumbnail((_UGOIRA_MAX_SIDE, _UGOIRA_MAX_SIDE))
                 frame_images.append(img.convert("RGBA"))
                 delays.append(delay)
             except Exception:
@@ -197,7 +203,7 @@ class PixivWorker(BaseDownloader):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             self.api_session.proxies = {"http": p, "https": p}
-        self.api_session.verify = self.net_config.get("verify_tls", True)
+        self.api_session.verify = self.net_config.get("verify_tls", False)
         # login/_call/ugoira zip all funnel through this session — pace it
         pace_session(self.api_session)
 
@@ -248,7 +254,9 @@ class PixivWorker(BaseDownloader):
         collected = 0
         page = 0
         MAX_PAGES = 100
+        no_new_pages = 0
         while (need == 0 or collected < need) and not self.stop_event.is_set() and page < MAX_PAGES:
+            data = None
             try:
                 # ponytail: 3 attempts — a transient API blip must not kill
                 # a whole 50-item run; auth ValueError stays fatal
@@ -273,6 +281,10 @@ class PixivWorker(BaseDownloader):
             if not works:
                 self.log("No more posts found.")
                 break
+            # stop when the tag has nothing left this run doesn't already
+            # have: two consecutive pages that added zero new images mean
+            # the rest is duplicates — don't page through all of them
+            page_new = 0
             # page-local index: `collected < len(works)` compared the RUNNING
             # total against one page's size, so pacing stopped entirely after
             # page 1 and later pages downloaded with no anti-ban pause
@@ -281,20 +293,34 @@ class PixivWorker(BaseDownloader):
                     break
                 # pass the running headroom down: a 40-page manga work must
                 # not march past the quota on its own file list
-                collected += await self._process_work(
-                    work, (need - collected) if need else 0)
+                try:
+                    added = await self._process_work(
+                        work, (need - collected) if need else 0)
+                    collected += added
+                    page_new += added
+                except Exception as e:
+                    # one malformed work must not kill the whole scan
+                    self.log(f"Skipped malformed work {work.get('id')}: {e}")
+                    continue
                 if page_i + 1 < len(works) and (need == 0 or collected < need):
                     await asyncio.sleep(self.anti_ban_pause)
             if need and collected >= need:
                 break
+            if page_new == 0:
+                no_new_pages += 1
+                if no_new_pages >= 2:
+                    self.log("No new images left for this tag — stopping (rest are duplicates).")
+                    break
+            else:
+                no_new_pages = 0
             nxt = data.get("next_url") if isinstance(data, dict) else None
             if not nxt:
                 break
             qs = nxt.rpartition("?")[2]
-            params = dict(
-                (k, unquote(v)) for part in qs.split("&") if "=" in part
+            params = {
+                k: unquote(v) for part in qs.split("&") if "=" in part
                 for k, v in [part.split("=", 1)]
-            )
+            }
             page += 1
             if not self.stop_event.is_set():
                 await asyncio.sleep(self.anti_ban_pause)
@@ -364,7 +390,7 @@ class PixivWorker(BaseDownloader):
             rating_label = folder_component(RATING_CODES.get(x_restrict, "Unknown"), fallback="Unknown")
             # ugoira zips become .gif below — route them with the gif, not the zip
             rating_dir = os.path.join(self.tag_dir, rating_label,
-                                      "Gifs" if is_u else media_subdir(ext))
+                                      "Gifs" if is_u else media_subdir(str(ext or "")))
             safe_ensure_dir(rating_dir)
             filepath = os.path.join(rating_dir, filename)
 
@@ -457,14 +483,9 @@ class PixivWorker(BaseDownloader):
                 await asyncio.to_thread(absorb_duplicate, dup, self.name, tags, artists)
                 return False
 
-            self.downloaded_count += 1
-            self.dl_history.add(gif_name)
-            await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-            rel = os.path.relpath(gif_path, MASTER_FOLDER)
-            await asyncio.to_thread(add_to_gallery, self.name, gif_name, rel, tags, artists, rating=rating)
-            await asyncio.to_thread(send_tags, self.name, gif_name, tags, artists, rel)
-            self.log(f"[SUCCESS] Ugoira -> GIF: {gif_name}")
-            return True
+            return await self._finish_download(
+                gif_path, gif_name, zip_src, None, tags, artists,
+                rating=rating, dup=dup)
 
         except Exception as e:
             self.log(f"Ugoira conversion failed for {work_id}: {e}")

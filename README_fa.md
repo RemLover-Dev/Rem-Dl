@@ -1,14 +1,14 @@
 <div align="center">
 
-# Rems Dl 5.6
+# Rems Dl 6.0
 
 **ابزار عظیم و چندنخی (Multi-threaded) برای دانلود تصاویر و مدیا با رابط کاربری شیشه‌ای وب**
 
-پشتیبانی کامل از Rule34، Safebooru، Gelbooru، Gsbooru، Zerochan، Nekos.best، Nekos.life، Yande.re، Konachan، Danbooru، Sankaku، e-shuushuu، NekosAPI، Nekosia، AnimePictures، Pixiv و Pinterest.
+پشتیبانی کامل از Rule34، Safebooru، Gelbooru، Gsbooru، Zerochan، Nekos.best، Nekos.life، Yande.re، Konachan، Danbooru، Sankaku، e-shuushuu، NekosAPI، Nekosia، AnimePictures، Pixiv و X (Twitter).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
-[![Version](https://img.shields.io/badge/Version-5.6.0-ff9ff3.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
 
 [English](README.md) | [فارسی](README_fa.md) | [لینوکس و داکر](#linux-docker)
 
@@ -18,6 +18,14 @@
 
 <div dir="rtl">
 
+## ✨ قابلیت‌های جدید در نسخه 6.0 (Rem 6.0)
+- **پشتیبانی از X (Twitter):** دانلود تصاویر سایز اصلی پروفایل‌ها با ورود کوکی و دوخت خودکار نوارهای عمودی (strip stitching) برای آثار چندعکسی.
+- **لیست برنامه‌ریزی دانلود (Planning List):** تب اختصاصی برای افزودن و ویرایش لیست دانلودها، ورود دسته‌جمعی و نرمال‌سازی متن، حذف موارد تکراری و فیلتر بر اساس سایت و وضعیت.
+- **واچرهای چندسایته و تب یکپارچه اعلان‌ها (Notifications):** پایش تگ‌ها در ۱۲ سایت مختلف به‌همراه پیگیری اکانت‌های X و تگ‌ها و فالوهای Pixiv در یک فید یکپارچه.
+- **حذف دائمی تگ‌ها، جستجوی ابعاد و ریشه‌های گالری:** تعریف تگ‌های ممنوعه دائمی به تفکیک هر سایت، جستجوی ابعاد (`w:` / `h:`)، منوی راست‌کلیک پیشرفته برای کارت‌ها و تگ‌ها، و افزودن پوشه‌های آرشیو اضافی (Gallery Roots).
+- **بازطراحی موتور Zerochan و جهش عملکرد:** لیست‌برداری تک‌پردازش و سریع‌تر Zerochan بدون پچ کردن `gallery-dl`، صفحه‌بندی سمت سرور برای تاریخچه و هم‌گام‌سازی کارت‌های دانلود با نوار پیشرفت تبدیل JXL.
+- **تقویت امنیت و حذف Pinterest:** الزام توکن دسترسی در حالت Headless/Docker، پشتیبانی از زیرمسیر `REMS_BASE_PATH` پشت ریورس‌پروکسی، ماسک کردن کلیدهای محرمانه در API تنظیمات و حذف کامل ماژول منسوخ‌شده Pinterest.
+
 ## ✨ قابلیت‌های جدید در نسخه 5.6 (Rem 5.6)
 - **پشتیبانی کامل از فرمت نسل جدید JPEG XL (JXL):** امکان تبدیل خودکار دانلودها به فرمت فشرده و باکیفیت JXL، آزمایشگاه تبدیل دسته‌جمعی (JXL Lab)، کنترل سطح فشرده‌سازی Lossless/Lossy و پشتیبانی از JXL در والپیپر و گالری.
 - **اجرای پایدار در حالت سرور و داکر (Headless):** در حالت بدون پنجره یا داکر، با بستن تب‌های مرورگر برنامه قطع نخواهد شد و به کار خود ادامه می‌دهد.
@@ -26,6 +34,7 @@
 - **نصب آسان و یکپارچه‌سازی:** فایل نصاب خودکار ویندوز، قرارگیری `vc_redist.x64.exe` در بسته پرتابل و اسکریپت `install-desktop.sh` برای افزودن خودکار آیکون و لانچر در لینوکس.
 - **امنیت تغییر نام پوشه‌ها:** محافظت از پاک شدن اطلاعات در تغییر نام‌های فقط-حروف‌بزرگ/کوچک در ویندوز و مک.
 - **امنیت و کلیپ‌بورد بومی:** کدگذاری ایمن مسیرها در کلیپ‌بورد سیستم و پراکسی امن تامبنیل‌ها در برابر حملات SSRF.
+- **دانلود ضدتکرار و کارت‌های هم‌گام با تبدیل JXL:** داپلیکیت تصاویر بین سایت‌ها با هش ادراکی تشخیص داده می‌شود؛ کپی بزرگ‌تر نگه داشته می‌شود و تگ‌های نسخه تکراری ادغام می‌شوند. کارت‌های دانلود (لاگ، تاریخچه و گالری) فقط وقتی نمایش داده می‌شوند که نسخه دانلود واقعاً ماندگار باشد — بعد از یک پنجره‌ی کوتاه برای سواپ‌های داپلیکیت، و در حالت تبدیل خودکار به JXL، فقط بعد از اتمام تبدیل خودِ همان تصویر. اگر تبدیل ناموفق باشد، تصویر اصلی به‌طور عادی نمایش داده می‌شود.
 
 ## ✨ قابلیت‌های جدید در نسخه 5.3 (Rem 5.3)
 - **رفع خطای متادیتای PyInstaller (`rule34Py`):** رفع قطعی خطای باز نشدن بیلد پورتابل و نصبی با باندل متادیتا و لایه‌های ایمنی در اجرا.
@@ -88,6 +97,8 @@ RETRY_WAIT=5
 ANTI_BAN_PAUSE=3.0
 ```
 
+اعتبارسنجی گواهی TLS به‌طور پیش‌فرض خاموش است (opt-in)؛ با `VERIFY_TLS=true` یا از تنظیمات برنامه می‌توانید آن را روشن کنید. اگر پراکسی محلی HTTPS را رهگیری می‌کند، گواهی CA همان پراکسی را به سیستم اضافه کنید.
+
 ### ۴. اجرا
 
 ```bash
@@ -122,15 +133,11 @@ python Rems_Dl.py
 **۴. سایت Zerochan**
 * برای دور زدن محدودیت‌های کاربری عادی، کافیست **نام کاربری** و **رمز عبور** اکانت Zerochan خود را در تنظیمات وارد کنید تا هسته‌ی نرم‌افزار به صورت خودکار تصاویر را استخراج کند.
 
-**۵. سایت Pinterest**
-* روش اول: وارد کردن **ایمیل** و **رمز عبور** اکانت پینترست در تنظیمات.
-* روش دوم (اگر پینترست شما را ربات تشخیص داد): با استفاده از افزونه‌های مرورگر (مثل *EditThisCookie*)، کوکی‌های پینترست خود را به صورت یک فایل `.json` ذخیره کنید و آدرس کامل آن فایل را در نرم‌افزار قرار دهید.
-
 ---
 
 ## امکانات
 
-- **چندپلتفرمه** -- ماژول داخلی برای ۱۸ سورس (از جمله Danbooru، Sankaku، Pixiv و Gsbooru)
+- **چندپلتفرمه** -- ماژول داخلی برای ۱۷ سورس (از جمله Danbooru، Sankaku، Pixiv و Gsbooru)
 - **وب رابط مدرن** -- تم شیشه‌ای تاریک و روشن، در پنجره مستقل دسکتاپ یا مرورگر پیش‌فرض باز می‌شود
 - **موتور کشف و بایگانی** -- استخراج زنده تگ‌ها و نام هنرمندان از مدیای دانلود شده، نمایش در تب بایگانی تصاویر
 - **علاقه‌مندی‌ها و تاریخچه جستجو** -- تگ‌ها را به لیست علاقه‌مندی اضافه کن برای جستجوی یک‌کلیکی و تاریخچه جستجو را حفظ کن
@@ -143,7 +150,7 @@ python Rems_Dl.py
 - **پشتیبانی پروکسی** -- تنظیمات کامل پروکسی از رابط کاربری (v2rayN، Clash و غیره)
 - **مدیریت کلید API** -- مدیریت اعتبارنامه‌ها مستقیماً از رابط وب
 - **پیشنهاد خودکار تگ** -- autocomplete زنده برای همه پلتفرم‌ها با دیتابیس آفلاین
-- **فایل‌های جانبی Hydrus** -- ساخت خودکار فایل `.filename.txt` با تگ و هنرمند برای ایمپورت در Hydrus Network
+- **دانلود ضدتکرار** -- داپلیکیت بین سایت‌ها با هش ادراکی + هش سورس: تصویر تکراری فقط یک بار دانلود می‌شود، کپی بزرگ‌تر نگه داشته می‌شود و تگ‌های نسخه تکراری در رکورد نگه‌داشته‌شده ادغام می‌شوند
 - **ذخیره تنظیمات** -- پروکسی، کلیدها و تنظیمات دانلود در فایل `.env` ذخیره می‌شوند
 
 ---
@@ -154,7 +161,7 @@ python Rems_Dl.py
 Rems Dl/
 ├── Rems_Dl.py            # هسته پایتون (Flask + Socket.IO + پنجره pywebview)
 ├── Rems_Dl.spec          # فایل بیلد PyInstaller (خروجی exe ویندوز)
-├── Rems_Dl.desktop       # لانچر دسکتاپ لینوکس (با icon/icon.png)
+├── install-desktop.sh    # نصب لانچر دسکتاپ لینوکس (فایل .desktop را می‌سازد)
 ├── core/
 │   ├── shared.py         # ابزارهای مشترک، مدیریت تگ، موتور BaseDownloader و لاگ
 │   ├── database.py       # مدیریت متمرکز دیتابیس‌های JSON
@@ -163,7 +170,6 @@ Rems Dl/
 ├── icon/
 │   ├── icon.ico          # آیکون ویندوز (exe و نصب‌کننده)
 │   └── icon.png          # آیکون لینوکس (لانچر دسکتاپ، 512×512)
-├── tags.json               # دیتابیس تگ‌های Waifu.im (نام → اسلاگ)
 ├── database/               # دیتابیس تگ‌ها و داده کاربر
 │   ├── dan_tag_names.json      # دیتابیس آفلاین تگ‌های Danbooru
 │   ├── safe_tag_names.json     # دیتابیس آفلاین تگ‌های Safebooru
@@ -199,7 +205,7 @@ Rems Dl/
 | **Gelbooru** | جستجوی کامل، فیلتر فرمت، پشتیبانی ویدیو/GIF، استخراج هنرمند | بله | سیستم امتیازدهی مثل Danbooru |
 | **Danbooru** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس آفلاین، جداسازی ویدیو/عکس | بله | مرتب‌سازی در پوشه‌های Safe/Sensitive/Questionable/NSFW |
 | **Zerochan** | جستجوی تگ با پیشنهادات زنده و لاگین | خیر | تلاش مجدد و محدودیت نرخ داخلی |
-| **Waifu.im** | تبدیل نام به اسلاگ، فیلتر NSFW | بله | از `tags.json` محلی برای پیشنهادات استفاده می‌کند |
+| **X (Twitter)** | عکس‌های اصلی از پروفایل | ترکیبی | یک‌بار با حساب خودتان وارد می‌شوید؛ نوارهای عمودی یک پست را به هم می‌چسباند |
 | **Nekos.best** | دسته‌بندی (PNG / GIF) | خیر | پشتیبانی چند فرمت |
 | **Nekos.life** | دسته‌بندی با نشانگر نوع (GIF/Static/Mixed) | بله | نکو متحرک، بغل، ناز و غیره |
 | **Yande.re** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی | بله | API موبور، فقط تصاویر، مرتب‌سازی در پوشه‌های Safe/Moderate/NSFW |
@@ -211,7 +217,6 @@ Rems Dl/
 | **NekosAPI** | جستجوی تگ با فیلتر امتیاز و دیتابیس محلی | ترکیبی | مرتب‌سازی در پوشه‌های Safe/Sensitive/Questionable/NSFW |
 | **Nekosia** | جستجوی تگ با فیلتر امتیاز و دیتابیس محلی | ترکیبی | مرتب‌سازی در زیرپوشه‌های امتیاز |
 | **Pixiv** | جستجوی تگ، تبدیل ugoira به GIF | ترکیبی | نیاز به refresh token در تنظیمات |
-| **Pinterest** | جستجو + دانلود بورد، فیلتر رزولوشن | خیر | ایمیل/پسورد یا فایل کوکی |
 
 ---
 
@@ -286,7 +291,8 @@ cd Rems_Dl
 ```
 یا به صورت دستی:
 ```bash
-cp Rems_Dl.desktop ~/.local/share/applications/
+# اسکریپت، فایل .desktop را با مسیرهای مطلق همین سیستم می‌سازد
+./install-desktop.sh
 update-desktop-database ~/.local/share/applications/
 ```
 
@@ -294,20 +300,83 @@ update-desktop-database ~/.local/share/applications/
 - **اگر WebKitGTK نصب نبود چه می‌شود؟** برنامه کرش نمی‌کند! Rems Dl به صورت خودکار پیام راهنمایی را نمایش داده و رابط کاربری را در مرورگر پیش‌فرض سیستم با آدرس `http://127.0.0.1:<port>` باز می‌کند.
 - **اجرا روی سرور راه دور یا بدون مانیتور:**
   ```bash
-  REMS_HEADLESS=1 python Rems_Dl.py
+  REMS_HEADLESS=1 PORT=5000 python Rems_Dl.py
   # یا
-  python Rems_Dl.py --headless
+  PORT=5000 python Rems_Dl.py --headless
   ```
-  در این حالت برنامه روی `0.0.0.0:5000` اجرا شده و با بستن تب مرورگر سرور متوقف **نمی‌شود**.
+  به‌صورت پیش‌فرض برنامه فقط روی `127.0.0.1:5000` گوش می‌دهد. برای دسترسی از راه دور، تونل SSH بسازید:
+  ```bash
+  ssh -L 5000:127.0.0.1:5000 user@server
+  ```
+  سپس در مرورگر محلی `http://127.0.0.1:5000` را باز کنید. با بستن تب مرورگر سرور متوقف **نمی‌شود**.
+
+  اتصال مستقیم شبکه فقط با تنظیم صریح `REMS_HOST=0.0.0.0`، توکن ۳۲ کاراکتری یا بیشتر در `REMS_ACCESS_TOKEN` و فهرست میزبان‌های مجاز در `REMS_ALLOWED_HOSTS` فعال می‌شود. اگر برنامه پشت یک ریورس پروکسی باشد، پروکسی باید هدر `Host` اصلی را منتقل کند (nginx: `proxy_set_header Host $host;`) — نمونهٔ کامل nginx در بخش داکر آمده است. توکن در لاگ چاپ نمی‌شود؛ اگر توکن را تنظیم نکرده باشید، توکن خودکار در `database/rems_access_token` با مجوز `0600` ذخیره می‌شود. برای ورود، آن را به‌صورت محلی با `cat database/rems_access_token` بخوانید.
 
 ### ۵. اجرا با داکر (Docker)
 ```bash
 docker pull ghcr.io/remlover-dev/rems-dl:latest
-docker run -d -p 5000:5000 \
+docker run -d -p 127.0.0.1:5000:5000 \
+  -e REMS_HOST=0.0.0.0 \
+  -e REMS_ACCESS_TOKEN="$(openssl rand -hex 32)" \
+  -e REMS_ALLOWED_HOSTS=localhost,127.0.0.1 \
   -v "$(pwd)/Rems Dl:/app/Rems Dl" \
   -v "$(pwd)/database:/app/database" \
   --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
 ```
+کانتینر داخل شبکهٔ خودش روی همهٔ رابط‌ها گوش می‌دهد، اما پورت میزبان فقط روی loopback منتشر می‌شود. برای دسترسی از راه دور از تونل SSH استفاده کنید: `ssh -L 5000:127.0.0.1:5000 user@server`؛ سپس `http://localhost:5000` را باز کنید. برای انتشار مستقیم روی LAN یا اینترنت، توکن قوی، فهرست دقیق میزبان‌های مجاز و فایروال الزامی است.
+
+#### وب‌سایت عمومی پشت ریورس پروکسی
+
+انتشار روی loopback را نگه دارید و nginx را جلو بگذارید؛ میزبان عمومی را در allowlist بنویسید و هدر `Host` اصلی را منتقل کنید:
+
+```bash
+docker run -d -p 127.0.0.1:5000:5000 \
+  -e REMS_ACCESS_TOKEN="$(openssl rand -hex 32)" \
+  -e REMS_ALLOWED_HOSTS=rems.example.com \
+  -v "$(pwd)/Rems Dl:/app/Rems Dl" \
+  -v "$(pwd)/database:/app/database" \
+  --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
+```
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name rems.example.com;
+  # ssl_certificate     /etc/letsencrypt/live/rems.example.com/fullchain.pem;
+  # ssl_certificate_key /etc/letsencrypt/live/rems.example.com/privkey.pem;
+
+  location / {
+    proxy_pass http://127.0.0.1:5000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;              # اپلیکیشن همین هاست را allowlist می‌کند
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;   # وب‌سوکت socket.io
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 60s;
+  }
+}
+```
+
+`https://rems.example.com` را باز کنید و یک بار مقدار `REMS_ACCESS_TOKEN` را در صفحهٔ ورود وارد کنید. کوکی نشست `HttpOnly` و `SameSite=Strict` است و روی HTTPS پرچم `Secure` می‌گیرد. پورت 5000 را مستقیم روی `0.0.0.0` منتشر نکنید و برای خارج کردن توکن از تاریخچهٔ شل، به‌جای دستور مستقیم از `--env-file` استفاده کنید.
+
+#### سرو کردن زیر یک زیرمسیر URL
+
+برای میزبانی در `https://example.com/remdl/` به‌جای دامنهٔ جداگانه، `REMS_BASE_PATH=/remdl` را تنظیم کنید و nginx پیشوند را حذف کند:
+
+```nginx
+location = /remdl { return 301 /remdl/; }
+location /remdl/ {
+  proxy_pass http://127.0.0.1:5000/;        # اسلش پایانی پیشوند /remdl/ را حذف می‌کند
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header Upgrade $http_upgrade;   # وب‌سوکت socket.io
+  proxy_set_header Connection "upgrade";
+  proxy_read_timeout 60s;
+}
+```
+
+برنامه سپس همهٔ URLهایی که به مرورگر می‌فرستد (لینک‌ها، fetch، socket.io، کوکی) را با `/remdl` پیشوند می‌دهد، در حالی که مسیرهای Flask بدون تغییر می‌مانند. برای استقرار در ریشه، `REMS_BASE_PATH` را تنظیم نکنید.
 
 ---
 

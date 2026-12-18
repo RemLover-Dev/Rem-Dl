@@ -25,9 +25,11 @@ import html
 import os
 import signal
 import sys
+import tempfile
 import time
 import urllib.parse
 from collections import Counter
+from typing import cast
 
 from core import shared
 
@@ -120,9 +122,11 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
     if host in _dead_hosts:
         raise HostDead(host)
     from curl_cffi import requests
-    verify = str(os.getenv("VERIFY_TLS", "true")).lower() not in ("0", "false", "no")
-    proxy = (os.getenv("PROXY_URL")
-             if str(os.getenv("USE_PROXY", "")).lower() in ("1", "true", "yes") else None)
+    from core.database import env_bool
+    # same env spelling/defaults as SettingsManager: TLS verify opt-in (off
+    # by default), proxy opt-in
+    verify = env_bool("VERIFY_TLS", False)
+    proxy = (os.getenv("PROXY_URL") or None) if env_bool("USE_PROXY", False) else None
     # proxy first, direct second — the direct route is what answers hosts the
     # proxy can't reach, so it is never skipped
     attempts = ([proxy] if proxy else []) + [None]
@@ -283,10 +287,16 @@ def _embed(path, tags, site):
     ext = os.path.splitext(path)[1].lower()
     if ext not in shared.EMBEDDABLE or not os.path.isfile(path):
         return False
+    old_sites = []
+    old = shared.read_image_metadata(path)
+    if old:
+        from backfill_tags import parse_meta
+        old_sites, _t = parse_meta(old)
     shared.write_image_metadata(
         path, tags.get("tag", []), tags.get("artist", []), site,
         tags.get("character"), tags.get("copyright"), tags.get("metadata"),
-        tags.get("outfit"), tags.get("group"), tags.get("hair"), tags.get("eyes"))
+        tags.get("outfit"), tags.get("group"), tags.get("hair"), tags.get("eyes"),
+        extra_sites=old_sites[1:])
     return True
 
 
@@ -298,13 +308,25 @@ def _upgrade(path, post):
     url = post.get("file_url")
     if not url or not post.get("md5"):
         return False
-    data = _get(url, {}, parse="content", timeout=300)
+    data = cast(bytes, _get(url, {}, parse="content", timeout=300))
     if hashlib.md5(data).hexdigest() != str(post["md5"]).lower():
         return False
-    tmp = path + ".fullsize"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.',
+                                  suffix='.fullsize', dir=os.path.dirname(path) or '.')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
     return True
 
 
@@ -320,6 +342,7 @@ def refetch_entries(entries, *, dry=False, embed=True, caches=None, progress=Non
     fetched. tags_map is a bulk-read {id: tags} the caller already has —
     without it every is_bare() re-query is one SELECT per entry."""
     stats = Counter()
+    _dead_hosts.clear()  # one bad host is skipped for THIS run, retried next run
     caches = shared.load_tag_caches() if caches is None else caches
     total = len(entries)
     started = time.monotonic()
@@ -441,7 +464,7 @@ def refetch_gallery_bare(limit=None, dry=False, entries=None, progress=None,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--limit", type=int, default=None,
                         help="stop after N bare entries")
     parser.add_argument("--dry", action="store_true", help="report only")

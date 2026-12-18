@@ -244,13 +244,13 @@ def test_ctrl_c_stops_after_the_current_entry(monkeypatch):
 def test_a_ctrl_c_takedown_does_not_condemn_the_host(monkeypatch):
     monkeypatch.setattr(refetch, "STOP", False)
     refetch._mark_dead("example.com")
-    assert "example.com" in refetch._dead_hosts
+    assert any(h == "example.com" for h in refetch._dead_hosts)
     refetch._dead_hosts.discard("example.com")
 
     monkeypatch.setattr(refetch, "STOP", True)
     with pytest.raises(KeyboardInterrupt):
         refetch._mark_dead("yande.re")
-    assert "yande.re" not in refetch._dead_hosts  # healthy site stays usable
+    assert all(h != "yande.re" for h in refetch._dead_hosts)  # healthy site stays usable
 
 
 def test_dry_run_reports_but_changes_nothing(monkeypatch):
@@ -359,9 +359,13 @@ def test_danbooru_filenames_are_post_ids_not_md5s():
     assert refetch._danbooru_id({"filename": "12038425.jpg"}) == "12038425"
     assert refetch._danbooru_id({"filename": f"{MD5}.png"}) is None
     assert refetch._danbooru_id({"filename": "dl.jpg"}) is None
-    _url, params, _kind = refetch._query("danbooru", MD5, post_id="12038425")
+    q = refetch._query("danbooru", MD5, post_id="12038425")
+    assert q is not None
+    _url, params, _kind = q
     assert params["tags"] == "id:12038425"
-    _url, params, _kind = refetch._query("danbooru", MD5)
+    q = refetch._query("danbooru", MD5)
+    assert q is not None
+    _url, params, _kind = q
     assert params["tags"] == f"md5:{MD5}"
 
 
@@ -523,7 +527,7 @@ def _resp(monkeypatch, content):
         def json():
             raise ValueError("Expecting value: line 1 column 1 (char 0)")
 
-    _Resp.content = content
+    setattr(_Resp, "content", content)
 
     monkeypatch.setattr(cc_requests, "get", lambda url, **kw: _Resp())
     monkeypatch.delenv("USE_PROXY", raising=False)
@@ -536,7 +540,7 @@ def test_an_empty_body_is_no_posts_not_a_dead_host(monkeypatch):
     refetch._dead_hosts.discard("safebooru.org")
 
     assert refetch._get("https://safebooru.org/index.php", {}) == []
-    assert "safebooru.org" not in refetch._dead_hosts
+    assert all(h != "safebooru.org" for h in refetch._dead_hosts)
 
 
 def test_a_garbage_body_still_condemns_the_host(monkeypatch):
@@ -546,7 +550,7 @@ def test_a_garbage_body_still_condemns_the_host(monkeypatch):
 
     with pytest.raises(refetch.HostDead):
         refetch._get("https://gelbooru.com/index.php", {})
-    assert "gelbooru.com" in refetch._dead_hosts
+    assert any(h == "gelbooru.com" for h in refetch._dead_hosts)
     refetch._dead_hosts.discard("gelbooru.com")
 
 

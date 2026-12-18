@@ -5,8 +5,8 @@ from pathlib import Path
 
 def run(request_path, response_path):
     try:
-        from core import shared
         from core import jxl_codec as codec
+        from core import shared
         from core.jxl_cpu import conversion_threads
         from core.jxl_metadata import read_record, write_record
         request = json.loads(Path(request_path).read_text(encoding='utf-8'))
@@ -16,7 +16,8 @@ def run(request_path, response_path):
         codec.JpegXLImagePlugin.DECODE_THREADS = threads
         source = codec.check_file(request['source'])
         work = Path(request_path).parent
-        from core.jxl_service import file_hash
+        from core.jxl_service import file_hash, file_version
+        source_version = file_version(source)
         source_hash = file_hash(source)
         mode = request['mode']
         text = shared.read_image_metadata(str(source))
@@ -49,7 +50,7 @@ def run(request_path, response_path):
                 raise ValueError('Choose a JXL image to restore')
             record = read_record(source)
             if record is None:
-                raise ValueError('This file has no Rems conversion record. Use JPEG XL Lab to export it as PNG.')
+                raise ValueError('This file has no Rems conversion record, so the original format is unknown and it cannot be restored.')
             extension = record.get('original_extension')
             if extension not in ('.jpg', '.jpeg', '.png', '.webp'):
                 raise ValueError('Unsupported previous format in conversion record')
@@ -100,7 +101,7 @@ def run(request_path, response_path):
                           'note': 'Previous format recreated. Lossy conversion cannot recover removed detail; original file bytes are only recoverable in reversible JPEG mode.'}
             result['output_bytes'] = target.stat().st_size
             result['output_name'] = name
-        if file_hash(source) != source_hash:
+        if file_version(source) != source_version:
             raise ValueError('Source changed during conversion; original retained')
         result['source_sha256'] = source_hash
         result['metadata_verified'] = True
