@@ -405,6 +405,79 @@ def set_rescan_thumb_hook(fn) -> None:
     _thumb_hook = fn
 
 
+def _flatten_to_rgb(img: Image.Image) -> Image.Image:
+    """Convert to RGB, compositing onto white only when alpha/transparency exists."""
+    has_alpha = ("A" in img.getbands()) or ("transparency" in img.info)
+    if not has_alpha:
+        return img if img.mode == "RGB" else img.convert("RGB")
+    try:
+        rgba = img if img.mode == "RGBA" else img.convert("RGBA")
+    except Exception:
+        return img.convert("RGB")
+    if cast(tuple[int, int], rgba.getchannel("A").getextrema())[0] < 255:
+        rgba = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
+    return rgba.convert("RGB")
+
+
+def _trim_content_rgb(rgb: Image.Image) -> Image.Image:
+    """Two-pass uniform border / letterbox trim on an RGB image."""
+    for _ in range(2):
+        full_area = rgb.width * rgb.height
+        box = _content_bbox(rgb)
+        if box is None or box == (0, 0, rgb.width, rgb.height):
+            break
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        if bw * bh < MIN_CONTENT_FRAC * full_area:
+            break  # degenerate (almost blank) -> keep what we have
+        rgb = rgb.crop(box)
+    return rgb
+
+
+def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, int, int]:
+    """Bounded-RAM content extraction: downscale before alpha flatten & border trim,
+    returning (trimmed_rgb, original_content_w, original_content_h)."""
+    hook = _thumb_hook
+    with Image.open(path) as img:
+        orig_w, orig_h = img.size
+        try:
+            orient = img.getexif().get(0x0112, 1)
+        except Exception:
+            orient = 1
+        if orient in (5, 6, 7, 8):
+            orig_w, orig_h = orig_h, orig_w
+        has_alpha = ("A" in img.getbands()) or ("transparency" in img.info)
+        if hook is not None:
+            img.load()
+            try:
+                hook(path, img)
+            except Exception:
+                pass
+        elif not has_alpha and img.format == "JPEG" and max(img.size) > work_max_dim * 2:
+            img.draft("RGB", (work_max_dim * 2, work_max_dim * 2))
+        img.load()
+        if orient != 1:
+            try:
+                img = ImageOps.exif_transpose(img)
+            except Exception:
+                pass
+        work = img
+        if max(work.size) > work_max_dim:
+            scale = work_max_dim / max(work.size)
+            work = work.resize(
+                (max(1, int(work.width * scale)), max(1, int(work.height * scale))),
+                Image.Resampling.BILINEAR,
+            )
+        rgb = _flatten_to_rgb(work)
+    work_w, work_h = rgb.size
+    rgb = _trim_content_rgb(rgb)
+    if rgb.size == (work_w, work_h):
+        cw, ch = orig_w, orig_h
+    else:
+        cw = max(1, round(orig_w * (rgb.width / max(1, work_w))))
+        ch = max(1, round(orig_h * (rgb.height / max(1, work_h))))
+    return rgb, cw, ch
+
+
 def _load_content(path: str) -> Image.Image:
     """RGB image of just the picture: EXIF-rotated, flattened on white, margins trimmed."""
 
@@ -425,30 +498,13 @@ def _load_content(path: str) -> Image.Image:
                 img = ImageOps.exif_transpose(img)
         except Exception:
             pass
-        try:
-            rgba = img.convert("RGBA")
-        except Exception:
-            rgba = img.convert("RGB").convert("RGBA")
-    if cast(tuple[int, int], rgba.getchannel("A").getextrema())[0] < 255:
-        rgba = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
-    rgb = rgba.convert("RGB")
-    # two passes: e.g. black letterbox bars first, then the picture's own white margin
-    for _ in range(2):
-        full_area = rgb.width * rgb.height
-        box = _content_bbox(rgb)
-        if box is None or box == (0, 0, rgb.width, rgb.height):
-            break
-        bw, bh = box[2] - box[0], box[3] - box[1]
-        if bw * bh < MIN_CONTENT_FRAC * full_area:
-            break  # degenerate (almost blank) -> keep what we have
-        rgb = rgb.crop(box)
-    return rgb
+        rgb = _flatten_to_rgb(img)
+    return _trim_content_rgb(rgb)
 
 
 def _prepare(path: str):
     """(RGB thumbnail for hashing, content_w, content_h)."""
-    rgb = _load_content(path)
-    cw, ch = rgb.size
+    rgb, cw, ch = _prepare_content(path)
     if max(rgb.size) > MAX_DIM:
         scale = MAX_DIM / max(rgb.size)
         new_size = (max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale)))
@@ -463,7 +519,7 @@ def image_quality(path: str) -> tuple:
     except OSError:
         size = 0
     try:
-        cw, ch = _load_content(path).size
+        _, cw, ch = _prepare_content(path)
         return (cw * ch, size)
     except Exception:
         return (0, size)

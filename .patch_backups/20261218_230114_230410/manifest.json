@@ -1,0 +1,24 @@
+{
+  "snapshot_id": "20261218_230114_230410",
+  "created_at": "2026-12-18 23:01:14",
+  "description": "Part 2/3: Add gallery folder browse UI and cut startup/gallery RAM bloat",
+  "user_note": "perf(ui): add gallery folder picker button and cut startup/gallery RAM",
+  "commit_message": "perf(ui): add gallery folder picker button and cut startup/gallery RAM",
+  "patch_file": "patch_part2.json",
+  "operations": [
+    "[EDIT]      web/index.html (1 edit(s))",
+    "[EDIT]      web/style.css (1 edit(s))",
+    "[EDIT]      web/script.js (16 edit(s))"
+  ],
+  "files": {
+    "web/index.html": {
+      "existed": true
+    },
+    "web/style.css": {
+      "existed": true
+    },
+    "web/script.js": {
+      "existed": true
+    }
+  }
+}

@@ -1905,9 +1905,10 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 @media (max-width: 600px) { .ux-connection { flex-wrap: wrap; } }
 
 /* extra gallery roots (HDD folders read by the gallery) */
-.gallery-roots-menu { left: auto; right: 0; width: min(420px, 90vw); padding: 10px; }
+.gallery-roots-menu { left: auto; right: 0; width: min(500px, 92vw); padding: 10px; }
 .gallery-roots-add { display: flex; gap: 6px; margin-bottom: 8px; }
 .gallery-roots-add input { flex: 1; min-width: 0; background: #0d1117; border: 1px solid rgba(45,212,191,.35); color: #e6e6e6; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.gallery-roots-add .action-btn { padding: 6px 12px; white-space: nowrap; flex: none; }
 .gallery-root-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: #e6e6e6; overflow-wrap: anywhere; }
 .gallery-root-item .gallery-root-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gallery-root-item button { flex: none; }

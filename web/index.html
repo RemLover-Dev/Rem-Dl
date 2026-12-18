@@ -357,7 +357,8 @@
                         <button class="action-btn" onclick="toggleDropdown('galleryRootsMenu'); loadGalleryRoots()" title="Read the gallery from more folders (e.g. images parked on an HDD)" style="display:inline-flex; align-items:center; gap:6px;"><svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" style="display:block;"><path fill="currentColor" d="M4 4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-9L9 4H4zm0 6h16v8H4v-8z"/></svg> Folder</button>
                         <div id="galleryRootsMenu" class="gallery-dropdown-menu gallery-roots-menu">
                             <div class="gallery-roots-add">
-                                <input id="galleryRootInput" type="text" placeholder="Folder address (URI)" spellcheck="false">
+                                <input id="galleryRootInput" type="text" placeholder="Folder address (URI)" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();addGalleryRoot();}">
+                                <button class="action-btn" type="button" onclick="browseGalleryRoot(event)" title="Pick a folder using the system file explorer">Browse…</button>
                                 <button class="action-btn" onclick="addGalleryRoot()">Add</button>
                             </div>
                             <div id="galleryRootList"></div>
