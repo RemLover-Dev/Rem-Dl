@@ -5667,6 +5667,11 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
     return out;
 }
 let viewerFitRaster = null;
+// Zoom changes the raster size, so a wheel gesture would start (and cancel)
+// a full-image extraction per tick. Start one only after the zoom settles;
+// the browser draw covers the gesture itself.
+let viewerRasterKey = '';
+let viewerRasterSettle = 0;
 function clearViewerFitRaster() {
     if (viewerFitRaster && viewerFitRaster.worker) viewerFitRaster.worker.terminate();
     if (viewerFitRaster && viewerFitRaster.workerUrl) { try { URL.revokeObjectURL(viewerFitRaster.workerUrl); } catch (e) {} viewerFitRaster.workerUrl = null; }
@@ -7133,25 +7138,38 @@ function toggleViewerFav() {
         const fallback = document.getElementById('galleryViewerImg');
         if (fallback && fallback !== canvas) fallback.style.display = 'none';
         try {
-        // At fit, upload an already filtered bitmap and blit it 1:1. Avoid
-        // both the browser's sample-resize path and a second texture minification.
-        if (viewerZoom === 1 && viewerStageImage && L.zoom * dpr < 1) {
-            const fw = Math.min(bw, Math.max(1, Math.round(L.dispW * dpr)));
-            const fh = Math.min(bh, Math.max(1, Math.round(L.dispH * dpr)));
-            const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
-            if (fitted) {
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.clearRect(0, 0, bw, bh);
-                ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(fitted, Math.round((bw - fw) / 2), Math.round((bh - fh) / 2));
-                canvas.dataset.viewerRaster = 'software-lanczos3-v2';
-                commitViewerBlur();
-                return;
+        // Software-filter every downscaled view, not just fit: the browser's
+        // own downscale is visibly softer. The raster is prepared at the
+        // current display size and the visible crop blitted 1:1.
+        if (viewerStageImage && L.zoom * dpr < 1) {
+            const fw = Math.max(1, Math.round(L.dispW * dpr));
+            const fh = Math.max(1, Math.round(L.dispH * dpr));
+            // Past ~2x the viewport area the browser's minification is mild
+            // enough and a near-native software raster would stall the settle.
+            if (fw * fh <= bw * bh * 2) {
+                const key = fw + 'x' + fh;
+                if (viewerZoom === 1 || key === viewerRasterKey) {
+                    const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
+                    if (fitted) {
+                        const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                        ctx.setTransform(1, 0, 0, 1, 0, 0);
+                        ctx.clearRect(0, 0, bw, bh);
+                        ctx.imageSmoothingEnabled = false;
+                        ctx.drawImage(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
+                        canvas.dataset.viewerRaster = 'software-lanczos3-v2';
+                        commitViewerBlur();
+                        return;
+                    }
+                    // At fit, hold the previous frame while the filter runs so
+                    // an aliased browser resize never flashes. Zoomed views
+                    // fall through: holding would freeze the gesture.
+                    if (viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) return;
+                } else {
+                    viewerRasterKey = key;
+                    clearTimeout(viewerRasterSettle);
+                    viewerRasterSettle = setTimeout(() => { viewerRasterSettle = 0; paintViewer(); }, 120);
+                }
             }
-            // Do not show an aliased browser resize while the software filter
-            // runs. Keep the previous frame until its replacement is ready.
-            // A failed filter still gets the regular draw so the image is usable.
-            if (!viewerFitRaster || !viewerFitRaster.failed) return;
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, L.vw, L.vh);
