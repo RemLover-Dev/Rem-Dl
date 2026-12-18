@@ -49,19 +49,54 @@ local tag database you can search without hitting the sites again.
 
 ## Features
 
-- **Multi-site booru downloader** — 17 built-in modules (Danbooru, Gelbooru, Rule34, Safebooru, Sankaku, Konachan, Yande.re, Pixiv, X, Zerochan, Nekos.* and more)
-- **Modern desktop UI** — glass-morphism dark and light themes in a native window
-- **Duplicate-proof downloads** — perceptual-hash + source-hash dedup across sites: the same image is downloaded once, the larger copy survives, and the duplicate's tags are merged into the kept entry
-- **Searchable local gallery** — tag, artist, character and copyright extraction with a full-screen viewer and booru-style search
-- **Offline tag autocomplete** — bundled tag databases for Danbooru, Konachan, Yande.re, Sankaku, Gsbooru, e-shuushuu and others
-- **Background queue** — live progress, per-file logs, retry loops, rate-limit backoff and a planning list
-- **Video and GIF support** — format filtering, a GIFs-only mode for Rule34, and Pixiv ugoira → GIF conversion
-- **Watchers** — new posts for a tag, Pixiv follows, and an X account
-- **Optional JPEG XL** — post-download `.jxl` conversion, original kept on failure
-- **Anti-ban engine** — tactical delays, retry loops, 429 handling, and full proxy support (v2rayN, Clash, etc.)
-- **Headless / Docker server** — run it on a VPS or NAS, protected by an access token
-- **Full UI customization** — colors, accents, per-tab wallpapers for dark and light modes
-- **Local-first** — no account, no telemetry, no cloud sync
+### Sources and downloading
+- **17 built-in sources** — Danbooru, Gelbooru, Rule34, Safebooru, Sankaku, Gsbooru, Konachan, Yande.re, e-shuushuu, AnimePictures, Zerochan, Pixiv, X (Twitter), Nekos.best, Nekos.life, NekosAPI and Nekosia
+- **Multi-threaded async engine** — parallel downloads through a shared queue with visual progress bars, per-file logs and clear completion states
+- **AND/OR tag search** — comma-separated AND tags, `|` OR queries, tag exclusions and saved search history
+- **Format and rating filters** — images, videos (`.mp4`/`.webm`), GIFs, and a dedicated **GIFs only** mode for Rule34; rating filters and rating-based subfolders per site
+- **Retry and anti-ban engine** — configurable retries, anti-ban pauses, request rate limit, HTTP 429 handling and request backoff
+- **Proxy support** — enable/disable proxy and set its URL in the UI (v2rayN, Clash and other HTTP/SOCKS proxies)
+- **TLS verification toggle** for networks with intercepting proxies
+- **Pixiv ugoira → GIF** conversion, **X (Twitter)** original-size photos with multi-post strip stitching, **Zerochan** gallery-dl engine with built-in `curl_cffi` fallback, **AnimePictures** Cloudflare bypass via TLS impersonation
+- **Live tag autocomplete** — bundled offline tag databases (Danbooru, Konachan, Yande.re, Sankaku, Gsbooru, e-shuushuu, NekosAPI, Nekosia, etc.) with a keyboard-navigable custom dropdown
+
+### Duplicate detection
+- **Cross-site duplicate-proof downloads** — perceptual hash + source hash, so the same image from two sites is downloaded once
+- **Keep the larger copy** — when duplicates differ in size the bigger file survives and the duplicate's tags are merged into it
+- **Toggleable** in Settings; dedup records stay in sync when gallery images are deleted
+
+### Gallery and viewer
+- **Searchable local gallery** — booru-style search (`kafka, honkai`, `"exact tag"`, `-exclude`), source filters with per-site counts, newest/oldest sorting
+- **Tag, artist, character and copyright extraction** — stored per image and shown as category-colored tag pills
+- **Full-screen viewer** — pan/zoom (mouse wheel and +/−), keyboard navigation, GIF/animated playback, focus ("clean") mode, save to disk, delete-and-advance, and an auto-hiding metadata capsule
+- **Rating blur** — blur Safe/Sensitive/Questionable/Explicit thumbnails in gallery and logs, reveal on hover
+- **Multi-select mode** — drag-paint selection, Ctrl+A, bulk copy (files, hashes, tags), bulk favourite and bulk delete
+- **Right-click context menu** — copy image, file, hash, tags or dimensions; favourite; delete; search tags by exact match or substring; copy/favourite/search individual tags
+- **Responsive grid** — adaptive tile sizing for 1080p, 1440p/2K and 4K displays
+- **Favourites** — heart individual images or tags; favourite tags appear on the Main tab for one-click site search
+
+### History, planning and notifications
+- **Search history** — every search recorded with site badge, jump-to-site button, search, sort and paging
+- **Downloaded images archive (History)** — per-image cards with source site, tags and artists; server-side search and paging for large collections
+- **Planning list** — stage searches before running them; add manually, bulk import, remove duplicates, clear completed/all, filter by source or status
+- **Watchers** — new posts for a tag on 12 sites (including Pixiv), Pixiv follow notifications and an X account watcher; baseline on creation, resumable scans and a "Check now" button
+- **Single Notifications feed** — newest-first mix of all watcher sources with unread counter and clear button
+
+### Settings and customization
+- **Credential management** — Danbooru, Gelbooru, Gsbooru, Konachan, Rule34, Sankaku, Zerochan, Pixiv (refresh token / cookie with built-in OAuth helper), and X (cookie file import or account login); secrets are masked when read back
+- **Per-site permanent tag excludes** — tags automatically excluded from every search on that site
+- **Download parameters** — API timeout, retry wait, anti-ban pause, download retries and request limit
+- **JPEG XL (JXL)** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or a folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), choose quality and effort, include subfolders, and **restore** files to their previous format; embedded tags are preserved and verified
+- **Appearance** — dark, light or system-auto themes; custom color palette (text, accents, tabs, start/stop buttons); per-tab wallpapers for dark and light modes; lightweight vs full visual effects
+- **Viewer controls** — fullscreen keybind and zoom speed
+- **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator and `Ctrl+S` to save settings
+- **Video previews** — hover video previews and video thumbnails when FFmpeg is installed
+- **Desktop integration** — native folder picker, cross-platform clipboard (images and file lists), custom icon, and a Linux `.desktop` installer
+
+### Security and deployment
+- **Headless / Docker mode** — long-running server that persists across browser tab closures; requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding
+- **URL subpath support** — `REMS_BASE_PATH` for reverse-proxy deployments
+- **Local-first** — backend binds to `127.0.0.1` by default, settings stored locally, no telemetry, and SSRF-hardened notification thumbnails
 
 ### Gallery search syntax
 
@@ -349,6 +384,52 @@ The Linux build lands in `dist/Rems_Dl/Rems_Dl` (no `.exe` extension). Notes:
 - For servers/containers, the Docker image (see above) is usually simpler than a binary.
 
 > You don't need to build by hand for every release: pushing a `v*` tag runs [`.github/workflows/build.yml`](.github/workflows/build.yml), which builds the Windows `.exe`, the Linux binary, and the Docker image, then attaches the archives to the GitHub Release and pushes the image to GHCR.
+
+---
+
+## FAQ
+
+**Is Rem-Dl free?**
+Yes. Rem-Dl is open source under the MIT License. `workers/pixiv.py` is GPL-2.0 (adapted from gallery-dl), and `rule34Py` is GPL-3.0; the notices are in [LICENSE](LICENSE).
+
+**Does Rem-Dl work on macOS?**
+It can run from source on macOS, but prebuilt releases target Windows and Linux only. There is no macOS installer or tested build.
+
+**Is there a mobile app?**
+No. Rem-Dl is a desktop application and headless server.
+
+**Which sites are supported?**
+Danbooru, Gelbooru, Rule34, Safebooru, Sankaku, Gsbooru, Konachan, Yande.re, e-shuushuu, AnimePictures, Zerochan, Pixiv, X (Twitter), Nekos.best, Nekos.life, NekosAPI and Nekosia. e621, Nozomi.la, Szurubooru, Philomena, Shimmie2 and Pinterest are not supported.
+
+**Does Rem-Dl delete duplicates or my files?**
+It *skips* duplicates it can detect through dedup. It does not delete your existing files; it only deletes images you explicitly remove in the gallery. When two copies of the same picture are downloaded, the smaller copy is removed and the larger one is kept.
+
+**Where are downloads and data saved?**
+Downloads go to the Master Folder you pick on the Main tab. Settings, history, favourites, tag databases and dedup data live in `database/` next to the app.
+
+**Why does a source return no results?**
+Common causes: rate limiting (wait or lower the amount), Cloudflare blocks (enable a proxy), missing credentials (Rule34 API key, Sankaku/Zerochan/Pixiv login, X account), or a site-side API change. Check the tab console for the specific HTTP error.
+
+**Why do I need an access token in headless/Docker mode?**
+Because headless mode can be reached through a reverse proxy on the same host, loopback alone is not proof the request is yours. If you don't set `REMS_ACCESS_TOKEN`, a token is generated at `database/rems_access_token` (mode `0600`); read it with `cat database/rems_access_token`.
+
+**Is it safe to expose Rem-Dl to the internet?**
+Only deliberately, behind a reverse proxy and firewall you control, with a 32+ character `REMS_ACCESS_TOKEN` and `REMS_ALLOWED_HOSTS` set. The proxy must forward the original `Host` header.
+
+**Windows says `VCRUNTIME140.dll` is missing.**
+Install the Microsoft Visual C++ 2015-2022 Redistributable (x64). The installer does this automatically; the portable zip includes `vc_redist.x64.exe`.
+
+**The desktop window doesn't open on Linux.**
+Install WebKitGTK and PyGObject (see the Linux section). If they are absent, Rem-Dl falls back to opening in your default browser at `http://127.0.0.1:<port>`.
+
+**What is JPEG XL conversion?**
+An optional setting that re-encodes downloaded images to `.jxl` to save disk space. It is off by default, and JXL Lab can convert or restore images manually with lossless or lossy options.
+
+**Does Rem-Dl send telemetry?**
+No. Everything runs locally and nothing is sent anywhere except to the sites you download from.
+
+**How do I report a bug or contribute?**
+Open an issue or pull request on [GitHub](https://github.com/RemLover-Dev/Rems-Dl). UI changes should follow `web/UI_CONVENTIONS.md`.
 
 ---
 
