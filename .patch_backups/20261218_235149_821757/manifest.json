@@ -1,0 +1,16 @@
+{
+  "snapshot_id": "20261218_235149_821757",
+  "created_at": "2026-12-18 23:51:49",
+  "description": "Fix test_tag_excludes monkeypatch targets for lazy worker imports",
+  "user_note": "",
+  "commit_message": "Fix test_tag_excludes monkeypatch targets for lazy worker imports",
+  "patch_file": "patch_fix_tag_excludes_test.json",
+  "operations": [
+    "[EDIT]      test/test_tag_excludes.py (2 edit(s))"
+  ],
+  "files": {
+    "test/test_tag_excludes.py": {
+      "existed": true
+    }
+  }
+}

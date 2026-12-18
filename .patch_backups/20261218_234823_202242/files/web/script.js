@@ -1,999 +1,3 @@
-PROJECT STRUCTURE:
-==================
-[DIR] Rems Dl/
-    .dockerignore
-    .env.example
-    .gitignore
-    AUDIT_source_hash_dedup.md
-    CHANGELOG.md
-    Dockerfile
-    LICENSE
-    README.md
-    README.txt
-    README_fa.md
-    RELEASE_NOTES.md
-    Rems_Dl.py
-    Rems_Dl.spec
-    backfill_tags.py
-    install-desktop.sh
-    multi_agent.py
-    opencode.json
-    patch_part2.json
-    pytest.ini
-    requirements.docker.txt
-    requirements.txt
-    royalDump_missing_part1.txt
-    royalDump_missing_part2.txt
-    royalDump_missing_part3.txt
-    royalDump_missing_part4.txt
-    royalDump_opt_part1.txt
-    royalDump_opt_part2.txt
-    royalDump_opt_part3.txt
-    script_tail.txt
-    [DIR] .github/
-        [DIR] workflows/
-            build.yml
-            codeql.yml
-    [DIR] Rems Dl/
-        [DIR] AnimePictures/
-            download_history.json
-            [DIR] Maid Bikini/
-                maid_bikini_904758.jpg
-                maid_bikini_926921.jpg
-            [DIR] Rem (Rezero)/
-                rem_(rezero)_898289.jpg
-                rem_(rezero)_899325.jpg
-                rem_(rezero)_899326.jpg
-                rem_(rezero)_899789.jpg
-                rem_(rezero)_899981.jpg
-                rem_(rezero)_904193.png
-                rem_(rezero)_904488.png
-                rem_(rezero)_904566.jpg
-                rem_(rezero)_915199.jpeg
-                rem_(rezero)_915199.jpeg.meta
-                rem_(rezero)_916050.jpg
-                rem_(rezero)_916903.jpg
-                rem_(rezero)_916907.jpg
-                rem_(rezero)_916930.jpg
-                rem_(rezero)_917175.jpg
-                rem_(rezero)_917175.jpg.meta
-                rem_(rezero)_921106.jpg
-                rem_(rezero)_921467.png
-                rem_(rezero)_921830.png
-                rem_(rezero)_925774.jpg
-                rem_(rezero)_925830.png
-                rem_(rezero)_929717.jpg
-            [DIR] Remilia Scarlet/
-                remilia_scarlet_895748.jpg
-                remilia_scarlet_896892.png
-                remilia_scarlet_900250.jpg
-                remilia_scarlet_905104.jpg
-                remilia_scarlet_905105.jpg
-                remilia_scarlet_905480.jpg
-                remilia_scarlet_905481.jpg
-                remilia_scarlet_908334.jpg
-                remilia_scarlet_910198.jpg
-                remilia_scarlet_910373.png
-                remilia_scarlet_911333.jpg
-                remilia_scarlet_911671.jpg
-                remilia_scarlet_915025.jpg
-                remilia_scarlet_915855.jpg
-                remilia_scarlet_915918.jpg
-                remilia_scarlet_919350.png
-                remilia_scarlet_919773.jpg
-                remilia_scarlet_920282.png
-                remilia_scarlet_921799.png
-                remilia_scarlet_922697.jpg
-                remilia_scarlet_922699.jpg
-                remilia_scarlet_922713.jpg
-                remilia_scarlet_922715.jpg
-                remilia_scarlet_923639.png
-                remilia_scarlet_924078.jpg
-                remilia_scarlet_924096.jpg
-                remilia_scarlet_924178.jpg
-                remilia_scarlet_924918.png
-                remilia_scarlet_925215.png
-            [DIR] Remilia Scarlet (Cosplay)/
-        [DIR] Danbooru/
-            download_history.json
-            [DIR] Rem (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                        11862416.jpg
-                        11869873.png
-                        11911151.jpg
-                        11940078.jpg
-                        11949521.jpg
-                        11972827.jpg
-                [DIR] Questionable/
-                    [DIR] Images/
-                        11898112.jpg
-                        11905648.jpg
-                        12013291.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        11861926.png
-                        11862656.jpg
-                        11873787.jpg
-                        11873970.jpg
-                        11875562.jpg
-                        11889991.jpg
-                        11934148.jpg
-                        11941798.jpg
-                        11951037.jpg
-                        11951056.jpg
-                        11960991.jpg
-                        11976423.jpg
-                        11980188.jpg
-                        11982666.jpg
-                        11992660.jpg
-                        12001324.jpg
-                        12215933.jpg
-                        12225889.jpg
-                        12240598.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        11862352.jpg
-                        11862638.jpg
-                        11866304.jpg
-                        11875354.png
-                        11883881.png
-                        11899209.jpg
-                        11903415.jpg
-                        11908824.jpg
-                        11913723.png
-                        11921238.jpg
-                        11924000.jpg
-                        11924198.jpg
-                        11924405.png
-                        11939815.jpg
-                        11945093.jpg
-                        11949520.jpg
-                        11952948.png
-                        11958670.jpg
-                        11966062.png
-                        11970507.jpg
-                        11981325.jpg
-                        11981348.jpg
-                        11981407.jpg
-                        11987595.jpg
-                        11990917.png
-                        11996081.png
-                        11996096.jpg
-                        11997020.png
-                        12008272.jpg
-                        12210906.jpg
-                        12211102.jpg
-                        12216531.jpg
-                        12219645.jpg
-                        12231833.jpg
-            [DIR] Rem (Rezero) Ram (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                [DIR] Questionable/
-                    [DIR] Images/
-                [DIR] Safe/
-                    [DIR] Images/
-                        12208711.jpg
-                        12211016.jpg
-                        12214277.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        12209016.jpg
-        [DIR] Gelbooru/
-            download_history.json
-            [DIR] Foot Licking Video/
-            [DIR] Maid Outfit/
-                [DIR] Questionable/
-                    [DIR] Images/
-                [DIR] Safe/
-                    [DIR] Images/
-                        b9ed76819ea6f9005d51d2b03684b595.jpg
-                        bdca50fd2377d551ac8056f77bc6d375.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        2dbe171b1133fa28bcda0245e1586fd6.jpg
-                        aee043da03ea6e6429fc8db58d6561a3.jpg
-        [DIR] Gsbooru/
-            download_history.json
-            [DIR] Rem (Rezero)/
-        [DIR] Konachan/
-            download_history.json
-            [DIR] NSFW/
-            [DIR] Questionable/
-            [DIR] Rem (Artist)/
-            [DIR] Rem (Re Zero)/
-            [DIR] Rem (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                        346514.jpg
-                        349525.jpg
-                        349526.jpg
-                        351955.jpg
-                        372960.jpg
-                        372961.jpg
-                        372963.jpg
-                        372964.jpg
-                        372965.jpg
-                        373242.png
-                        374270.jpg
-                        374271.jpg
-                        374774.jpg
-                        374775.jpg
-                        375528.jpg
-                        378441.jpg
-                        382130.jpg
-                        382131.jpg
-                        404944.png
-                [DIR] Questionable/
-                    [DIR] Images/
-                        346419.png
-                        352014.png
-                        352015.png
-                        357737.jpg
-                        365405.jpg
-                        366368.jpg
-                        372956.jpg
-                        372957.jpg
-                        372958.jpg
-                        372959.jpg
-                        372962.jpg
-                        374269.jpg
-                        375527.jpg
-                        394964.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        345877.png
-                        346001.jpg
-                        350534.jpg
-                        373270.jpg
-                        373856.jpg
-                        375308.jpg
-                        375998.png
-                        377553.jpg
-                        378395.jpg
-                        381191.png
-                        386297.jpg
-                        394157.png
-            [DIR] Safe/
-        [DIR] Nekos.best/
-            download_history.json
-        [DIR] Nekos.life/
-            download_history.json
-            [DIR] Gifs/
-            [DIR] Images/
-        [DIR] NekosAPI/
-            download_history.json
-        [DIR] Nekosia/
-            download_history.json
-        [DIR] Rule34/
-            download_history.json
-            [DIR] Foot Fetish/
-            [DIR] Foot Fetish Video/
-            [DIR] Foot Lick Video/
-            [DIR] Mixed Tags/
-            [DIR] Ram (Rezero)/
-                18206467.png
-                18206469.png
-                18206470.png
-                18207440.jpeg
-                18213071.png
-                18213088.png
-                18213144.png
-                18218692.jpeg
-                18218696.jpeg
-                18218701.jpeg
-                18227958.png
-                18231274.jpeg
-                18231420.png
-                18241184.jpeg
-                18241190.jpeg
-                18241198.jpeg
-                18241200.jpeg
-                18241210.jpeg
-                18241216.jpeg
-                18241217.jpeg
-                18241235.jpeg
-                18255675.png
-                18255681.png
-                18258897.png
-                18263527.png
-                18263545.png
-                18265279.png
-                18267024.png
-                18268432.png
-                18268440.png
-                18270792.jpeg
-                18276460.png
-                18281075.png
-                18288142.png
-                18288182.png
-                18288214.png
-                18292248.jpeg
-                18298877.jpeg
-                18302500.jpeg
-                18307652.png
-                18347364.png
-                18347947.png
-                18349735.jpeg
-                18350266.png
-                18351995.png
-                18354123.png
-                18354127.png
-                18368021.png
-                18368033.png
-                18368039.png
-                18368043.png
-                18368051.png
-                18368055.png
-                18368155.png
-                18385308.jpeg
-                18410275.jpeg
-                18412997.png
-                18419418.png
-                18433421.png
-                18433563.png
-                18434901.jpeg
-                18435535.jpeg
-                18440079.jpeg
-                18440373.jpeg
-                18440376.jpeg
-                18440381.jpeg
-                18440384.jpeg
-                18440385.jpeg
-                18440922.png
-                18443831.png
-                18443840.png
-                18443842.png
-                18443850.png
-                18443855.png
-                18443861.png
-                18463825.png
-                18465310.png
-                18465431.png
-                18465435.png
-                18465437.png
-                18465441.png
-                18465445.png
-                18466271.png
-                18474395.png
-                18482925.png
-                18484246.jpeg
-                18484273.jpeg
-                18484309.jpeg
-                18484384.jpeg
-                18484464.jpeg
-                18484502.jpeg
-                18484559.jpeg
-                18484637.jpeg
-                18484981.png
-            [DIR] Rem (Rezero)/
-                18435709.jpeg
-                18439137.jpeg
-                18440650.png
-                18442665.png
-                18442682.png
-                18444068.jpeg
-                18447604.jpeg
-                18447645.png
-                18450496.jpeg
-                18451167.jpeg
-                18452340.png
-                18452344.png
-                18452351.png
-                18452357.png
-                18452363.png
-                18452371.png
-                18452378.png
-                18452388.png
-                18452393.png
-                18452398.png
-                18452400.png
-                18452412.png
-                18452417.png
-                18452420.png
-                18452422.png
-                18452428.png
-                18452429.png
-                18452437.png
-                18452442.png
-                18452443.png
-                18452449.png
-                18452454.png
-                18452458.png
-                18452466.png
-                18452470.png
-                18452477.png
-                18452479.png
-                18452486.png
-                18452492.png
-                18452501.png
-                18452504.png
-                18452514.png
-                18452519.png
-                18452523.png
-                18452530.png
-                18452533.png
-                18452539.png
-                18452544.png
-                18452547.png
-                18453636.jpeg
-                18453655.jpeg
-                18453677.jpeg
-                18453681.jpeg
-                18460134.jpeg
-                18466271.png
-                18469490.jpeg
-                18469753.jpg
-                18474063.png
-                18474563.jpeg
-                18480634.jpeg
-                18482669.png
-                18483462.jpeg
-                18483734.png
-                18483737.png
-                18483739.png
-                18484005.jpeg
-                18484840.png
-                18485383.jpeg
-                18486757.jpeg
-                18487094.png
-                18496981.jpeg
-                18499183.jpeg
-                18499421.jpeg
-                18641709.jpeg
-                18644402.jpeg
-                18644544.jpeg
-                18644546.jpeg
-                18644550.jpeg
-                18644551.jpeg
-                18644552.jpeg
-                18644553.jpeg
-            [DIR] Rem (Rezero) Pantyhose/
-                17725948.png
-                17725984.png
-                17734875.jpeg
-                17745020.jpeg
-                17769571.jpeg
-                17779910.jpeg
-                17784896.jpeg
-                17799329.jpeg
-                17806392.jpeg
-                17825294.jpeg
-                17837519.jpeg
-                17852276.jpeg
-                17859200.jpeg
-                17882931.jpeg
-                17898534.jpeg
-                17904122.jpeg
-                17921136.jpeg
-                17933192.jpeg
-                17952439.jpeg
-                17963562.jpeg
-                17987590.jpeg
-                17996215.jpeg
-                18004970.jpeg
-                18024674.png
-                18025399.jpeg
-                18032876.jpeg
-                18180739.png
-                18245076.jpeg
-                18328744.png
-                18328747.png
-                18328749.png
-                18328751.png
-                18328756.png
-                18328760.png
-                18328764.png
-                18328768.png
-                18337445.png
-                18364573.png
-                18364658.png
-                18411085.png
-                18411088.png
-                18411093.png
-                18411096.png
-                18411099.png
-                18411106.png
-                18411110.png
-                18411113.png
-                18512367.jpeg
-                18537887.jpeg
-                18539733.jpeg
-            [DIR] Rem (Rezero) Ram (Rezero)/
-            [DIR] Rem (Rezero) Video/
-            [DIR] Rem Blue Hair/
-        [DIR] Safebooru/
-            download_history.json
-            [DIR] Rem (Re Zero)/
-            [DIR] Rem (Rezero)/
-                6965865.jpg
-                6968733.png
-                6968739.png
-                6969397.png
-                6981078.jpg
-                6981112.jpg
-                6987372.png
-                6993356.png
-                6993675.jpg
-                6998796.jpg
-                6999567.jpg
-                7006316.jpg
-                7030000.jpg
-                7034493.jpg
-                7039196.jpg
-                7046354.jpg
-                7048323.jpg
-                7049503.jpg
-                7058146.jpg
-                7073575.jpg
-                7075245.jpg
-                7076012.jpg
-                7076077.jpg
-                7076426.jpg
-                7076537.jpg
-                7077623.jpg
-                7077624.jpg
-                7077625.jpg
-                7078347.gif
-                7078446.jpg
-                7078823.jpg
-                7079024.png
-                7080724.png
-                7081303.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        6899154.jpg
-                        6899510.jpg
-                        6900485.jpg
-                        6903663.jpg
-                        6906348.jpg
-                        6916008.jpg
-                        6916024.jpg
-                        6917241.jpg
-                        6931260.jpg
-                        6948606.jpg
-                        6952054.jpg
-                        6953363.jpg
-                        6956428.jpg
-                        6957125.jpg
-                        6968428.png
-                        6968753.png
-                        7054019.jpg
-                        7070523.jpg
-                        7070623.jpg
-                        7070716.jpg
-                        7070965.jpg
-                        7071065.jpg
-                        7072726.jpg
-                        7073046.jpg
-                        7073546.jpg
-                        7083028.jpg
-                        7084816.jpg
-                        7087540.jpg
-                        7087991.jpg
-                        7092304.png
-                        7096163.jpg
-                        7100586.jpg
-                        7102553.jpg
-                        7102575.jpg
-                        7102669.jpg
-                        7104553.png
-                        7104649.png
-                        7104652.png
-                        7104708.png
-                        7104744.png
-                        7107262.jpg
-                        7108534.jpg
-                        7109272.jpg
-                        7109304.jpg
-                        7109557.jpg
-                        7109560.jpg
-                        7113832.jpg
-                        7113960.jpg
-                        7114755.jpg
-                        7114970.jpg
-                        7139890.jpg
-                        7148513.jpg
-                        7148535.jpg
-                        7148545.png
-                        7153957.jpg
-                        7155441.jpg
-        [DIR] Sankaku/
-            download_history.json
-            [DIR] NSFW/
-            [DIR] Questionable/
-            [DIR] Safe/
-        [DIR] Waifu.im/
-            download_history.json
-        [DIR] Yande.re/
-            download_history.json
-            [DIR] Rem (Re Zero)/
-                [DIR] Moderate/
-                    [DIR] Images/
-                        1166406.png
-                        1166522.png
-                        1174637.jpg
-                        1174644.jpg
-                        1174650.jpg
-                        1186845.jpg
-                        1187996.jpg
-                        1189519.png
-                        1191268.jpg
-                        1192293.jpg
-                        1192536.jpg
-                        1198024.jpg
-                        1198582.jpg
-                        1199943.jpg
-                        1199945.jpg
-                        1200317.jpg
-                        1200578.jpg
-                        1203354.jpg
-                        1203867.jpg
-                        1204117.jpg
-                        1204118.jpg
-                        1204128.jpg
-                        1204380.jpg
-                        1204396.jpg
-                        1209870.png
-                        1211893.jpg
-                        1212432.jpg
-                        1224605.jpg
-                        1234043.jpg
-                        1234762.jpg
-                        1258986.jpg
-                        1258988.jpg
-                        1262256.jpg
-                        1263301.jpg
-                        1263908.jpg
-                [DIR] NSFW/
-                    [DIR] Images/
-                        1159524.jpg
-                        1159533.jpg
-                        1159534.jpg
-                        1164455.jpg
-                        1174641.jpg
-                        1174651.jpg
-                        1174656.jpg
-                        1188858.jpg
-                        1188859.jpg
-                        1189520.png
-                        1205600.png
-                        1205601.png
-                        1226968.png
-                        1233408.jpg
-                        1241418.png
-                        1241893.jpg
-                        1265132.png
-                        1267269.png
-                [DIR] Questionable/
-                    [DIR] Images/
-                        1160980.jpg
-                        1164454.jpg
-                        1258986.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        1161350.jpg
-                        1163212.jpg
-                        1191977.jpg
-                        1191978.jpg
-                        1202811.jpg
-                        1202813.jpg
-                        1208384.jpg
-                        1208889.jpg
-                        1209737.jpg
-                        1219579.jpg
-                        1223012.jpg
-                        1252897.jpg
-                        1255113.png
-                        1264218.jpg
-        [DIR] Zerochan/
-            download_history.json
-    [DIR] core/
-        __init__.py
-        atomic_io.py
-        database.py
-        dedup_store.py
-        extension_downloader.py
-        extensions.py
-        folder_policy.py
-        gallery_store.py
-        jobs.py
-        jxl_codec.py
-        jxl_cpu.py
-        jxl_highbit.py
-        jxl_metadata.py
-        jxl_progress.py
-        jxl_resources.py
-        jxl_routes.py
-        jxl_service.py
-        jxl_worker.py
-        md5_refetch.py
-        notifications.py
-        pixiv_notify.py
-        planning_import.py
-        preview_cache.py
-        privacy.py
-        runtime_paths.py
-        shared.py
-        tag_excludes.py
-        web_security.py
-        [DIR] watchers/
-            __init__.py
-            anime_dl.py
-            danbooru.py
-            eshuushuu.py
-            gelbooru.py
-            gsbooru.py
-            konachan.py
-            moe.py
-            net.py
-            pixiv.py
-            rule34.py
-            safebooru.py
-            sankaku.py
-            x_twitter.py
-            yande.py
-            zerochan.py
-    [DIR] database/
-        .folder_policy_v2
-        .gsbooru_tags_state.json
-        dedup.sqlite3
-        dedup.sqlite3-shm
-        dedup.sqlite3-wal
-        fav_tags.json
-        folder_rename_map.json
-        gallery.db
-        gallery.db-shm
-        gallery.db-wal
-        gallery.json.migrated
-        image_history.json.migrated
-        nekosapi_live_tags.json
-        nekosbest_endpoints.json
-        tag_history.json
-        user_learned_tags.json
-        [DIR] display_cache/
-            0ce890134fceddd52224c32d.jpg
-            5b6aa63f5e4ba5f8aedf1bdb.jpg
-            d0d7ee2c1690a5fc3014c400.png
-            d8e7e6408e497ad032c16905.jpg
-            fba4fe06773d585b319f3f00.jpg
-        [DIR] preview_cache/
-            9222ffe5d57fcbb1fca4cf503a2f5dc0adb07c16.mp4
-    [DIR] extensions/
-    [DIR] hooks/
-        hook-rule34Py.py
-        rthook-metadata.py
-    [DIR] icon/
-        icon.ico
-        icon.jpg
-        icon.png
-    [DIR] installer/
-        setup.iss
-    [DIR] remsdiag/
-        code_analysis.md
-        docs_scan.md
-        env_info.md
-        findings.md
-        session-stats.txt
-        [DIR] forensics/
-            crop_lace_display_afterconversion.png
-            crop_lace_jxl_1x.png
-            source_grid_jxl.png
-    [DIR] screenshots/
-        customize.png
-        downloader.png
-        gallery-selection.png
-        gallery.png
-        history.png
-        main.png
-        settings.png
-        viewer-tags.png
-        viewer.png
-    [DIR] test/
-        conftest.py
-        js_escape_helpers.cjs
-        test_anime_dl_rate.py
-        test_app_config.py
-        test_auto_jxl.py
-        test_base_path.py
-        test_danbooru_rating.py
-        test_danbooru_watcher.py
-        test_database.py
-        test_dedup.py
-        test_dedup_absorb.py
-        test_dedup_remember.py
-        test_dedup_replaced_cleanup.py
-        test_display_decode_threads.py
-        test_download_queue.py
-        test_download_resume.py
-        test_exclude_tags.py
-        test_extensions.py
-        test_finish_download.py
-        test_folder_policy.py
-        test_folder_validation.py
-        test_gallery_delete_identity.py
-        test_gallery_dims.py
-        test_gallery_exclude_search.py
-        test_gallery_no_tag_loss.py
-        test_gallery_rating_filter.py
-        test_gallery_relocate.py
-        test_gallery_roots.py
-        test_gallery_select.py
-        test_gallery_slim_rows.py
-        test_gallery_store_exact_identity.py
-        test_gallery_store_migration.py
-        test_gelbooru_rating.py
-        test_gelbooru_tag_cache.py
-        test_gelbooru_tag_types.py
-        test_gelbooru_watcher.py
-        test_gsbooru_rating.py
-        test_history_search_prefilter.py
-        test_instance_lock.py
-        test_js_helpers.py
-        test_jxl_pipeline.py
-        test_jxl_progress.py
-        test_konachan_rating.py
-        test_malformed_and_config_guards.py
-        test_md5_refetch.py
-        test_media_subdir.py
-        test_metadata_latency.py
-        test_metadata_read.py
-        test_nekos_best.py
-        test_nekosapi_rating.py
-        test_nekosapi_tags_endpoint.py
-        test_nekosbest_endpoints.py
-        test_notif_prune.py
-        test_path_sanitization.py
-        test_pixiv_notifications.py
-        test_planning_import.py
-        test_planning_store.py
-        test_preview_cache.py
-        test_prune_and_warm.py
-        test_queue_finish_report.py
-        test_queue_settings.py
-        test_resource_fixes.py
-        test_review_fixes.py
-        test_sankaku_rating.py
-        test_security_config_examples.py
-        test_settings.py
-        test_site_metadata.py
-        test_source_md5_dedup.py
-        test_stop_join.py
-        test_store_corruption.py
-        test_tag_cache_all.py
-        test_tag_excludes.py
-        test_tag_recat.py
-        test_tag_suggestions.py
-        test_tags_dedupe.py
-        test_ugoira.py
-        test_wallpaper_picker.py
-        test_watcher_adapters.py
-        test_watcher_scheduler.py
-        test_watchers_pixiv_x.py
-        test_web_security.py
-        test_x_stitch.py
-        test_x_twitter.py
-        test_yande_rating.py
-        test_zerochan_enumerate.py
-    [DIR] tools/
-        benchmark_display_jobs.py
-        benchmark_fit_memory.cjs
-        benchmark_search.py
-        benchmark_thumbnail_cache.py
-        check_environment.py
-    [DIR] web/
-        UI_CONVENTIONS.md
-        contextmenu.js
-        icon.png
-        index.html
-        jxl.css
-        jxl.js
-        planning.js
-        script.js
-        selection.js
-        style.css
-        ux.js
-        [DIR] Fonts/
-            MonoLisa-normal.ttf
-            PlayfairDisplay-VariableFont_wght.ttf
-        [DIR] icons/
-            18-Plus--Streamline-Unicons.svg
-            Floppy-Disk--Streamline-Core.svg
-            arrow-right.svg
-            check.svg
-            clipboard.svg
-            eye.svg
-            gear.svg
-            heart.svg
-            icon.ico
-            icon.png
-            information-circle.svg
-            key.svg
-            party.svg
-            refresh.svg
-            rocket.svg
-            star.svg
-            trash.svg
-            warning.svg
-        [DIR] vendor/
-            fonts.css
-            [DIR] fonts/
-                AppSymbols.woff2
-                Inter-latin-1.woff2
-                Inter-latin-ext-0.woff2
-                SourceCodePro-latin-3.woff2
-                SourceCodePro-latin-ext-2.woff2
-        [DIR] wallpaper/
-            Rem_AnimeDl_d.jpg
-            Rem_AnimeDl_l.jpg
-            Rem_EShuushuu_d.jpg
-            Rem_EShuushuu_l.jpg
-            Rem_Gallery_d.jpg
-            Rem_Gallery_l.jpg
-            Rem_Gsbooru_d.jpg
-            Rem_Gsbooru_l.jpg
-            Rem_Kona_d.jpg
-            Rem_Kona_l.jpg
-            Rem_NekosAPI_d.jpg
-            Rem_NekosAPI_l.jpg
-            Rem_Nekosia_d.jpg
-            Rem_Nekosia_l.jpg
-            Rem_Pixiv_d.jpg
-            Rem_Pixiv_l.jpg
-            Rem_Sankaku_d.jpg
-            Rem_Sankaku_l.jpg
-            Rem_custom_d.png
-            Rem_custom_l.png
-            Rem_danbooru_d.jpg
-            Rem_danbooru_l.jpg
-            Rem_gelbooru_d.png
-            Rem_gelbooru_l.png
-            Rem_history_d.png
-            Rem_history_l.png
-            Rem_main_d.png
-            Rem_main_l.png
-            Rem_neko_d.png
-            Rem_neko_l.png
-            Rem_nekolife_d.png
-            Rem_nekolife_l.png
-            Rem_option_d.png
-            Rem_option_l.png
-            Rem_rule34_d.png
-            Rem_rule34_l.png
-            Rem_safe_d.png
-            Rem_safe_l.png
-            Rem_waifu_d.png
-            Rem_waifu_l.png
-            Rem_yande_d.png
-            Rem_yande_l.png
-            Rem_zero_d.png
-            Rem_zero_l.png
-    [DIR] workers/
-        __init__.py
-        anime_dl.py
-        danbooru.py
-        eshuushuu.py
-        gelbooru.py
-        gsbooru.py
-        konachan.py
-        nekos_best.py
-        nekos_life.py
-        nekosapi.py
-        nekosia.py
-        pixiv.py
-        rule34.py
-        safebooru.py
-        sankaku.py
-        x_twitter.py
-        yande.py
-        zerochan.py
-
-
-FILE CONTENTS:
-==================
-
-=== web/script.js ===
 let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
@@ -6656,10 +5660,386 @@ function viewerSampleFallback(image, w, h) {
     return c;
 }
 
-// Scale-aware Lanczos low-pass filter. Widen the source footprint as the
-// image shrinks; a fixed-size interpolation kernel cannot prevent minification
-// aliasing. Coefficients are normalized at image edges; alpha is premultiplied.
+// Pooled offscreen WebGL2 2-pass separable Linear-Light Lanczos3 renderer.
+// Runs horizontal (sRGB -> Linear RGBA16F FBO, premultiplied alpha, negative
+// lobes preserved) and vertical (RGBA16F -> Linear -> sRGB, clamped safe
+// un-premultiplication) entirely on the GPU without touching #galleryViewerCanvas's
+// 2D context or calling getImageData(). Falls back cleanly to the CPU worker.
+const viewerGpuLanczos = (() => {
+    const MAX_TAPS = 128;
+    const VS_SRC = `#version 300 es
+void main() {
+    vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+    gl_Position = vec4(p, 0.0, 1.0);
+}`;
+    const FS_H_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uSrcSize;
+uniform ivec2 uDstSize;
+out vec4 fragColor;
+const float PI = 3.14159265358979323846;
+float lanczos3(float t) {
+    if (t < 1e-6) return 1.0;
+    if (t >= 3.0) return 0.0;
+    float p = PI * t;
+    float p3 = p / 3.0;
+    return (sin(p) / p) * (sin(p3) / p3);
+}
+vec3 srgbToLinear(vec3 c) {
+    vec3 lo = c / 12.92;
+    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
+    return mix(lo, hi, step(vec3(0.04045), c));
+}
+void main() {
+    int px = int(gl_FragCoord.x);
+    int py = clamp(int(gl_FragCoord.y), 0, uSrcSize.y - 1);
+    float ratio = float(uSrcSize.x) / float(uDstSize.x);
+    float scale = max(1.0, ratio);
+    float radius = 3.0 * scale;
+    float center = (float(px) + 0.5) * ratio - 0.5;
+    int first = max(0, int(ceil(center - radius)));
+    int last = min(uSrcSize.x - 1, int(floor(center + radius)));
+    vec4 acc = vec4(0.0);
+    float weightSum = 0.0;
+    for (int k = 0; k < 128; k++) {
+        int ix = first + k;
+        if (ix > last) break;
+        float t = abs((float(ix) - center) / scale);
+        float w = lanczos3(t);
+        vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
+        vec3 lin = srgbToLinear(s.rgb) * s.a;
+        acc += vec4(lin, s.a) * w;
+        weightSum += w;
+    }
+    fragColor = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
+}`;
+    const FS_V_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uSrcSize;
+uniform ivec2 uDstSize;
+out vec4 fragColor;
+const float PI = 3.14159265358979323846;
+float lanczos3(float t) {
+    if (t < 1e-6) return 1.0;
+    if (t >= 3.0) return 0.0;
+    float p = PI * t;
+    float p3 = p / 3.0;
+    return (sin(p) / p) * (sin(p3) / p3);
+}
+vec3 linearToSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    vec3 lo = 12.92 * c;
+    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+}
+void main() {
+    int px = clamp(int(gl_FragCoord.x), 0, uSrcSize.x - 1);
+    int dstY = uDstSize.y - 1 - int(gl_FragCoord.y);
+    float ratio = float(uSrcSize.y) / float(uDstSize.y);
+    float scale = max(1.0, ratio);
+    float radius = 3.0 * scale;
+    float center = (float(dstY) + 0.5) * ratio - 0.5;
+    int first = max(0, int(ceil(center - radius)));
+    int last = min(uSrcSize.y - 1, int(floor(center + radius)));
+    vec4 acc = vec4(0.0);
+    float weightSum = 0.0;
+    for (int k = 0; k < 128; k++) {
+        int iy = first + k;
+        if (iy > last) break;
+        float t = abs((float(iy) - center) / scale);
+        float w = lanczos3(t);
+        vec4 s = texelFetch(uTex, ivec2(px, iy), 0);
+        acc += s * w;
+        weightSum += w;
+    }
+    vec4 norm = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
+    float a = clamp(norm.a, 0.0, 1.0);
+    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(linearToSrgb(lin), a);
+}`;
+
+    let supported = null;
+    let canvas = null;
+    let gl = null;
+    let maxTex = 0;
+    let progH = null;
+    let progV = null;
+    let vao = null;
+    let uH = null;
+    let uV = null;
+    let fbo = null;
+    let fboTex = null;
+    let fboW = 0;
+    let fboH = 0;
+    let srcTex = null;
+    let srcImage = null;
+    let srcW = 0;
+    let srcH = 0;
+    let lastImage = null;
+    let lastDw = 0;
+    let lastDh = 0;
+
+    function resetState() {
+        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
+        srcImage = lastImage = null;
+        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
+    }
+
+    function compile(ctx, type, src) {
+        const s = ctx.createShader(type);
+        if (!s) return null;
+        ctx.shaderSource(s, src);
+        ctx.compileShader(s);
+        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) {
+            ctx.deleteShader(s);
+            return null;
+        }
+        return s;
+    }
+
+    function link(ctx, fsSrc) {
+        const vs = compile(ctx, ctx.VERTEX_SHADER, VS_SRC);
+        const fs = compile(ctx, ctx.FRAGMENT_SHADER, fsSrc);
+        if (!vs || !fs) {
+            if (vs) ctx.deleteShader(vs);
+            if (fs) ctx.deleteShader(fs);
+            return null;
+        }
+        const p = ctx.createProgram();
+        ctx.attachShader(p, vs);
+        ctx.attachShader(p, fs);
+        ctx.linkProgram(p);
+        ctx.deleteShader(vs);
+        ctx.deleteShader(fs);
+        if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
+            ctx.deleteProgram(p);
+            return null;
+        }
+        return p;
+    }
+
+    function init() {
+        if (supported === false) return false;
+        if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
+        try {
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 1;
+                canvas.addEventListener('webglcontextlost', e => {
+                    e.preventDefault();
+                    resetState();
+                    gl = null;
+                    supported = null;
+                });
+                canvas.addEventListener('webglcontextrestored', () => {
+                    resetState();
+                    gl = null;
+                    supported = null;
+                });
+            }
+            const ctx = canvas.getContext('webgl2', {
+                alpha: true,
+                antialias: false,
+                depth: false,
+                stencil: false,
+                premultipliedAlpha: false,
+                preserveDrawingBuffer: true
+            });
+            if (!ctx || ctx.isContextLost()) {
+                if (!ctx) supported = false;
+                return false;
+            }
+            const ext = ctx.getExtension('EXT_color_buffer_float') || ctx.getExtension('EXT_color_buffer_half_float');
+            if (!ext) {
+                supported = false;
+                return false;
+            }
+            const pH = link(ctx, FS_H_SRC);
+            const pV = link(ctx, FS_V_SRC);
+            if (!pH || !pV) {
+                if (pH) ctx.deleteProgram(pH);
+                if (pV) ctx.deleteProgram(pV);
+                supported = false;
+                return false;
+            }
+            const testFbo = ctx.createFramebuffer();
+            const testTex = ctx.createTexture();
+            ctx.bindTexture(ctx.TEXTURE_2D, testTex);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.NEAREST);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.NEAREST);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
+            ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA16F, 4, 4, 0, ctx.RGBA, ctx.HALF_FLOAT, null);
+            ctx.bindFramebuffer(ctx.FRAMEBUFFER, testFbo);
+            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, testTex, 0);
+            const status = ctx.checkFramebufferStatus(ctx.FRAMEBUFFER);
+            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, null, 0);
+            ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
+            ctx.bindTexture(ctx.TEXTURE_2D, null);
+            ctx.deleteTexture(testTex);
+            if (status !== ctx.FRAMEBUFFER_COMPLETE) {
+                ctx.deleteFramebuffer(testFbo);
+                ctx.deleteProgram(pH);
+                ctx.deleteProgram(pV);
+                supported = false;
+                return false;
+            }
+            gl = ctx;
+            progH = pH;
+            progV = pV;
+            fbo = testFbo;
+            vao = ctx.createVertexArray();
+            uH = {
+                uTex: ctx.getUniformLocation(pH, 'uTex'),
+                uSrcSize: ctx.getUniformLocation(pH, 'uSrcSize'),
+                uDstSize: ctx.getUniformLocation(pH, 'uDstSize')
+            };
+            uV = {
+                uTex: ctx.getUniformLocation(pV, 'uTex'),
+                uSrcSize: ctx.getUniformLocation(pV, 'uSrcSize'),
+                uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
+            };
+            maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
+            supported = true;
+            return true;
+        } catch (e) {
+            supported = false;
+            return false;
+        }
+    }
+
+    function release() {
+        lastImage = null;
+        lastDw = lastDh = 0;
+        srcImage = null;
+        srcW = srcH = fboW = fboH = 0;
+        if (gl && !gl.isContextLost()) {
+            try {
+                if (fbo) {
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                }
+                if (srcTex) gl.deleteTexture(srcTex);
+                if (fboTex) gl.deleteTexture(fboTex);
+            } catch (e) {}
+        }
+        srcTex = null;
+        fboTex = null;
+        if (canvas) { canvas.width = canvas.height = 1; }
+    }
+
+    function render(image, dw, dh) {
+        if (!image || dw < 1 || dh < 1) return null;
+        const sw = image.naturalWidth || image.width || 0;
+        const sh = image.naturalHeight || image.height || 0;
+        if (sw < 1 || sh < 1) return null;
+        if (!init()) return null;
+        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
+        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
+            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
+        if (lastImage === image && lastDw === dw && lastDh === dh &&
+            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
+            return canvas;
+        }
+        try {
+            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
+                if (!srcTex) srcTex = gl.createTexture();
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, srcTex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+                srcImage = image;
+                srcW = sw;
+                srcH = sh;
+            }
+            if (!fboTex || fboW !== dw || fboH !== sh) {
+                if (!fboTex) fboTex = gl.createTexture();
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, fboTex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+                fboW = dw;
+                fboH = sh;
+            }
+            if (canvas.width !== dw || canvas.height !== dh) {
+                canvas.width = dw;
+                canvas.height = dh;
+            }
+            gl.disable(gl.BLEND);
+            gl.colorMask(true, true, true, true);
+            gl.bindVertexArray(vao);
+
+            // Pass 1 (Horizontal): source RGBA8 -> intermediate RGBA16F FBO (dw x sh)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.viewport(0, 0, dw, sh);
+            gl.useProgram(progH);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, srcTex);
+            gl.uniform1i(uH.uTex, 0);
+            gl.uniform2i(uH.uSrcSize, sw, sh);
+            gl.uniform2i(uH.uDstSize, dw, sh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+            // Pass 2 (Vertical): intermediate RGBA16F FBO -> output canvas (dw x dh)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, dw, dh);
+            gl.useProgram(progV);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, fboTex);
+            gl.uniform1i(uV.uTex, 0);
+            gl.uniform2i(uV.uSrcSize, dw, sh);
+            gl.uniform2i(uV.uDstSize, dw, dh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindVertexArray(null);
+            lastImage = image;
+            lastDw = dw;
+            lastDh = dh;
+            return canvas;
+        } catch (e) {
+            release();
+            return null;
+        }
+    }
+
+    return { render, release };
+})();
+
+// Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
+// Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
+// negative lobes across passes, safely un-premultiplies, and converts back.
 function viewerLanczosResize(pixels, sw, sh, dw, dh) {
+    let srgbToLin = viewerLanczosResize._srgbToLin;
+    let linToSrgb = viewerLanczosResize._linToSrgb;
+    if (!srgbToLin) {
+        srgbToLin = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            const c = i / 255;
+            srgbToLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        linToSrgb = new Uint8ClampedArray(4096);
+        for (let i = 0; i < 4096; i++) {
+            const c = i / 4095;
+            const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+            linToSrgb[i] = Math.round(s * 255);
+        }
+        viewerLanczosResize._srgbToLin = srgbToLin;
+        viewerLanczosResize._linToSrgb = linToSrgb;
+    }
     function taps(sourceSize, targetSize) {
         const ratio = sourceSize / targetSize;
         const scale = Math.max(1, ratio), radius = 3 * scale;
@@ -6694,10 +6074,11 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
             for (let j = 0; j < weights.length; j++) {
                 const i = (y * sw + first + j) * 4;
                 const weight = weights[j], opacity = pixels[i + 3] / 255;
-                r += pixels[i] * opacity * weight;
-                g += pixels[i + 1] * opacity * weight;
-                b += pixels[i + 2] * opacity * weight;
-                alpha += pixels[i + 3] * weight;
+                const ow = opacity * weight;
+                r += srgbToLin[pixels[i]] * ow;
+                g += srgbToLin[pixels[i + 1]] * ow;
+                b += srgbToLin[pixels[i + 2]] * ow;
+                alpha += opacity * weight;
             }
             const o = x * 4;
             row[o] = r; row[o + 1] = g;
@@ -6723,11 +6104,16 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
                 alpha += row[i + 3] * weight;
             }
             const o = (y * dw + x) * 4;
-            if (alpha > 1e-6) {
-                out[o] = r * 255 / alpha;
-                out[o + 1] = g * 255 / alpha;
-                out[o + 2] = b * 255 / alpha;
-                out[o + 3] = alpha;
+            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
+            if (a > 1e-5) {
+                const inv = 1 / a;
+                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
+                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
+                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
+                out[o] = linToSrgb[Math.round(lr * 4095)];
+                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                out[o + 3] = Math.round(a * 255);
             }
         }
     }
@@ -6739,11 +6125,43 @@ let viewerFitRaster = null;
 // the browser draw covers the gesture itself.
 let viewerRasterKey = '';
 let viewerRasterSettle = 0;
+let _viewerLanczosWorker = null;
+let _viewerLanczosWorkerUrl = null;
+let _viewerLanczosJobId = 0;
+let _viewerLanczosWorkerBlocked = false;
+function terminateViewerLanczosWorker() {
+    _viewerLanczosJobId++;
+    if (_viewerLanczosWorker) {
+        try { _viewerLanczosWorker.terminate(); } catch (e) {}
+        _viewerLanczosWorker = null;
+    }
+    if (_viewerLanczosWorkerUrl) {
+        try { URL.revokeObjectURL(_viewerLanczosWorkerUrl); } catch (e) {}
+        _viewerLanczosWorkerUrl = null;
+    }
+}
+function ensureViewerLanczosWorker() {
+    if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
+    if (_viewerLanczosWorker) return _viewerLanczosWorker;
+    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
+        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+        'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+    try {
+        _viewerLanczosWorker = new Worker(url);
+        _viewerLanczosWorkerUrl = url;
+        return _viewerLanczosWorker;
+    } catch (error) {
+        URL.revokeObjectURL(url);
+        _viewerLanczosWorkerBlocked = true;
+        return null;
+    }
+}
 function clearViewerFitRaster() {
-    if (viewerFitRaster && viewerFitRaster.worker) viewerFitRaster.worker.terminate();
-    if (viewerFitRaster && viewerFitRaster.workerUrl) { try { URL.revokeObjectURL(viewerFitRaster.workerUrl); } catch (e) {} viewerFitRaster.workerUrl = null; }
+    _viewerLanczosJobId++;
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
+    viewerGpuLanczos.release();
 }
 function viewerPrepareFitRaster(image, width, height) {
     const generation = viewerResource.generation;
@@ -6751,13 +6169,12 @@ function viewerPrepareFitRaster(image, width, height) {
         viewerFitRaster.width === width && viewerFitRaster.height === height &&
         viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
     clearViewerFitRaster();
-    const job = { image, width, height, generation, canvas: null, worker: null, workerUrl: null, failed: false };
+    const jobId = ++_viewerLanczosJobId;
+    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
     viewerFitRaster = job;
     const sw = image.naturalWidth, sh = image.naturalHeight;
     const finish = pixels => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        if (job.worker) { job.worker.terminate(); job.worker = null; }
-        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         const c = document.createElement('canvas');
         c.width = width; c.height = height;
         const g = c.getContext('2d');
@@ -6771,8 +6188,6 @@ function viewerPrepareFitRaster(image, width, height) {
     const fail = error => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         job.failed = true;
-        if (job.worker) { job.worker.terminate(); job.worker = null; }
-        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         console.warn('Viewer fit raster failed; using regular draw', error);
         scheduleViewerPaint();
     };
@@ -6784,38 +6199,19 @@ function viewerPrepareFitRaster(image, width, height) {
         g.drawImage(image, 0, 0);
         const pixels = g.getImageData(0, 0, sw, sh).data;
         input.width = input.height = 1;
-        if (typeof Worker === 'function') {
-            const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
-                'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
-                'postMessage(p.buffer,[p.buffer]); };';
-            const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
-            let worker;
-            try { worker = new Worker(url); }
-            catch (error) {
-                // Blob workers may be blocked by an embedding application's policy.
-                // Keep the software filter available in that environment too.
-                URL.revokeObjectURL(url);
-                setTimeout(() => {
-                    if (viewerFitRaster !== job) return;
-                    try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                    catch (fallbackError) { fail(fallbackError); }
-                }, 0);
-                return null;
-            }
-            // Keep the blob URL alive until the worker loads and finishes:
-            // revoking it here races WebKitGTK's async worker fetch and the
-            // worker dies before its script ever runs (stage 2 then falls
-            // back to the browser painter — sharp display copy, bad original).
-            job.worker = worker;
-            job.workerUrl = url;
-            worker.onmessage = e => { try { finish(new Uint8ClampedArray(e.data)); } catch (error) { fail(error); } };
+        const worker = ensureViewerLanczosWorker();
+        if (worker) {
+            worker.onmessage = e => {
+                if (!e.data || e.data.jobId !== jobId) return;
+                try { finish(new Uint8ClampedArray(e.data.pixels)); }
+                catch (error) { fail(error); }
+            };
             worker.onerror = () => {
-                // Async worker failure (blocked blob worker, load race): the
-                // transferred pixel buffer is gone, so re-extract and run the
-                // same filter on this thread instead of the browser painter.
+                // Async worker failure (blocked blob worker, load race): tear down
+                // the broken worker and fall back to main-thread linear Lanczos3.
+                terminateViewerLanczosWorker();
+                _viewerLanczosWorkerBlocked = true;
                 if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                if (job.worker) { job.worker.terminate(); job.worker = null; }
-                if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
                 setTimeout(() => {
                     if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
                     try {
@@ -6829,11 +6225,11 @@ function viewerPrepareFitRaster(image, width, height) {
                     } catch (fallbackError) { fail(fallbackError); }
                 }, 0);
             };
-            worker.postMessage({ pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
+            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
         } else {
-            // Older engines still get the same filter, outside the current paint.
+            // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
             setTimeout(() => {
-                if (viewerFitRaster !== job) return;
+                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
                 try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
                 catch (error) { fail(error); }
             }, 0);
@@ -7331,7 +6727,13 @@ let viewerResource = {
     abortController: null,
     generation: 0
 };
+let viewerStage2Trigger = null;
 function clearViewerResource() {
+    if (viewerStage2Trigger) {
+        const cancel = viewerStage2Trigger.cancel;
+        viewerStage2Trigger = null;
+        if (cancel) cancel();
+    }
     clearViewerFitRaster();
     viewerAnimatedRaster = false;
     const r = viewerResource;
@@ -7458,7 +6860,25 @@ function loadViewerRaster(url, filename) {
         // after the viewer closes. Only the image the user actually settles
         // on decodes; abort/generation checks skip the rest.
         if (dispUrl && dispUrl !== url) {
-            await new Promise(res => setTimeout(res, 450));
+            await new Promise(res => {
+                let settled = false;
+                const done = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    if (viewerStage2Trigger === trigger) viewerStage2Trigger = null;
+                    res();
+                };
+                const timer = setTimeout(done, 650);
+                const trigger = () => done();
+                trigger.cancel = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    res();
+                };
+                viewerStage2Trigger = trigger;
+            });
             if (generation !== viewerResource.generation || controller.signal.aborted) return null;
             const full = await preloadViewerRaster(url);
             if (generation !== viewerResource.generation || controller.signal.aborted) return null;
@@ -7896,7 +7316,7 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; viewerGpuLanczos.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -8205,17 +7625,28 @@ function toggleViewerFav() {
         const fallback = document.getElementById('galleryViewerImg');
         if (fallback && fallback !== canvas) fallback.style.display = 'none';
         try {
-        // Software-filter every downscaled view, not just fit: the browser's
-        // own downscale is visibly softer. The raster is prepared at the
-        // current display size and the visible crop blitted 1:1.
+        // Linear-Light Lanczos3 filter for every downscaled view (GPU WebGL2
+        // primary, upgraded Linear-Light CPU worker fallback). The raster is
+        // prepared at the current display size and the visible crop blitted 1:1.
         if (viewerStageImage && L.zoom * dpr < 1) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
             // Past ~2x the viewport area the browser's minification is mild
-            // enough and a near-native software raster would stall the settle.
+            // enough and a near-native raster would stall the settle.
             if (fw * fh <= bw * bh * 2) {
                 const key = fw + 'x' + fh;
                 if (viewerZoom === 1 || key === viewerRasterKey) {
+                    const gpuCanvas = viewerGpuLanczos.render(viewerStageImage, fw, fh);
+                    if (gpuCanvas) {
+                        const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                        ctx.setTransform(1, 0, 0, 1, 0, 0);
+                        ctx.clearRect(0, 0, bw, bh);
+                        ctx.imageSmoothingEnabled = false;
+                        ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
+                        canvas.dataset.viewerRaster = 'webgl2-linear-lanczos3';
+                        commitViewerBlur();
+                        return;
+                    }
                     const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
                     if (fitted) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
@@ -8223,7 +7654,7 @@ function toggleViewerFav() {
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'software-lanczos3-v2';
+                        canvas.dataset.viewerRaster = 'software-linear-lanczos3-v3';
                         commitViewerBlur();
                         return;
                     }
@@ -8331,6 +7762,10 @@ function toggleViewerFav() {
         const imageY = (cy - rect.top - (L.offY - sy)) / L.zoom;
 
         viewerZoom = newZoom;
+
+        if (viewerZoom > 1.001 && typeof viewerStage2Trigger === 'function') {
+            viewerStage2Trigger();
+        }
 
         if (viewerZoom <= 1) {
             // At or below fit-to-window, center the image.
@@ -8462,6 +7897,7 @@ function toggleViewerFav() {
         _contextCanvas.addEventListener('contextlost', event => {
             event.preventDefault();
             clearViewerFitRaster();
+            viewerGpuLanczos.release();
             if (viewerStageImage) viewerImageFallback(_contextCanvas, viewerLayoutState());
         });
         _contextCanvas.addEventListener('contextrestored', () => {
@@ -8890,4 +8326,3 @@ document.addEventListener("keydown", function (e) {
     });
 })();
 
---- END OF DUMP ---

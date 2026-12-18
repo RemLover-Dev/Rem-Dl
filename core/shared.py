@@ -1911,6 +1911,24 @@ def read_image_metadata_bounded(filepath, window=131072):
         return _ebml_find_rems(tail)
     return None
 
+
+def parse_meta(text):
+    tags = {cat: [] for cat in TAG_CATEGORIES}
+    sites = []
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        key, val = key.strip().lower(), val.strip()
+        if not val:
+            continue
+        if key == "site":
+            if val not in sites:
+                sites.append(val)
+        elif key in tags and val not in tags[key]:
+            tags[key].append(val)
+    return sites, tags
+
 # --- HISTORY SYSTEM ---
 def load_history(site_root):
     hist_path = os.path.join(site_root, "download_history.json")

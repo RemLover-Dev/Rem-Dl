@@ -22,3 +22,24 @@ def test_js_escape_helpers():
         capture_output=True, text=True, timeout=60, cwd=str(ROOT))
     assert r.returncode == 0, f"node harness failed:\n{r.stdout}\n{r.stderr}"
     assert "passed" in r.stdout
+
+
+WEB_JS_FILES = (
+    "web/script.js",
+    "web/contextmenu.js",
+    "web/selection.js",
+    "web/planning.js",
+    "web/ux.js",
+    "web/jxl.js",
+)
+
+
+def test_web_js_syntax():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    for rel_path in WEB_JS_FILES:
+        r = subprocess.run(
+            [node, "--check", str(ROOT / rel_path)],
+            capture_output=True, text=True, timeout=60, cwd=str(ROOT))
+        assert r.returncode == 0, f"JS syntax check failed for {rel_path}:\n{r.stderr}"

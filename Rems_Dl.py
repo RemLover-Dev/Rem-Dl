@@ -4427,8 +4427,7 @@ def gallery_embedded_site():
     if not meta:
         return jsonify({"sites": [], "site": ""})
     try:
-        from backfill_tags import parse_meta
-        sites, _t = parse_meta(meta)
+        sites, _t = shared.parse_meta(meta)
     except Exception:
         sites = []
     return jsonify({"sites": sites, "site": sites[0] if sites else ""})
@@ -4491,8 +4490,7 @@ def _tags_from_file(full):
     if not meta:
         return [], {"tag": []}
     try:
-        from backfill_tags import parse_meta
-        sites, tags = parse_meta(meta)
+        sites, tags = shared.parse_meta(meta)
     except Exception:
         return [], {"tag": []}
     return sites, (tags if shared.count_tags(tags) else {"tag": []})

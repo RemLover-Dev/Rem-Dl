@@ -1,1002 +1,3 @@
-DUMP PART: 1/3
-PART FILES: 1 file(s)
-NOTE: Full PROJECT STRUCTURE and PART MAP are in Part 1. Confirm footer `--- END OF DUMP PART 1/3 ---` to verify completeness.
-==================
-PROJECT STRUCTURE:
-==================
-[DIR] Rems Dl/
-    .dockerignore
-    .env.example
-    .gitignore
-    AUDIT_source_hash_dedup.md
-    CHANGELOG.md
-    Dockerfile
-    LICENSE
-    README.md
-    README.txt
-    README_fa.md
-    RELEASE_NOTES.md
-    Rems_Dl.py
-    Rems_Dl.spec
-    backfill_tags.py
-    install-desktop.sh
-    multi_agent.py
-    opencode.json
-    pytest.ini
-    requirements.docker.txt
-    requirements.txt
-    [DIR] .github/
-        [DIR] workflows/
-            build.yml
-            codeql.yml
-    [DIR] Rems Dl/
-        [DIR] AnimePictures/
-            download_history.json
-            [DIR] Maid Bikini/
-                maid_bikini_904758.jpg
-                maid_bikini_926921.jpg
-            [DIR] Rem (Rezero)/
-                rem_(rezero)_898289.jpg
-                rem_(rezero)_899325.jpg
-                rem_(rezero)_899326.jpg
-                rem_(rezero)_899789.jpg
-                rem_(rezero)_899981.jpg
-                rem_(rezero)_904193.png
-                rem_(rezero)_904488.png
-                rem_(rezero)_904566.jpg
-                rem_(rezero)_915199.jpeg
-                rem_(rezero)_915199.jpeg.meta
-                rem_(rezero)_916050.jpg
-                rem_(rezero)_916903.jpg
-                rem_(rezero)_916907.jpg
-                rem_(rezero)_916930.jpg
-                rem_(rezero)_917175.jpg
-                rem_(rezero)_917175.jpg.meta
-                rem_(rezero)_921106.jpg
-                rem_(rezero)_921467.png
-                rem_(rezero)_921830.png
-                rem_(rezero)_925774.jpg
-                rem_(rezero)_925830.png
-                rem_(rezero)_929717.jpg
-            [DIR] Remilia Scarlet/
-                remilia_scarlet_895748.jpg
-                remilia_scarlet_896892.png
-                remilia_scarlet_900250.jpg
-                remilia_scarlet_905104.jpg
-                remilia_scarlet_905105.jpg
-                remilia_scarlet_905480.jpg
-                remilia_scarlet_905481.jpg
-                remilia_scarlet_908334.jpg
-                remilia_scarlet_910198.jpg
-                remilia_scarlet_910373.png
-                remilia_scarlet_911333.jpg
-                remilia_scarlet_911671.jpg
-                remilia_scarlet_915025.jpg
-                remilia_scarlet_915855.jpg
-                remilia_scarlet_915918.jpg
-                remilia_scarlet_919350.png
-                remilia_scarlet_919773.jpg
-                remilia_scarlet_920282.png
-                remilia_scarlet_921799.png
-                remilia_scarlet_922697.jpg
-                remilia_scarlet_922699.jpg
-                remilia_scarlet_922713.jpg
-                remilia_scarlet_922715.jpg
-                remilia_scarlet_923639.png
-                remilia_scarlet_924078.jpg
-                remilia_scarlet_924096.jpg
-                remilia_scarlet_924178.jpg
-                remilia_scarlet_924918.png
-                remilia_scarlet_925215.png
-            [DIR] Remilia Scarlet (Cosplay)/
-        [DIR] Danbooru/
-            download_history.json
-            [DIR] Rem (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                        11862416.jpg
-                        11869873.png
-                        11911151.jpg
-                        11940078.jpg
-                        11949521.jpg
-                        11972827.jpg
-                [DIR] Questionable/
-                    [DIR] Images/
-                        11898112.jpg
-                        11905648.jpg
-                        12013291.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        11861926.png
-                        11862656.jpg
-                        11873787.jpg
-                        11873970.jpg
-                        11875562.jpg
-                        11889991.jpg
-                        11934148.jpg
-                        11941798.jpg
-                        11951037.jpg
-                        11951056.jpg
-                        11960991.jpg
-                        11976423.jpg
-                        11980188.jpg
-                        11982666.jpg
-                        11992660.jpg
-                        12001324.jpg
-                        12215933.jpg
-                        12225889.jpg
-                        12240598.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        11862352.jpg
-                        11862638.jpg
-                        11866304.jpg
-                        11875354.png
-                        11883881.png
-                        11899209.jpg
-                        11903415.jpg
-                        11908824.jpg
-                        11913723.png
-                        11921238.jpg
-                        11924000.jpg
-                        11924198.jpg
-                        11924405.png
-                        11939815.jpg
-                        11945093.jpg
-                        11949520.jpg
-                        11952948.png
-                        11958670.jpg
-                        11966062.png
-                        11970507.jpg
-                        11981325.jpg
-                        11981348.jpg
-                        11981407.jpg
-                        11987595.jpg
-                        11990917.png
-                        11996081.png
-                        11996096.jpg
-                        11997020.png
-                        12008272.jpg
-                        12210906.jpg
-                        12211102.jpg
-                        12216531.jpg
-                        12219645.jpg
-                        12231833.jpg
-            [DIR] Rem (Rezero) Ram (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                [DIR] Questionable/
-                    [DIR] Images/
-                [DIR] Safe/
-                    [DIR] Images/
-                        12208711.jpg
-                        12211016.jpg
-                        12214277.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        12209016.jpg
-        [DIR] Gelbooru/
-            download_history.json
-            [DIR] Foot Licking Video/
-            [DIR] Maid Outfit/
-                [DIR] Questionable/
-                    [DIR] Images/
-                [DIR] Safe/
-                    [DIR] Images/
-                        b9ed76819ea6f9005d51d2b03684b595.jpg
-                        bdca50fd2377d551ac8056f77bc6d375.jpg
-                [DIR] Sensitive/
-                    [DIR] Images/
-                        2dbe171b1133fa28bcda0245e1586fd6.jpg
-                        aee043da03ea6e6429fc8db58d6561a3.jpg
-        [DIR] Gsbooru/
-            download_history.json
-            [DIR] Rem (Rezero)/
-        [DIR] Konachan/
-            download_history.json
-            [DIR] NSFW/
-            [DIR] Questionable/
-            [DIR] Rem (Artist)/
-            [DIR] Rem (Re Zero)/
-            [DIR] Rem (Rezero)/
-                [DIR] NSFW/
-                    [DIR] Images/
-                        346514.jpg
-                        349525.jpg
-                        349526.jpg
-                        351955.jpg
-                        372960.jpg
-                        372961.jpg
-                        372963.jpg
-                        372964.jpg
-                        372965.jpg
-                        373242.png
-                        374270.jpg
-                        374271.jpg
-                        374774.jpg
-                        374775.jpg
-                        375528.jpg
-                        378441.jpg
-                        382130.jpg
-                        382131.jpg
-                        404944.png
-                [DIR] Questionable/
-                    [DIR] Images/
-                        346419.png
-                        352014.png
-                        352015.png
-                        357737.jpg
-                        365405.jpg
-                        366368.jpg
-                        372956.jpg
-                        372957.jpg
-                        372958.jpg
-                        372959.jpg
-                        372962.jpg
-                        374269.jpg
-                        375527.jpg
-                        394964.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        345877.png
-                        346001.jpg
-                        350534.jpg
-                        373270.jpg
-                        373856.jpg
-                        375308.jpg
-                        375998.png
-                        377553.jpg
-                        378395.jpg
-                        381191.png
-                        386297.jpg
-                        394157.png
-            [DIR] Safe/
-        [DIR] Nekos.best/
-            download_history.json
-        [DIR] Nekos.life/
-            download_history.json
-            [DIR] Gifs/
-            [DIR] Images/
-        [DIR] NekosAPI/
-            download_history.json
-        [DIR] Nekosia/
-            download_history.json
-        [DIR] Rule34/
-            download_history.json
-            [DIR] Foot Fetish/
-            [DIR] Foot Fetish Video/
-            [DIR] Foot Lick Video/
-            [DIR] Mixed Tags/
-            [DIR] Ram (Rezero)/
-                18206467.png
-                18206469.png
-                18206470.png
-                18207440.jpeg
-                18213071.png
-                18213088.png
-                18213144.png
-                18218692.jpeg
-                18218696.jpeg
-                18218701.jpeg
-                18227958.png
-                18231274.jpeg
-                18231420.png
-                18241184.jpeg
-                18241190.jpeg
-                18241198.jpeg
-                18241200.jpeg
-                18241210.jpeg
-                18241216.jpeg
-                18241217.jpeg
-                18241235.jpeg
-                18255675.png
-                18255681.png
-                18258897.png
-                18263527.png
-                18263545.png
-                18265279.png
-                18267024.png
-                18268432.png
-                18268440.png
-                18270792.jpeg
-                18276460.png
-                18281075.png
-                18288142.png
-                18288182.png
-                18288214.png
-                18292248.jpeg
-                18298877.jpeg
-                18302500.jpeg
-                18307652.png
-                18347364.png
-                18347947.png
-                18349735.jpeg
-                18350266.png
-                18351995.png
-                18354123.png
-                18354127.png
-                18368021.png
-                18368033.png
-                18368039.png
-                18368043.png
-                18368051.png
-                18368055.png
-                18368155.png
-                18385308.jpeg
-                18410275.jpeg
-                18412997.png
-                18419418.png
-                18433421.png
-                18433563.png
-                18434901.jpeg
-                18435535.jpeg
-                18440079.jpeg
-                18440373.jpeg
-                18440376.jpeg
-                18440381.jpeg
-                18440384.jpeg
-                18440385.jpeg
-                18440922.png
-                18443831.png
-                18443840.png
-                18443842.png
-                18443850.png
-                18443855.png
-                18443861.png
-                18463825.png
-                18465310.png
-                18465431.png
-                18465435.png
-                18465437.png
-                18465441.png
-                18465445.png
-                18466271.png
-                18474395.png
-                18482925.png
-                18484246.jpeg
-                18484273.jpeg
-                18484309.jpeg
-                18484384.jpeg
-                18484464.jpeg
-                18484502.jpeg
-                18484559.jpeg
-                18484637.jpeg
-                18484981.png
-            [DIR] Rem (Rezero)/
-                18435709.jpeg
-                18439137.jpeg
-                18440650.png
-                18442665.png
-                18442682.png
-                18444068.jpeg
-                18447604.jpeg
-                18447645.png
-                18450496.jpeg
-                18451167.jpeg
-                18452340.png
-                18452344.png
-                18452351.png
-                18452357.png
-                18452363.png
-                18452371.png
-                18452378.png
-                18452388.png
-                18452393.png
-                18452398.png
-                18452400.png
-                18452412.png
-                18452417.png
-                18452420.png
-                18452422.png
-                18452428.png
-                18452429.png
-                18452437.png
-                18452442.png
-                18452443.png
-                18452449.png
-                18452454.png
-                18452458.png
-                18452466.png
-                18452470.png
-                18452477.png
-                18452479.png
-                18452486.png
-                18452492.png
-                18452501.png
-                18452504.png
-                18452514.png
-                18452519.png
-                18452523.png
-                18452530.png
-                18452533.png
-                18452539.png
-                18452544.png
-                18452547.png
-                18453636.jpeg
-                18453655.jpeg
-                18453677.jpeg
-                18453681.jpeg
-                18460134.jpeg
-                18466271.png
-                18469490.jpeg
-                18469753.jpg
-                18474063.png
-                18474563.jpeg
-                18480634.jpeg
-                18482669.png
-                18483462.jpeg
-                18483734.png
-                18483737.png
-                18483739.png
-                18484005.jpeg
-                18484840.png
-                18485383.jpeg
-                18486757.jpeg
-                18487094.png
-                18496981.jpeg
-                18499183.jpeg
-                18499421.jpeg
-                18641709.jpeg
-                18644402.jpeg
-                18644544.jpeg
-                18644546.jpeg
-                18644550.jpeg
-                18644551.jpeg
-                18644552.jpeg
-                18644553.jpeg
-            [DIR] Rem (Rezero) Pantyhose/
-                17725948.png
-                17725984.png
-                17734875.jpeg
-                17745020.jpeg
-                17769571.jpeg
-                17779910.jpeg
-                17784896.jpeg
-                17799329.jpeg
-                17806392.jpeg
-                17825294.jpeg
-                17837519.jpeg
-                17852276.jpeg
-                17859200.jpeg
-                17882931.jpeg
-                17898534.jpeg
-                17904122.jpeg
-                17921136.jpeg
-                17933192.jpeg
-                17952439.jpeg
-                17963562.jpeg
-                17987590.jpeg
-                17996215.jpeg
-                18004970.jpeg
-                18024674.png
-                18025399.jpeg
-                18032876.jpeg
-                18180739.png
-                18245076.jpeg
-                18328744.png
-                18328747.png
-                18328749.png
-                18328751.png
-                18328756.png
-                18328760.png
-                18328764.png
-                18328768.png
-                18337445.png
-                18364573.png
-                18364658.png
-                18411085.png
-                18411088.png
-                18411093.png
-                18411096.png
-                18411099.png
-                18411106.png
-                18411110.png
-                18411113.png
-                18512367.jpeg
-                18537887.jpeg
-                18539733.jpeg
-            [DIR] Rem (Rezero) Ram (Rezero)/
-            [DIR] Rem (Rezero) Video/
-            [DIR] Rem Blue Hair/
-        [DIR] Safebooru/
-            download_history.json
-            [DIR] Rem (Re Zero)/
-            [DIR] Rem (Rezero)/
-                6965865.jpg
-                6968733.png
-                6968739.png
-                6969397.png
-                6981078.jpg
-                6981112.jpg
-                6987372.png
-                6993356.png
-                6993675.jpg
-                6998796.jpg
-                6999567.jpg
-                7006316.jpg
-                7030000.jpg
-                7034493.jpg
-                7039196.jpg
-                7046354.jpg
-                7048323.jpg
-                7049503.jpg
-                7058146.jpg
-                7073575.jpg
-                7075245.jpg
-                7076012.jpg
-                7076077.jpg
-                7076426.jpg
-                7076537.jpg
-                7077623.jpg
-                7077624.jpg
-                7077625.jpg
-                7078347.gif
-                7078446.jpg
-                7078823.jpg
-                7079024.png
-                7080724.png
-                7081303.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        6899154.jpg
-                        6899510.jpg
-                        6900485.jpg
-                        6903663.jpg
-                        6906348.jpg
-                        6916008.jpg
-                        6916024.jpg
-                        6917241.jpg
-                        6931260.jpg
-                        6948606.jpg
-                        6952054.jpg
-                        6953363.jpg
-                        6956428.jpg
-                        6957125.jpg
-                        6968428.png
-                        6968753.png
-                        7054019.jpg
-                        7070523.jpg
-                        7070623.jpg
-                        7070716.jpg
-                        7070965.jpg
-                        7071065.jpg
-                        7072726.jpg
-                        7073046.jpg
-                        7073546.jpg
-                        7083028.jpg
-                        7084816.jpg
-                        7087540.jpg
-                        7087991.jpg
-                        7092304.png
-                        7096163.jpg
-                        7100586.jpg
-                        7102553.jpg
-                        7102575.jpg
-                        7102669.jpg
-                        7104553.png
-                        7104649.png
-                        7104652.png
-                        7104708.png
-                        7104744.png
-                        7107262.jpg
-                        7108534.jpg
-                        7109272.jpg
-                        7109304.jpg
-                        7109557.jpg
-                        7109560.jpg
-                        7113832.jpg
-                        7113960.jpg
-                        7114755.jpg
-                        7114970.jpg
-                        7139890.jpg
-                        7148513.jpg
-                        7148535.jpg
-                        7148545.png
-                        7153957.jpg
-                        7155441.jpg
-        [DIR] Sankaku/
-            download_history.json
-            [DIR] NSFW/
-            [DIR] Questionable/
-            [DIR] Safe/
-        [DIR] Waifu.im/
-            download_history.json
-        [DIR] Yande.re/
-            download_history.json
-            [DIR] Rem (Re Zero)/
-                [DIR] Moderate/
-                    [DIR] Images/
-                        1166406.png
-                        1166522.png
-                        1174637.jpg
-                        1174644.jpg
-                        1174650.jpg
-                        1186845.jpg
-                        1187996.jpg
-                        1189519.png
-                        1191268.jpg
-                        1192293.jpg
-                        1192536.jpg
-                        1198024.jpg
-                        1198582.jpg
-                        1199943.jpg
-                        1199945.jpg
-                        1200317.jpg
-                        1200578.jpg
-                        1203354.jpg
-                        1203867.jpg
-                        1204117.jpg
-                        1204118.jpg
-                        1204128.jpg
-                        1204380.jpg
-                        1204396.jpg
-                        1209870.png
-                        1211893.jpg
-                        1212432.jpg
-                        1224605.jpg
-                        1234043.jpg
-                        1234762.jpg
-                        1258986.jpg
-                        1258988.jpg
-                        1262256.jpg
-                        1263301.jpg
-                        1263908.jpg
-                [DIR] NSFW/
-                    [DIR] Images/
-                        1159524.jpg
-                        1159533.jpg
-                        1159534.jpg
-                        1164455.jpg
-                        1174641.jpg
-                        1174651.jpg
-                        1174656.jpg
-                        1188858.jpg
-                        1188859.jpg
-                        1189520.png
-                        1205600.png
-                        1205601.png
-                        1226968.png
-                        1233408.jpg
-                        1241418.png
-                        1241893.jpg
-                        1265132.png
-                        1267269.png
-                [DIR] Questionable/
-                    [DIR] Images/
-                        1160980.jpg
-                        1164454.jpg
-                        1258986.jpg
-                [DIR] Safe/
-                    [DIR] Images/
-                        1161350.jpg
-                        1163212.jpg
-                        1191977.jpg
-                        1191978.jpg
-                        1202811.jpg
-                        1202813.jpg
-                        1208384.jpg
-                        1208889.jpg
-                        1209737.jpg
-                        1219579.jpg
-                        1223012.jpg
-                        1252897.jpg
-                        1255113.png
-                        1264218.jpg
-        [DIR] Zerochan/
-            download_history.json
-    [DIR] core/
-        __init__.py
-        atomic_io.py
-        database.py
-        dedup_store.py
-        extension_downloader.py
-        extensions.py
-        folder_policy.py
-        gallery_store.py
-        jobs.py
-        jxl_codec.py
-        jxl_cpu.py
-        jxl_highbit.py
-        jxl_metadata.py
-        jxl_progress.py
-        jxl_resources.py
-        jxl_routes.py
-        jxl_service.py
-        jxl_worker.py
-        md5_refetch.py
-        notifications.py
-        pixiv_notify.py
-        planning_import.py
-        preview_cache.py
-        privacy.py
-        runtime_paths.py
-        shared.py
-        tag_excludes.py
-        web_security.py
-        [DIR] watchers/
-            __init__.py
-            anime_dl.py
-            danbooru.py
-            eshuushuu.py
-            gelbooru.py
-            gsbooru.py
-            konachan.py
-            moe.py
-            net.py
-            pixiv.py
-            rule34.py
-            safebooru.py
-            sankaku.py
-            x_twitter.py
-            yande.py
-            zerochan.py
-    [DIR] database/
-        .folder_policy_v2
-        .gsbooru_tags_state.json
-        dedup.sqlite3
-        dedup.sqlite3-shm
-        dedup.sqlite3-wal
-        fav_tags.json
-        folder_rename_map.json
-        gallery.db
-        gallery.db-shm
-        gallery.db-wal
-        gallery.json.migrated
-        image_history.json.migrated
-        nekosapi_live_tags.json
-        nekosbest_endpoints.json
-        tag_history.json
-        user_learned_tags.json
-        [DIR] display_cache/
-            0ce890134fceddd52224c32d.jpg
-            5b6aa63f5e4ba5f8aedf1bdb.jpg
-            d0d7ee2c1690a5fc3014c400.png
-            d8e7e6408e497ad032c16905.jpg
-            fba4fe06773d585b319f3f00.jpg
-        [DIR] preview_cache/
-            9222ffe5d57fcbb1fca4cf503a2f5dc0adb07c16.mp4
-    [DIR] extensions/
-    [DIR] hooks/
-        hook-rule34Py.py
-        rthook-metadata.py
-    [DIR] icon/
-        icon.ico
-        icon.jpg
-        icon.png
-    [DIR] installer/
-        setup.iss
-    [DIR] remsdiag/
-        code_analysis.md
-        docs_scan.md
-        env_info.md
-        findings.md
-        session-stats.txt
-        [DIR] forensics/
-            crop_lace_display_afterconversion.png
-            crop_lace_jxl_1x.png
-            source_grid_jxl.png
-    [DIR] screenshots/
-        customize.png
-        downloader.png
-        gallery-selection.png
-        gallery.png
-        history.png
-        main.png
-        settings.png
-        viewer-tags.png
-        viewer.png
-    [DIR] test/
-        conftest.py
-        js_escape_helpers.cjs
-        test_anime_dl_rate.py
-        test_app_config.py
-        test_auto_jxl.py
-        test_base_path.py
-        test_danbooru_rating.py
-        test_danbooru_watcher.py
-        test_database.py
-        test_dedup.py
-        test_dedup_absorb.py
-        test_dedup_remember.py
-        test_dedup_replaced_cleanup.py
-        test_display_decode_threads.py
-        test_download_queue.py
-        test_download_resume.py
-        test_exclude_tags.py
-        test_extensions.py
-        test_finish_download.py
-        test_folder_policy.py
-        test_folder_validation.py
-        test_gallery_delete_identity.py
-        test_gallery_dims.py
-        test_gallery_exclude_search.py
-        test_gallery_no_tag_loss.py
-        test_gallery_rating_filter.py
-        test_gallery_relocate.py
-        test_gallery_roots.py
-        test_gallery_select.py
-        test_gallery_slim_rows.py
-        test_gallery_store_exact_identity.py
-        test_gallery_store_migration.py
-        test_gelbooru_rating.py
-        test_gelbooru_tag_cache.py
-        test_gelbooru_tag_types.py
-        test_gelbooru_watcher.py
-        test_gsbooru_rating.py
-        test_history_search_prefilter.py
-        test_instance_lock.py
-        test_js_helpers.py
-        test_jxl_pipeline.py
-        test_jxl_progress.py
-        test_konachan_rating.py
-        test_malformed_and_config_guards.py
-        test_md5_refetch.py
-        test_media_subdir.py
-        test_metadata_latency.py
-        test_metadata_read.py
-        test_nekos_best.py
-        test_nekosapi_rating.py
-        test_nekosapi_tags_endpoint.py
-        test_nekosbest_endpoints.py
-        test_notif_prune.py
-        test_path_sanitization.py
-        test_pixiv_notifications.py
-        test_planning_import.py
-        test_planning_store.py
-        test_preview_cache.py
-        test_prune_and_warm.py
-        test_queue_finish_report.py
-        test_queue_settings.py
-        test_resource_fixes.py
-        test_review_fixes.py
-        test_sankaku_rating.py
-        test_security_config_examples.py
-        test_settings.py
-        test_site_metadata.py
-        test_source_md5_dedup.py
-        test_stop_join.py
-        test_store_corruption.py
-        test_tag_cache_all.py
-        test_tag_excludes.py
-        test_tag_recat.py
-        test_tag_suggestions.py
-        test_tags_dedupe.py
-        test_ugoira.py
-        test_wallpaper_picker.py
-        test_watcher_adapters.py
-        test_watcher_scheduler.py
-        test_watchers_pixiv_x.py
-        test_web_security.py
-        test_x_stitch.py
-        test_x_twitter.py
-        test_yande_rating.py
-        test_zerochan_enumerate.py
-    [DIR] tools/
-        benchmark_display_jobs.py
-        benchmark_fit_memory.cjs
-        benchmark_search.py
-        benchmark_thumbnail_cache.py
-        check_environment.py
-    [DIR] web/
-        UI_CONVENTIONS.md
-        contextmenu.js
-        icon.png
-        index.html
-        jxl.css
-        jxl.js
-        planning.js
-        script.js
-        selection.js
-        style.css
-        ux.js
-        [DIR] Fonts/
-            MonoLisa-normal.ttf
-            PlayfairDisplay-VariableFont_wght.ttf
-        [DIR] icons/
-            18-Plus--Streamline-Unicons.svg
-            Floppy-Disk--Streamline-Core.svg
-            arrow-right.svg
-            check.svg
-            clipboard.svg
-            eye.svg
-            gear.svg
-            heart.svg
-            icon.ico
-            icon.png
-            information-circle.svg
-            key.svg
-            party.svg
-            refresh.svg
-            rocket.svg
-            star.svg
-            trash.svg
-            warning.svg
-        [DIR] vendor/
-            fonts.css
-            [DIR] fonts/
-                AppSymbols.woff2
-                Inter-latin-1.woff2
-                Inter-latin-ext-0.woff2
-                SourceCodePro-latin-3.woff2
-                SourceCodePro-latin-ext-2.woff2
-        [DIR] wallpaper/
-            Rem_AnimeDl_d.jpg
-            Rem_AnimeDl_l.jpg
-            Rem_EShuushuu_d.jpg
-            Rem_EShuushuu_l.jpg
-            Rem_Gallery_d.jpg
-            Rem_Gallery_l.jpg
-            Rem_Gsbooru_d.jpg
-            Rem_Gsbooru_l.jpg
-            Rem_Kona_d.jpg
-            Rem_Kona_l.jpg
-            Rem_NekosAPI_d.jpg
-            Rem_NekosAPI_l.jpg
-            Rem_Nekosia_d.jpg
-            Rem_Nekosia_l.jpg
-            Rem_Pixiv_d.jpg
-            Rem_Pixiv_l.jpg
-            Rem_Sankaku_d.jpg
-            Rem_Sankaku_l.jpg
-            Rem_custom_d.png
-            Rem_custom_l.png
-            Rem_danbooru_d.jpg
-            Rem_danbooru_l.jpg
-            Rem_gelbooru_d.png
-            Rem_gelbooru_l.png
-            Rem_history_d.png
-            Rem_history_l.png
-            Rem_main_d.png
-            Rem_main_l.png
-            Rem_neko_d.png
-            Rem_neko_l.png
-            Rem_nekolife_d.png
-            Rem_nekolife_l.png
-            Rem_option_d.png
-            Rem_option_l.png
-            Rem_rule34_d.png
-            Rem_rule34_l.png
-            Rem_safe_d.png
-            Rem_safe_l.png
-            Rem_waifu_d.png
-            Rem_waifu_l.png
-            Rem_yande_d.png
-            Rem_yande_l.png
-            Rem_zero_d.png
-            Rem_zero_l.png
-    [DIR] workers/
-        __init__.py
-        anime_dl.py
-        danbooru.py
-        eshuushuu.py
-        gelbooru.py
-        gsbooru.py
-        konachan.py
-        nekos_best.py
-        nekos_life.py
-        nekosapi.py
-        nekosia.py
-        pixiv.py
-        rule34.py
-        safebooru.py
-        sankaku.py
-        x_twitter.py
-        yande.py
-        zerochan.py
-
-PART MAP:
-==================
-Part 1/3 (1 files):
-  - Rems_Dl.py
-Part 2/3 (1 files):
-  - web/index.html
-Part 3/3 (1 files):
-  - web/script.js
-
-FILE CONTENTS (PART 1/3):
-==================
-
-=== Rems_Dl.py ===
 #!/usr/bin/env python3
 
 # Worker entry must precede GUI imports, migrations, workers and server startup.
@@ -1176,19 +177,6 @@ except Exception:
     pass
 
 from core import shared
-from workers.anime_dl import worker_anime_dl
-from workers.danbooru import worker_danbooru
-from workers.gelbooru import worker_gelbooru
-from workers.gsbooru import worker_gsbooru
-from workers.konachan import worker_konachan
-from workers.nekos_best import worker_nekos_best
-from workers.nekos_life import worker_nekos_life
-from workers.pixiv import worker_pixiv
-from workers.rule34 import worker_rule34
-from workers.safebooru import worker_safebooru
-from workers.sankaku import worker_sankaku
-from workers.yande import worker_yande
-from workers.zerochan import worker_zerochan
 
 # One-time: retitle any pre-update download tree (and the paths stored for it)
 # to the current folder naming policy. Idempotent, and it never deletes data.
@@ -1708,7 +696,8 @@ def _pick_folder_desktop(start: str):
             import webview
             wins = list(webview.windows)
             if wins:
-                result = wins[0].create_file_dialog(webview.FileDialog.FOLDER, directory=safe_start)
+                folder_dialog = getattr(getattr(webview, "FileDialog", None), "FOLDER", getattr(webview, "FOLDER_DIALOG", 20))
+                result = wins[0].create_file_dialog(folder_dialog, directory=safe_start)
                 if not result:
                     return None
                 picked = result[0] if isinstance(result, (list, tuple)) else str(result)
@@ -1720,16 +709,21 @@ def _pick_folder_desktop(start: str):
     import subprocess
     if sys.platform == "win32":
         try:
+            ps_start = safe_start.replace("'", "''")
             ps_script = (
                 "$ErrorActionPreference = 'Stop'; "
-                "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
-                f"$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                f"$f.SelectedPath = '{safe_start}'; "
-                f"$f.Description = 'Select download folder'; "
-                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$owner = New-Object System.Windows.Forms.Form; "
+                "$owner.TopMost = $true; "
+                "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                f"$f.SelectedPath = '{ps_start}'; "
+                "$f.Description = 'Select folder'; "
+                "try { if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath } } "
+                "finally { $f.Dispose(); $owner.Dispose() }"
             )
-            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-                               capture_output=True, text=True, timeout=120, check=False)
+            r = subprocess.run(["powershell", "-STA", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                               capture_output=True, text=True, timeout=120, check=False,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
                 return out or None
@@ -1809,6 +803,24 @@ def browse_folder():
     _invalidate_fp_cache()
     _TS_CACHE.clear()
     return jsonify({"folder": path})
+
+
+@app.route("/api/gallery/roots/browse", methods=["POST"])
+def browse_gallery_root():
+    """Open the desktop's folder picker for adding an extra gallery folder."""
+    if not _local_desktop_request():
+        return jsonify({"error": "The folder picker runs on the server machine — paste the server path instead"}), 501
+    start = shared.MASTER_FOLDER if os.path.isdir(shared.MASTER_FOLDER) else os.path.expanduser("~")
+    try:
+        picked = _pick_folder_desktop(start)
+        if picked is None:
+            return jsonify({"cancelled": True})
+        if picked is False:
+            return jsonify({"error": "No folder picker available"}), 500
+        return jsonify({"path": os.path.normpath(picked)})
+    except Exception as e:
+        print("Gallery root browse error:", e)
+        return jsonify({"error": "folder browse failed"}), 500
 
 
 _PICK_FILTERS = {
@@ -3941,20 +2953,66 @@ def _root_key(root):
     return hashlib.sha256(root.encode("utf-8", "surrogateescape")).hexdigest()[:10]
 
 
+def _is_dir_link(path):
+    return os.path.islink(path) or getattr(os.path, "isjunction", lambda _p: False)(path)
+
+
+def _remove_dir_link(path):
+    if os.name == "nt":
+        try:
+            os.rmdir(path)
+        except OSError:
+            os.remove(path)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            os.rmdir(path)
+
+
 def _ensure_root_link(root):
     if not os.path.isdir(MASTER_FOLDER):
         return None
     link_dir = os.path.join(MASTER_FOLDER, _ROOTS_LINK_DIR)
     os.makedirs(link_dir, exist_ok=True)
     link = os.path.join(link_dir, _root_key(root))
+    target_real = os.path.realpath(root)
     try:
-        if os.path.islink(link) and os.readlink(link) == root:
+        if _is_dir_link(link) and os.path.realpath(link) == target_real:
             return link
     except OSError:
         pass
     tmp = link + ".tmp"
-    os.symlink(root, tmp)
-    os.replace(tmp, link)
+    if os.path.lexists(tmp):
+        try:
+            _remove_dir_link(tmp)
+        except OSError:
+            pass
+    try:
+        os.symlink(root, tmp, target_is_directory=True)
+        if os.name == "nt" and os.path.lexists(link):
+            _remove_dir_link(link)
+        os.replace(tmp, link)
+        return link
+    except OSError:
+        if os.path.lexists(tmp):
+            try:
+                _remove_dir_link(tmp)
+            except OSError:
+                pass
+        if os.name != "nt":
+            raise
+    if os.path.lexists(link):
+        _remove_dir_link(link)
+    proc = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", link, root],
+        capture_output=True,
+        text=True,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if proc.returncode != 0 or not os.path.isdir(link) or os.path.realpath(link) != target_real:
+        raise OSError((proc.stderr or proc.stdout or "mklink /J failed").strip())
     return link
 
 
@@ -4106,11 +3164,8 @@ def gallery_roots_manage():
         try:
             # realpath comparison instead of readlink: ntpath.readlink returns
             # the stored string unnormalized, which misses on Windows
-            if os.path.islink(link) and os.path.realpath(link) == p:
-                try:
-                    os.remove(link)
-                except OSError:
-                    os.rmdir(link)   # Windows dir-symlink removal
+            if _is_dir_link(link) and os.path.realpath(link) == p:
+                _remove_dir_link(link)
         except OSError:
             pass
     DatabaseManager.update_ui_config({"gallery_roots": saved2})
@@ -4471,7 +3526,7 @@ def _jxl_display_image(data, long_edge):
         if getattr(im, "is_animated", False) or getattr(im, "n_frames", 1) > 1:
             im.close()
             return None
-        im.draft("RGB", (long_edge, long_edge))
+        im.draft("RGB", (long_edge * 2, long_edge * 2))
         return im
     if info.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "F"):
         raise ValueError(f"unsupported JXL pixel mode {info.mode}")
@@ -4533,7 +3588,7 @@ def _make_display_copy(full):
             w, h = src.size
             scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
             im = src.resize((max(1, round(w * scale)), max(1, round(h * scale))),
-                            Image.Resampling.BILINEAR)
+                            Image.Resampling.LANCZOS)
     except Exception:
         return None
     if not alpha and im.mode != "RGB":
@@ -4545,7 +3600,7 @@ def _make_display_copy(full):
         if alpha:
             im.save(tmp, format="PNG", compress_level=3)
         else:
-            im.save(tmp, format="JPEG", quality=88)
+            im.save(tmp, format="JPEG", quality=93, subsampling=0)
         os.replace(tmp, cache_path)
     except Exception:
         try:
@@ -4590,12 +3645,25 @@ THUMB_PX = 256
 # cache filenames embed THUMB_PX: a size change must not be shadowed by
 # entries generated at the old size
 _LEGACY_THUMB_RE = re.compile(r"^[0-9a-f]{16}\.(jpg|png|json)$")
-for _legacy_name in os.listdir(THUMB_CACHE):
-    if _LEGACY_THUMB_RE.match(_legacy_name):
-        try:
-            os.remove(os.path.join(THUMB_CACHE, _legacy_name))
-        except OSError:
-            pass
+
+
+def _cleanup_legacy_thumbs():
+    marker = os.path.join(THUMB_CACHE, ".v256_cleaned")
+    if os.path.exists(marker):
+        return
+    try:
+        for name in os.listdir(THUMB_CACHE):
+            if _LEGACY_THUMB_RE.match(name):
+                try:
+                    os.remove(os.path.join(THUMB_CACHE, name))
+                except OSError:
+                    pass
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write("1")
+    except OSError:
+        pass
+
+
 # audio-free remuxes for hover previews: WebKitGTK blocks the main thread for
 # seconds when a muted <video> with an audio track is stopped (see preview_cache)
 PREVIEW_CACHE_DIR = os.path.join(DATABASE_DIR, "preview_cache")
@@ -4606,21 +3674,21 @@ os.makedirs(DISPLAY_CACHE_DIR, exist_ok=True)
 VIEWER_DISPLAY_LONG_EDGE = 2560
 
 
-def _display_cache_path_raw(full, suffix, stat_info=None):
+def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v3"):
     """Suffix-specified display key; accepts pre-unlink stat identity."""
     if stat_info is None:
         st = os.stat(full)
         size, mtime_ns = st.st_size, st.st_mtime_ns
     else:
         mtime_ns, size = stat_info
-    identity = f"display-v2:{os.path.realpath(full)}:{size}:{mtime_ns}"
+    identity = f"{version}:{os.path.realpath(full)}:{size}:{mtime_ns}"
     return os.path.join(DISPLAY_CACHE_DIR, hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
 
 
 def _display_cache_path(full):
     st = os.stat(full)
     # Version the derived format and source bytes, not only the pathname.
-    identity = f"display-v2:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
+    identity = f"display-v3:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
     suffix = ".png" if _thumb_alpha_hint(full) else ".jpg"
     return os.path.join(DISPLAY_CACHE_DIR, hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
 
@@ -4710,14 +3778,12 @@ def _evict_caches(full, stat_info=None):
             os.remove(_thumb_cache_path(full, thumb_ext))
         except OSError:
             pass
-    try:
-        os.remove(_display_cache_path_raw(full, ".png", stat_info))
-    except OSError:
-        pass
-    try:
-        os.remove(_display_cache_path_raw(full, ".jpg", stat_info))
-    except OSError:
-        pass
+    for ver in ("display-v3", "display-v2"):
+        for suf in (".png", ".jpg"):
+            try:
+                os.remove(_display_cache_path_raw(full, suf, stat_info, version=ver))
+            except OSError:
+                pass
 
 
 def _dedup_replaced_cleanup(old_path, stat_info=None):
@@ -4791,10 +3857,13 @@ shared.history_delete_hook = DatabaseManager.remove_image_history_by_filepath
 
 
 def _thumb_alpha_hint(full):
-    """Cheap alpha probe from the stream header (ffprobe, no pixel decode).
+    """Cheap alpha probe from the image/stream header (no pixel decode).
     Memoized per stat-version in-process; the .json sidecar persists it across
     restarts. False on unreadable files — a broken header also defeats
     generation and falls through to the error path."""
+    ext = os.path.splitext(full)[1].lower()
+    if ext in (".jpg", ".jpeg"):
+        return False
     try:
         st = os.stat(full)
         memo_key = (full, st.st_mtime_ns, st.st_size)
@@ -4802,24 +3871,33 @@ def _thumb_alpha_hint(full):
         return False
     cached = _alpha_hint_cache.get(memo_key)
     if cached is None:
-        try:
-            proc = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                 "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
-                capture_output=True, text=True, timeout=20, check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            fmt = (proc.stdout or "").strip().lower()
-            # pal8 carries GIF/PNG-8 transparency through the palette
-            cached = fmt.startswith(
-                ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
-        except FileNotFoundError:
+        probed = False
+        if ext in EXTENSIONS_IMAGE and ext != ".jxl":
             try:
                 with Image.open(full) as im:
                     cached = "A" in im.getbands() or "transparency" in im.info
+                probed = True
+            except Exception:
+                probed = False
+        if not probed:
+            try:
+                proc = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
+                    capture_output=True, text=True, timeout=20, check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                fmt = (proc.stdout or "").strip().lower()
+                # pal8 carries GIF/PNG-8 transparency through the palette
+                cached = fmt.startswith(
+                    ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
+            except FileNotFoundError:
+                try:
+                    with Image.open(full) as im:
+                        cached = "A" in im.getbands() or "transparency" in im.info
+                except Exception:
+                    cached = False
             except Exception:
                 cached = False
-        except Exception:
-            cached = False
         if len(_alpha_hint_cache) >= _ALPHA_HINT_MAX:
             _alpha_hint_cache.clear()
         _alpha_hint_cache[memo_key] = cached
@@ -4962,7 +4040,48 @@ def _generate_thumb_bytes(full):
         if proc.returncode == 0 and proc.stdout:
             return proc.stdout, ".jpg", "image/jpeg"
         raise RuntimeError("ffmpeg frame extraction failed")
-    # image: one ffmpeg pass (alpha sources keep PNG), no in-process decode
+    def _pillow_thumb():
+        try:
+            with _decode_gate(full), Image.open(full) as source:
+                img = source
+                try:
+                    orientation = img.getexif().get(0x0112)
+                except Exception:
+                    orientation = None
+                if orientation:
+                    try:
+                        img = ImageOps.exif_transpose(img)
+                    except Exception:
+                        pass
+                alpha = "A" in img.getbands() or "transparency" in img.info
+                if alpha:
+                    if img.mode != "RGBA":
+                        img = img.convert("RGBA")
+                    img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    img.save(buf, format="PNG")
+                    return buf.getvalue(), ".png", "image/png"
+                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+                if img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=82)
+                return buf.getvalue(), ".jpg", "image/jpeg"
+        finally:
+            _trim_decode_heap()
+
+    try:
+        small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
+    except OSError:
+        small_non_jxl = False
+    if small_non_jxl:
+        try:
+            return _pillow_thumb()
+        except Exception:
+            pass
+
+    # image: one ffmpeg pass (alpha sources keep PNG), isolating large/JXL decodes
     vf = (f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease"
           ":flags=lanczos")
     if _thumb_alpha_hint(full):
@@ -4983,35 +4102,7 @@ def _generate_thumb_bytes(full):
     if proc is not None and proc.returncode == 0 and proc.stdout:
         return proc.stdout, thumb_ext, mime
     # Pillow fallback when ffmpeg is not installed (e.g. stock Windows) or fails
-    try:
-        with _decode_gate(full), Image.open(full) as source:
-            img = source
-            try:
-                orientation = img.getexif().get(0x0112)
-            except Exception:
-                orientation = None
-            if orientation:
-                try:
-                    img = ImageOps.exif_transpose(img)
-                except Exception:
-                    pass
-            alpha = "A" in img.getbands() or "transparency" in img.info
-            if alpha:
-                if img.mode != "RGBA":
-                    img = img.convert("RGBA")
-                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                return buf.getvalue(), ".png", "image/png"
-            img.draft("RGB", (THUMB_PX, THUMB_PX))
-            if img.mode not in ("RGB", "L"):
-                img = img.convert("RGB")
-            img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=82)
-            return buf.getvalue(), ".jpg", "image/jpeg"
-    finally:
-        _trim_decode_heap()
+    return _pillow_thumb()
 
 
 _BIG_SOURCE_BYTES = 12 * 1024 * 1024
@@ -6307,21 +5398,45 @@ def _dispatch_worker(data):
             data["tag"] = tag_excludes.apply(worker, tag)
 
     if worker == "zero":
+        from workers.zerochan import worker_zerochan
         net_config["zerochan_login"] = os.getenv("ZEROCHAN_LOGIN") or os.getenv("ZEROCHAN_USERNAME", "")
         net_config["zerochan_password"] = os.getenv("ZEROCHAN_PASSWORD", "")
         worker_zerochan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config)
-    elif worker == "neko": worker_nekos_best(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config)
-    elif worker == "safe": worker_safebooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("exclusions", []), net_config)
-    elif worker == "rule34": worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("method", "and"), data.get("sort_type", "id"), data.get("sort_order", "desc"), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
-    elif worker == "gelbooru": worker_gelbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "gsbooru": worker_gsbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "nekos_life": worker_nekos_life(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config, data.get("format", "both"))
-    elif worker == "yande": worker_yande(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
-    elif worker == "kona": worker_konachan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "dan": worker_danbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "sankaku": worker_sankaku(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "anime_dl": worker_anime_dl(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config, data.get("exclusions", []))
+    elif worker == "neko":
+        from workers.nekos_best import worker_nekos_best
+        worker_nekos_best(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config)
+    elif worker == "safe":
+        from workers.safebooru import worker_safebooru
+        worker_safebooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("exclusions", []), net_config)
+    elif worker == "rule34":
+        from workers.rule34 import worker_rule34
+        worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("method", "and"), data.get("sort_type", "id"), data.get("sort_order", "desc"), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
+    elif worker == "gelbooru":
+        from workers.gelbooru import worker_gelbooru
+        worker_gelbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
+    elif worker == "gsbooru":
+        from workers.gsbooru import worker_gsbooru
+        worker_gsbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
+    elif worker == "nekos_life":
+        from workers.nekos_life import worker_nekos_life
+        worker_nekos_life(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config, data.get("format", "both"))
+    elif worker == "yande":
+        from workers.yande import worker_yande
+        worker_yande(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
+    elif worker == "kona":
+        from workers.konachan import worker_konachan
+        worker_konachan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
+    elif worker == "dan":
+        from workers.danbooru import worker_danbooru
+        worker_danbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
+    elif worker == "sankaku":
+        from workers.sankaku import worker_sankaku
+        worker_sankaku(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
+    elif worker == "anime_dl":
+        from workers.anime_dl import worker_anime_dl
+        worker_anime_dl(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config, data.get("exclusions", []))
     elif worker == "pixiv":
+        from workers.pixiv import worker_pixiv
         net_config["pixiv_refresh_token"] = os.getenv("PIXIV_REFRESH_TOKEN", "")
         worker_pixiv(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
     elif worker == "eshuushuu":
@@ -6782,22 +5897,13 @@ if __name__ == "__main__":
                     print(f"Preview cache: removed {pruned} stale remuxes", flush=True)
             except Exception as e:
                 print(f"Preview cache prune failed: {e}", flush=True)
+            _cleanup_legacy_thumbs()
             try:
                 pruned = _prune_generated_caches(force=True)
                 if pruned:
                     print(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
             except Exception as e:
                 print(f"Image cache prune failed: {e}", flush=True)
-            # the History tab's first 30 rows are warmable NOW (thumb files on
-            # disk survive the rescan's save) — after the rescan was too late:
-            # an immediate History open sent 30 uncached thumb requests down the
-            # browser's 6 per-host connections ahead of its own API fetches and
-            # the tab sat frozen until every decode finished
-            try:
-                rows, _n = DatabaseManager.image_history_page(30, 0)
-                warm_page_thumbs(rows)
-            except Exception:
-                pass
             try:
                 shared.load_gallery()
             except Exception:
@@ -6822,16 +5928,13 @@ if __name__ == "__main__":
                 get_store().warm_search_index()
             except Exception:
                 pass
-            shared.start_dims_backfill()
-            # The gallery tab loads per_page 24 (windowed) or ~45 (fullscreen) —
-            # warm those thumbs at boot so the first gallery open doesn't watch
-            # images decode one by one. First page, newest first = the default
-            # view. Sort a copy: warm_page_thumbs must not reorder the resident
-            # list (a sorted order could be persisted by a later save).
+            shared.start_dims_backfill(workers=2)
+            # Warm a small leading slice of newest gallery thumbs so first open
+            # stays responsive without a heavy 48-file decode burst at boot.
             try:
                 newest = sorted(shared.load_gallery().get("images", []),
                                 key=_image_timestamp, reverse=True)
-                warm_page_thumbs(newest[:48])
+                warm_page_thumbs(newest[:16])
             except Exception:
                 pass
 
@@ -7040,5 +6143,3 @@ if __name__ == "__main__":
             server_thread.join()
         except KeyboardInterrupt:
             _shutdown_now()
-
---- END OF DUMP PART 1/3 ---

@@ -290,8 +290,7 @@ def _embed(path, tags, site):
     old_sites = []
     old = shared.read_image_metadata(path)
     if old:
-        from backfill_tags import parse_meta
-        old_sites, _t = parse_meta(old)
+        old_sites, _t = shared.parse_meta(old)
     shared.write_image_metadata(
         path, tags.get("tag", []), tags.get("artist", []), site,
         tags.get("character"), tags.get("copyright"), tags.get("metadata"),

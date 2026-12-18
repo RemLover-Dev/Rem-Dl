@@ -1,11 +1,3 @@
-DUMP PART: 3/3
-PART FILES: 1 file(s)
-NOTE: Full PROJECT STRUCTURE and PART MAP are in Part 1. Confirm footer `--- END OF DUMP PART 3/3 ---` to verify completeness.
-==================
-FILE CONTENTS (PART 3/3):
-==================
-
-=== web/script.js ===
 let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
@@ -511,7 +503,19 @@ async function pickWpBox(tabName, mode) {
 }
 
 const _wpReady = {};
+const _wpReadyOrder = new Map();
 const _wpWaiters = {};
+function _markWpReady(url) {
+    _wpReady[url] = true;
+    _wpReadyOrder.delete(url);
+    _wpReadyOrder.set(url, true);
+    const cap = (typeof lightweightUI === 'function' && lightweightUI()) ? 3 : 6;
+    while (_wpReadyOrder.size > cap) {
+        const oldest = _wpReadyOrder.keys().next().value;
+        _wpReadyOrder.delete(oldest);
+        delete _wpReady[oldest];
+    }
+}
 // ponytail: shipped defaults live in web/wallpaper/, user uploads in user_wallpapers/
 const _wpDefaults = new Set(["Rem_main_d.png", "Rem_main_l.png", "Rem_Gallery_d.jpg", "Rem_Gallery_l.jpg", "Rem_history_d.png", "Rem_history_l.png", "Rem_AnimeDl_d.jpg", "Rem_AnimeDl_l.jpg", "Rem_danbooru_d.jpg", "Rem_danbooru_l.jpg", "Rem_EShuushuu_d.jpg", "Rem_EShuushuu_l.jpg", "Rem_gelbooru_d.png", "Rem_gelbooru_l.png", "Rem_Gsbooru_d.jpg", "Rem_Gsbooru_l.jpg", "Rem_Kona_d.jpg", "Rem_Kona_l.jpg", "Rem_neko_d.png", "Rem_neko_l.png", "Rem_nekolife_d.png", "Rem_nekolife_l.png", "Rem_NekosAPI_d.jpg", "Rem_NekosAPI_l.jpg", "Rem_Nekosia_d.jpg", "Rem_Nekosia_l.jpg", "Rem_Pixiv_d.jpg", "Rem_Pixiv_l.jpg", "Rem_rule34_d.png", "Rem_rule34_l.png", "Rem_safe_d.png", "Rem_safe_l.png", "Rem_Sankaku_d.jpg", "Rem_Sankaku_l.jpg", "Rem_waifu_d.png", "Rem_waifu_l.png", "Rem_yande_d.png", "Rem_yande_l.png", "Rem_zero_d.jpg", "Rem_zero_l.jpg", "Rem_zero_d.png", "Rem_zero_l.png", "Rem_custom_d.png", "Rem_custom_l.png", "Rem_option_d.png", "Rem_option_l.png"]);
 function _wpUrl(filename) {
@@ -519,12 +523,13 @@ function _wpUrl(filename) {
 }
 function warmWallpaper(url, cb) {
     if (cb) (_wpWaiters[url] = _wpWaiters[url] || []).push(cb);
-    if (_wpReady[url]) { _drainWpWaiters(url); return; }
+    if (_wpReady[url]) { _markWpReady(url); _drainWpWaiters(url); return; }
     if (warmWallpaper._loading && warmWallpaper._loading[url]) return;
     (warmWallpaper._loading = warmWallpaper._loading || {})[url] = true;
     const img = new Image();
     const done = () => {
-        _wpReady[url] = true;
+        img.onload = img.onerror = null;
+        _markWpReady(url);
         delete warmWallpaper._loading[url];
         _drainWpWaiters(url);
     };
@@ -577,28 +582,28 @@ function updateBackground(tabName) {
         _wpLayer.style.backgroundImage = `url('${url}')`;
         _wpLayer.dataset.url = url;
     };
-    if (_wpReady[url]) apply();
+    if (_wpReady[url]) { _markWpReady(url); apply(); }
     else warmWallpaper(url, apply);
 }
 
-// ponytail: backgrounds swapped per tab with zero preload, so first visit
-// stalled on download+decode (6MB+ PNGs). Warm the browser cache during
-// idle so every tab switch is instant.
+// In lite mode load wallpapers on demand when a tab is visited; in full
+// mode warm only the 3 primary menu tabs so startup doesn't decode 22+ PNGs.
 let _wallpaperPreloadTheme = '';
 function preloadWallpapers() {
+    if (typeof lightweightUI === 'function' && lightweightUI()) return;
     if (_wallpaperPreloadTheme === currentActiveTheme || !uiConfig.wallpapers) return;
     const theme = currentActiveTheme;
     _wallpaperPreloadTheme = theme;
     const seen = new Set();
     const urls = [];
-    Object.values(uiConfig.wallpapers).forEach(wp => {
+    ['Main', 'Gallery', 'History'].forEach(tab => {
+        const wp = uiConfig.wallpapers[tab];
         if (!wp) return;
-        [wp[currentActiveTheme] || wp.dark].forEach(fn => {
-            if (fn && !seen.has(fn)) {
-                seen.add(fn);
-                urls.push(_wpUrl(fn));
-            }
-        });
+        const fn = wp[currentActiveTheme] || wp.dark;
+        if (fn && !seen.has(fn)) {
+            seen.add(fn);
+            urls.push(_wpUrl(fn));
+        }
     });
     // one at a time, in idle windows: forty parallel Image+decode() calls
     // starved WebKitGTK's main thread for seconds — the first tab switch
@@ -2268,7 +2273,9 @@ socket.on("update_history", function () {
             populateGallerySiteFilter(true);
         } else {
             invalidateGalleryBuffer();
-            preloadGalleryPage(galleryRequestParams(currentGalleryPage, Math.min(96, Math.max(64, galleryPerPage()))));
+            if (!(typeof lightweightUI === 'function' && lightweightUI())) {
+                preloadGalleryPage(galleryRequestParams(currentGalleryPage, Math.min(36, galleryPerPage())));
+            }
         }
         const history = document.getElementById('History');
         if (history && history.style.display !== 'none') loadTagsData();
@@ -2577,11 +2584,6 @@ window.onload = async function () {
     socket.emit("get_queue");
     // buttons must exist before any queue state arrives
     Object.keys(WORKER_TO_TAB).forEach(renderRunBtn);
-    // ponytail: not waste — the first Gallery click after launch otherwise queues
-    // behind startup_rescan's save_gallery (_GALLERY_LOCK) and the thumb cache's
-    // no-cache revalidations. Fire page 1 now so that wait happens here;
-    // openTab still refetches with the real per-page count when shown.
-    loadGallery(1);
     try {
         let resp = await fetch("/api/config");
         let config = await resp.json();
@@ -2617,26 +2619,9 @@ window.onload = async function () {
     updatePixivMode();
     await uiConfigReady;
 
-    // ponytail: history/settings/import are mutually independent
-    const _startupTail = Promise.allSettled([loadTagsData(), loadApiSettings(), importGallery()]);
-
-    try {
-        let resp = await fetch("/api/tags/nekosapi", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(globalNetConfig)
-        });
-        nekosapiTagList = await resp.json();
-        renderNekosapiTagDropdown();
-    } catch (e) { console.error("nekosapi tags load failed:", e); }
-
-    try {
-        let resp = await fetch("/api/tags/nekosbest", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(globalNetConfig)
-        });
-        nekoEndpoints = await resp.json();
-        updateNekoDropdown();
-    } catch (e) { console.error("nekosbest endpoints load failed:", e); }
-
-    await _startupTail;
+    // ponytail: history/settings/import are mutually independent;
+    // NekosAPI/Nekos.best tag lists and full image history load lazily on tab open.
+    await Promise.allSettled([loadTagsData(false), loadApiSettings(), importGallery()]);
     const gBlurBtn = document.getElementById("galleryBlurBtn");
     if (gBlurBtn) gBlurBtn.classList.toggle("active", galleryBlurNsfw);
     // ponytail: Gallery is display:none at startup (default tab is MAIN), so clientWidth/clientHeight
@@ -2652,6 +2637,37 @@ const nekoImages = ["husbando", "kitsune", "neko", "waifu"];
 const nekoGifs = ["angry", "baka", "bite", "bleh", "blowkiss", "blush", "bonk", "bored", "carry", "clap", "confused", "cry", "cuddle", "dance", "facepalm", "feed", "handhold", "handshake", "happy", "highfive", "hug", "kabedon", "kick", "kiss", "lappillow", "laugh", "lurk", "nod", "nom", "nope", "nya", "pat", "peck", "poke", "pout", "punch", "run", "salute", "shake", "shoot", "shocked", "shrug", "sip", "slap", "sleep", "smile", "smug", "spin", "stare", "tableflip", "teehee", "think", "thumbsup", "tickle", "wag", "wave", "wink", "yawn", "yeet"];
 // category -> format ("png"/"gif") from /api/tags/nekosbest; empty until it loads
 let nekoEndpoints = {};
+let _nekosapiLoaded = false;
+let _nekoEpsLoaded = false;
+let _imgHistLoaded = false;
+async function ensureNekosapiTags() {
+    if (_nekosapiLoaded) return;
+    _nekosapiLoaded = true;
+    try {
+        const resp = await fetch("/api/tags/nekosapi", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(globalNetConfig)
+        });
+        nekosapiTagList = await resp.json();
+        renderNekosapiTagDropdown();
+    } catch (e) {
+        _nekosapiLoaded = false;
+        console.error("nekosapi tags load failed:", e);
+    }
+}
+async function ensureNekoEndpoints() {
+    if (_nekoEpsLoaded) return;
+    _nekoEpsLoaded = true;
+    try {
+        const resp = await fetch("/api/tags/nekosbest", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(globalNetConfig)
+        });
+        nekoEndpoints = await resp.json();
+        updateNekoDropdown();
+    } catch (e) {
+        _nekoEpsLoaded = false;
+        console.error("nekosbest endpoints load failed:", e);
+    }
+}
 
 function nekoVisibleCats() {
     const fmt = document.getElementById("nekoFormat").value;
@@ -2813,6 +2829,15 @@ function openTab(tabName, btn) {
         // Opening and resize share one frame so they cannot launch duplicate
         // requests while the tab's flex box is becoming visible.
         settleGalleryLayout(true);
+    } else {
+        if (typeof abortGalleryPrefetch === "function") abortGalleryPrefetch();
+        if (typeof galleryThumbCache !== "undefined" && galleryThumbCache.size) {
+            for (const img of galleryThumbCache.values()) {
+                if (img) { img.onload = img.onerror = null; img.src = ''; }
+            }
+            galleryThumbCache.clear();
+        }
+        if (typeof trimViewerCaches === "function") trimViewerCaches();
     }
     // gallery keeps its hearts fresh by reloading on open; the history tab
     // must refetch too, or favourites toggled in the gallery stay stale here
@@ -2820,8 +2845,10 @@ function openTab(tabName, btn) {
         // rows rendered while the tab was hidden start their slide-in only now —
         // mark them played so the refetch/re-render below can't replay it
         if (typeof imgHistFiltered !== "undefined" && imgHistFiltered.length) markHistRowsAnimated(imgHistFiltered.slice(0, imageHistoryVisible));
-        loadTagsData();
+        loadTagsData(true);
     }
+    if (tabName === "NekosAPI") ensureNekosapiTags();
+    if (tabName === "Neko") ensureNekoEndpoints();
     if (tabName === "Notifications") loadNotifications();
     if (tabName === "TagExcludes") loadTagExcludes();
     if (tabName === "Planning") loadPlanning();
@@ -3859,7 +3886,7 @@ function dateBtnState(btn, active) {
     if (btn) btn.style.borderColor = active ? "var(--accent-color)" : "";
 }
 
-async function loadTagsData() {
+async function loadTagsData(includeImageHistory = false) {
     try {
         // ponytail: independent reads — never serialize round trips
         let [hist, favs] = await Promise.all([
@@ -3875,10 +3902,15 @@ async function loadTagsData() {
         if (f) favoriteTags = favs;
         if (h || f) renderHistory();
         if (f) renderFavorites();
-        // image history is paged (300 rows) — always refresh page 0 so new
-        // downloads show; already-rendered rows don't re-animate (_histAnimated)
-        await fetchImgHistPage(0);
-        renderImageHistory();
+        const histTab = document.getElementById("History");
+        const histVisible = !!(histTab && histTab.style.display !== "none");
+        if (includeImageHistory || histVisible) {
+            // image history is paged (300 rows) — refresh page 0 only when
+            // History is visible or explicitly requested
+            await fetchImgHistPage(0);
+            _imgHistLoaded = true;
+            renderImageHistory();
+        }
     } catch(e) { console.error("loadTagsData failed:", e); }
 }
 
@@ -4846,8 +4878,8 @@ function rememberGalleryPage(params, data) {
     ranges = ranges.filter(r => r.start !== start || r.data.images.length > data.images.length);
     ranges.push({ start, data, time: Date.now() });
     galleryPageBuffer.delete(key);
-    galleryPageBuffer.set(key, ranges.slice(-8));
-    while (galleryPageBuffer.size > 4) galleryPageBuffer.delete(galleryPageBuffer.keys().next().value);
+    galleryPageBuffer.set(key, ranges.slice(-4));
+    while (galleryPageBuffer.size > 2) galleryPageBuffer.delete(galleryPageBuffer.keys().next().value);
 }
 function bufferedGalleryPage(params) {
     const ranges = (galleryPageBuffer.get(galleryBufferKey(params)) || [])
@@ -4867,6 +4899,7 @@ function bufferedGalleryPage(params) {
     return { images, total: latest.total, page, total_pages: totalPages, per_page: perPage };
 }
 function warmGalleryThumbnails(images) {
+    if (typeof lightweightUI === 'function' && lightweightUI()) return;
     for (const image of images) {
         const url = galleryThumbUrl(image.filepath);
         if (!url || galleryThumbQueued.has(url)) continue;
@@ -4875,7 +4908,7 @@ function warmGalleryThumbnails(images) {
             galleryThumbCache.delete(url); galleryThumbCache.set(url, hit);
             continue;
         }
-        if (galleryThumbQueue.length >= (typeof lightweightUI === 'function' && lightweightUI() ? 32 : 64)) break;
+        if (galleryThumbQueue.length >= 24) break;
         galleryThumbQueued.add(url);
         galleryThumbQueue.push(url);
     }
@@ -4913,8 +4946,9 @@ document.addEventListener('error', e => {
     }, n * 3000);
 }, true);
 
-function pumpGalleryThumbnails() {    if (document.hidden) return;
-    while (galleryThumbActive < (typeof lightweightUI === 'function' && lightweightUI() ? 2 : 4) && galleryThumbQueue.length) {
+function pumpGalleryThumbnails() {
+    if (document.hidden || (typeof lightweightUI === 'function' && lightweightUI())) return;
+    while (galleryThumbActive < 4 && galleryThumbQueue.length) {
         const url = galleryThumbQueue.shift();
         galleryThumbActive++;
         const image = new Image();
@@ -4925,9 +4959,14 @@ function pumpGalleryThumbnails() {    if (document.hidden) return;
             if (ok) {
                 galleryThumbCache.set(url, image);
                 _thumbRetryN.delete(url);  // retry bookkeeping must not outlive success
-                // decoded bitmaps are the RAM driver while paging — a smaller
-                // ring keeps the speculative pre-decode from holding ~35MB
-                while (galleryThumbCache.size > (typeof lightweightUI === 'function' && lightweightUI() ? 32 : 48)) galleryThumbCache.delete(galleryThumbCache.keys().next().value);
+                // decoded bitmaps are the RAM driver while paging — release evicted
+                // backing bitmaps immediately and cap ring at 16 in full mode
+                while (galleryThumbCache.size > 16) {
+                    const oldestKey = galleryThumbCache.keys().next().value;
+                    const evicted = galleryThumbCache.get(oldestKey);
+                    galleryThumbCache.delete(oldestKey);
+                    if (evicted) { evicted.onload = evicted.onerror = null; evicted.src = ''; }
+                }
             } else if (_viewerLease && !_thumbDeferred.has(url)) {
                 _thumbDeferred.add(url);  // 503 while viewing: try again on close
             } else if (!_viewerLease && (!_thumbRetryN.has(url) || _thumbRetryN.get(url) < 8)) {
@@ -4954,17 +4993,20 @@ function pumpGalleryThumbnails() {    if (document.hidden) return;
 function preloadGalleryPage(params) {
     const perPage = +params.get('per_page'), start = (+params.get('page') - 1) * perPage;
     const epoch = galleryBufferEpoch;
-    // Fixed-size blocks let a 24-item windowed page supply a 45-item maximized
-    // page without changing offsets or showing unrelated page contents.
-    const blockSize = 128;
-    const first = Math.floor(start / blockSize), last = Math.floor((start + perPage - 1) / blockSize) + 1;
+    // Fixed-size 64-item blocks with at most 1 look-ahead block when multi-page.
+    const blockSize = 64;
+    const first = Math.floor(start / blockSize);
+    const endBlock = Math.floor((start + perPage - 1) / blockSize);
+    const hasMorePages = !galleryState || !galleryState.total_pages || galleryState.total_pages > 1;
+    const last = hasMorePages ? Math.min(first + 1, endBlock + 1) : endBlock;
+    const warmCount = Math.min(36, perPage);
     for (let block = first; block <= last; block++) {
         const query = new URLSearchParams(params);
         query.set('page', block + 1); query.set('per_page', blockSize);
         const key = query.toString();
         if (galleryBufferRequests.has(key)) continue;
         const hit = bufferedGalleryPage(query);
-        if (hit) { warmGalleryThumbnails(hit.images.slice(0, Math.min(96, Math.max(64, perPage)))); continue; }
+        if (hit) { warmGalleryThumbnails(hit.images.slice(0, warmCount)); continue; }
         const controller = new AbortController();
         const request = { controller };
         galleryBufferRequests.set(key, request);
@@ -4976,7 +5018,7 @@ function preloadGalleryPage(params) {
                 if (epoch !== galleryBufferEpoch || controller.signal.aborted) return;
                 rememberGalleryPage(query, data);
                 const offset = Math.max(0, start - (data.page - 1) * data.per_page);
-                warmGalleryThumbnails(data.images.slice(offset, offset + Math.min(96, Math.max(64, perPage))));
+                warmGalleryThumbnails(data.images.slice(offset, offset + warmCount));
                 // Opening may have raced the preload. Fill the live grid from
                 // this response immediately instead of waiting on a second fetch.
                 const tab = document.getElementById('Gallery');
@@ -4999,12 +5041,6 @@ function preloadGalleryPage(params) {
         })();
     }
 }
-// Fetch metadata and decode a bounded number of small thumbnails while the
-// user is on another tab. Do not decode full-size artwork here.
-document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => preloadGalleryPage(galleryRequestParams(1, Math.min(96, Math.max(64, galleryPerPage())))), 0);
-});
-
 let galleryReqId = 0;
 // page number a jump asked for while the dataset was still too small (server
 // clamped to last). Retained across rescan/import completions; a grown scan
@@ -5273,15 +5309,35 @@ function renderGallery() {
         return;
     }
     let html = '';
-    // warm the full image while the user hovers — click then opens from HTTP cache
+    // In lite mode skip hover 2560px display prefetch completely; in full
+    // mode require a 350ms hover dwell so sweeping across cards never spikes RAM.
     if (!grid.dataset.warmBind) {
         grid.dataset.warmBind = '1';
+        let warmTimer = 0;
+        let warmCard = null;
+        const clearWarmTimer = () => {
+            if (warmTimer) { clearTimeout(warmTimer); warmTimer = 0; }
+            warmCard = null;
+        };
         grid.addEventListener('mouseover', e => {
+            if (typeof lightweightUI === 'function' && lightweightUI()) return;
             const c = e.target && e.target.closest ? e.target.closest('.gallery-card') : null;
-            if (!c || !c.dataset.full || c.dataset.warm) return;
-            c.dataset.warm = '1';
-            const preview = displayImageUrl(c.dataset.full);
-            if (preview) preloadViewerRaster(preview);
+            if (!c || !c.dataset.full || c.dataset.warm || c === warmCard) return;
+            clearWarmTimer();
+            warmCard = c;
+            warmTimer = setTimeout(() => {
+                warmTimer = 0;
+                if (warmCard !== c || !c.isConnected || c.dataset.warm) return;
+                c.dataset.warm = '1';
+                const preview = displayImageUrl(c.dataset.full);
+                if (preview) preloadViewerRaster(preview);
+            }, 350);
+        });
+        grid.addEventListener('mouseout', e => {
+            if (!warmCard) return;
+            const related = e.relatedTarget;
+            if (related && warmCard.contains(related)) return;
+            clearWarmTimer();
         });
     }
     images.forEach(img => {
@@ -5506,7 +5562,9 @@ function viewerRetainedBytes() {
 function trimViewerCaches() {
     const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
     const lite = typeof lightweightUI === 'function' && lightweightUI();
-    const budget = (lite ? (lowMemory ? 32 : 64) : (lowMemory ? 64 : 128)) * 1024 * 1024;
+    const budget = (lite ? (lowMemory ? 24 : 32) : (lowMemory ? 48 : 64)) * 1024 * 1024;
+    const maxDetails = lite ? 2 : 3;
+    const maxPreloads = lite ? 3 : 5;
     const pinned = url => url === viewerResource.url || url === displayImageUrl(viewerResource.url);
     const dropDetail = () => {
         for (const [url, detail] of viewerDetailCache) {
@@ -5514,6 +5572,7 @@ function trimViewerCaches() {
             viewerDetailCache.delete(url);
             for (const sample of [detail.third, detail.sixth]) {
                 if (sample && sample.close) { try { sample.close(); } catch (e) {} }
+                else if (sample && sample.getContext) sample.width = sample.height = 1;
             }
             return true;
         }
@@ -5525,13 +5584,17 @@ function trimViewerCaches() {
             if (pinned(url) || (record && record.image === viewerStageImage)) continue;
             _viewerPreloadCache.delete(url);
             _viewerPreloadRecords.delete(url);
-            if (record && record.pending && record.image) { record.image.onload = record.image.onerror = null; record.image.src = ''; if (record.cancel) record.cancel(); }
+            if (record && record.image) {
+                record.image.onload = record.image.onerror = null;
+                record.image.src = '';
+                if (record.pending && record.cancel) record.cancel();
+            }
             return true;
         }
         return false;
     };
-    while (viewerDetailCache.size > 6 && dropDetail()) {}
-    while (_viewerPreloadCache.size > 12 && dropPreload()) {}
+    while (viewerDetailCache.size > maxDetails && dropDetail()) {}
+    while (_viewerPreloadCache.size > maxPreloads && dropPreload()) {}
     // The active image is always usable, even when that image alone exceeds
     // the reusable-cache budget. This is not a cap on total browser memory.
     while (viewerRetainedBytes() > budget) {
@@ -5548,10 +5611,10 @@ function releaseViewerCaches() {
     }
     viewerDetailCache.clear();
     for (const record of _viewerPreloadRecords.values()) {
-        if (record.pending && record.image) {
+        if (record && record.image) {
             record.image.onload = record.image.onerror = null;
             record.image.src = '';
-            if (record.cancel) record.cancel();
+            if (record.pending && record.cancel) record.cancel();
         }
     }
     _viewerPreloadRecords.clear();
@@ -5597,10 +5660,386 @@ function viewerSampleFallback(image, w, h) {
     return c;
 }
 
-// Scale-aware Lanczos low-pass filter. Widen the source footprint as the
-// image shrinks; a fixed-size interpolation kernel cannot prevent minification
-// aliasing. Coefficients are normalized at image edges; alpha is premultiplied.
+// Pooled offscreen WebGL2 2-pass separable Linear-Light Lanczos3 renderer.
+// Runs horizontal (sRGB -> Linear RGBA16F FBO, premultiplied alpha, negative
+// lobes preserved) and vertical (RGBA16F -> Linear -> sRGB, clamped safe
+// un-premultiplication) entirely on the GPU without touching #galleryViewerCanvas's
+// 2D context or calling getImageData(). Falls back cleanly to the CPU worker.
+const viewerGpuLanczos = (() => {
+    const MAX_TAPS = 128;
+    const VS_SRC = `#version 300 es
+void main() {
+    vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+    gl_Position = vec4(p, 0.0, 1.0);
+}`;
+    const FS_H_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uSrcSize;
+uniform ivec2 uDstSize;
+out vec4 fragColor;
+const float PI = 3.14159265358979323846;
+float lanczos3(float t) {
+    if (t < 1e-6) return 1.0;
+    if (t >= 3.0) return 0.0;
+    float p = PI * t;
+    float p3 = p / 3.0;
+    return (sin(p) / p) * (sin(p3) / p3);
+}
+vec3 srgbToLinear(vec3 c) {
+    vec3 lo = c / 12.92;
+    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
+    return mix(lo, hi, step(vec3(0.04045), c));
+}
+void main() {
+    int px = int(gl_FragCoord.x);
+    int py = clamp(int(gl_FragCoord.y), 0, uSrcSize.y - 1);
+    float ratio = float(uSrcSize.x) / float(uDstSize.x);
+    float scale = max(1.0, ratio);
+    float radius = 3.0 * scale;
+    float center = (float(px) + 0.5) * ratio - 0.5;
+    int first = max(0, int(ceil(center - radius)));
+    int last = min(uSrcSize.x - 1, int(floor(center + radius)));
+    vec4 acc = vec4(0.0);
+    float weightSum = 0.0;
+    for (int k = 0; k < 128; k++) {
+        int ix = first + k;
+        if (ix > last) break;
+        float t = abs((float(ix) - center) / scale);
+        float w = lanczos3(t);
+        vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
+        vec3 lin = srgbToLinear(s.rgb) * s.a;
+        acc += vec4(lin, s.a) * w;
+        weightSum += w;
+    }
+    fragColor = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
+}`;
+    const FS_V_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uSrcSize;
+uniform ivec2 uDstSize;
+out vec4 fragColor;
+const float PI = 3.14159265358979323846;
+float lanczos3(float t) {
+    if (t < 1e-6) return 1.0;
+    if (t >= 3.0) return 0.0;
+    float p = PI * t;
+    float p3 = p / 3.0;
+    return (sin(p) / p) * (sin(p3) / p3);
+}
+vec3 linearToSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    vec3 lo = 12.92 * c;
+    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+}
+void main() {
+    int px = clamp(int(gl_FragCoord.x), 0, uSrcSize.x - 1);
+    int dstY = uDstSize.y - 1 - int(gl_FragCoord.y);
+    float ratio = float(uSrcSize.y) / float(uDstSize.y);
+    float scale = max(1.0, ratio);
+    float radius = 3.0 * scale;
+    float center = (float(dstY) + 0.5) * ratio - 0.5;
+    int first = max(0, int(ceil(center - radius)));
+    int last = min(uSrcSize.y - 1, int(floor(center + radius)));
+    vec4 acc = vec4(0.0);
+    float weightSum = 0.0;
+    for (int k = 0; k < 128; k++) {
+        int iy = first + k;
+        if (iy > last) break;
+        float t = abs((float(iy) - center) / scale);
+        float w = lanczos3(t);
+        vec4 s = texelFetch(uTex, ivec2(px, iy), 0);
+        acc += s * w;
+        weightSum += w;
+    }
+    vec4 norm = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
+    float a = clamp(norm.a, 0.0, 1.0);
+    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
+    fragColor = vec4(linearToSrgb(lin), a);
+}`;
+
+    let supported = null;
+    let canvas = null;
+    let gl = null;
+    let maxTex = 0;
+    let progH = null;
+    let progV = null;
+    let vao = null;
+    let uH = null;
+    let uV = null;
+    let fbo = null;
+    let fboTex = null;
+    let fboW = 0;
+    let fboH = 0;
+    let srcTex = null;
+    let srcImage = null;
+    let srcW = 0;
+    let srcH = 0;
+    let lastImage = null;
+    let lastDw = 0;
+    let lastDh = 0;
+
+    function resetState() {
+        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
+        srcImage = lastImage = null;
+        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
+    }
+
+    function compile(ctx, type, src) {
+        const s = ctx.createShader(type);
+        if (!s) return null;
+        ctx.shaderSource(s, src);
+        ctx.compileShader(s);
+        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) {
+            ctx.deleteShader(s);
+            return null;
+        }
+        return s;
+    }
+
+    function link(ctx, fsSrc) {
+        const vs = compile(ctx, ctx.VERTEX_SHADER, VS_SRC);
+        const fs = compile(ctx, ctx.FRAGMENT_SHADER, fsSrc);
+        if (!vs || !fs) {
+            if (vs) ctx.deleteShader(vs);
+            if (fs) ctx.deleteShader(fs);
+            return null;
+        }
+        const p = ctx.createProgram();
+        ctx.attachShader(p, vs);
+        ctx.attachShader(p, fs);
+        ctx.linkProgram(p);
+        ctx.deleteShader(vs);
+        ctx.deleteShader(fs);
+        if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
+            ctx.deleteProgram(p);
+            return null;
+        }
+        return p;
+    }
+
+    function init() {
+        if (supported === false) return false;
+        if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
+        try {
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 1;
+                canvas.addEventListener('webglcontextlost', e => {
+                    e.preventDefault();
+                    resetState();
+                    gl = null;
+                    supported = null;
+                });
+                canvas.addEventListener('webglcontextrestored', () => {
+                    resetState();
+                    gl = null;
+                    supported = null;
+                });
+            }
+            const ctx = canvas.getContext('webgl2', {
+                alpha: true,
+                antialias: false,
+                depth: false,
+                stencil: false,
+                premultipliedAlpha: false,
+                preserveDrawingBuffer: true
+            });
+            if (!ctx || ctx.isContextLost()) {
+                if (!ctx) supported = false;
+                return false;
+            }
+            const ext = ctx.getExtension('EXT_color_buffer_float') || ctx.getExtension('EXT_color_buffer_half_float');
+            if (!ext) {
+                supported = false;
+                return false;
+            }
+            const pH = link(ctx, FS_H_SRC);
+            const pV = link(ctx, FS_V_SRC);
+            if (!pH || !pV) {
+                if (pH) ctx.deleteProgram(pH);
+                if (pV) ctx.deleteProgram(pV);
+                supported = false;
+                return false;
+            }
+            const testFbo = ctx.createFramebuffer();
+            const testTex = ctx.createTexture();
+            ctx.bindTexture(ctx.TEXTURE_2D, testTex);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.NEAREST);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.NEAREST);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
+            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
+            ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA16F, 4, 4, 0, ctx.RGBA, ctx.HALF_FLOAT, null);
+            ctx.bindFramebuffer(ctx.FRAMEBUFFER, testFbo);
+            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, testTex, 0);
+            const status = ctx.checkFramebufferStatus(ctx.FRAMEBUFFER);
+            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, null, 0);
+            ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
+            ctx.bindTexture(ctx.TEXTURE_2D, null);
+            ctx.deleteTexture(testTex);
+            if (status !== ctx.FRAMEBUFFER_COMPLETE) {
+                ctx.deleteFramebuffer(testFbo);
+                ctx.deleteProgram(pH);
+                ctx.deleteProgram(pV);
+                supported = false;
+                return false;
+            }
+            gl = ctx;
+            progH = pH;
+            progV = pV;
+            fbo = testFbo;
+            vao = ctx.createVertexArray();
+            uH = {
+                uTex: ctx.getUniformLocation(pH, 'uTex'),
+                uSrcSize: ctx.getUniformLocation(pH, 'uSrcSize'),
+                uDstSize: ctx.getUniformLocation(pH, 'uDstSize')
+            };
+            uV = {
+                uTex: ctx.getUniformLocation(pV, 'uTex'),
+                uSrcSize: ctx.getUniformLocation(pV, 'uSrcSize'),
+                uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
+            };
+            maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
+            supported = true;
+            return true;
+        } catch (e) {
+            supported = false;
+            return false;
+        }
+    }
+
+    function release() {
+        lastImage = null;
+        lastDw = lastDh = 0;
+        srcImage = null;
+        srcW = srcH = fboW = fboH = 0;
+        if (gl && !gl.isContextLost()) {
+            try {
+                if (fbo) {
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                }
+                if (srcTex) gl.deleteTexture(srcTex);
+                if (fboTex) gl.deleteTexture(fboTex);
+            } catch (e) {}
+        }
+        srcTex = null;
+        fboTex = null;
+        if (canvas) { canvas.width = canvas.height = 1; }
+    }
+
+    function render(image, dw, dh) {
+        if (!image || dw < 1 || dh < 1) return null;
+        const sw = image.naturalWidth || image.width || 0;
+        const sh = image.naturalHeight || image.height || 0;
+        if (sw < 1 || sh < 1) return null;
+        if (!init()) return null;
+        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
+        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
+            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
+        if (lastImage === image && lastDw === dw && lastDh === dh &&
+            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
+            return canvas;
+        }
+        try {
+            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
+                if (!srcTex) srcTex = gl.createTexture();
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, srcTex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+                srcImage = image;
+                srcW = sw;
+                srcH = sh;
+            }
+            if (!fboTex || fboW !== dw || fboH !== sh) {
+                if (!fboTex) fboTex = gl.createTexture();
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, fboTex);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+                fboW = dw;
+                fboH = sh;
+            }
+            if (canvas.width !== dw || canvas.height !== dh) {
+                canvas.width = dw;
+                canvas.height = dh;
+            }
+            gl.disable(gl.BLEND);
+            gl.colorMask(true, true, true, true);
+            gl.bindVertexArray(vao);
+
+            // Pass 1 (Horizontal): source RGBA8 -> intermediate RGBA16F FBO (dw x sh)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.viewport(0, 0, dw, sh);
+            gl.useProgram(progH);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, srcTex);
+            gl.uniform1i(uH.uTex, 0);
+            gl.uniform2i(uH.uSrcSize, sw, sh);
+            gl.uniform2i(uH.uDstSize, dw, sh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+            // Pass 2 (Vertical): intermediate RGBA16F FBO -> output canvas (dw x dh)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, dw, dh);
+            gl.useProgram(progV);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, fboTex);
+            gl.uniform1i(uV.uTex, 0);
+            gl.uniform2i(uV.uSrcSize, dw, sh);
+            gl.uniform2i(uV.uDstSize, dw, dh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindVertexArray(null);
+            lastImage = image;
+            lastDw = dw;
+            lastDh = dh;
+            return canvas;
+        } catch (e) {
+            release();
+            return null;
+        }
+    }
+
+    return { render, release };
+})();
+
+// Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
+// Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
+// negative lobes across passes, safely un-premultiplies, and converts back.
 function viewerLanczosResize(pixels, sw, sh, dw, dh) {
+    let srgbToLin = viewerLanczosResize._srgbToLin;
+    let linToSrgb = viewerLanczosResize._linToSrgb;
+    if (!srgbToLin) {
+        srgbToLin = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            const c = i / 255;
+            srgbToLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        linToSrgb = new Uint8ClampedArray(4096);
+        for (let i = 0; i < 4096; i++) {
+            const c = i / 4095;
+            const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+            linToSrgb[i] = Math.round(s * 255);
+        }
+        viewerLanczosResize._srgbToLin = srgbToLin;
+        viewerLanczosResize._linToSrgb = linToSrgb;
+    }
     function taps(sourceSize, targetSize) {
         const ratio = sourceSize / targetSize;
         const scale = Math.max(1, ratio), radius = 3 * scale;
@@ -5635,10 +6074,11 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
             for (let j = 0; j < weights.length; j++) {
                 const i = (y * sw + first + j) * 4;
                 const weight = weights[j], opacity = pixels[i + 3] / 255;
-                r += pixels[i] * opacity * weight;
-                g += pixels[i + 1] * opacity * weight;
-                b += pixels[i + 2] * opacity * weight;
-                alpha += pixels[i + 3] * weight;
+                const ow = opacity * weight;
+                r += srgbToLin[pixels[i]] * ow;
+                g += srgbToLin[pixels[i + 1]] * ow;
+                b += srgbToLin[pixels[i + 2]] * ow;
+                alpha += opacity * weight;
             }
             const o = x * 4;
             row[o] = r; row[o + 1] = g;
@@ -5664,11 +6104,16 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
                 alpha += row[i + 3] * weight;
             }
             const o = (y * dw + x) * 4;
-            if (alpha > 1e-6) {
-                out[o] = r * 255 / alpha;
-                out[o + 1] = g * 255 / alpha;
-                out[o + 2] = b * 255 / alpha;
-                out[o + 3] = alpha;
+            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
+            if (a > 1e-5) {
+                const inv = 1 / a;
+                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
+                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
+                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
+                out[o] = linToSrgb[Math.round(lr * 4095)];
+                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                out[o + 3] = Math.round(a * 255);
             }
         }
     }
@@ -5680,11 +6125,43 @@ let viewerFitRaster = null;
 // the browser draw covers the gesture itself.
 let viewerRasterKey = '';
 let viewerRasterSettle = 0;
+let _viewerLanczosWorker = null;
+let _viewerLanczosWorkerUrl = null;
+let _viewerLanczosJobId = 0;
+let _viewerLanczosWorkerBlocked = false;
+function terminateViewerLanczosWorker() {
+    _viewerLanczosJobId++;
+    if (_viewerLanczosWorker) {
+        try { _viewerLanczosWorker.terminate(); } catch (e) {}
+        _viewerLanczosWorker = null;
+    }
+    if (_viewerLanczosWorkerUrl) {
+        try { URL.revokeObjectURL(_viewerLanczosWorkerUrl); } catch (e) {}
+        _viewerLanczosWorkerUrl = null;
+    }
+}
+function ensureViewerLanczosWorker() {
+    if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
+    if (_viewerLanczosWorker) return _viewerLanczosWorker;
+    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
+        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+        'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+    try {
+        _viewerLanczosWorker = new Worker(url);
+        _viewerLanczosWorkerUrl = url;
+        return _viewerLanczosWorker;
+    } catch (error) {
+        URL.revokeObjectURL(url);
+        _viewerLanczosWorkerBlocked = true;
+        return null;
+    }
+}
 function clearViewerFitRaster() {
-    if (viewerFitRaster && viewerFitRaster.worker) viewerFitRaster.worker.terminate();
-    if (viewerFitRaster && viewerFitRaster.workerUrl) { try { URL.revokeObjectURL(viewerFitRaster.workerUrl); } catch (e) {} viewerFitRaster.workerUrl = null; }
+    _viewerLanczosJobId++;
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
+    viewerGpuLanczos.release();
 }
 function viewerPrepareFitRaster(image, width, height) {
     const generation = viewerResource.generation;
@@ -5692,13 +6169,12 @@ function viewerPrepareFitRaster(image, width, height) {
         viewerFitRaster.width === width && viewerFitRaster.height === height &&
         viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
     clearViewerFitRaster();
-    const job = { image, width, height, generation, canvas: null, worker: null, workerUrl: null, failed: false };
+    const jobId = ++_viewerLanczosJobId;
+    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
     viewerFitRaster = job;
     const sw = image.naturalWidth, sh = image.naturalHeight;
     const finish = pixels => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        if (job.worker) { job.worker.terminate(); job.worker = null; }
-        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         const c = document.createElement('canvas');
         c.width = width; c.height = height;
         const g = c.getContext('2d');
@@ -5712,8 +6188,6 @@ function viewerPrepareFitRaster(image, width, height) {
     const fail = error => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         job.failed = true;
-        if (job.worker) { job.worker.terminate(); job.worker = null; }
-        if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
         console.warn('Viewer fit raster failed; using regular draw', error);
         scheduleViewerPaint();
     };
@@ -5725,38 +6199,19 @@ function viewerPrepareFitRaster(image, width, height) {
         g.drawImage(image, 0, 0);
         const pixels = g.getImageData(0, 0, sw, sh).data;
         input.width = input.height = 1;
-        if (typeof Worker === 'function') {
-            const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
-                'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
-                'postMessage(p.buffer,[p.buffer]); };';
-            const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
-            let worker;
-            try { worker = new Worker(url); }
-            catch (error) {
-                // Blob workers may be blocked by an embedding application's policy.
-                // Keep the software filter available in that environment too.
-                URL.revokeObjectURL(url);
-                setTimeout(() => {
-                    if (viewerFitRaster !== job) return;
-                    try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                    catch (fallbackError) { fail(fallbackError); }
-                }, 0);
-                return null;
-            }
-            // Keep the blob URL alive until the worker loads and finishes:
-            // revoking it here races WebKitGTK's async worker fetch and the
-            // worker dies before its script ever runs (stage 2 then falls
-            // back to the browser painter — sharp display copy, bad original).
-            job.worker = worker;
-            job.workerUrl = url;
-            worker.onmessage = e => { try { finish(new Uint8ClampedArray(e.data)); } catch (error) { fail(error); } };
+        const worker = ensureViewerLanczosWorker();
+        if (worker) {
+            worker.onmessage = e => {
+                if (!e.data || e.data.jobId !== jobId) return;
+                try { finish(new Uint8ClampedArray(e.data.pixels)); }
+                catch (error) { fail(error); }
+            };
             worker.onerror = () => {
-                // Async worker failure (blocked blob worker, load race): the
-                // transferred pixel buffer is gone, so re-extract and run the
-                // same filter on this thread instead of the browser painter.
+                // Async worker failure (blocked blob worker, load race): tear down
+                // the broken worker and fall back to main-thread linear Lanczos3.
+                terminateViewerLanczosWorker();
+                _viewerLanczosWorkerBlocked = true;
                 if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                if (job.worker) { job.worker.terminate(); job.worker = null; }
-                if (job.workerUrl) { URL.revokeObjectURL(job.workerUrl); job.workerUrl = null; }
                 setTimeout(() => {
                     if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
                     try {
@@ -5770,11 +6225,11 @@ function viewerPrepareFitRaster(image, width, height) {
                     } catch (fallbackError) { fail(fallbackError); }
                 }, 0);
             };
-            worker.postMessage({ pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
+            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
         } else {
-            // Older engines still get the same filter, outside the current paint.
+            // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
             setTimeout(() => {
-                if (viewerFitRaster !== job) return;
+                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
                 try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
                 catch (error) { fail(error); }
             }, 0);
@@ -6272,7 +6727,13 @@ let viewerResource = {
     abortController: null,
     generation: 0
 };
+let viewerStage2Trigger = null;
 function clearViewerResource() {
+    if (viewerStage2Trigger) {
+        const cancel = viewerStage2Trigger.cancel;
+        viewerStage2Trigger = null;
+        if (cancel) cancel();
+    }
     clearViewerFitRaster();
     viewerAnimatedRaster = false;
     const r = viewerResource;
@@ -6399,14 +6860,31 @@ function loadViewerRaster(url, filename) {
         // after the viewer closes. Only the image the user actually settles
         // on decodes; abort/generation checks skip the rest.
         if (dispUrl && dispUrl !== url) {
-            await new Promise(res => setTimeout(res, 450));
+            await new Promise(res => {
+                let settled = false;
+                const done = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    if (viewerStage2Trigger === trigger) viewerStage2Trigger = null;
+                    res();
+                };
+                const timer = setTimeout(done, 650);
+                const trigger = () => done();
+                trigger.cancel = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    res();
+                };
+                viewerStage2Trigger = trigger;
+            });
             if (generation !== viewerResource.generation || controller.signal.aborted) return null;
             const full = await preloadViewerRaster(url);
             if (generation !== viewerResource.generation || controller.signal.aborted) return null;
             if (!full) throw new Error("Image load failed");
             await revealViewer(url, true);
         }
-        return null;
     })().catch((err) => {
         if (generation === viewerResource.generation && err && err.name !== "AbortError") {
             // stage 2 (original) can fail to decode after stage 1 already
@@ -6837,7 +7315,7 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; viewerGpuLanczos.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -7146,17 +7624,28 @@ function toggleViewerFav() {
         const fallback = document.getElementById('galleryViewerImg');
         if (fallback && fallback !== canvas) fallback.style.display = 'none';
         try {
-        // Software-filter every downscaled view, not just fit: the browser's
-        // own downscale is visibly softer. The raster is prepared at the
-        // current display size and the visible crop blitted 1:1.
+        // Linear-Light Lanczos3 filter for every downscaled view (GPU WebGL2
+        // primary, upgraded Linear-Light CPU worker fallback). The raster is
+        // prepared at the current display size and the visible crop blitted 1:1.
         if (viewerStageImage && L.zoom * dpr < 1) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
             // Past ~2x the viewport area the browser's minification is mild
-            // enough and a near-native software raster would stall the settle.
+            // enough and a near-native raster would stall the settle.
             if (fw * fh <= bw * bh * 2) {
                 const key = fw + 'x' + fh;
                 if (viewerZoom === 1 || key === viewerRasterKey) {
+                    const gpuCanvas = viewerGpuLanczos.render(viewerStageImage, fw, fh);
+                    if (gpuCanvas) {
+                        const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                        ctx.setTransform(1, 0, 0, 1, 0, 0);
+                        ctx.clearRect(0, 0, bw, bh);
+                        ctx.imageSmoothingEnabled = false;
+                        ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
+                        canvas.dataset.viewerRaster = 'webgl2-linear-lanczos3';
+                        commitViewerBlur();
+                        return;
+                    }
                     const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
                     if (fitted) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
@@ -7164,7 +7653,7 @@ function toggleViewerFav() {
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'software-lanczos3-v2';
+                        canvas.dataset.viewerRaster = 'software-linear-lanczos3-v3';
                         commitViewerBlur();
                         return;
                     }
@@ -7272,6 +7761,10 @@ function toggleViewerFav() {
         const imageY = (cy - rect.top - (L.offY - sy)) / L.zoom;
 
         viewerZoom = newZoom;
+
+        if (viewerZoom > 1.001 && typeof viewerStage2Trigger === 'function') {
+            viewerStage2Trigger();
+        }
 
         if (viewerZoom <= 1) {
             // At or below fit-to-window, center the image.
@@ -7403,9 +7896,9 @@ function toggleViewerFav() {
         _contextCanvas.addEventListener('contextlost', event => {
             event.preventDefault();
             clearViewerFitRaster();
+            viewerGpuLanczos.release();
             if (viewerStageImage) viewerImageFallback(_contextCanvas, viewerLayoutState());
         });
-        _contextCanvas.addEventListener('contextrestored', () => {
             delete _contextCanvas._safeRatio;
             delete _contextCanvas._failedSize;
             scheduleViewerPaint();
@@ -7543,6 +8036,27 @@ async function loadGalleryRoots() {
         }
         roots.forEach(p => mkRow(p, true, offline.has(p) ? 'offline' : null));
     } catch (e) { showToast('Could not load gallery folders: ' + (e.message || e), { warn: true, icon: WARN_ICON }); }
+}
+async function browseGalleryRoot(event) {
+    if (event) event.stopPropagation();
+    const input = document.getElementById('galleryRootInput');
+    try {
+        const resp = await fetch('/api/gallery/roots/browse', { method: 'POST' });
+        const data = await resp.json().catch(() => ({}));
+        if (data.cancelled) return;
+        if (!resp.ok || data.error) {
+            showToast(data.error || 'Folder picker unavailable — paste the folder path manually', { warn: true, icon: WARN_ICON });
+            if (input) input.focus();
+            return;
+        }
+        if (data.path && input) {
+            input.value = data.path;
+            await addGalleryRoot();
+        }
+    } catch (e) {
+        showToast('Folder picker unavailable — paste the folder path manually', { warn: true, icon: WARN_ICON });
+        if (input) input.focus();
+    }
 }
 async function addGalleryRoot() { const input = document.getElementById('galleryRootInput'); const path = input.value.trim(); if (!path) return; try { const resp = await fetch('/api/gallery/roots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); const data = await resp.json(); if (!resp.ok) { showToast(data.error || 'Could not add the folder', { warn: true, icon: WARN_ICON }); return; } input.value = ''; showToast('Folder added — scanning it now', { key: 'rescan' }); loadGalleryRoots(); rescanGallery(); } catch (e) { showToast('Could not add the folder: ' + (e.message || e), { warn: true, icon: WARN_ICON }); } }
 async function removeGalleryRoot(path) { try { const resp = await fetch('/api/gallery/roots', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }); const data = await resp.json(); if (!resp.ok) { showToast(data.error || 'Could not remove the folder', { warn: true, icon: WARN_ICON }); return; } loadGalleryRoots(); rescanGallery(); } catch (e) { showToast('Could not remove the folder: ' + (e.message || e), { warn: true, icon: WARN_ICON }); } }
@@ -7810,4 +8324,3 @@ document.addEventListener("keydown", function (e) {
     });
 })();
 
---- END OF DUMP PART 3/3 ---

@@ -1,11 +1,3 @@
-DUMP PART: 3/4
-PART FILES: 1 file(s)
-NOTE: Full PROJECT STRUCTURE and PART MAP are in Part 1. Confirm footer `--- END OF DUMP PART 3/4 ---` to verify completeness.
-==================
-FILE CONTENTS (PART 3/4):
-==================
-
-=== core/shared.py ===
 import asyncio
 import hashlib
 import json
@@ -67,7 +59,15 @@ def _start_publish_reaper():
 
     def _reap():
         while True:
-            time.sleep(0.5)
+            with _PUBLISH_HOLD_LOCK:
+                has_items = bool(_PENDING_PUBLISH)
+                if not has_items:
+                    _PUBLISH_WAKE.clear()
+            if not has_items:
+                _PUBLISH_WAKE.wait()
+                continue
+            _PUBLISH_WAKE.wait(timeout=0.5)
+            _PUBLISH_WAKE.clear()
             now = time.time()
             with _PUBLISH_HOLD_LOCK:
                 items = list(_PENDING_PUBLISH.items())
@@ -511,6 +511,7 @@ PUBLISH_GRACE_S = _env_float("PUBLISH_GRACE_S", 2)
 PUBLISH_HOLD_MAX_S = _env_float("PUBLISH_HOLD_MAX_S", 180)
 
 _PUBLISH_HOLD_LOCK = threading.Lock()
+_PUBLISH_WAKE = threading.Event()
 _PENDING_PUBLISH = {}
 _PUBLISHING = {}  # filepath -> site: popped but its card not appended yet
 
@@ -521,6 +522,7 @@ def mark_download_held(abs_fp):
         spec = _PENDING_PUBLISH.get(abs_fp)
         if spec is not None:
             spec["held"] = time.time()
+            _PUBLISH_WAKE.set()
 
 def _repoint_converted(spec, converted_abs):
     try:
@@ -801,10 +803,10 @@ def _sync_resident_dims(fixed):
     except Exception:
         pass
 
-def start_dims_backfill(workers=8):
+def start_dims_backfill(workers=2):
     """Fill width/height for rows saved before the columns existed (or rows
-    whose download predates the probe). File probes run 8-wide in a thread
-    pool — they are I/O bound, so threads beat a 20k+ image serial crawl."""
+    whose download predates the probe). File probes run gently in a small
+    thread pool so background indexing never starves UI or disk I/O."""
     global _dims_backfill_started
     if _dims_backfill_started:
         return
@@ -844,6 +846,7 @@ def start_dims_backfill(workers=8):
                 except Exception:
                     pass
                 _sync_resident_dims(fixed)
+                time.sleep(0.02)
 
     threading.Thread(target=_backfill, name="rems-dims-backfill", daemon=True).start()
 
@@ -2355,6 +2358,7 @@ class BaseDownloader:
         with _PUBLISH_HOLD_LOCK:
             spec["grace_at"] = time.time()
             _PENDING_PUBLISH[filepath] = spec
+            _PUBLISH_WAKE.set()
         _start_publish_reaper()
         if post_download_callback is not None:
             try: post_download_callback(filepath)
@@ -2658,5 +2662,3 @@ class BaseDownloader:
 
         if self.name in STOP_EVENTS and self.stop_event in STOP_EVENTS[self.name]:
             STOP_EVENTS[self.name].remove(self.stop_event)
-
---- END OF DUMP PART 3/4 ---

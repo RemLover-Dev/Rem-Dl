@@ -70,7 +70,7 @@ def test_dispatch_worker_applies_excludes(monkeypatch):
     import Rems_Dl
 
     captured = {}
-    monkeypatch.setattr(Rems_Dl, "worker_danbooru",
+    monkeypatch.setattr("workers.danbooru.worker_danbooru",
                         lambda tag, *a, **k: captured.update(tag=tag))
     monkeypatch.setattr(Rems_Dl.DatabaseManager, "add_tag_history", lambda *a, **k: None)
     monkeypatch.setattr(Rems_Dl.DatabaseManager, "add_learned_tag", lambda *a, **k: None)
@@ -85,7 +85,7 @@ def test_dispatch_worker_passes_space_tag_excludes_separately(monkeypatch):
     import Rems_Dl
 
     captured = {}
-    monkeypatch.setattr(Rems_Dl, "worker_anime_dl",
+    monkeypatch.setattr("workers.anime_dl.worker_anime_dl",
                         lambda tag, amount, net, ex: captured.update(tag=tag, ex=ex))
     monkeypatch.setattr(Rems_Dl.DatabaseManager, "add_tag_history", lambda *a, **k: None)
     monkeypatch.setattr(Rems_Dl.DatabaseManager, "add_learned_tag", lambda *a, **k: None)

@@ -62,6 +62,7 @@ Rems-Dl-*.exe
 # Logs & debug dumps
 *.log
 *.backup.json
+remsdiag/
 
 # Local agent instructions, folders & memory (keep local only)
 .github/instructions/
@@ -128,12 +129,8 @@ android/.idea/
 image_phashes.json
 
 # Local runtime state (added later)
-database/notifications.json
 extensions/
-database/watchers.json
 database/*.json.migrated
-database/*.sqlite3.bak-*
-database/*_tag_types.json
 database/preview_cache/
 database/image_history.json.tmp
 # generated at runtime — per-install data, never source (gallery.db alone is 51MB)
