@@ -58,7 +58,7 @@ def test_inno_setup_script():
     assert "Rems-Dl-Windows-x64-Setup" in content
     assert "VCRedistNeedsInstall" in content
     assert "RemLoverDev.RemsDl.App.1.0" in content
-    assert '#define MyAppVersion "5.6.0"' in content
+    assert '#define MyAppVersion "6.0.0"' in content
 
 
 def test_pyinstaller_spec_and_metadata_hooks():

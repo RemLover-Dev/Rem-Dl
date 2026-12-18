@@ -7,6 +7,7 @@ import threading
 import time
 import weakref
 
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _locks = weakref.WeakValueDictionary()
 _no_audio: dict[str, bool] = {}
 _guard = threading.Lock()
@@ -30,7 +31,8 @@ def _has_audio(src: str) -> bool:
         out = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "a",
              "-show_entries", "stream=index", "-of", "json", src],
-            capture_output=True, text=True, timeout=15, check=True).stdout
+            capture_output=True, text=True, timeout=15, check=True,
+            creationflags=_NO_WINDOW).stdout
         audio = bool(json.loads(out).get("streams"))
     except Exception:
         audio = True  # unknown: be safe and strip
@@ -155,7 +157,7 @@ def preview_path(src: str, cache_dir: str) -> str:
                 ["ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "1", "-i", src,
                  "-map", "0:v:0", "-an", "-c:v", "copy",
                  "-movflags", "+faststart", tmp],
-                check=True, timeout=120)
+                check=True, timeout=120, creationflags=_NO_WINDOW)
             os.replace(tmp, dst)
         except Exception:
             with _guard:

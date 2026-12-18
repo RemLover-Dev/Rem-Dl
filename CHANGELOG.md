@@ -4,9 +4,15 @@ All notable changes to Rems Dl will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [6.0.0] - Rem 6.0: X (Twitter), Multi-Site Watchers, Planning List, Security Hardening & Performance - 2026-12-18
 
 ### Added
+- **X (Twitter) Worker:** Profile media downloads via `twscrape` with cookie auth, original-size photos (`?name=orig`), and automatic vertical-strip stitching.
+- **Download Planning List:** Dedicated Planning tab with manual add/edit, bulk text import & normalization, duplicate cleanup, and status/source filtering.
+- **Multi-Site Tag Watchers:** Expanded watcher support across 12 sites (Danbooru, Gelbooru, Rule34, Safebooru, Konachan, Yande.re, Sankaku, Gsbooru, AnimePictures, e-shuushuu, Zerochan, Pixiv) plus X account watcher.
+- **Per-Site Permanent Tag Excludes:** Configure permanent excluded tags per site applied automatically to searches and queues.
+- **Gallery Roots, Dimension Search & Context Menus:** Mount additional external archive folders (`gallery_roots`), filter by pixel dimensions (`w:`/`h:`), and use right-click menus for thumbnails and tags.
+- **Reverse-Proxy Subpath & Security Hardening:** `REMS_BASE_PATH` subpath support, mandatory access token on headless loopback, auth rate-limit backoff, opt-in extension installs (`REMS_ALLOW_LOCAL_EXT=1`), and single-instance lock.
 - **Conversion Progress Bar:** While a finished batch's downloads still await their JXL conversions, the bar switches to a purple-to-pink "Converting" gauge that fills as each image commits; the success box appears only after the last image card publishes, so "All N downloads completed successfully!" never lands before the images it counts.
 - **Instant History Tab:** The history archive now pages server-side (30 rows per screen, 300 per fetch) instead of shipping the entire multi-thousand-row JSON on every open, with the search executed in the database — opening a 22k-image history drops from ~14MB per tab switch to a fraction of a megabyte.
 - **Tag Display Rules:** Tags capitalize after `:` ("Cyberpunk: edgerunners" → "Edgerunners"), keep emoticon tags intact (`>_<`, `^_^` — underscores are no longer stripped from symbol-only tags), and stored `\uXXXX` escapes render decoded (`>_\u003C` → `>_<`).
@@ -43,6 +49,10 @@ All notable changes to Rems Dl will be documented in this file.
 - **Pixiv and X Watchers:** Pixiv gains a tag watcher (app-API search, newest first, ratings mapped to all-ages/R-18/R-18G) next to the artist-follows notifier, and X gains an account watcher that walks `from:<handle> filter:media` with a time window derived from the checkpoint tweet, so a failed check never skips posts. The Pixiv interval control is gone: follows are checked every 30 minutes, tag watchers use their own requested interval.
 - **One General Notifications Tab:** The Notifications tab is a single newest-first feed mixing every source (Pixiv follows + all tag watchers) instead of a per-site selector, and the watcher form asks for the site before the tag while its list shows every watcher with a site badge. Opening the tab marks everything read, and Clear clears every source.
 - **Zerochan Engine Order:** With Zerochan credentials set in Settings, gallery-dl runs first, logged in through the same credentials (it sees posts the anonymous API hides), but only for the listing: one process and request for the whole tag, then local page slices. Without credentials, or when gallery-dl fails, the built-in `curl_cffi` engine lists (`?json`, XML feed as fallback) instead. In both cases the app fetches one post page per image for the real full URL and categorized tags, and logs each page (`Scanning gallery-dl/API... (Page N)`) instead of sitting at 0% silently. Nothing patches the installed gallery-dl anymore, so source runs, Docker and CI-built executables behave identically.
+
+### Removed
+- **Pinterest Worker:** Removed the deprecated Pinterest worker, UI tab, settings, wallpapers, and `pinterest-dl` dependency.
+- **Static `Rems_Dl.desktop` & `gallery_dl_interop.py`:** Replaced by `install-desktop.sh` generation and clean out-of-process `gallery-dl` invocation without runtime patching.
 
 ---
 

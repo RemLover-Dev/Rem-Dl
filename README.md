@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
-[![Version](https://img.shields.io/badge/Version-5.6.0-ff9ff3.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#-pre-built-downloads--releases)
 
 [English](README.md) | [فارسی](README_fa.md) | [Linux & Docker](#-run-and-configure-on-linux)
@@ -237,6 +237,15 @@ cd Rems-Dl
 pip install -r requirements.txt
 python Rems_Dl.py
 ```
+
+#### Configuration (`.env`)
+Copy `.env.example` to `.env` or configure options from the **Settings** tab:
+```env
+USE_PROXY=false
+PROXY_URL=http://127.0.0.1:10808
+VERIFY_TLS=false
+```
+TLS certificate verification is off by default (opt-in via `VERIFY_TLS=true` or in Settings).
 
 ### 5. Automatic Fallback & Headless / Server Mode
 - **Missing WebKitGTK?** No problem! If `pywebview` or WebKitGTK is not installed on your system, Rems Dl will automatically notify you and launch smoothly in your default web browser at `http://127.0.0.1:<port>`.

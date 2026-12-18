@@ -1,31 +1,32 @@
-# Rem 5.6 - Rems Dl Release Notes
+# Rem 6.0 - Rems Dl Release Notes
 
-We are thrilled to present **Rem 5.6 (Rems Dl v5.6.0)**! This major release introduces the revolutionary **JPEG XL (JXL)** conversion pipeline and JXL Lab, enhanced headless/server and Docker operation, advanced rate-limiting safeguards, desktop integration automation on Linux, Windows installer enhancements, folder rename safety, and full cross-platform stability.
+We are excited to present **Rem 6.0 (Rems Dl v6.0.0)**! This major release adds **X (Twitter)** downloading with automatic strip stitching, a dedicated **Download Planning List**, **multi-site tag watchers** with a unified Notifications feed, **per-site permanent tag excludes**, major **gallery/viewer performance and UX upgrades**, a rewritten faster **Zerochan** engine, and comprehensive **security & deployment hardening**.
 
 ---
 
-## 🚀 What's New in Rem 5.6
+## 🚀 What's New in Rem 6.0
 
-### 🖼️ Next-Gen Image Format: JPEG XL (JXL) Pipeline
-- **Automatic JXL Conversion:** Optionally auto-convert downloaded images directly to modern JPEG XL format, drastically slashing file sizes while preserving visual quality.
-- **JXL Lab:** Convert existing folders, galleries, or individual images to JXL with configurable compression effort and lossless/lossy parameters.
-- **JXL Wallpaper & Preview Support:** Native JXL display and picker support in gallery and desktop wallpaper selection.
+### 🌐 New Platforms & Workflow Tools
+- **X (Twitter) Support:** Download original-size photos (`?name=orig`) from X profiles via cookie authentication (`X_COOKIES` + `X_USERNAME`), including automatic vertical-strip stitching for multi-photo artworks.
+- **Download Planning List:** Stage and organize searches before running them — add/edit entries manually, bulk-import and normalize text lists, clean up duplicates, and filter by source or completion status.
+- **Multi-Site Watchers & Unified Notifications:** Watch tags across 12 sites (Danbooru, Gelbooru, Rule34, Safebooru, Konachan, Yande.re, Sankaku, Gsbooru, AnimePictures, e-shuushuu, Zerochan, Pixiv) alongside Pixiv artist follows and an X account watcher, all merged into one newest-first Notifications feed.
+- **Per-Site Permanent Tag Excludes:** Save permanent excluded tags per site that apply automatically to searches and queued jobs.
 
-### 🌐 Hardened Headless, Server & Docker Operation
-- **Persistent Headless Daemon:** In headless, server (`--headless`, `--server`), or Docker environments, closing browser tabs will **not** terminate the process.
-- **Docker Image Updates:** Official container builds on GHCR with full dependency packaging (including `PySocks`).
-- **Secure Thumbnail Proxy:** Thread-safe notification and thumbnail caching with strict SSRF filtering and allowed host verification.
+### 🖼️ Gallery, Viewer & Performance Overhaul
+- **Instant Server-Side History:** The History archive now searches and pages in SQLite (30 rows per screen, 300 per fetch) instead of transferring multi-megabyte JSON payloads on every tab switch.
+- **Gallery Extra Roots & Dimension Search:** Mount additional local/external archive folders (`gallery_roots`), filter images by pixel dimensions (`w:` / `h:`), and use rich right-click context menus for thumbnails, tags, and dimension pills.
+- **Marquee Selection & Viewer Upgrades:** Drag-paint and rubber-band selection across gallery cards and tag pills, live animated GIF/APNG playback, stabilized tag info box width, and improved category pill contrast.
+- **JXL Conversion-Synced Cards & Progress Bar:** Deferred card publication prevents keep-larger dedup flashes and holds cards until their auto-JXL conversion finishes, backed by a live "Converting" progress gauge.
+- **Faster Zerochan Engine & Bounded Caches:** Single-process `gallery-dl` listing with 4-way concurrent post-page fetches and streaming progress bars (without patching installed `gallery-dl`), plus bounded display/thumbnail/preview caches and memory slimming.
 
-### 🛡️ Scraper Resilience & Rate Limiting
-- **Automated 429 Protection:** Rate limiters and backoff logic to prevent IP bans and throttling across Anime-DL, Zerochan, and boorus.
-- **Tag Cache & Recategorization:** Gelbooru tag category caching and normalization for fast, accurate search and filtering.
-- **Retired Inactive Scrapers:** Removed deprecated Waifu.im scraper.
+### 🔒 Security & Deployment Hardening
+- **Mandatory Headless Access Token:** Headless and Docker deployments now require `REMS_ACCESS_TOKEN` even on loopback, with exponential rate-limit backoff on failed sign-ins and `REMS_ALLOWED_HOSTS` enforcement for non-loopback binds.
+- **Reverse-Proxy Subpath Support:** Deploy cleanly under a URL prefix (e.g., `/remdl`) using `REMS_BASE_PATH`.
+- **Hardened APIs & Runtime Safety:** Secrets are masked in `GET /api/api-settings`, extension installs are strictly opt-in (`REMS_ALLOW_LOCAL_EXT=1`), a single-instance lock prevents concurrent database corruption, and CodeQL/audit hardening secures gallery paths, SSRF proxies, and error responses.
 
-### 💻 Platform & Packaging Improvements
-- **Windows Installer & Portable:** Inno Setup installer automation in CI with bundled Visual C++ Redistributable (`vc_redist.x64.exe`) inside the Portable Zip.
-- **Linux Desktop Integration:** Added `install-desktop.sh` to automatically install application launcher shortcuts and high-resolution icons to the desktop environment.
-- **Robust Path & Clipboard Handling:** Enhanced PowerShell and macOS clipboard handling with literal path escaping, avoiding issues with special characters.
-- **Safe Folder Rename Policy:** Two-step rename handling for case-only changes on case-insensitive filesystems (Windows/macOS) to prevent accidental data loss.
+### ⚠️ Breaking Changes & Removals
+- **Pinterest Removed:** The deprecated Pinterest worker, UI tab, settings, wallpapers, and `pinterest-dl` dependency have been removed.
+- **Headless / Docker Auth Required:** Headless and container deployments must authenticate with `REMS_ACCESS_TOKEN` (or the auto-generated `database/rems_access_token` file), and non-loopback `REMS_HOST` bindings require both `REMS_ACCESS_TOKEN` (32+ characters) and `REMS_ALLOWED_HOSTS`.
 
 ---
 

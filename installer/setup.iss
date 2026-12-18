@@ -1,8 +1,8 @@
-; Inno Setup Script for Rems Dl
+﻿; Inno Setup Script for Rems Dl
 ; Automatically detects and installs Microsoft Visual C++ 2015-2022 Redistributable (x64)
 
 #define MyAppName "Rems Dl"
-#define MyAppVersion "5.6.0"
+#define MyAppVersion "6.0.0"
 #define MyAppPublisher "RemLover-Dev"
 #define MyAppURL "https://github.com/RemLover-Dev/Rems-Dl"
 #define MyAppExeName "Rems_Dl.exe"

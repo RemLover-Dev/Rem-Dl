@@ -113,9 +113,10 @@ class XWorker(BaseDownloader):
 
     async def _fetch(self, url):
         """Bytes for one photo, or None (the pipeline retries it by URL)."""
+        session = getattr(self, "_session", None) or self.session
         for _ in range(2):
             try:
-                async with self._session.get(
+                async with session.get(
                         url, timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_read=30)) as r:
                     r.raise_for_status()
                     return await r.read()

@@ -829,7 +829,7 @@ def _pick_image_file_desktop(kind="images"):
     dialog_home = os.path.expanduser("~")
     for cmd in (
         ["kdialog", "--getopenfilename", dialog_home, kdialog_filter],
-        ["zenity", "--file-selection", f"--file-filter={zenity_filter}",
+        ["zenity", "--file-selection", zenity_filter,
          f"--filename={dialog_home}/"],
     ):
         try:
@@ -3807,11 +3807,18 @@ def _thumb_alpha_hint(full):
             proc = subprocess.run(
                 ["ffprobe", "-v", "error", "-select_streams", "v:0",
                  "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
-                capture_output=True, text=True, timeout=20, check=False)
+                capture_output=True, text=True, timeout=20, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             fmt = (proc.stdout or "").strip().lower()
             # pal8 carries GIF/PNG-8 transparency through the palette
             cached = fmt.startswith(
                 ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
+        except FileNotFoundError:
+            try:
+                with Image.open(full) as im:
+                    cached = "A" in im.getbands() or "transparency" in im.info
+            except Exception:
+                cached = False
         except Exception:
             cached = False
         if len(_alpha_hint_cache) >= _ALPHA_HINT_MAX:
@@ -3923,10 +3930,12 @@ def _preserve_converted_thumb(before, after):
 
 
 def _generate_thumb_bytes(full):
-    """(bytes, cache_ext, mime): THUMB_PX thumb. Everything goes through one
-    ffmpeg pass — no in-process decode, so a huge source costs a bounded child
-    instead of a resident frame. PNG (alpha kept, palette transparency
-    included) for transparent sources; JPEG otherwise."""
+    """(bytes, cache_ext, mime): THUMB_PX thumb. Prefers one ffmpeg pass
+    (no in-process decode, so a huge source costs a bounded child instead
+    of a resident frame) and falls back to Pillow when ffmpeg is absent or
+    fails. PNG (alpha kept, palette transparency included) for transparent
+    sources; JPEG otherwise."""
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     ext = os.path.splitext(full)[1].lower()
     if ext in EXTENSIONS_VIDEO:
         # VA-API decode + GPU scale measured ~45% faster than software for
@@ -3936,18 +3945,21 @@ def _generate_thumb_bytes(full):
         vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
         cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
                     "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
-        try:
-            proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-                                   "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
-                                   "-y", "-i", full, "-vframes", "1", "-ss", "0",
-                                   "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
-                                   *endargs],
-                                  capture_output=True, timeout=10, check=False)
-            if proc.returncode == 0 and proc.stdout:
-                return proc.stdout, ".jpg", "image/jpeg"
-        except Exception:
-            pass  # documented VAAPI probe: hardware decode unavailable on this system
-        proc = subprocess.run(cmd_soft, capture_output=True, timeout=10, check=False)
+        if sys.platform.startswith("linux"):
+            try:
+                proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+                                       "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
+                                       "-y", "-i", full, "-vframes", "1", "-ss", "0",
+                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
+                                       *endargs],
+                                      capture_output=True, timeout=10, check=False,
+                                      creationflags=no_window)
+                if proc.returncode == 0 and proc.stdout:
+                    return proc.stdout, ".jpg", "image/jpeg"
+            except Exception:
+                pass  # documented VAAPI probe: hardware decode unavailable on this system
+        proc = subprocess.run(cmd_soft, capture_output=True, timeout=10,
+                              check=False, creationflags=no_window)
         if proc.returncode == 0 and proc.stdout:
             return proc.stdout, ".jpg", "image/jpeg"
         raise RuntimeError("ffmpeg frame extraction failed")
@@ -3960,13 +3972,47 @@ def _generate_thumb_bytes(full):
     else:
         codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "mjpeg",
                                    "-q:v", "4", "pipe:1"], ".jpg", "image/jpeg")
+    proc = None
     with _thumb_child_slot:
-        proc = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", full, "-vframes", "1",
-             "-vf", vf, *codec], capture_output=True, timeout=120, check=False)
-    if proc.returncode == 0 and proc.stdout:
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", full, "-vframes", "1",
+                 "-vf", vf, *codec], capture_output=True, timeout=120,
+                check=False, creationflags=no_window)
+        except FileNotFoundError:
+            proc = None
+    if proc is not None and proc.returncode == 0 and proc.stdout:
         return proc.stdout, thumb_ext, mime
-    raise RuntimeError("ffmpeg thumbnail failed")
+    # Pillow fallback when ffmpeg is not installed (e.g. stock Windows) or fails
+    try:
+        with _decode_gate(full), Image.open(full) as source:
+            img = source
+            try:
+                orientation = img.getexif().get(0x0112)
+            except Exception:
+                orientation = None
+            if orientation:
+                try:
+                    img = ImageOps.exif_transpose(img)
+                except Exception:
+                    pass
+            alpha = "A" in img.getbands() or "transparency" in img.info
+            if alpha:
+                if img.mode != "RGBA":
+                    img = img.convert("RGBA")
+                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return buf.getvalue(), ".png", "image/png"
+            img.draft("RGB", (THUMB_PX, THUMB_PX))
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=82)
+            return buf.getvalue(), ".jpg", "image/jpeg"
+    finally:
+        _trim_decode_heap()
 
 
 _BIG_SOURCE_BYTES = 12 * 1024 * 1024

@@ -1,14 +1,14 @@
 <div align="center">
 
-# Rems Dl 5.6
+# Rems Dl 6.0
 
 **ابزار عظیم و چندنخی (Multi-threaded) برای دانلود تصاویر و مدیا با رابط کاربری شیشه‌ای وب**
 
-پشتیبانی کامل از Rule34، Safebooru، Gelbooru، Gsbooru، Zerochan، Nekos.best، Nekos.life، Yande.re، Konachan، Danbooru، Sankaku، e-shuushuu، NekosAPI، Nekosia، AnimePictures و Pixiv.
+پشتیبانی کامل از Rule34، Safebooru، Gelbooru، Gsbooru، Zerochan، Nekos.best، Nekos.life، Yande.re، Konachan، Danbooru، Sankaku، e-shuushuu، NekosAPI، Nekosia، AnimePictures، Pixiv و X (Twitter).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
-[![Version](https://img.shields.io/badge/Version-5.6.0-ff9ff3.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
 
 [English](README.md) | [فارسی](README_fa.md) | [لینوکس و داکر](#linux-docker)
 
@@ -17,6 +17,14 @@
 ---
 
 <div dir="rtl">
+
+## ✨ قابلیت‌های جدید در نسخه 6.0 (Rem 6.0)
+- **پشتیبانی از X (Twitter):** دانلود تصاویر سایز اصلی پروفایل‌ها با ورود کوکی و دوخت خودکار نوارهای عمودی (strip stitching) برای آثار چندعکسی.
+- **لیست برنامه‌ریزی دانلود (Planning List):** تب اختصاصی برای افزودن و ویرایش لیست دانلودها، ورود دسته‌جمعی و نرمال‌سازی متن، حذف موارد تکراری و فیلتر بر اساس سایت و وضعیت.
+- **واچرهای چندسایته و تب یکپارچه اعلان‌ها (Notifications):** پایش تگ‌ها در ۱۲ سایت مختلف به‌همراه پیگیری اکانت‌های X و تگ‌ها و فالوهای Pixiv در یک فید یکپارچه.
+- **حذف دائمی تگ‌ها، جستجوی ابعاد و ریشه‌های گالری:** تعریف تگ‌های ممنوعه دائمی به تفکیک هر سایت، جستجوی ابعاد (`w:` / `h:`)، منوی راست‌کلیک پیشرفته برای کارت‌ها و تگ‌ها، و افزودن پوشه‌های آرشیو اضافی (Gallery Roots).
+- **بازطراحی موتور Zerochan و جهش عملکرد:** لیست‌برداری تک‌پردازش و سریع‌تر Zerochan بدون پچ کردن `gallery-dl`، صفحه‌بندی سمت سرور برای تاریخچه و هم‌گام‌سازی کارت‌های دانلود با نوار پیشرفت تبدیل JXL.
+- **تقویت امنیت و حذف Pinterest:** الزام توکن دسترسی در حالت Headless/Docker، پشتیبانی از زیرمسیر `REMS_BASE_PATH` پشت ریورس‌پروکسی، ماسک کردن کلیدهای محرمانه در API تنظیمات و حذف کامل ماژول منسوخ‌شده Pinterest.
 
 ## ✨ قابلیت‌های جدید در نسخه 5.6 (Rem 5.6)
 - **پشتیبانی کامل از فرمت نسل جدید JPEG XL (JXL):** امکان تبدیل خودکار دانلودها به فرمت فشرده و باکیفیت JXL، آزمایشگاه تبدیل دسته‌جمعی (JXL Lab)، کنترل سطح فشرده‌سازی Lossless/Lossy و پشتیبانی از JXL در والپیپر و گالری.
