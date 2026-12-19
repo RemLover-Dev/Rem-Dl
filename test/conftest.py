@@ -50,9 +50,9 @@ def _isolate_data_files():
 
     tmp = tempfile.mkdtemp(prefix="rems_dl_test_")
     for pkg in (core, workers):
-        for info in pkgutil.iter_modules(pkg.__path__):
+        for info in pkgutil.walk_packages(pkg.__path__, prefix=f"{pkg.__name__}."):
             try:
-                mod = importlib.import_module(f"{pkg.__name__}.{info.name}")
+                mod = importlib.import_module(info.name)
             except (ImportError, ModuleNotFoundError):
                 continue
             for name, value in list(vars(mod).items()):

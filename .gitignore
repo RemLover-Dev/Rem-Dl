@@ -99,9 +99,10 @@ database/*.sqlite3.bak-*
 *.sqlite3-shm
 *.sqlite3-wal
 
-# Do not upload multi agent and gemini dump
+# Do not upload multi agent, dumps & lordpatch backups
 multi_agent.py
 Gemini_Dump.txt
+.patch_backups/
 
 # Graphify output
 graphify-out/

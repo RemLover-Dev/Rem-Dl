@@ -26,7 +26,7 @@ def main():
         failures += not present
     try:
         assets = Path(web_directory())
-        for name in ('index.html', 'script.js', 'style.css', 'vendor/fonts.css', 'vendor/socket.io.min.js'):
+        for name in ('index.html', 'js/script.js', 'css/style.css', 'vendor/fonts.css', 'vendor/socket.io.min.js'):
             present = (assets / name).is_file()
             print(f'{"OK" if present else "MISSING"}: web/{name}')
             failures += not present

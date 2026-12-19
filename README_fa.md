@@ -162,14 +162,19 @@ Rems Dl/
 ├── Rems_Dl.py            # هسته پایتون (Flask + Socket.IO + پنجره pywebview)
 ├── Rems_Dl.spec          # فایل بیلد PyInstaller (خروجی exe ویندوز)
 ├── install-desktop.sh    # نصب لانچر دسکتاپ لینوکس (فایل .desktop را می‌سازد)
+├── docs/                   # مستندات (RELEASE_NOTES.md، UI_CONVENTIONS.md) و اسکرین‌شات‌ها
 ├── core/
-│   ├── shared.py         # ابزارهای مشترک، مدیریت تگ، موتور BaseDownloader و لاگ
-│   ├── database.py       # مدیریت متمرکز دیتابیس‌های JSON
-│   └── check_imports.py  # بررسی سلامت ایمپورت‌ها
+│   ├── shared.py           # ابزارهای مشترک، مدیریت تگ، موتور BaseDownloader و لاگ
+│   ├── database.py         # مدیریت متمرکز دیتابیس‌های JSON
+│   ├── dedup_store.py      # ایندکس تشخیص تصاویر تکراری (هش ادراکی + هش سورس)
+│   ├── jxl/                # کدک، متادیتا، ورکر و روت‌های JPEG XL
+│   └── watchers/           # واچرهای تگ، Pixiv و X
 ├── workers/                # ماژول‌های دانلود اختصاصی هر API
+├── tools/                  # ابزارهای کمکی (backfill_tags.py، check_environment.py و benchmarks/)
+├── test/                   # تست‌های خودکار دسته‌بندی‌شده با pytest
 ├── icon/
-│   ├── icon.ico          # آیکون ویندوز (exe و نصب‌کننده)
-│   └── icon.png          # آیکون لینوکس (لانچر دسکتاپ، 512×512)
+│   ├── icon.ico            # آیکون ویندوز (exe و نصب‌کننده)
+│   └── icon.png            # آیکون لینوکس (لانچر دسکتاپ، 512×512)
 ├── database/               # دیتابیس تگ‌ها و داده کاربر
 │   ├── dan_tag_names.json      # دیتابیس آفلاین تگ‌های Danbooru
 │   ├── safe_tag_names.json     # دیتابیس آفلاین تگ‌های Safebooru
@@ -186,12 +191,12 @@ Rems Dl/
 ├── README_fa.md            # مستندات فارسی
 ├── CHANGELOG.md
 └── web/
-    ├── index.html           # HTML اصلی (تب‌ها، فرم‌ها، بایگانی، تنظیمات)
-    ├── icon.png             # فاوآیکون مرورگر (کپی icon/icon.png)
-    ├── script.js            # منطق فرانت‌اند (Socket.IO + fetch API)
-    ├── style.css            # تم شیشه‌ای (فونت Inter)
-    ├── Fonts/               # فونت‌های آفلاین
-    └── wallpaper/           # تصاویر پس‌زمینه هر تب (حالت تاریک/روشن)
+    ├── index.html          # HTML اصلی (تب‌ها، فرم‌ها، بایگانی، تنظیمات)
+    ├── css/                # استایل‌ها (style.css و jxl.css)
+    ├── js/                 # اسکریپت‌های فرانت‌اند (script.js، ux.js، jxl.js و ...)
+    ├── icons/              # آیکون‌های SVG و فاوآیکون‌ها
+    ├── vendor/             # فونت‌های آفلاین و فایل‌های جانبی
+    └── wallpaper/          # تصاویر پس‌زمینه هر تب (حالت تاریک/روشن)
 ```
 
 ---
@@ -392,7 +397,7 @@ xcopy database dist\Rems_Dl\database\*.json
 ```
 خروجی آماده در `dist/Rems_Dl/Rems_Dl.exe` قرار می‌گیرد و آیکون `icon/icon.ico` داخل فایل اجرایی حک شده است. پوشه `dist/Rems_Dl` را زیپ و منتشر کنید -- روی سیستم مقصد نیازی به پایتون نیست.
 
-> فایل spec پوشه‌های `web/` (رابط + فاوآیکون)، `icon/` و `gallery_dl_patch/` را داخل بیلد می‌برد. دیتابیس‌های تگ `database/*.json` (حدود ۱۷۰ مگابایت) با دستور `xcopy` کنار exe کپی می‌شوند تا پیشنهاد خودکار آفلاین کار کند. پوشه دانلود `Rems Dl/` و فایل `.env` در اولین اجرا کنار exe ساخته می‌شوند.
+> فایل spec پوشه‌های `web/` (رابط + فاوآیکون) و `icon/` را داخل بیلد می‌برد. دیتابیس‌های تگ `database/*.json` (حدود ۱۷۰ مگابایت) با دستور `xcopy` کنار exe کپی می‌شوند تا پیشنهاد خودکار آفلاین کار کند. پوشه دانلود `Rems Dl/` و فایل `.env` در اولین اجرا کنار exe ساخته می‌شوند.
 
 ### باینری لینوکس (با WSL)
 PyInstaller کراس‌پلتفرم نیست -- باینری لینوکس حتماً باید **روی لینوکس** ساخته شود. از داخل ویندوز با WSL:

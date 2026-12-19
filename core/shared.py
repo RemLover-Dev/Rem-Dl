@@ -164,7 +164,7 @@ def notify_convert_start(abs_fp: str, eta: float = 0.0):
 def notify_convert_tick(abs_fp: str):
     """Fractional progress for the in-flight image: the auto converter waits on
     its worker subprocess and calls this ~2/s, so the bar moves inside a file."""
-    from core.jxl_progress import fraction
+    from core.jxl.progress import fraction
     with _PUBLISH_HOLD_LOCK:
         spec = _PENDING_PUBLISH.get(abs_fp)
         if not spec:
@@ -1572,7 +1572,7 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None, co
 
     try:
         if ext == 'jxl':
-            from core.jxl_metadata import write_text
+            from core.jxl.metadata import write_text
             write_text(filepath, meta_text)
             return
         if ext in ('mp4', 'mov'):
@@ -1735,7 +1735,7 @@ def read_image_metadata(filepath):
     no Rems_Dl block (or is an unsupported format)."""
     if str(filepath).lower().endswith('.jxl'):
         try:
-            from core.jxl_metadata import read_record
+            from core.jxl.metadata import read_record
             return (read_record(filepath) or {}).get('text')
         except (OSError, ValueError):
             return None
@@ -1831,7 +1831,7 @@ def read_image_metadata_bounded(filepath, window=131072):
     (the caller keeps whatever the stored row says) — never a wrong parse."""
     try:
         if str(filepath).lower().endswith('.jxl'):
-            from core.jxl_metadata import read_record
+            from core.jxl.metadata import read_record
             return (read_record(filepath) or {}).get('text')
         size = os.path.getsize(filepath)
         with open(filepath, "rb") as f:

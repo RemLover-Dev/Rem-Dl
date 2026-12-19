@@ -5,7 +5,7 @@
 import sys
 
 if len(sys.argv) == 4 and sys.argv[1] == '--rems-jxl-worker':
-    from core.jxl_worker import run as _run_jxl_worker
+    from core.jxl.worker import run as _run_jxl_worker
     _run_jxl_worker(sys.argv[2], sys.argv[3])
     raise SystemExit(0)
 
@@ -464,10 +464,15 @@ def index():
     label = "Full effects" if mode == "full" else "Lightweight (recommended)"
     option = '<option value="' + mode + '">'
     html = html.replace(option + label, option[:-1] + ' selected>' + label, 1)
-    for name in ("style.css", "script.js", "ux.js", "jxl.js", "jxl.css", "planning.js"):
-        if not os.path.isfile(os.path.join(STATIC_FOLDER, name)):
+    for name in (
+        "css/style.css", "css/jxl.css",
+        "js/script.js", "js/contextmenu.js", "js/selection.js",
+        "js/planning.js", "js/ux.js", "js/jxl.js",
+    ):
+        asset_path = os.path.join(STATIC_FOLDER, *name.split("/"))
+        if not os.path.isfile(asset_path):
             continue
-        st = os.stat(os.path.join(STATIC_FOLDER, name))
+        st = os.stat(asset_path)
         v = f"{st.st_mtime_ns}-{st.st_size}"
         html = html.replace(name + '"', f"{name}?v={v}\"")
     return Response(html, mimetype="text/html")
@@ -968,7 +973,7 @@ def _jxl_replace_index(source, target):
     return lambda: move(new, old, new_rel, old_rel)
 
 
-from core.jxl_routes import register as register_jxl_routes
+from core.jxl.routes import register as register_jxl_routes
 
 jxl_service = register_jxl_routes(app, lambda: shared.MASTER_FOLDER,
     _pick_folder_desktop, _pick_jxl_image, _jxl_outputs_changed,
@@ -1013,10 +1018,10 @@ def _auto_jxl_convert_one(path, effort):
     import tempfile
     from pathlib import Path
 
-    from core.jxl_cpu import conversion_threads
-    from core.jxl_progress import eta_seconds, observe
-    from core.jxl_resources import plan
-    from core.jxl_service import ENCODE_EXTENSIONS, commit_replacement
+    from core.jxl.cpu import conversion_threads
+    from core.jxl.progress import eta_seconds, observe
+    from core.jxl.resources import plan
+    from core.jxl.service import ENCODE_EXTENSIONS, commit_replacement
     converted = None
     try:
         source = Path(path)
@@ -3209,7 +3214,7 @@ def gallery_file(filepath):
     # serving the day-old cached copy, and revalidation is a cheap 304
     if full.lower().endswith('.jxl') and request.args.get('download') != '1':
         try:
-            from core.jxl_routes import browser_png
+            from core.jxl.routes import browser_png
             compatible = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             resp = send_file(compatible, mimetype='image/png', conditional=True)
         except Exception:
@@ -3333,7 +3338,7 @@ def gallery_display(filepath):
                     return resp
             if full.lower().endswith('.jxl'):
                 try:
-                    from core.jxl_routes import browser_png
+                    from core.jxl.routes import browser_png
                     copy = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
                 except Exception:
                     return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
@@ -3343,7 +3348,7 @@ def gallery_display(filepath):
             # images (and unresizable jxl) through the same cached PNG copy
             # the /file route uses
             try:
-                from core.jxl_routes import browser_png
+                from core.jxl.routes import browser_png
                 prefer = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             except Exception:
                 return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415

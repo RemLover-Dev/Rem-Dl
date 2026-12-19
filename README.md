@@ -39,23 +39,23 @@ local tag database you can search without hitting the sites again.
 
 | Gallery | Viewer |
 |---|---|
-| ![Rem-Dl gallery grid](screenshots/gallery.png) | ![Rem-Dl image viewer](screenshots/viewer.png) |
+| ![Rem-Dl gallery grid](docs/screenshots/gallery.png) | ![Rem-Dl image viewer](docs/screenshots/viewer.png) |
 
 | Viewer toolbar and tags | Gallery selection and context menu |
 |---|---|
-| ![Rem-Dl viewer toolbar and tag hover](screenshots/viewer-tags.png) | ![Rem-Dl gallery selection and right-click menu](screenshots/gallery-selection.png) |
+| ![Rem-Dl viewer toolbar and tag hover](docs/screenshots/viewer-tags.png) | ![Rem-Dl gallery selection and right-click menu](docs/screenshots/gallery-selection.png) |
 
 | Downloading | Settings |
 |---|---|
-| ![Rem-Dl download queue](screenshots/downloader.png) | ![Rem-Dl settings](screenshots/settings.png) |
+| ![Rem-Dl download queue](docs/screenshots/downloader.png) | ![Rem-Dl settings](docs/screenshots/settings.png) |
 
 | Main tab | Customize |
 |---|---|
-| ![Rem-Dl main tab with system setup and favourite tags](screenshots/main.png) | ![Rem-Dl customize tab with theme and wallpaper options](screenshots/customize.png) |
+| ![Rem-Dl main tab with system setup and favourite tags](docs/screenshots/main.png) | ![Rem-Dl customize tab with theme and wallpaper options](docs/screenshots/customize.png) |
 
 | Tag history | |
 |---|---|
-| ![Rem-Dl tag search history and downloaded images archive](screenshots/history.png) | |
+| ![Rem-Dl tag search history and downloaded images archive](docs/screenshots/history.png) | |
 
 ---
 
@@ -352,21 +352,30 @@ Rems Dl/
 ├── requirements.docker.txt # Server-only dependencies (no pywebview)
 ├── .env.example            # Example config (copy to .env)
 ├── .github/workflows/build.yml # Build + release automation (exe, binary, Docker)
-├── screenshots/            # README screenshots
+├── docs/
+│   ├── RELEASE_NOTES.md    # Release notes
+│   ├── UI_CONVENTIONS.md   # UI conventions and styling guidelines
+│   └── screenshots/        # README screenshots
 ├── core/
 │   ├── shared.py           # Tag engine, gallery store, BaseDownloader async pipeline
 │   ├── database.py         # JSON database manager (history, favorites, UI config)
 │   ├── dedup_store.py      # Perceptual + source-hash dedup index
+│   ├── jxl/                # JPEG XL codec, metadata, worker, and routes
 │   ├── watchers/           # Tag / Pixiv / X watchers
 │   └── extensions.py       # Local extension loader
 ├── workers/                # Source-specific download modules
+├── tools/
+│   ├── backfill_tags.py    # Embedded metadata / tag backfill utility
+│   ├── check_environment.py # Read-only installation & dependency check
+│   └── benchmarks/         # Local performance benchmarks
 ├── web/
 │   ├── index.html          # Main UI (tabs, forms, archives, settings)
-│   ├── script.js           # Frontend logic (Socket.IO + fetch API)
-│   ├── style.css           # Glass-morphism dark/light themes
-│   ├── icon.png            # Favicon
-│   ├── Fonts/              # Offline fonts
+│   ├── css/                # Stylesheets (style.css, jxl.css)
+│   ├── js/                 # Frontend scripts (script.js, ux.js, jxl.js, ...)
+│   ├── icons/              # SVG icons and favicons
+│   ├── vendor/             # Offline web fonts and vendored assets
 │   └── wallpaper/          # Per-tab dark/light backgrounds
+├── test/                   # Domain-organized pytest suite
 ├── icon/
 │   ├── icon.ico            # Windows executable icon
 │   └── icon.png            # Linux launcher icon (512×512)
@@ -450,7 +459,7 @@ An optional setting that re-encodes downloaded images to `.jxl` to save disk spa
 No. Everything runs locally and nothing is sent anywhere except to the sites you download from.
 
 **How do I report a bug or contribute?**
-Open an issue or pull request on [GitHub](https://github.com/RemLover-Dev/Rems-Dl). UI changes should follow `web/UI_CONVENTIONS.md`.
+Open an issue or pull request on [GitHub](https://github.com/RemLover-Dev/Rems-Dl). UI changes should follow `docs/UI_CONVENTIONS.md`.
 
 ---
 
