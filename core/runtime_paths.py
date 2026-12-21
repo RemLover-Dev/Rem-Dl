@@ -42,9 +42,13 @@ def web_directory():
 
 
 def webview_gui():
-    # Let pywebview choose the native backend (Cocoa on macOS, WebView2 on
-    # Windows, an available GTK/Qt backend on Linux). Keep explicit overrides.
-    return os.environ.get('REMS_WEBVIEW_GUI') or os.environ.get('PYWEBVIEW_GUI') or None
+    # Keep explicit overrides. On Linux always name GTK (WebKitGTK): with no
+    # GUI chosen, pywebview probes Qt first and prints two ModuleNotFoundError
+    # tracebacks (PyQt absent) before falling back to GTK anyway.
+    gui = os.environ.get('REMS_WEBVIEW_GUI') or os.environ.get('PYWEBVIEW_GUI')
+    if gui:
+        return gui
+    return 'gtk' if sys.platform.startswith('linux') else None
 
 
 def initial_window_size(screen_width=None, screen_height=None):

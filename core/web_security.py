@@ -125,7 +125,7 @@ class AccessGuard:
                          "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; "
                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"),
                         ('Cross-Origin-Resource-Policy', 'same-origin')]
-            if req.path == '/' or req.path == '/auth' or req.path.startswith('/api/'):
+            if req.path in ('/', '/auth') or req.path.startswith(('/api/', '/js/', '/css/')):
                 # Keep media caches fast, but never cache credentials or API state.
                 _media = req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/'))
                 if not _media:

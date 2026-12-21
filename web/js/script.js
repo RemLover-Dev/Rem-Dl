@@ -5648,6 +5648,31 @@ function buildViewerSample(image, scaleFactor) {
     }
     return Promise.resolve(viewerSampleFallback(image, w, h));
 }
+// Stepped downscale for engines whose drawImage has no area prefilter
+// (WebKitGTK ignores imageSmoothingQuality): even a 0.75x single bilinear
+// draw moirés there, so ANY downscale first halves (repeated 0.5x steps
+// approximate area averaging) until at/below destination size, then the
+// final draw is a <=2x upscale. Upscales stay a single draw, so
+// pixel-peeping is untouched.
+function viewerDrawScaled(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh) {
+    if (!(sw > dw && sh > dh) || sw <= 2 || sh <= 2) {
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        return;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    let src = img, ox = sx, oy = sy, cw = sw, ch = sh;
+    while (cw > dw && ch > dh && cw > 2 && ch > 2) {
+        const w = Math.max(1, Math.ceil(cw / 2)), h = Math.max(1, Math.ceil(ch / 2));
+        const t = document.createElement('canvas'); t.width = w; t.height = h;
+        const g = t.getContext('2d');
+        if (!g) break;
+        g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        g.drawImage(src, ox, oy, cw, ch, 0, 0, w, h);
+        src = t; ox = oy = 0; cw = w; ch = h;
+    }
+    ctx.drawImage(src, ox, oy, cw, ch, dx, dy, dw, dh);
+}
 function viewerSampleFallback(image, w, h) {
     const c = document.createElement('canvas');
     c.width = w;
@@ -5656,7 +5681,7 @@ function viewerSampleFallback(image, w, h) {
     if (!g) { c.width = c.height = 1; return null; }
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(image, 0, 0, w, h);
+    viewerDrawScaled(g, image, 0, 0, image.naturalWidth, image.naturalHeight, 0, 0, w, h);
     return c;
 }
 
@@ -5820,6 +5845,97 @@ void main() {
         return p;
     }
 
+    // Self-test: run a synthetic pattern through the exact H+V passes and
+    // compare against the CPU Lanczos. Some engines (WebKitGTK/ANGLE)
+    // mistranslate the shader loops and silently return an aliased
+    // nearest-like image; a non-null canvas is not proof of correctness.
+    // Any mismatch beyond quantization tolerance disables the GPU path
+    // permanently and the proven CPU worker takes over.
+    function probe() {
+        // 3x downscale (kernel widening/bounds), 1.33x (fit-like ratio,
+        // where an unwidened kernel aliases the checkerboard hardest), and
+        // a realistic 1024px case: mediump-class translators lose float
+        // precision / overflow int near coordinate 2000, which no small
+        // probe can see — this size catches exactly that class.
+        for (const [sw, sh, dw, dh] of [[48, 36, 16, 12], [64, 48, 48, 36], [1024, 768, 800, 600]]) {
+            if (!probeCase(sw, sh, dw, dh)) return false;
+        }
+        return true;
+    }
+    function probeCase(sw, sh, dw, dh) {
+        const src = new Uint8ClampedArray(sw * sh * 4);
+        for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+            const i = (y * sw + x) * 4;
+            src[i] = Math.round(x * 255 / (sw - 1));
+            src[i + 1] = Math.round(y * 255 / (sh - 1));
+            src[i + 2] = ((x + y) % 2) ? 255 : 0;
+            src[i + 3] = 255;
+        }
+        const expected = viewerLanczosResize(src, sw, sh, dw, dh);
+        if (!expected || expected.length !== dw * dh * 4) return false;
+        const tex = gl.createTexture(), mid = gl.createTexture();
+        try {
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
+            gl.bindTexture(gl.TEXTURE_2D, mid);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mid, 0);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
+            canvas.width = dw; canvas.height = dh;
+            gl.disable(gl.BLEND);
+            gl.colorMask(true, true, true, true);
+            gl.bindVertexArray(vao);
+            gl.viewport(0, 0, dw, sh);
+            gl.useProgram(progH);
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.uniform1i(uH.uTex, 0);
+            gl.uniform2i(uH.uSrcSize, sw, sh);
+            gl.uniform2i(uH.uDstSize, dw, sh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, dw, dh);
+            gl.useProgram(progV);
+            gl.bindTexture(gl.TEXTURE_2D, mid);
+            gl.uniform1i(uV.uTex, 0);
+            gl.uniform2i(uV.uSrcSize, dw, sh);
+            gl.uniform2i(uV.uDstSize, dw, dh);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            const got = new Uint8Array(dw * dh * 4);
+            gl.readPixels(0, 0, dw, dh, gl.RGBA, gl.UNSIGNED_BYTE, got);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindVertexArray(null);
+            // readPixels rows are bottom-up; expected is top-down.
+            for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+                const e = (y * dw + x) * 4, g = ((dh - 1 - y) * dw + x) * 4;
+                for (let c = 0; c < 4; c++) {
+                    if (Math.abs(got[g + c] - expected[e + c]) > 8) return false;
+                }
+            }
+            return true;
+        } finally {
+            try {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.deleteTexture(tex);
+                gl.deleteTexture(mid);
+            } catch (e) {}
+            if (canvas) canvas.width = canvas.height = 1;
+        }
+    }
+
     function init() {
         if (supported === false) return false;
         if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
@@ -5902,6 +6018,15 @@ void main() {
                 uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
             };
             maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
+            if (!probe()) {
+                ctx.deleteProgram(pH);
+                ctx.deleteProgram(pV);
+                ctx.deleteFramebuffer(testFbo);
+                progH = progV = vao = fbo = uH = uV = null;
+                gl = null;
+                supported = false;
+                return false;
+            }
             supported = true;
             return true;
         } catch (e) {
@@ -5955,7 +6080,19 @@ void main() {
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
                 gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+                // Upload via 2D-canvas readback, not the <img> element:
+                // WebKitGTK's texImage2D(HTMLImageElement) yields an aliased
+                // texture on some builds (the probe's typed-array upload is
+                // exact), so go through pixels — same path the CPU filter uses.
+                const uc = document.createElement('canvas');
+                uc.width = sw; uc.height = sh;
+                const ug = uc.getContext('2d', { willReadFrequently: true });
+                if (!ug) { uc.width = uc.height = 1; return null; }
+                ug.drawImage(image, 0, 0);
+                let upx;
+                try { upx = ug.getImageData(0, 0, sw, sh).data; } catch (e) { uc.width = uc.height = 1; return null; }
+                uc.width = uc.height = 1;
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, upx);
                 srcImage = image;
                 srcW = sw;
                 srcH = sh;
@@ -6162,6 +6299,7 @@ function clearViewerFitRaster() {
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
     viewerGpuLanczos.release();
+    if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
 }
 function viewerPrepareFitRaster(image, width, height) {
     const generation = viewerResource.generation;
@@ -7631,19 +7769,22 @@ function toggleViewerFav() {
         if (viewerStageImage && L.zoom * dpr < 1) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
-            // Past ~2x the viewport area the browser's minification is mild
-            // enough and a near-native raster would stall the settle.
-            if (fw * fh <= bw * bh * 2) {
+            // Past ~4x the viewport area a full-size raster would stall the
+            // settle; the browser path below downscales in halving steps.
+            if (fw * fh <= bw * bh * 4) {
                 const key = fw + 'x' + fh;
                 if (viewerZoom === 1 || key === viewerRasterKey) {
-                    const gpuCanvas = viewerGpuLanczos.render(viewerStageImage, fw, fh);
+                    // Tiled GPU first (separate file, removable); falls back to
+                    // the fullscreen GPU below, then the CPU worker.
+                    const tiledCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh);
+                    const gpuCanvas = tiledCanvas || viewerGpuLanczos.render(viewerStageImage, fw, fh);
                     if (gpuCanvas) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'webgl2-linear-lanczos3';
+                        canvas.dataset.viewerRaster = tiledCanvas ? 'webgl2-tiled-lanczos3' : 'webgl2-linear-lanczos3';
                         commitViewerBlur();
                         return;
                     }
@@ -7700,7 +7841,7 @@ function toggleViewerFav() {
         const rw = Math.min(rep.width, Math.ceil(ix1 * repScale)) - rx;
         const rh = Math.min(rep.height, Math.ceil(iy1 * repScale)) - ry;
         if (rw <= 0 || rh <= 0) return;
-        ctx.drawImage(rep, rx, ry, rw, rh,
+        viewerDrawScaled(ctx, rep, rx, ry, rw, rh,
             L.offX - sx + rx / repScale * L.zoom,
             L.offY - sy + ry / repScale * L.zoom,
             rw / repScale * L.zoom,
