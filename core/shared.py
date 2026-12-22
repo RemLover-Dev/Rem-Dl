@@ -1606,6 +1606,27 @@ def _write_mp4_metadata_streaming(filepath, payload):
     return True
 
 
+def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, *, extra_sites=None):
+    """Embed tags via the media-sandbox worker (downloaded bytes are
+    decoded by PIL in a child process, not here); in-process fallback."""
+    from core import media_sandbox
+
+    def _s(v):
+        return [str(x) for x in (v or [])]
+
+    res = media_sandbox.run_media_python("embed", {
+        "filepath": filepath, "tags_list": _s(tags_list), "artists": _s(artists),
+        "site": str(site), "characters": _s(characters), "copyrights": _s(copyrights),
+        "metadata_tags": _s(metadata_tags), "outfits": _s(outfits),
+        "groups": _s(groups), "hair": _s(hair), "eyes": _s(eyes),
+        "extra_sites": _s(extra_sites)}, timeout=120)
+    if res and res.get("ok"):
+        return
+    write_image_metadata(filepath, tags_list, artists, site, characters,
+                         copyrights, metadata_tags, outfits, groups, hair, eyes,
+                         extra_sites=extra_sites)
+
+
 def write_image_metadata(filepath, tags_list, artists, site, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, *, extra_sites=None, raw_metadata=None):
     ext = filepath.rsplit('.', 1)[-1].lower() if '.' in filepath else ''
     tags_dict = tags_dict_from_lists(tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
@@ -2412,7 +2433,7 @@ class BaseDownloader:
         # bake the image's own metadata into the bytes BEFORE the
         # auto-conversion pipeline can transform the file — the JXL
         # commit reads and carries this chunk into the .jxl
-        await asyncio.to_thread(write_image_metadata, filepath, tags_list,
+        await asyncio.to_thread(_embed_metadata_isolated, filepath, tags_list,
                                 artists, self.name, characters, copyrights,
                                 metadata_tags, outfits, groups, hair, eyes,
                                 extra_sites=extract_site_tags(tags_list, metadata_tags, self.name))

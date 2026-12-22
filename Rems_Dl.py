@@ -51,6 +51,7 @@ import queue
 import re
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -176,7 +177,7 @@ try:
 except Exception:
     pass
 
-from core import shared
+from core import media_sandbox, shared
 
 # One-time: retitle any pre-update download tree (and the paths stored for it)
 # to the current folder naming policy. Idempotent, and it never deletes data.
@@ -192,6 +193,13 @@ settings = SettingsManager(BASE_DIR)
 import core.database
 
 core.database._settings_instance = settings
+
+# Media sandbox worker mode (core/media_worker.py): re-invocation of this
+# same executable with --media-worker runs ONE PIL job in a disposable
+# child and exits — before any app/thread state exists here.
+if len(sys.argv) > 1 and sys.argv[1] == "--media-worker":
+    from core.media_worker import main as _media_worker_main
+    sys.exit(_media_worker_main(sys.argv))
 
 if settings.get("use_proxy"):
     os.environ["HTTP_PROXY"] = str(settings.get("proxy_url") or "")
@@ -3600,7 +3608,7 @@ def _fast_image_dimensions(full, ext):
     that decode used to run (seconds of CPU) just to be discarded."""
     try:
         if ext == ".jxl":
-            proc = subprocess.run(
+            proc = media_sandbox.run_media(
                 ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                  "-select_streams", "v:0", "-show_entries", "stream=width,height",
                  "-of", "csv=p=0", full],
@@ -3637,7 +3645,7 @@ def _display_copy_via_ffmpeg(full, cache_path):
             else ["-q:v", "3", "-pix_fmt", "yuvj444p"])
     cmd.append(tmp if not alpha else "pipe:1")
     try:
-        proc = subprocess.run(cmd, capture_output=True, timeout=120, check=False,
+        proc = media_sandbox.run_media(cmd, capture_output=True, timeout=120, check=False,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         payload = proc.stdout if alpha else None
         if proc.returncode != 0 or (not alpha and not os.path.isfile(tmp)):
@@ -3672,7 +3680,23 @@ def _make_display_copy(full):
             _prune_generated_caches()
             return cache_path
     except Exception:
-        pass  # fall through to the in-process PIL path
+        pass  # fall through to the sandboxed PIL worker below
+    # Sandboxed PIL worker (child process) before the in-process path:
+    # thumbnail/display decodes of untrusted files stay out of the server.
+    tmp_base = f"{cache_path}.{threading.get_ident()}.tmp"
+    res = media_sandbox.run_media_python(
+        "display_copy", {"src": full, "out": tmp_base, "long_edge": VIEWER_DISPLAY_LONG_EDGE},
+        timeout=180)
+    if res and res.get("reason") == "animated":
+        return None
+    if res and res.get("ok"):
+        try:
+            os.replace(tmp_base + res.get("ext", ".jpg"), cache_path)
+        except OSError:
+            pass
+        else:
+            _prune_generated_caches()
+            return cache_path
     try:
         with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
             if not src:
@@ -3989,7 +4013,7 @@ def _thumb_alpha_hint(full):
                 probed = False
         if not probed:
             try:
-                proc = subprocess.run(
+                proc = media_sandbox.run_media(
                     ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
                      "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
                     capture_output=True, text=True, timeout=20, check=False,
@@ -4134,7 +4158,7 @@ def _generate_thumb_bytes(full):
                     "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
         if sys.platform.startswith("linux"):
             try:
-                proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
+                proc = media_sandbox.run_media(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
                                        "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
                                        "-y", "-i", full, "-vframes", "1", "-ss", "0",
                                        "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
@@ -4145,12 +4169,31 @@ def _generate_thumb_bytes(full):
                     return proc.stdout, ".jpg", "image/jpeg"
             except Exception:
                 pass  # documented VAAPI probe: hardware decode unavailable on this system
-        proc = subprocess.run(cmd_soft, capture_output=True, timeout=10,
+        proc = media_sandbox.run_media(cmd_soft, capture_output=True, timeout=10,
                               check=False, creationflags=no_window)
         if proc.returncode == 0 and proc.stdout:
             return proc.stdout, ".jpg", "image/jpeg"
         raise RuntimeError("ffmpeg frame extraction failed")
     def _pillow_thumb():
+        # Isolated decode first (media sandbox child); local PIL fallback.
+        fd, tmp = tempfile.mkstemp(prefix=".thumb-", suffix=".tmp")
+        os.close(fd)
+        try:
+            res = media_sandbox.run_media_python(
+                "thumb", {"src": full, "out": tmp, "thumb_px": THUMB_PX}, timeout=120)
+            if res and res.get("ok"):
+                with open(tmp, "rb") as fh:
+                    return fh.read(), res["ext"], res["mime"]
+        except Exception:
+            pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return _pillow_thumb_local()
+
+    def _pillow_thumb_local():
         try:
             with _decode_gate(full), Image.open(full) as source:
                 img = source
@@ -4203,7 +4246,7 @@ def _generate_thumb_bytes(full):
     proc = None
     with _thumb_child_slot:
         try:
-            proc = subprocess.run(
+            proc = media_sandbox.run_media(
                 ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", full, "-vframes", "1",
                  "-vf", vf, *codec], capture_output=True, timeout=120,
                 check=False, creationflags=no_window)

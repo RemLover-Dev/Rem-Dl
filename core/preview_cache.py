@@ -7,6 +7,8 @@ import threading
 import time
 import weakref
 
+from core import media_sandbox
+
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _locks = weakref.WeakValueDictionary()
 _no_audio: dict[str, bool] = {}
@@ -28,7 +30,7 @@ def _has_audio(src: str) -> bool:
     if cached is not None:
         return not cached
     try:
-        out = subprocess.run(
+        out = media_sandbox.run_media(
             ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
              "-show_entries", "stream=index", "-of", "json", src],
             capture_output=True, text=True, timeout=15, check=True,
@@ -153,7 +155,7 @@ def preview_path(src: str, cache_dir: str) -> str:
         fd, tmp = tempfile.mkstemp(dir=cache_dir, suffix=".mp4")
         os.close(fd)
         try:
-            subprocess.run(
+            media_sandbox.run_media(
                 ["ffmpeg", "-nostdin", "-protocol_whitelist", "file,pipe", "-y", "-v", "error", "-threads", "1", "-i", src,
                  "-map", "0:v:0", "-an", "-c:v", "copy",
                  "-movflags", "+faststart", tmp],

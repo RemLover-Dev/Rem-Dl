@@ -15,6 +15,7 @@ import urllib3
 import xml.etree.ElementTree as ET
 from curl_cffi import requests as curl_requests
 
+from core import media_sandbox
 from core.dedup_store import hash_bytes
 from core.shared import (
     BaseDownloader,
@@ -456,8 +457,8 @@ class ZerochanWorker(BaseDownloader):
 
         proc = None
         try:
-            proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            proc = media_sandbox.popen_media(
+                cmd, timeout=600, mem_mb=2048, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
             try:
                 stdout, stderr = proc.communicate(timeout=580)

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from flask import jsonify, request, send_file
 
+from core import media_sandbox
 from core.jxl.service import JxlService
 
 _view_lock = threading.Lock()
@@ -91,6 +92,15 @@ def browser_png(path, cache, difference_with=None):
                 pass
             finally:
                 temporary.unlink(missing_ok=True)
+            # Sandboxed PIL worker before in-process normalize (ffmpeg
+            # absent/failing): the decode still happens in a child.
+            res = media_sandbox.run_media_python(
+                "normalize_png", {"src": str(source), "out": str(temporary)}, timeout=300)
+            if res and res.get("ok") and temporary.is_file():
+                os.replace(temporary, target)
+                _prune_browser_png_cache(cache, target)
+                return target
+            temporary.unlink(missing_ok=True)
         from PIL import Image, ImageChops
 
         from core.jxl.codec import normalize

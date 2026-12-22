@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from core import media_sandbox
 from core.jxl.resources import MAX_PIXELS
 
 SIGNATURE = b'\x89PNG\r\n\x1a\n'
@@ -47,7 +48,7 @@ def _command(source, target, threads, output_options):
 
 
 def _run(source, target, threads, options):
-    result = subprocess.run(_command(source, target, threads, options),
+    result = media_sandbox.run_media(_command(source, target, threads, options), timeout=600, mem_mb=4096,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode or not Path(target).is_file():
@@ -60,7 +61,7 @@ def pixel_hash(source, width, height, threads):
     expected = width * height * 8
     digest, count = hashlib.sha256(), 0
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(_command(source, 'pipe:1', threads,
+        process = media_sandbox.popen_media(_command(source, 'pipe:1', threads,
             ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdout=subprocess.PIPE,
             stderr=errors, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert process.stdout is not None
