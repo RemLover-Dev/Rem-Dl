@@ -549,9 +549,9 @@ def config_manager():
         if data is None:
             return jsonify({"success": False, "error": "JSON object required"}), 400
         proxy_url = str(data.get("proxy_url") or "")
-        if data.get("use_proxy") and proxy_url and not re.match(r"^https?://", proxy_url):
+        if data.get("use_proxy") and proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url):
             return jsonify({"success": False,
-                            "error": "proxy_url must start with http:// or https://"}), 400
+                            "error": "proxy_url must start with http://, https:// or socks5://"}), 400
         settings.update(data)
         settings.save_config()
         if settings.get("use_proxy"):
@@ -3244,6 +3244,7 @@ def gallery_file(filepath):
     resp.headers["Cache-Control"] = "private, no-cache"
     # a disguised payload must never be content-sniffed into HTML/JS
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
 
 @app.route("/api/gallery/preview/<path:filepath>")
@@ -3275,6 +3276,7 @@ def gallery_preview(filepath):
     resp = send_file(dst, mimetype="video/mp4", conditional=True)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
 
 @app.route("/api/gallery/viewing", methods=["POST"])
@@ -3341,6 +3343,7 @@ def gallery_display(filepath):
         if os.path.exists(cache_path):
             resp = send_file(cache_path, conditional=True)
             resp.headers["Cache-Control"] = "private, no-cache"
+            resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
             return resp
         display_full = False
         copy = _generate_display_full(full)
@@ -3354,6 +3357,7 @@ def gallery_display(filepath):
                     resp = send_file(p, mimetype="image/png" if thumb_ext == ".png" else "image/jpeg",
                                      conditional=True)
                     resp.headers["Cache-Control"] = "private, no-cache"
+                    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
                     return resp
             if full.lower().endswith('.jxl'):
                 try:
@@ -3376,6 +3380,7 @@ def gallery_display(filepath):
                 return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
         resp = send_file(prefer, conditional=True)
         resp.headers["Cache-Control"] = "private, no-cache"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         if display_full:
             # Lets the viewer skip its stage-2 decode of identical bytes.
             resp.headers["X-Rems-Display-Full"] = "1"
@@ -3611,6 +3616,47 @@ def _fast_image_dimensions(full, ext):
         return None
 
 
+def _display_copy_via_ffmpeg(full, cache_path):
+    """Isolated decode for the fit-to-screen copy: an ffmpeg child process
+    decodes, rotates (EXIF autorotation), and scales — hostile JXL/PNG
+    bytes crash a disposable child, not this server process. Returns
+    True when cache_path was written; False falls through to PIL."""
+    try:
+        with Image.open(full) as probe_im:
+            if getattr(probe_im, "n_frames", 1) > 1:
+                return False  # animated: PIL path returns None (serve original)
+    except Exception:
+        pass
+    alpha = _thumb_alpha_hint(full)
+    tmp = f"{cache_path}.{threading.get_ident()}.tmp" + (".png" if alpha else ".jpg")
+    vf = (f"scale={VIEWER_DISPLAY_LONG_EDGE}:{VIEWER_DISPLAY_LONG_EDGE}"
+          ":force_original_aspect_ratio=decrease:flags=lanczos")
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+           "-y", "-i", full, "-vf", vf, "-frames:v", "1"]
+    cmd += (["-f", "image2pipe", "-vcodec", "png"] if alpha
+            else ["-q:v", "3", "-pix_fmt", "yuvj444p"])
+    cmd.append(tmp if not alpha else "pipe:1")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=120, check=False,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        payload = proc.stdout if alpha else None
+        if proc.returncode != 0 or (not alpha and not os.path.isfile(tmp)):
+            return False
+        if alpha:
+            if not payload:
+                return False
+            with open(tmp, "wb") as fh:
+                fh.write(payload)
+        os.replace(tmp, cache_path)
+        return True
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
 def _make_display_copy(full):
     cache_path = _display_cache_path(full)
     if os.path.exists(cache_path):
@@ -3621,6 +3667,12 @@ def _make_display_copy(full):
     dims = _fast_image_dimensions(full, ext)
     if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
         return None  # already fit-to-screen size: serving the original is the copy
+    try:
+        if _display_copy_via_ffmpeg(full, cache_path):
+            _prune_generated_caches()
+            return cache_path
+    except Exception:
+        pass  # fall through to the in-process PIL path
     try:
         with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
             if not src:
@@ -4324,6 +4376,7 @@ def _send_thumb(cache_path, mimetype: str | None = "image/jpeg"):
     resp = send_file(cache_path, mimetype=mimetype, conditional=True)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
 
 
@@ -4425,6 +4478,7 @@ def gallery_thumb(filepath):
         resp = send_file(full, as_attachment=(
             os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO)))
         resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         return resp
 
 @app.route("/api/gallery/warm_thumbs", methods=["POST"])

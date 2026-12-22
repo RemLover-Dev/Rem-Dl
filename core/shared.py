@@ -2485,6 +2485,10 @@ class BaseDownloader:
                     # sock_read kills stalled/trickling connections fast; a bare
                     # total timeout lets a dead stream hang for minutes looking
                     # like the worker "stopped"
+                    # SSRF guard: image URLs come from remote API responses —
+                    # never fetch literal private/metadata addresses. DNS
+                    # failures fail open inside the helper (proxies resolve).
+                    validate_public_url(url)
                     async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
                         resumed = bool(base) and getattr(resp, "status", None) == 206
                         resp.raise_for_status()

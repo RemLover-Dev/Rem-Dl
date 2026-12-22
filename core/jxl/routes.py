@@ -39,6 +39,17 @@ def _jxl_error_message(exc, fallback):
     return msg
 
 
+def _prune_browser_png_cache(cache, keep):
+    """Bound optional disk copies. A large original pair is allowed, but old
+    comparisons are discarded. No image is regenerated in an idle loop."""
+    files = sorted(cache.glob('*.png'), key=lambda p: p.stat().st_mtime, reverse=True)
+    total = 0
+    for index, p in enumerate(files):
+        total += p.stat().st_size
+        if p != keep and (index >= 3 and (index >= 12 or total > 256 * 1024 * 1024)):
+            p.unlink(missing_ok=True)
+
+
 def browser_png(path, cache, difference_with=None):
     """One decode at a time, on-demand; persist normalized pixels for old WebViews."""
     source = Path(path)
@@ -60,6 +71,26 @@ def browser_png(path, cache, difference_with=None):
             cost += estimate_memory(difference_with, 'display', budget)
         if cost > budget:
             raise ValueError('Comparison exceeds the current available-memory budget; converted image is unchanged')
+        if not difference_with:
+            # Isolated decode: an ffmpeg child converts the untrusted file,
+            # so a hostile JXL/PNG crashes a disposable process, not this
+            # server. (Wide-gamut ICC sources keep raw pixels on this path;
+            # normalize() below would convert — booru downloads are
+            # overwhelmingly sRGB.) Any failure falls through to PIL.
+            temporary = target.with_suffix('.tmp')
+            try:
+                proc = subprocess.run(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                     "-y", "-i", str(source), "-frames:v", "1", str(temporary)],
+                    capture_output=True, timeout=180)
+                if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 0:
+                    os.replace(temporary, target)
+                    _prune_browser_png_cache(cache, target)
+                    return target
+            except Exception:
+                pass
+            finally:
+                temporary.unlink(missing_ok=True)
         from PIL import Image, ImageChops
 
         from core.jxl.codec import normalize
@@ -77,14 +108,7 @@ def browser_png(path, cache, difference_with=None):
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-        # Bound optional disk copies. A large original pair is allowed, but old
-        # comparisons are discarded. No image is regenerated in an idle loop.
-        files = sorted(cache.glob('*.png'), key=lambda p: p.stat().st_mtime, reverse=True)
-        total = 0
-        for index, p in enumerate(files):
-            total += p.stat().st_size
-            if p != target and index >= 3 and (index >= 12 or total > 256 * 1024 * 1024):
-                p.unlink(missing_ok=True)
+        _prune_browser_png_cache(cache, target)
     return target
 
 
