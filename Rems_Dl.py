@@ -4493,11 +4493,19 @@ def _notif_thumb(target_url, source):
         # Never follow a provider redirect to an arbitrary local/network service.
         # codeql[py/full-ssrf] safe_url rebuilt above from allowlisted host,
         # https-only, no credentials/nonstandard port; redirects not followed
-        with requests.get(safe_url, timeout=15, headers={"Referer": referer,
-                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", True)) as r:
+        # curl_cffi impersonation: donmai's CDN sits behind a Cloudflare JS
+        # challenge that plain requests can never pass (403 HTML), while
+        # downloads already work via browser-impersonating stacks.
+        from curl_cffi import requests as curl_requests
+        _purl = str(settings.get("proxy_url") or "")
+        _proxy = _purl if settings.get("use_proxy") and _purl else None
+        r = curl_requests.get(safe_url, timeout=15, impersonate="chrome",
+                          headers={"Referer": referer}, stream=True, allow_redirects=False,
+                          proxy=_proxy, verify=settings.get("verify_tls", True))
+        try:
             if r.status_code != 200:
                 raise ValueError("Unexpected thumbnail response")
-            ctype = (r.headers.get("Content-Type") or "").split(";")[0].lower()
+            ctype = (r.headers.get("Content-Type") or "").lower().split(";")[0]
             if ctype not in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"):
                 raise ValueError("Unexpected thumbnail type")
             payload = bytearray()
@@ -4505,6 +4513,8 @@ def _notif_thumb(target_url, source):
                 payload.extend(chunk)
                 if len(payload) > 1024 * 1024:
                     raise ValueError("Thumbnail too large")
+        finally:
+            r.close()
     except Exception:
         return jsonify({"error": "thumbnail fetch failed"}), 502
     with _NOTIF_THUMB_LOCK:
