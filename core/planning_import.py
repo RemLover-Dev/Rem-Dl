@@ -295,7 +295,7 @@ def normalize_bulk_text(text, existing=None):
             line merges into the previous row instead of becoming its own."""
             if not tags or not all(t.startswith("-") for t in tags):
                 return False
-            prev = rows[-1] if rows else None
+            prev: dict | None = rows[-1] if rows else None
             host = sites[0] if sites else current_site
             if prev is None or not prev.get("tags"):
                 return False

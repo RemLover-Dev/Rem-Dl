@@ -1,0 +1,14 @@
+[MASTER]
+# Single-developer desktop app: long lines are the house style
+# (p99 of the tree is 110 cols; 120 covers all but pathological lines).
+# Deliberate patterns disabled below rather than fought at every call site:
+# - broad-exception-caught: worker/download loops isolate per-file failures
+#   by design; a single bad file must never kill a batch.
+# - import-outside-toplevel: lazy imports keep optional deps (pillow_jxl,
+#   twscrape, pywebview) from breaking startup when absent.
+# - missing-*-docstring: helpers are documented at call sites/complex
+#   functions only; docstring-per-function is not house style.
+disable=bad-inline-option,raw-checker-failed,bad-format-string,locally-disabled,broad-exception-caught,import-outside-toplevel,missing-class-docstring,missing-function-docstring,missing-module-docstring
+
+[FORMAT]
+max-line-length=120

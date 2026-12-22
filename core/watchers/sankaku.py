@@ -4,6 +4,8 @@ SANKA_LOGIN/SANKA_PASSWORD login)."""
 import os
 
 from core.watchers.moe import fields, keep, query
+
+__all__ = ["fields", "keep", "query"]  # re-exported: watchers engine + tests call <mod>.query(...)
 from core.watchers.net import api_settings, get, post
 
 LIMIT = 40

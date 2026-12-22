@@ -807,7 +807,8 @@ def search_gallery_dims(conds):
 def probe_image_dims(filepath):
     """(width, height) or None — videos and corrupt files are undimensionable."""
     try:
-        import pillow_jxl  # registers the optional JXL codec with PIL
+        # pylint: disable-next=unused-import
+        import pillow_jxl  # noqa: F401  registers the optional JXL codec with PIL
     except Exception:
         pass
     from PIL import Image

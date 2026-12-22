@@ -27,7 +27,6 @@ except Exception:
     pass
 
 import ctypes
-import contextlib
 
 try:
     _libc = ctypes.CDLL("libc.so.6")
@@ -51,7 +50,6 @@ import queue
 import re
 import signal
 import subprocess
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -71,7 +69,7 @@ from flask import (
     send_from_directory,
 )
 from flask_socketio import SocketIO
-from PIL import Image, ImageOps
+from PIL import Image
 
 try:
     import pillow_jxl  # Registers optional JXL decoding for gallery thumbnails.
@@ -120,8 +118,6 @@ from core.planning_import import (
     SITE_ORDER,
     normalize_bulk_text,
 )
-from core.preview_cache import evict as evict_preview
-from core.preview_cache import preview_path
 from core.preview_cache import prune_older_than as prune_preview
 from core.preview_cache import ready_for as preview_ready_for
 from core.preview_cache import touch as touch_preview
@@ -177,19 +173,45 @@ try:
 except Exception:
     pass
 
-from core import media_sandbox, shared
-from core.display_thumb import (
-    DISPLAY_CACHE_DIR, PREVIEW_CACHE_DIR, THUMB_CACHE, THUMB_PX,
-    VIEWER_DISPLAY_LONG_EDGE, _JXL_DISPLAY_DECODE_THREADS, _cached_thumb,
-    _cap_malloc_arenas, _cleanup_legacy_thumbs, _decode_gate,
-    _dedup_replaced_cleanup, _dedup_shared_decode_thumb, _display_cache_path,
-    _display_cache_path_raw, _evict_caches, _generate_thumb_bytes,
-    _jxl_display_image, _make_display_copy, _open_display_source,
-    _preserve_converted_thumb, _prune_cache_dir, _prune_generated_caches,
-    _queue_preview_warm, _queue_thumb_warm, _send_thumb, _serve_stale_thumb,
-    _thumb_alpha_hint, _thumb_cache_path, _thumb_cache_write, _thumb_want,
-    _thumb_want_fast, _trim_decode_heap, redirect_to_thumb, warm_page_thumbs,
-)
+from core import shared
+from core import display_thumb as _display_thumb
+
+# Re-exported cluster names: routes/tests reference Rems_Dl.<name>.
+# Assignments (not imports) keep linters quiet and monkeypatching live.
+DISPLAY_CACHE_DIR = _display_thumb.DISPLAY_CACHE_DIR
+PREVIEW_CACHE_DIR = _display_thumb.PREVIEW_CACHE_DIR
+THUMB_CACHE = _display_thumb.THUMB_CACHE
+THUMB_PX = _display_thumb.THUMB_PX
+VIEWER_DISPLAY_LONG_EDGE = _display_thumb.VIEWER_DISPLAY_LONG_EDGE
+_JXL_DISPLAY_DECODE_THREADS = _display_thumb._JXL_DISPLAY_DECODE_THREADS
+_cached_thumb = _display_thumb._cached_thumb
+_cap_malloc_arenas = _display_thumb._cap_malloc_arenas
+_cleanup_legacy_thumbs = _display_thumb._cleanup_legacy_thumbs
+_decode_gate = _display_thumb._decode_gate
+_dedup_replaced_cleanup = _display_thumb._dedup_replaced_cleanup
+_dedup_shared_decode_thumb = _display_thumb._dedup_shared_decode_thumb
+_display_cache_path = _display_thumb._display_cache_path
+_display_cache_path_raw = _display_thumb._display_cache_path_raw
+_evict_caches = _display_thumb._evict_caches
+_generate_thumb_bytes = _display_thumb._generate_thumb_bytes
+_jxl_display_image = _display_thumb._jxl_display_image
+_make_display_copy = _display_thumb._make_display_copy
+_open_display_source = _display_thumb._open_display_source
+_preserve_converted_thumb = _display_thumb._preserve_converted_thumb
+_prune_cache_dir = _display_thumb._prune_cache_dir
+_prune_generated_caches = _display_thumb._prune_generated_caches
+_queue_preview_warm = _display_thumb._queue_preview_warm
+_queue_thumb_warm = _display_thumb._queue_thumb_warm
+_send_thumb = _display_thumb._send_thumb
+_serve_stale_thumb = _display_thumb._serve_stale_thumb
+_thumb_alpha_hint = _display_thumb._thumb_alpha_hint
+_thumb_cache_path = _display_thumb._thumb_cache_path
+_thumb_cache_write = _display_thumb._thumb_cache_write
+_thumb_want = _display_thumb._thumb_want
+_thumb_want_fast = _display_thumb._thumb_want_fast
+_trim_decode_heap = _display_thumb._trim_decode_heap
+redirect_to_thumb = _display_thumb.redirect_to_thumb
+warm_page_thumbs = _display_thumb.warm_page_thumbs
 
 # One-time: retitle any pre-update download tree (and the paths stored for it)
 # to the current folder naming policy. Idempotent, and it never deletes data.
@@ -3119,8 +3141,6 @@ def _allowed_image_dir(full):
 
 # core.display_thumb reads Rems_Dl-owned state through these call-time
 # getters so runtime folder switches and test monkeypatches apply.
-from core import display_thumb as _display_thumb
-
 _display_thumb.configure(
     master_folder=lambda: globals()["MASTER_FOLDER"],
     thumb_cache=lambda: globals()["THUMB_CACHE"],
