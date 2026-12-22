@@ -69,13 +69,13 @@ def test_validate_public_url_fails_open_on_unresolvable_host():
 
 # --- F1: watcher chmods the pool DB ------------------------------------------
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are not enforced on Windows")
 def test_watcher_chmods_pool_db(tmp_path, monkeypatch):
     import core.watchers.x_twitter as wx
 
     db = tmp_path / "x_accounts.db"
     db.write_bytes(b"x")
-    # codeql[py/overly-permissive-file-permissions] test deliberately starts permissive to prove _chmod_pool_db tightens it to 0600
-    os.chmod(db, 0o644)
+    os.chmod(db, 0o644)  # codeql[py/overly-permissive-file-permissions] fixture: proves tightening to 0600 below
     monkeypatch.setattr(wx, "TWSCRAPE_DB", str(db))
     wx._chmod_pool_db()
     assert stat.S_IMODE(os.stat(db).st_mode) == 0o600

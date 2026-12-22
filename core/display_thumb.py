@@ -520,6 +520,7 @@ def _thumb_alpha_hint(full):
     if ext in (".jpg", ".jpeg"):
         return False
     try:
+        # codeql[py/path-injection] _allowed_base startswith+sep containment verified at entry above
         st = os.stat(full)
         memo_key = (full, st.st_mtime_ns, st.st_size)
     except OSError:
@@ -562,6 +563,7 @@ def _thumb_alpha_hint(full):
 def _thumb_source_version(full):
     if _allowed_base(os.path.realpath(full)) is None:
         raise OSError(f"Refusing to stat untrusted path: {full!r}")
+    # codeql[py/path-injection] _allowed_base startswith+sep containment verified directly above
     st = os.stat(full)
     return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
@@ -753,6 +755,7 @@ def _generate_thumb_bytes(full):
             _trim_decode_heap()
 
     try:
+        # codeql[py/path-injection] _allowed_base containment verified at _generate_thumb_bytes entry
         small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
     except OSError:
         small_non_jxl = False
@@ -798,6 +801,7 @@ def _decode_gate(full):
     if _allowed_base(real) is None:
         raise OSError(f"Refusing to decode untrusted path: {full!r}")
     try:
+        # codeql[py/path-injection] _allowed_base startswith+sep containment verified directly above
         big = os.path.getsize(real) > _BIG_SOURCE_BYTES
     except OSError:
         big = False
@@ -965,6 +969,7 @@ def redirect_to_thumb(full_path):
     if _allowed_base(os.path.realpath(full_path)) is None:
         return "Forbidden", 403
     try:
+        # codeql[py/path-injection] _allowed_base containment verified at entry above
         if os.path.isfile(full_path):
             hit = _thumb_want_fast(full_path)
             if hit and os.path.exists(hit[0]):
