@@ -37,20 +37,21 @@ def is_highbit(path):
     return False
 
 
-def _command(source, target, threads, output_options):
+def _command(_source, target, threads, output_options):
     ffmpeg = shutil.which('ffmpeg')
     if not ffmpeg:
         raise ValueError('16-bit conversion requires FFmpeg with libjxl support; original kept')
     return [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-            '-protocol_whitelist', 'file,pipe', '-threads', str(threads), '-i', str(Path(source).resolve()),
+            '-protocol_whitelist', 'file,pipe', '-threads', str(threads), '-i', 'pipe:0',
             '-map', '0:v:0', '-frames:v', '1', '-threads', str(threads),
             '-filter_threads', '1', *output_options, str(target)]
 
 
 def _run(source, target, threads, options):
-    result = media_sandbox.run_media(_command(source, target, threads, options), timeout=600, mem_mb=4096,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    with open(source, "rb") as fh:
+        result = media_sandbox.run_media(_command(source, target, threads, options), stdin=fh, timeout=600, mem_mb=4096,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode or not Path(target).is_file():
         detail = result.stderr.decode('utf-8', 'replace')[-1000:]
         raise ValueError('16-bit codec failed (FFmpeg needs libjxl support): ' + detail)
@@ -60,9 +61,10 @@ def pixel_hash(source, width, height, threads):
     """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer."""
     expected = width * height * 8
     digest, count = hashlib.sha256(), 0
+    fh = open(source, "rb")
     with tempfile.TemporaryFile() as errors:
         process = media_sandbox.popen_media(_command(source, 'pipe:1', threads,
-            ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdout=subprocess.PIPE,
+            ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdin=fh, stdout=subprocess.PIPE,
             stderr=errors, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert process.stdout is not None
         try:
@@ -77,6 +79,7 @@ def pixel_hash(source, width, height, threads):
             if process.wait() or count != expected:
                 raise ValueError('Could not verify all 16-bit pixel samples')
         finally:
+            fh.close()
             process.stdout.close()
             if process.poll() is None:
                 process.kill()

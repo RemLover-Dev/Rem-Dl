@@ -150,6 +150,10 @@ def _jxl_display_image(data, long_edge):
 def _open_display_source(full, long_edge):
     """Source image for a viewer display copy. Everything else keeps
     Image.open; JXL surprises fall back to the ordinary decode."""
+    contained = _contained_path(full)
+    if contained is None:
+        raise OSError(f"Refusing to open untrusted path: {full!r}")
+    full = contained
     if os.path.splitext(full)[1].lower() == ".jxl" and pillow_jxl is not None:
         try:
             with open(full, "rb") as f:
@@ -170,19 +174,23 @@ def _fast_image_dimensions(full, ext):
     without decoding pixels; PIL size is lazy for other formats. Lets
     _make_display_copy skip the full decode when no resize is needed —
     that decode used to run (seconds of CPU) just to be discarded."""
+    contained = _contained_path(full)
+    if contained is None:
+        return None
     try:
         if ext == ".jxl":
-            proc = media_sandbox.run_media(
-                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
-                 "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                 "-of", "csv=p=0", full],
-                capture_output=True, text=True, timeout=15, check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            with open(contained, "rb") as fh:
+                proc = media_sandbox.run_media(
+                    ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                     "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                     "-of", "csv=p=0", "pipe:0"],
+                    stdin=fh, capture_output=True, text=True, timeout=15, check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             parts = (proc.stdout or "").strip().split(",")
             if len(parts) == 2:
                 return int(parts[0]), int(parts[1])
             return None
-        with Image.open(full) as im:
+        with Image.open(contained) as im:
             return im.width, im.height
     except Exception:
         return None
@@ -193,8 +201,11 @@ def _display_copy_via_ffmpeg(full, cache_path):
     decodes, rotates (EXIF autorotation), and scales — hostile JXL/PNG
     bytes crash a disposable child, not this server process. Returns
     True when cache_path was written; False falls through to PIL."""
+    contained = _contained_path(full)
+    if contained is None:
+        return False
     try:
-        with Image.open(full) as probe_im:
+        with Image.open(contained) as probe_im:
             if getattr(probe_im, "n_frames", 1) > 1:
                 return False  # animated: PIL path returns None (serve original)
     except Exception:
@@ -204,12 +215,13 @@ def _display_copy_via_ffmpeg(full, cache_path):
     vf = (f"scale={VIEWER_DISPLAY_LONG_EDGE}:{VIEWER_DISPLAY_LONG_EDGE}"
           ":force_original_aspect_ratio=decrease:flags=lanczos")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-           "-y", "-i", full, "-vf", vf, "-frames:v", "1"]
+           "-y", "-i", "pipe:0", "-vf", vf, "-frames:v", "1"]
     cmd += (["-f", "image2pipe", "-vcodec", "png"] if alpha
             else ["-q:v", "3", "-pix_fmt", "yuvj444p"])
     cmd.append(tmp if not alpha else "pipe:1")
+    in_fh = open(contained, "rb")
     try:
-        proc = media_sandbox.run_media(cmd, capture_output=True, timeout=120, check=False,
+        proc = media_sandbox.run_media(cmd, stdin=in_fh, capture_output=True, timeout=120, check=False,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         payload = proc.stdout if alpha else None
         if proc.returncode != 0 or (not alpha and not os.path.isfile(tmp)):
@@ -227,6 +239,8 @@ def _display_copy_via_ffmpeg(full, cache_path):
         except OSError:
             pass
         return False
+    finally:
+        in_fh.close()
 
 
 def _make_display_copy(full):
@@ -239,6 +253,10 @@ def _make_display_copy(full):
     dims = _fast_image_dimensions(full, ext)
     if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
         return None  # already fit-to-screen size: serving the original is the copy
+    contained = _contained_path(full)
+    if contained is None:
+        return None
+    full = contained
     os.makedirs(_display_cache_dir(), exist_ok=True)
     try:
         if _display_copy_via_ffmpeg(full, cache_path):
@@ -550,25 +568,26 @@ def _thumb_alpha_hint(full):
         probed = False
         if ext in _cfg["ext_image"] and ext != ".jxl":
             try:
-                with Image.open(full) as im:
+                with Image.open(contained) as im:
                     cached = "A" in im.getbands() or "transparency" in im.info
                 probed = True
             except Exception:
                 probed = False
         if not probed:
             try:
-                proc = media_sandbox.run_media(
-                    ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
-                     "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
-                    capture_output=True, text=True, timeout=20, check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                with open(contained, "rb") as fh:
+                    proc = media_sandbox.run_media(
+                        ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+                         "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", "pipe:0"],
+                        stdin=fh, capture_output=True, text=True, timeout=20, check=False,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 fmt = (proc.stdout or "").strip().lower()
                 # pal8 carries GIF/PNG-8 transparency through the palette
                 cached = fmt.startswith(
                     ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
             except FileNotFoundError:
                 try:
-                    with Image.open(full) as im:
+                    with Image.open(contained) as im:
                         cached = "A" in im.getbands() or "transparency" in im.info
                 except Exception:
                     cached = False
@@ -704,25 +723,27 @@ def _generate_thumb_bytes(full):
         endargs = ["-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
         vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
         cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
-                    "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
+                    "-y", "-i", "pipe:0", "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
         if sys.platform.startswith("linux"):
             try:
-                proc = media_sandbox.run_media(
-                    ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-                     "-threads", "1", "-filter_threads", "1",
-                                       "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
-                                       "-y", "-i", full, "-vframes", "1", "-ss", "0",
-                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,"
-                                       f"hwdownload,format=nv12,format=yuvj420p",
-                                       *endargs],
-                                      capture_output=True, timeout=10, check=False,
-                                      creationflags=no_window)
+                with open(full, "rb") as fh:
+                    proc = media_sandbox.run_media(
+                        ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                         "-threads", "1", "-filter_threads", "1",
+                         "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
+                         "-y", "-i", "pipe:0", "-vframes", "1", "-ss", "0",
+                         "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,"
+                         f"hwdownload,format=nv12,format=yuvj420p",
+                         *endargs],
+                        stdin=fh, capture_output=True, timeout=10, check=False,
+                        creationflags=no_window)
                 if proc.returncode == 0 and proc.stdout:
                     return proc.stdout, ".jpg", "image/jpeg"
             except Exception:
                 pass  # documented VAAPI probe: hardware decode unavailable on this system
-        proc = media_sandbox.run_media(cmd_soft, capture_output=True, timeout=10,
-                              check=False, creationflags=no_window)
+        with open(full, "rb") as fh:
+            proc = media_sandbox.run_media(cmd_soft, stdin=fh, capture_output=True, timeout=10,
+                                  check=False, creationflags=no_window)
         if proc.returncode == 0 and proc.stdout:
             return proc.stdout, ".jpg", "image/jpeg"
         raise RuntimeError("ffmpeg frame extraction failed")
@@ -798,10 +819,11 @@ def _generate_thumb_bytes(full):
     proc = None
     with _thumb_child_slot:
         try:
-            proc = media_sandbox.run_media(
-                ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", full, "-vframes", "1",
-                 "-vf", vf, *codec], capture_output=True, timeout=120,
-                check=False, creationflags=no_window)
+            with open(full, "rb") as fh:
+                proc = media_sandbox.run_media(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0", "-vframes", "1",
+                     "-vf", vf, *codec], stdin=fh, capture_output=True, timeout=120,
+                    check=False, creationflags=no_window)
         except FileNotFoundError:
             proc = None
     if proc is not None and proc.returncode == 0 and proc.stdout:

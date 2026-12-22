@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json as _json
 import os
 import re
@@ -452,15 +453,18 @@ class ZerochanWorker(BaseDownloader):
 
         self.log(f"Listing '{self.original_tag}' with gallery-dl "
                  f"(up to {limit} posts)...")
+        listing_url = f"https://www.zerochan.net/{tag}"
         cmd = base_cmd + [
             "--range", f"1-{limit}",
-            f"https://www.zerochan.net/{tag}",
+            "--input-file", "-",
         ]
 
         proc = None
         try:
             proc = media_sandbox.popen_media(
-                cmd, timeout=600, mem_mb=2048, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                cmd, timeout=600, mem_mb=2048,
+                stdin=io.BytesIO((listing_url + "\n").encode("utf-8")),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
             try:
                 stdout, stderr = proc.communicate(timeout=580)
