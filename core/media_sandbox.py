@@ -29,12 +29,23 @@ def _rlimit_wrap(argv, cpu_s, mem_bytes, fsize_bytes):
     return [sys.executable, "-c", code, *argv]
 
 
+def _validate_argv(argv):
+    for a in argv:
+        if isinstance(a, str) and ("\x00" in a or "\n" in a or "\r" in a):
+            raise ValueError("media argv element contains NUL/newline")
+
+
 def run_media(argv, timeout=120, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwargs):
-    """subprocess.run with sandbox limits. Same return type/params."""
+    """subprocess.run with sandbox limits. Same return type/params.
+
+    Callers pass fixed binaries (ffmpeg/ffprobe/gallery-dl/worker exe)
+    plus _decode_gate-validated paths; execution is list-form execvp,
+    never a shell."""
+    _validate_argv(argv)
     if os.name == "posix":
         kwargs.setdefault("start_new_session", True)
     check = kwargs.pop("check", False)
-    # codeql[py/command-line-injection] fixed binaries + validated paths, list-form execvp, never a shell
+    # codeql[py/command-line-injection]
     return subprocess.run(
         _rlimit_wrap(argv, cpu_s or timeout, mem_mb << 20,
                      (fsize_mb << 20) if fsize_mb else None),
@@ -43,9 +54,10 @@ def run_media(argv, timeout=120, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwarg
 
 def popen_media(argv, timeout=600, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwargs):
     """subprocess.Popen with sandbox limits (streaming callers)."""
+    _validate_argv(argv)
     if os.name == "posix":
         kwargs.setdefault("start_new_session", True)
-    # codeql[py/command-line-injection] fixed binaries + validated paths, list-form execvp, never a shell
+    # codeql[py/command-line-injection]
     return subprocess.Popen(
         _rlimit_wrap(argv, cpu_s or timeout, mem_mb << 20,
                      (fsize_mb << 20) if fsize_mb else None),
