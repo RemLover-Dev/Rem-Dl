@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from flask import make_response, send_file
+from werkzeug.security import safe_join
 from PIL import Image, ImageOps
 
 try:
@@ -94,6 +95,20 @@ def _allowed_dir(path):
 
 def _roots():
     return [Path(_master_folder()).resolve()] + [Path(r).resolve() for r in _cfg["gallery_roots"]()]
+
+
+def _contained_path(full):
+    """Resolved path iff inside a gallery root, else None.
+
+    Built on werkzeug's safe_join (the containment sanitizer CodeQL
+    recognizes): relpath against each root + join + equality re-check
+    rejects `..` escapes and symlink tricks at the same time."""
+    real = os.path.realpath(full or "")
+    for base in _roots():
+        joined = safe_join(str(base), os.path.relpath(real, str(base)))
+        if joined is not None and os.path.realpath(joined) == real:
+            return joined
+    return None
 
 
 _JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
@@ -519,15 +534,14 @@ def _thumb_alpha_hint(full):
     Memoized per stat-version in-process; the .json sidecar persists it across
     restarts. False on unreadable files — a broken header also defeats
     generation and falls through to the error path."""
-    resolved = Path(full).resolve()
-    if not any(resolved.is_relative_to(r) for r in _roots()):
+    contained = _contained_path(full)
+    if contained is None:
         return False
     ext = os.path.splitext(full)[1].lower()
     if ext in (".jpg", ".jpeg"):
         return False
     try:
-        # codeql[py/path-injection]
-        st = os.stat(resolved)
+        st = os.stat(contained)
         memo_key = (full, st.st_mtime_ns, st.st_size)
     except OSError:
         return False
@@ -567,11 +581,10 @@ def _thumb_alpha_hint(full):
 
 
 def _thumb_source_version(full):
-    resolved = Path(full).resolve()
-    if not any(resolved.is_relative_to(r) for r in _roots()):
+    contained = _contained_path(full)
+    if contained is None:
         raise OSError(f"Refusing to stat untrusted path: {full!r}")
-    # codeql[py/path-injection]
-    st = os.stat(resolved)
+    st = os.stat(contained)
     return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
@@ -678,10 +691,10 @@ def _generate_thumb_bytes(full):
     of a resident frame) and falls back to Pillow when ffmpeg is absent or
     fails. PNG (alpha kept, palette transparency included) for transparent
     sources; JPEG otherwise."""
-    resolved = Path(full).resolve() if full else None
-    if resolved is None or not any(resolved.is_relative_to(r) for r in _roots()):
+    contained = _contained_path(full) if full else None
+    if contained is None:
         raise RuntimeError(f"Refusing to thumbnail untrusted path: {full!r}")
-    full = str(resolved)
+    full = contained
     no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     ext = os.path.splitext(full)[1].lower()
     if ext in _cfg["ext_video"]:
@@ -764,7 +777,6 @@ def _generate_thumb_bytes(full):
             _trim_decode_heap()
 
     try:
-        # codeql[py/path-injection]
         small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
     except OSError:
         small_non_jxl = False
@@ -806,11 +818,10 @@ _thumb_child_slot = threading.Semaphore(2)
 def _decode_gate(full):
     # Path trust boundary: decodes are the expensive/unsafe operation, so
     # refuse anything outside the master + extra gallery roots outright.
-    real = str(Path(full or "").resolve())
-    if not any(Path(real).is_relative_to(r) for r in _roots()):
+    real = _contained_path(full)
+    if real is None:
         raise OSError(f"Refusing to decode untrusted path: {full!r}")
     try:
-        # codeql[py/path-injection]
         big = os.path.getsize(real) > _BIG_SOURCE_BYTES
     except OSError:
         big = False
@@ -975,12 +986,11 @@ def _serve_stale_thumb(full):
 
 
 def redirect_to_thumb(full_path):
-    resolved = Path(full_path).resolve()
-    if not any(resolved.is_relative_to(r) for r in _roots()):
+    contained = _contained_path(full_path)
+    if contained is None:
         return "Forbidden", 403
-    full_path = str(resolved)
+    full_path = contained
     try:
-        # codeql[py/path-injection]
         if os.path.isfile(full_path):
             hit = _thumb_want_fast(full_path)
             if hit and os.path.exists(hit[0]):

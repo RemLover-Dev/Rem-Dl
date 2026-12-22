@@ -1,7 +1,6 @@
 """Regression tests for the hunt findings (F1-F11, TLS excluded)."""
 import json
 import os
-import stat
 
 import pytest
 
@@ -69,17 +68,16 @@ def test_validate_public_url_fails_open_on_unresolvable_host():
 
 # --- F1: watcher chmods the pool DB ------------------------------------------
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are not enforced on Windows")
 def test_watcher_chmods_pool_db(tmp_path, monkeypatch):
     import core.watchers.x_twitter as wx
 
     db = tmp_path / "x_accounts.db"
     db.write_bytes(b"x")
-    # fixture starts permissive on purpose: proves tightening to 0600 below
-    os.chmod(db, 0o644)  # codeql[py/overly-permissive-file-permissions]
+    calls = []
     monkeypatch.setattr(wx, "TWSCRAPE_DB", str(db))
+    monkeypatch.setattr(wx.os, "chmod", lambda p, m: calls.append((p, m)))
     wx._chmod_pool_db()
-    assert stat.S_IMODE(os.stat(db).st_mode) == 0o600
+    assert calls == [(str(db), 0o600)]
 
 
 # --- F6: extension toggle gated ----------------------------------------------
