@@ -1,4 +1,4 @@
-let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
+let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": true, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
 // sees it, so the browser must prefix every same-origin URL itself. The server
@@ -5685,477 +5685,6 @@ function viewerSampleFallback(image, w, h) {
     return c;
 }
 
-// Pooled offscreen WebGL2 2-pass separable Linear-Light Lanczos3 renderer.
-// Runs horizontal (sRGB -> Linear RGBA16F FBO, premultiplied alpha, negative
-// lobes preserved) and vertical (RGBA16F -> Linear -> sRGB, clamped safe
-// un-premultiplication) entirely on the GPU without touching #galleryViewerCanvas's
-// 2D context or calling getImageData(). Falls back cleanly to the CPU worker.
-const viewerGpuLanczos = (() => {
-    const MAX_TAPS = 128;
-    const VS_SRC = `#version 300 es
-void main() {
-    vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
-    gl_Position = vec4(p, 0.0, 1.0);
-}`;
-    const FS_H_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 srgbToLinear(vec3 c) {
-    vec3 lo = c / 12.92;
-    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
-    return mix(lo, hi, step(vec3(0.04045), c));
-}
-void main() {
-    int px = int(gl_FragCoord.x);
-    int py = clamp(int(gl_FragCoord.y), 0, uSrcSize.y - 1);
-    float ratio = float(uSrcSize.x) / float(uDstSize.x);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(px) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.x - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int ix = first + k;
-        if (ix > last) break;
-        float t = abs((float(ix) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
-        vec3 lin = srgbToLinear(s.rgb) * s.a;
-        acc += vec4(lin, s.a) * w;
-        weightSum += w;
-    }
-    fragColor = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-}`;
-    const FS_V_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 linearToSrgb(vec3 c) {
-    c = clamp(c, 0.0, 1.0);
-    vec3 lo = 12.92 * c;
-    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
-    return mix(lo, hi, step(vec3(0.0031308), c));
-}
-void main() {
-    int px = clamp(int(gl_FragCoord.x), 0, uSrcSize.x - 1);
-    int dstY = uDstSize.y - 1 - int(gl_FragCoord.y);
-    float ratio = float(uSrcSize.y) / float(uDstSize.y);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(dstY) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.y - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int iy = first + k;
-        if (iy > last) break;
-        float t = abs((float(iy) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(px, iy), 0);
-        acc += s * w;
-        weightSum += w;
-    }
-    vec4 norm = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-    float a = clamp(norm.a, 0.0, 1.0);
-    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
-    fragColor = vec4(linearToSrgb(lin), a);
-}`;
-
-    let supported = null;
-    let canvas = null;
-    let gl = null;
-    let maxTex = 0;
-    let progH = null;
-    let progV = null;
-    let vao = null;
-    let uH = null;
-    let uV = null;
-    let fbo = null;
-    let fboTex = null;
-    let fboW = 0;
-    let fboH = 0;
-    let srcTex = null;
-    let srcImage = null;
-    let srcW = 0;
-    let srcH = 0;
-    let lastImage = null;
-    let lastDw = 0;
-    let lastDh = 0;
-
-    function resetState() {
-        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
-        srcImage = lastImage = null;
-        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
-    }
-
-    function compile(ctx, type, src) {
-        const s = ctx.createShader(type);
-        if (!s) return null;
-        ctx.shaderSource(s, src);
-        ctx.compileShader(s);
-        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) {
-            ctx.deleteShader(s);
-            return null;
-        }
-        return s;
-    }
-
-    function link(ctx, fsSrc) {
-        const vs = compile(ctx, ctx.VERTEX_SHADER, VS_SRC);
-        const fs = compile(ctx, ctx.FRAGMENT_SHADER, fsSrc);
-        if (!vs || !fs) {
-            if (vs) ctx.deleteShader(vs);
-            if (fs) ctx.deleteShader(fs);
-            return null;
-        }
-        const p = ctx.createProgram();
-        ctx.attachShader(p, vs);
-        ctx.attachShader(p, fs);
-        ctx.linkProgram(p);
-        ctx.deleteShader(vs);
-        ctx.deleteShader(fs);
-        if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
-            ctx.deleteProgram(p);
-            return null;
-        }
-        return p;
-    }
-
-    // Self-test: run a synthetic pattern through the exact H+V passes and
-    // compare against the CPU Lanczos. Some engines (WebKitGTK/ANGLE)
-    // mistranslate the shader loops and silently return an aliased
-    // nearest-like image; a non-null canvas is not proof of correctness.
-    // Any mismatch beyond quantization tolerance disables the GPU path
-    // permanently and the proven CPU worker takes over.
-    function probe() {
-        // 3x downscale (kernel widening/bounds), 1.33x (fit-like ratio,
-        // where an unwidened kernel aliases the checkerboard hardest), and
-        // a realistic 1024px case: mediump-class translators lose float
-        // precision / overflow int near coordinate 2000, which no small
-        // probe can see — this size catches exactly that class.
-        for (const [sw, sh, dw, dh] of [[48, 36, 16, 12], [64, 48, 48, 36], [1024, 768, 800, 600]]) {
-            if (!probeCase(sw, sh, dw, dh)) return false;
-        }
-        return true;
-    }
-    function probeCase(sw, sh, dw, dh) {
-        const src = new Uint8ClampedArray(sw * sh * 4);
-        for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-            const i = (y * sw + x) * 4;
-            src[i] = Math.round(x * 255 / (sw - 1));
-            src[i + 1] = Math.round(y * 255 / (sh - 1));
-            src[i + 2] = ((x + y) % 2) ? 255 : 0;
-            src[i + 3] = 255;
-        }
-        const expected = viewerLanczosResize(src, sw, sh, dw, dh);
-        if (!expected || expected.length !== dw * dh * 4) return false;
-        const tex = gl.createTexture(), mid = gl.createTexture();
-        try {
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, tex);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
-            gl.bindTexture(gl.TEXTURE_2D, mid);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, mid, 0);
-            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
-            canvas.width = dw; canvas.height = dh;
-            gl.disable(gl.BLEND);
-            gl.colorMask(true, true, true, true);
-            gl.bindVertexArray(vao);
-            gl.viewport(0, 0, dw, sh);
-            gl.useProgram(progH);
-            gl.bindTexture(gl.TEXTURE_2D, tex);
-            gl.uniform1i(uH.uTex, 0);
-            gl.uniform2i(uH.uSrcSize, sw, sh);
-            gl.uniform2i(uH.uDstSize, dw, sh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, dw, dh);
-            gl.useProgram(progV);
-            gl.bindTexture(gl.TEXTURE_2D, mid);
-            gl.uniform1i(uV.uTex, 0);
-            gl.uniform2i(uV.uSrcSize, dw, sh);
-            gl.uniform2i(uV.uDstSize, dw, dh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-            const got = new Uint8Array(dw * dh * 4);
-            gl.readPixels(0, 0, dw, dh, gl.RGBA, gl.UNSIGNED_BYTE, got);
-            gl.bindTexture(gl.TEXTURE_2D, null);
-            gl.bindVertexArray(null);
-            // readPixels rows are bottom-up; expected is top-down.
-            for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
-                const e = (y * dw + x) * 4, g = ((dh - 1 - y) * dw + x) * 4;
-                for (let c = 0; c < 4; c++) {
-                    if (Math.abs(got[g + c] - expected[e + c]) > 8) return false;
-                }
-            }
-            return true;
-        } finally {
-            try {
-                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                gl.deleteTexture(tex);
-                gl.deleteTexture(mid);
-            } catch (e) {}
-            if (canvas) canvas.width = canvas.height = 1;
-        }
-    }
-
-    function init() {
-        if (supported === false) return false;
-        if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
-        try {
-            if (!canvas) {
-                canvas = document.createElement('canvas');
-                canvas.width = canvas.height = 1;
-                canvas.addEventListener('webglcontextlost', e => {
-                    e.preventDefault();
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-                canvas.addEventListener('webglcontextrestored', () => {
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-            }
-            const ctx = canvas.getContext('webgl2', {
-                alpha: true,
-                antialias: false,
-                depth: false,
-                stencil: false,
-                premultipliedAlpha: false,
-                preserveDrawingBuffer: true
-            });
-            if (!ctx || ctx.isContextLost()) {
-                if (!ctx) supported = false;
-                return false;
-            }
-            const ext = ctx.getExtension('EXT_color_buffer_float') || ctx.getExtension('EXT_color_buffer_half_float');
-            if (!ext) {
-                supported = false;
-                return false;
-            }
-            const pH = link(ctx, FS_H_SRC);
-            const pV = link(ctx, FS_V_SRC);
-            if (!pH || !pV) {
-                if (pH) ctx.deleteProgram(pH);
-                if (pV) ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            const testFbo = ctx.createFramebuffer();
-            const testTex = ctx.createTexture();
-            ctx.bindTexture(ctx.TEXTURE_2D, testTex);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
-            ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA16F, 4, 4, 0, ctx.RGBA, ctx.HALF_FLOAT, null);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, testFbo);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, testTex, 0);
-            const status = ctx.checkFramebufferStatus(ctx.FRAMEBUFFER);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, null, 0);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
-            ctx.bindTexture(ctx.TEXTURE_2D, null);
-            ctx.deleteTexture(testTex);
-            if (status !== ctx.FRAMEBUFFER_COMPLETE) {
-                ctx.deleteFramebuffer(testFbo);
-                ctx.deleteProgram(pH);
-                ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            gl = ctx;
-            progH = pH;
-            progV = pV;
-            fbo = testFbo;
-            vao = ctx.createVertexArray();
-            uH = {
-                uTex: ctx.getUniformLocation(pH, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pH, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pH, 'uDstSize')
-            };
-            uV = {
-                uTex: ctx.getUniformLocation(pV, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pV, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
-            };
-            maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
-            if (!probe()) {
-                ctx.deleteProgram(pH);
-                ctx.deleteProgram(pV);
-                ctx.deleteFramebuffer(testFbo);
-                progH = progV = vao = fbo = uH = uV = null;
-                gl = null;
-                supported = false;
-                return false;
-            }
-            supported = true;
-            return true;
-        } catch (e) {
-            supported = false;
-            return false;
-        }
-    }
-
-    function release() {
-        lastImage = null;
-        lastDw = lastDh = 0;
-        srcImage = null;
-        srcW = srcH = fboW = fboH = 0;
-        if (gl && !gl.isContextLost()) {
-            try {
-                if (fbo) {
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                }
-                if (srcTex) gl.deleteTexture(srcTex);
-                if (fboTex) gl.deleteTexture(fboTex);
-            } catch (e) {}
-        }
-        srcTex = null;
-        fboTex = null;
-        if (canvas) { canvas.width = canvas.height = 1; }
-    }
-
-    function render(image, dw, dh) {
-        if (!image || dw < 1 || dh < 1) return null;
-        const sw = image.naturalWidth || image.width || 0;
-        const sh = image.naturalHeight || image.height || 0;
-        if (sw < 1 || sh < 1) return null;
-        if (!init()) return null;
-        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
-        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
-            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
-        if (lastImage === image && lastDw === dw && lastDh === dh &&
-            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
-            return canvas;
-        }
-        try {
-            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
-                if (!srcTex) srcTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, srcTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                // Upload via 2D-canvas readback, not the <img> element:
-                // WebKitGTK's texImage2D(HTMLImageElement) yields an aliased
-                // texture on some builds (the probe's typed-array upload is
-                // exact), so go through pixels — same path the CPU filter uses.
-                const uc = document.createElement('canvas');
-                uc.width = sw; uc.height = sh;
-                const ug = uc.getContext('2d', { willReadFrequently: true });
-                if (!ug) { uc.width = uc.height = 1; return null; }
-                ug.drawImage(image, 0, 0);
-                let upx;
-                try { upx = ug.getImageData(0, 0, sw, sh).data; } catch (e) { uc.width = uc.height = 1; return null; }
-                uc.width = uc.height = 1;
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, upx);
-                srcImage = image;
-                srcW = sw;
-                srcH = sh;
-            }
-            if (!fboTex || fboW !== dw || fboH !== sh) {
-                if (!fboTex) fboTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, fboTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
-                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
-                fboW = dw;
-                fboH = sh;
-            }
-            if (canvas.width !== dw || canvas.height !== dh) {
-                canvas.width = dw;
-                canvas.height = dh;
-            }
-            gl.disable(gl.BLEND);
-            gl.colorMask(true, true, true, true);
-            gl.bindVertexArray(vao);
-
-            // Pass 1 (Horizontal): source RGBA8 -> intermediate RGBA16F FBO (dw x sh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-            gl.viewport(0, 0, dw, sh);
-            gl.useProgram(progH);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, srcTex);
-            gl.uniform1i(uH.uTex, 0);
-            gl.uniform2i(uH.uSrcSize, sw, sh);
-            gl.uniform2i(uH.uDstSize, dw, sh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            // Pass 2 (Vertical): intermediate RGBA16F FBO -> output canvas (dw x dh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, dw, dh);
-            gl.useProgram(progV);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, fboTex);
-            gl.uniform1i(uV.uTex, 0);
-            gl.uniform2i(uV.uSrcSize, dw, sh);
-            gl.uniform2i(uV.uDstSize, dw, dh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            gl.bindTexture(gl.TEXTURE_2D, null);
-            gl.bindVertexArray(null);
-            lastImage = image;
-            lastDw = dw;
-            lastDh = dh;
-            return canvas;
-        } catch (e) {
-            release();
-            return null;
-        }
-    }
-
-    return { render, release };
-})();
-
 // Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
 // Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
 // negative lobes across passes, safely un-premultiplies, and converts back.
@@ -6298,7 +5827,6 @@ function clearViewerFitRaster() {
     _viewerLanczosJobId++;
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
-    viewerGpuLanczos.release();
     if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
 }
 function viewerPrepareFitRaster(image, width, height) {
@@ -6998,7 +6526,15 @@ function loadViewerRaster(url, filename) {
         // after the viewer closes. Only the image the user actually settles
         // on decodes; abort/generation checks skip the rest.
         if (dispUrl && dispUrl !== url) {
-            await new Promise(res => {
+            // Server flags display copies that ARE the full-size original
+            // (identical bytes to stage 2): skip the second full decode.
+            let displayFull = false;
+            try {
+                const headResp = await fetch(dispUrl, { method: 'HEAD', signal: controller.signal });
+                displayFull = headResp.headers.get('x-rems-display-full') === '1';
+            } catch (e) { /* fall through to stage 2 */ }
+            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+            if (!displayFull) await new Promise(res => {
                 let settled = false;
                 const done = () => {
                     if (settled) return;
@@ -7017,11 +6553,13 @@ function loadViewerRaster(url, filename) {
                 };
                 viewerStage2Trigger = trigger;
             });
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            const full = await preloadViewerRaster(url);
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            if (!full) throw new Error("Image load failed");
-            await revealViewer(url, true);
+            if (!displayFull) {
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                const full = await preloadViewerRaster(url);
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                if (!full) throw new Error("Image load failed");
+                await revealViewer(url, true);
+            }
         }
         return null;
     })().catch((err) => {
@@ -7454,7 +6992,7 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; viewerGpuLanczos.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -7774,17 +7312,16 @@ function toggleViewerFav() {
             if (fw * fh <= bw * bh * 4) {
                 const key = fw + 'x' + fh;
                 if (viewerZoom === 1 || key === viewerRasterKey) {
-                    // Tiled GPU first (separate file, removable); falls back to
-                    // the fullscreen GPU below, then the CPU worker.
-                    const tiledCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh);
-                    const gpuCanvas = tiledCanvas || viewerGpuLanczos.render(viewerStageImage, fw, fh);
+                    // Tiled GPU (separate file, removable); null when the
+                    // stack lacks WebGL2 or its probe fails -> CPU worker.
+                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh);
                     if (gpuCanvas) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = tiledCanvas ? 'webgl2-tiled-lanczos3' : 'webgl2-linear-lanczos3';
+                        canvas.dataset.viewerRaster = 'webgl2-tiled-lanczos3';
                         commitViewerBlur();
                         return;
                     }
@@ -8038,7 +7575,7 @@ function toggleViewerFav() {
         _contextCanvas.addEventListener('contextlost', event => {
             event.preventDefault();
             clearViewerFitRaster();
-            viewerGpuLanczos.release();
+            if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
             if (viewerStageImage) viewerImageFallback(_contextCanvas, viewerLayoutState());
         });
         _contextCanvas.addEventListener('contextrestored', () => {

@@ -167,6 +167,10 @@ def test_held_publish_waits_for_its_own_conversion(monkeypatch, tmp_path):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
     monkeypatch.setattr("core.shared.check_duplicate", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.PUBLISH_GRACE_S", 0.05)
+    # Rems_Dl's import registers its auto-JXL hook here; that hook would
+    # convert (and publish) the fake payloads itself, bypassing the manual
+    # hold/release this test drives. Isolated runs never imported Rems_Dl.
+    monkeypatch.setattr("core.shared.post_download_callback", None)
     order = []
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: order.append("send_tags:" + (a[1] or "")))
     monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: order.append("write"))

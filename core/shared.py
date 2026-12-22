@@ -481,6 +481,54 @@ def sanitize_filename(name: str, fallback: str = "image.jpg", max_length: int = 
 # zips are converted to gif first and routed by the caller)
 VIDEO_EXTS = {"mp4", "webm", "mov", "avi", "mkv", "zip"}
 
+_SSRF_BLOCKED_HOSTS = frozenset({"metadata.google.internal", "metadata", "instance-data"})
+
+
+def validate_public_url(url):
+    """SSRF guard for server-side fetches of user-supplied URLs.
+
+    Raises ValueError for non-http(s) schemes, credential-bearing URLs,
+    and any host that is or resolves to a non-global address (loopback,
+    private, link-local incl. cloud metadata 169.254.169.254, reserved,
+    multicast). DNS failure fails OPEN (returns None): behind a proxy the
+    name may only resolve remotely, and the connect will fail later
+    anyway — blocking on resolver hiccups would break legitimate fetches.
+    """
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(str(url or ""))
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Blocked non-http(s) URL scheme: {parsed.scheme!r}")
+    if parsed.username or parsed.password:
+        raise ValueError("Blocked URL with embedded credentials")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError("Blocked URL without a host")
+    if host in _SSRF_BLOCKED_HOSTS:
+        raise ValueError(f"Blocked metadata hostname: {host}")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise ValueError(f"Blocked non-public address: {host}")
+        return None
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (OSError, UnicodeError):
+        return None  # unresolvable here — fail open (see docstring)
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except (ValueError, IndexError):
+            continue
+        if not ip.is_global:
+            raise ValueError(f"Blocked host resolving to non-public address: {host}")
+
+
 def media_subdir(ext: str) -> str:
     """Leaf folder under <tag>/<rating> for a file's media kind."""
     e = (ext or "").lower().lstrip(".")
@@ -2154,7 +2202,7 @@ class BaseDownloader:
             proxy = os.environ.get("https_proxy") or os.environ.get("http_proxy") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
 
         connector = aiohttp.TCPConnector(
-            ssl=bool(self.net_config.get("verify_tls", False)),
+            ssl=bool(self.net_config.get("verify_tls", True)),
             limit=10,
         )
         trace = aiohttp.TraceConfig()
@@ -2170,6 +2218,16 @@ class BaseDownloader:
         return session
 
     def log(self, msg): log_msg(self.name, msg)
+
+    async def _sleep_or_stop(self, seconds):
+        """Sleep up to `seconds`, returning immediately on Stop. Polls the
+        event so a 300s rate-limit wait never delays Stop by minutes."""
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while not self.stop_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            await asyncio.sleep(min(0.25, remaining))
 
     def _remember_filename(self, filename):
         # park the name in dl_history so the next run's enqueue/download skips

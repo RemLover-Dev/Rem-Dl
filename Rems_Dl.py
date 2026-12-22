@@ -408,7 +408,7 @@ def get_session(site, net_config):
     the connection instead."""
     use_proxy = bool(net_config.get("use_proxy"))
     p = net_config.get("proxy_url") if use_proxy else ""
-    key = (site, use_proxy, p, bool(net_config.get("verify_tls", False)))
+    key = (site, use_proxy, p, bool(net_config.get("verify_tls", True)))
     with _SESSIONS_LOCK:
         cached = _SESSIONS.get(key)
     if cached is not None:
@@ -418,7 +418,7 @@ def get_session(site, net_config):
         session.proxies = {"http": p, "https": p}
     else:
         session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-    session.verify = net_config.get("verify_tls", False)
+    session.verify = net_config.get("verify_tls", True)
 
     if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/5.0", "Accept": "application/json"})
     elif site == "zero":
@@ -1356,7 +1356,7 @@ def _pixiv_session(cookie=None):
     if settings.get("use_proxy"):
         p = settings.get("proxy_url") or "http://127.0.0.1:10808"
         session.proxies = {"http": p, "https": p}
-    session.verify = settings.get("verify_tls", False)
+    session.verify = settings.get("verify_tls", True)
     if cookie:
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -2759,6 +2759,10 @@ def toggle_extension():
 
         mgr = get_extension_manager(app, socketio)
         if enabled:
+            # Enabling runs third-party code in-process: opt-in via env only,
+            # so a stray API call (or XSS) cannot silently arm an extension.
+            if os.environ.get("REMS_ALLOW_LOCAL_EXT", "").strip().lower() not in ("1", "true", "yes", "on"):
+                return jsonify({"success": False, "error": "Enabling extensions requires REMS_ALLOW_LOCAL_EXT=1"}), 403
             ok = mgr.enable_extension(ext_id)
         else:
             ok = mgr.disable_extension(ext_id)
@@ -2827,6 +2831,20 @@ def toggle_gallery_fav_by_name():
         return jsonify({"success": True, "favourite": img["favourite"]})
 
 
+def _move_to_trash(full_path):
+    """Move a deleted image into a sibling .trash folder (recoverable)
+    instead of unlinking it forever."""
+    trash_dir = os.path.join(os.path.dirname(full_path), ".trash")
+    os.makedirs(trash_dir, exist_ok=True)
+    stem, ext = os.path.splitext(os.path.basename(full_path))
+    for n in range(10000):
+        candidate = os.path.join(trash_dir, stem + (f"-{n}" if n else "") + ext)
+        if not os.path.exists(candidate):
+            os.replace(full_path, candidate)
+            return candidate
+    raise OSError("trash name exhausted")
+
+
 def _delete_gallery_item(img_id=None, filename=None, filepath=None):
     """Delete one gallery occurrence, never every row sharing its basename."""
     wanted_path = shared.gallery_path_key(filepath, master_root=MASTER_FOLDER) if filepath else None
@@ -2888,7 +2906,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         if exists:
             try:
                 _evict_caches(full_path)
-                os.remove(full_path)
+                _move_to_trash(full_path)
             except OSError as e:
                 print("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
@@ -3324,6 +3342,7 @@ def gallery_display(filepath):
             resp = send_file(cache_path, conditional=True)
             resp.headers["Cache-Control"] = "private, no-cache"
             return resp
+        display_full = False
         copy = _generate_display_full(full)
         if copy is None and _display_backlogged(full):
             # pool busy with hover-warm work: queue nothing, decode nothing —
@@ -3340,9 +3359,12 @@ def gallery_display(filepath):
                 try:
                     from core.jxl.routes import browser_png
                     copy = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
+                    display_full = True  # browser_png is the full-size original bytes
                 except Exception:
                     return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
         prefer = copy or full  # unresizable (gif/apng/animated/small) → serve original
+        if copy is None:
+            display_full = True
         if copy is None and full.lower().endswith('.jxl'):
             # raw JXL in an <img> never decodes in WebKitGTK: route small
             # images (and unresizable jxl) through the same cached PNG copy
@@ -3354,6 +3376,9 @@ def gallery_display(filepath):
                 return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
         resp = send_file(prefer, conditional=True)
         resp.headers["Cache-Control"] = "private, no-cache"
+        if display_full:
+            # Lets the viewer skip its stage-2 decode of identical bytes.
+            resp.headers["X-Rems-Display-Full"] = "1"
         return resp
     finally:
         _open_priority_exit(full)
@@ -3563,6 +3588,29 @@ _alpha_hint_cache = {}
 _ALPHA_HINT_MAX = 4096
 
 
+def _fast_image_dimensions(full, ext):
+    """Header-only (width, height) or None. ffprobe reads JXL headers
+    without decoding pixels; PIL size is lazy for other formats. Lets
+    _make_display_copy skip the full decode when no resize is needed —
+    that decode used to run (seconds of CPU) just to be discarded."""
+    try:
+        if ext == ".jxl":
+            proc = subprocess.run(
+                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                 "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                 "-of", "csv=p=0", full],
+                capture_output=True, text=True, timeout=15, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            parts = (proc.stdout or "").strip().split(",")
+            if len(parts) == 2:
+                return int(parts[0]), int(parts[1])
+            return None
+        with Image.open(full) as im:
+            return im.width, im.height
+    except Exception:
+        return None
+
+
 def _make_display_copy(full):
     cache_path = _display_cache_path(full)
     if os.path.exists(cache_path):
@@ -3570,6 +3618,9 @@ def _make_display_copy(full):
     ext = os.path.splitext(full)[1].lower()
     if ext in EXTENSIONS_VIDEO:
         return None
+    dims = _fast_image_dimensions(full, ext)
+    if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
+        return None  # already fit-to-screen size: serving the original is the copy
     try:
         with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
             if not src:
@@ -3887,7 +3938,7 @@ def _thumb_alpha_hint(full):
         if not probed:
             try:
                 proc = subprocess.run(
-                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                    ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
                      "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
                     capture_output=True, text=True, timeout=20, check=False,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -4017,6 +4068,8 @@ def _generate_thumb_bytes(full):
     of a resident frame) and falls back to Pillow when ffmpeg is absent or
     fails. PNG (alpha kept, palette transparency included) for transparent
     sources; JPEG otherwise."""
+    if not full or _allowed_image_base(os.path.realpath(full)) is None:
+        raise RuntimeError(f"Refusing to thumbnail untrusted path: {full!r}")
     no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     ext = os.path.splitext(full)[1].lower()
     if ext in EXTENSIONS_VIDEO:
@@ -4025,11 +4078,11 @@ def _generate_thumb_bytes(full):
         # unchanged when the hardware path is unavailable or fails
         endargs = ["-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
         vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
-        cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+        cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
                     "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
         if sys.platform.startswith("linux"):
             try:
-                proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+                proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
                                        "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
                                        "-y", "-i", full, "-vframes", "1", "-ss", "0",
                                        "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
@@ -4099,7 +4152,7 @@ def _generate_thumb_bytes(full):
     with _thumb_child_slot:
         try:
             proc = subprocess.run(
-                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", full, "-vframes", "1",
+                ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", full, "-vframes", "1",
                  "-vf", vf, *codec], capture_output=True, timeout=120,
                 check=False, creationflags=no_window)
         except FileNotFoundError:
@@ -4116,8 +4169,13 @@ _thumb_child_slot = threading.Semaphore(2)
 
 
 def _decode_gate(full):
+    # Path trust boundary: decodes are the expensive/unsafe operation, so
+    # refuse anything outside the master + extra gallery roots outright.
+    real = os.path.realpath(full or "")
+    if _allowed_image_base(real) is None:
+        raise OSError(f"Refusing to decode untrusted path: {full!r}")
     try:
-        big = os.path.getsize(full) > _BIG_SOURCE_BYTES
+        big = os.path.getsize(real) > _BIG_SOURCE_BYTES
     except OSError:
         big = False
     return _big_decode_slot if big else contextlib.nullcontext()
@@ -5152,10 +5210,11 @@ def _notif_thumb(url, source):
     if cached:
         return Response(cached[0], mimetype=cached[1])
     try:
+        shared.validate_public_url(safe_url)
         # Never follow a provider redirect to an arbitrary local/network service.
         # codeql[py/full-ssrf] safe_url is rebuilt above from an allowlisted host (literal CDN suffixes per source), https-only, no credentials or nonstandard port; redirects are not followed
         with requests.get(safe_url, timeout=15, headers={"Referer": referer,
-                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", False)) as r:
+                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", True)) as r:
             if r.status_code != 200:
                 raise ValueError("Unexpected thumbnail response")
             ctype = (r.headers.get("Content-Type") or "").split(";")[0].lower()
@@ -5946,7 +6005,7 @@ if __name__ == "__main__":
             get_config=lambda: {
                 "use_proxy": settings.get("use_proxy"),
                 "proxy_url": settings.get("proxy_url"),
-                "verify_tls": settings.get("verify_tls", False),
+                "verify_tls": settings.get("verify_tls", True),
                 "refresh_token": (settings.load_api_settings().get("pixiv_refresh_token")
                                   or os.getenv("PIXIV_REFRESH_TOKEN", "")),
             },

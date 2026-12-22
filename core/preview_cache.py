@@ -29,7 +29,7 @@ def _has_audio(src: str) -> bool:
         return not cached
     try:
         out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a",
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
              "-show_entries", "stream=index", "-of", "json", src],
             capture_output=True, text=True, timeout=15, check=True,
             creationflags=_NO_WINDOW).stdout
@@ -154,7 +154,7 @@ def preview_path(src: str, cache_dir: str) -> str:
         os.close(fd)
         try:
             subprocess.run(
-                ["ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "1", "-i", src,
+                ["ffmpeg", "-nostdin", "-protocol_whitelist", "file,pipe", "-y", "-v", "error", "-threads", "1", "-i", src,
                  "-map", "0:v:0", "-an", "-c:v", "copy",
                  "-movflags", "+faststart", tmp],
                 check=True, timeout=120, creationflags=_NO_WINDOW)

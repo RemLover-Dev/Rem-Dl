@@ -213,14 +213,17 @@ class GsbooruWorker(BaseWorker):
         )
 
         page = 1
+        enqueued_total = 0
 
         # Scan page by page until the requested number of UNIQUE
-        # images has been enqueued.
+        # images has been enqueued. Bound on enqueued-this-run only:
+        # downloaded_count is a subset of it (completions), so adding
+        # the two double-counts a mid-page completion and stops early.
         while (
             not self.stop_event.is_set()
             and (
                 self.amount == 0
-                or self.downloaded_count < self.amount
+                or enqueued_total < self.amount
             )
         ):
 
@@ -258,11 +261,7 @@ class GsbooruWorker(BaseWorker):
                     self.stop_event.is_set()
                     or (
                         self.amount > 0
-                        and (
-                            self.downloaded_count
-                            + page_enqueued
-                            >= self.amount
-                        )
+                        and enqueued_total >= self.amount
                     )
                 ):
                     break
@@ -378,6 +377,7 @@ class GsbooruWorker(BaseWorker):
                     source_md5=post.get("md5")
                 ):
                     page_enqueued += 1
+                    enqueued_total += 1
 
             # Wait for this page's downloads and pHash
             # deduplication to finish.
@@ -397,7 +397,7 @@ class GsbooruWorker(BaseWorker):
                 not self.stop_event.is_set()
                 and (
                     self.amount == 0
-                    or self.downloaded_count < self.amount
+                    or enqueued_total < self.amount
                 )
             ):
                 # API limit: 3 queries / 5 s — never go faster

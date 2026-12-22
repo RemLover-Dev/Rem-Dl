@@ -46,6 +46,7 @@ class NekosiaWorker(BaseDownloader):
         dead_rounds = 0
 
         while collected < need and not self.stop_event.is_set():
+            round_start = collected
             # ponytail: nekosia.cat returns an empty array for count=1; always ask for >=2
             params: dict[str, str | int] = {"count": max(2, min(batch_size, need - collected))}
             if self.rating:
@@ -85,7 +86,6 @@ class NekosiaWorker(BaseDownloader):
                     if not self.stop_event.is_set():
                         await asyncio.sleep(self.anti_ban_pause)
                     continue
-                dead_rounds = 0
             except Exception as e:
                 self.log(f"API error: {e}")
                 break
@@ -120,6 +120,15 @@ class NekosiaWorker(BaseDownloader):
                 if await self.enqueue_download(url, filepath, filename, tags, artists, copyrights=copyrights):
                     collected += 1
 
+            # fresh IDs that are all already on disk: progress-based stop,
+            # the repeated-ID check above never fires on unique IDs
+            if collected == round_start:
+                dead_rounds += 1
+                if dead_rounds >= 3:
+                    self.log("No new images added in 3 rounds — stopping.")
+                    break
+            else:
+                dead_rounds = 0
             if collected >= need or not images: break
             if not self.stop_event.is_set():
                 await asyncio.sleep(self.anti_ban_pause)

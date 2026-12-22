@@ -41,7 +41,7 @@ def _command(source, target, threads, output_options):
     if not ffmpeg:
         raise ValueError('16-bit conversion requires FFmpeg with libjxl support; original kept')
     return [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-            '-threads', str(threads), '-i', str(Path(source).resolve()),
+            '-protocol_whitelist', 'file,pipe', '-threads', str(threads), '-i', str(Path(source).resolve()),
             '-map', '0:v:0', '-frames:v', '1', '-threads', str(threads),
             '-filter_threads', '1', *output_options, str(target)]
 

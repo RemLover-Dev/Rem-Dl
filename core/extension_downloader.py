@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from core.extensions import EXTENSIONS_DIR, get_extension_manager
+from core.extensions import INTEGRITY_FILE, EXTENSIONS_DIR, extension_fingerprint, get_extension_manager
 
 logger = logging.getLogger("RemsDl.ExtensionDownloader")
 
@@ -57,7 +57,7 @@ def _github_get(url, **kwargs):
              "objects.githubusercontent.com", "release-assets.githubusercontent.com",
              "github-releases.githubusercontent.com"}
     from core.database import get_settings
-    kwargs.setdefault("verify", get_settings().get("verify_tls", False))
+    kwargs.setdefault("verify", get_settings().get("verify_tls", True))
     for _ in range(6):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username or parsed.password or parsed.port not in (None, 443):
@@ -212,6 +212,10 @@ def _install_source(local_path, ext_id):
             os.replace(target, backup)
         try:
             os.replace(stage, target)
+            # Record code fingerprints before first exec; the loader
+            # verifies them on every subsequent load.
+            with open(os.path.join(target, INTEGRITY_FILE), "w", encoding="utf-8") as stream:
+                json.dump(extension_fingerprint(target), stream)
             if not manager.enable_extension(ext_id):
                 raise RuntimeError("Extension setup failed")
         except Exception:

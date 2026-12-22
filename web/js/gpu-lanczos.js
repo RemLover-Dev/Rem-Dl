@@ -273,7 +273,15 @@ void main() {
             bindParams(tex);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
+            const pc = document.createElement('canvas');
+            pc.width = sw; pc.height = sh;
+            const pg = pc.getContext('2d');
+            if (!pg) return false;
+            const pid = pg.createImageData(sw, sh);
+            pid.data.set(src);
+            pg.putImageData(pid, 0, 0);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
+            pc.width = pc.height = 1;
             srcTex = tex; srcImage = null; srcW = sw; srcH = sh;
             if (!ensureMid(dw, sh)) return false;
             canvas.width = dw; canvas.height = dh;
@@ -423,17 +431,16 @@ void main() {
                 bindParams(srcTex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
                 gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                // Typed-array upload via 2D-canvas readback (exact on stacks
-                // whose texImage2D(HTMLImageElement) aliases).
+                // Upload the 2D canvas element directly (no getImageData
+                // copy): the earlier aliasing was mediump precision, not
+                // upload — and the probe below uploads the same way.
                 const uc = document.createElement('canvas');
                 uc.width = sw; uc.height = sh;
-                const ug = uc.getContext('2d', { willReadFrequently: true });
+                const ug = uc.getContext('2d');
                 if (!ug) { uc.width = uc.height = 1; return null; }
                 ug.drawImage(image, 0, 0);
-                let upx;
-                try { upx = ug.getImageData(0, 0, sw, sh).data; } catch (e) { uc.width = uc.height = 1; return null; }
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
                 uc.width = uc.height = 1;
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, upx);
                 srcImage = image;
                 srcW = sw;
                 srcH = sh;

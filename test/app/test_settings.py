@@ -138,9 +138,9 @@ def test_update_rejects_junk_and_coerces_types(tmp_path):
     assert manager.get("verify_tls") is True
 
 
-def test_tls_verification_is_off_by_default_and_opt_in(tmp_path, monkeypatch):
+def test_tls_verification_is_on_by_default_and_opt_out(tmp_path, monkeypatch):
     monkeypatch.delenv("VERIFY_TLS", raising=False)
-    assert SettingsManager(str(tmp_path)).get("verify_tls") is False
+    assert SettingsManager(str(tmp_path)).get("verify_tls") is True
     for spelling in ("true", "1", "yes", "on"):
         monkeypatch.setenv("VERIFY_TLS", spelling)
         assert SettingsManager(str(tmp_path)).get("verify_tls") is True, spelling

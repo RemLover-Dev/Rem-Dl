@@ -242,8 +242,10 @@ class AnimeDlWorker(BaseDownloader):
         need = self.amount or 200
         collected = 0
         page = 0
+        dead_rounds = 0
 
         while collected < need and not self.stop_event.is_set():
+            round_start = collected
             params = {"page": page, "limit": PER_PAGE, "search_tag": self.tag, "lang": "en"}
             try:
                 r = await asyncio.to_thread(self.curl_session.get, f"{API}/posts", params=params, timeout=30)
@@ -344,6 +346,15 @@ class AnimeDlWorker(BaseDownloader):
                 if pending:
                     await asyncio.gather(*pending, return_exceptions=True)
 
+            # stagnation guard (see nekosapi): a page that adds nothing
+            # three rounds running means the rest is duplicates/filtered
+            if collected == round_start:
+                dead_rounds += 1
+                if dead_rounds >= 3:
+                    self.log("No new images added in 3 rounds — stopping.")
+                    break
+            else:
+                dead_rounds = 0
             if collected >= need or not posts: break
             page += 1
             if not self.stop_event.is_set():

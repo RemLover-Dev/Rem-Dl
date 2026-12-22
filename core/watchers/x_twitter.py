@@ -7,9 +7,18 @@ checkpoint tweet's snowflake timestamp, so a failed check never skips posts.
 """
 
 import asyncio
+import os
 import time
 
 from workers.x_twitter import TWSCRAPE_DB, XWorker
+
+
+def _chmod_pool_db():
+    """twscrape's account pool DB holds session cookies — keep it owner-only."""
+    try:
+        os.chmod(TWSCRAPE_DB, 0o600)
+    except OSError:
+        pass
 
 LIMIT = 20  # engine cap math only; fetch_pages returns the whole window
 NAME = "X (Twitter)"
@@ -60,6 +69,7 @@ async def _walk(q, handle, since):
     if not cookies or not username:
         raise RuntimeError("set X cookies + username in Settings")
     pool = AccountsPool(db_file=TWSCRAPE_DB)
+    _chmod_pool_db()
     await pool.add_account_cookies(username, cookies)
     proxy = st.get("proxy_url") if st.get("use_proxy") else None
     api = API(pool=pool, proxy=proxy or None)

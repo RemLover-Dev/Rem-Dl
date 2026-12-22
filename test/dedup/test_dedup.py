@@ -185,14 +185,14 @@ class TestDedupStore:
         image.save(small, "PNG", compress_level=9)
         image.save(large, "PNG", compress_level=0)
         assert not store.check_and_add(small, site="first").is_duplicate
-        real_remove = os.remove
+        real_replace = os.replace
 
-        def fail_old(path, *args, **kwargs):
-            if os.path.realpath(path) == os.path.realpath(small):
+        def fail_old(src, dst, *args, **kwargs):
+            if os.path.realpath(src) == os.path.realpath(small):
                 raise PermissionError("simulated unlink failure")
-            return real_remove(path, *args, **kwargs)
+            return real_replace(src, dst, *args, **kwargs)
 
-        monkeypatch.setattr(dedup_module.os, "remove", fail_old)
+        monkeypatch.setattr(dedup_module.os, "replace", fail_old)
         result = store.check_and_add(large, site="second")
         assert not result.is_duplicate
         assert result.replaced_path is None

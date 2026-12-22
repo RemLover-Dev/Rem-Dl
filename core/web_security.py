@@ -60,6 +60,10 @@ class AccessGuard:
         self.token = configured_token or secrets.token_urlsafe(32)
         if len(self.token) < 32:
             raise ValueError('REMS_ACCESS_TOKEN must contain at least 32 characters')
+        # The README's example token is public knowledge — accepting it
+        # would mean zero authentication for anyone who read the docs.
+        if self.token in ('replace-with-a-random-32-plus-character-secret',):
+            raise ValueError('REMS_ACCESS_TOKEN must not be the documented example value')
         self.cookie_value = secrets.token_urlsafe(32)
         # failed /auth attempts per client IP: after 5 misses each further
         # attempt must wait out an exponential window (answered 429, never a
@@ -115,7 +119,12 @@ class AccessGuard:
             # mode) never do and stay strict. The desktop UA is pinned by
             # pywebview.start(user_agent=...) in Rems_Dl.py.
             _script_src = "'self' 'unsafe-inline'"
-            if 'RemsDlDesktopApp' in req.headers.get('User-Agent', ''):
+            # unsafe-eval only for the authenticated desktop session: the
+            # User-Agent alone is client-controlled and proves nothing.
+            _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')
+            _authed = self._valid(req.cookies.get(self.cookie_name), self.cookie_value) \
+                or self._valid((req.headers.get('Authorization', '')[7:] if req.headers.get('Authorization', '').startswith('Bearer ') else ''), self.token)
+            if _desktop_ok and _authed:
                 _script_src += " 'unsafe-eval'"
             headers += [('X-Content-Type-Options', 'nosniff'),
                         ('X-Frame-Options', 'DENY'), ('Referrer-Policy', 'no-referrer'),
@@ -146,15 +155,24 @@ class AccessGuard:
                 return respond(Response('Untrusted host', status=403))
             origin = req.headers.get('Origin')
             if origin:
-                # Behind a TLS-terminating proxy the app sees http while the
-                # browser origin is https — same site, not cross-site. Compare
-                # host only; the host allowlist above already gates trust.
+                # Loopback origins must match host AND port exactly: any
+                # local process can bind any localhost port, so same-host
+                # different-port is a different (untrusted) app. Non-loopback
+                # origins keep hostname trust (TLS-terminating proxies that
+                # publish on 443/8443 while the app listens elsewhere).
                 o = urlsplit(origin)
                 origin_netloc = (o.netloc or '').lower()
                 origin_host = (o.hostname or '').lower()
-                if origin_netloc != req.host.lower() and not self._host_allowed(origin_host):
+                try:
+                    import ipaddress as _ip
+                    _loopback = _ip.ip_address(origin_host).is_loopback
+                except ValueError:
+                    _loopback = origin_host == 'localhost'
+                _match = (origin_netloc == req.host.lower()
+                          or (not _loopback and self._host_allowed(origin_host)))
+                if not _match:
                     print(f"[AccessGuard] blocked request: Origin header {origin!r} does not match "
-                          f"Host {req.host!r} or the allowed list")
+                          f"Host {req.host!r}")
                     return respond(Response('Cross-origin requests are forbidden', status=403))
             if req.headers.get('Sec-Fetch-Site') == 'cross-site':
                 print("[AccessGuard] blocked request: Sec-Fetch-Site: cross-site "
@@ -204,9 +222,13 @@ class AccessGuard:
             self._auth_fails.pop(client_ip, None)
             self._auth_last.pop(client_ip, None)
             response = Response(status=204)
-            # req.scheme is http behind a TLS-terminating proxy — the browser
-            # Origin tells us whether the cookie will actually travel over https.
-            secure = req.scheme == 'https' or (req.headers.get('Origin') or '').startswith('https://')
+            # Secure when the scheme is https (ProxyFix maps
+            # X-Forwarded-Proto), or when this very request carried a
+            # validated exact-netloc https Origin (TLS-terminating proxy
+            # without ProxyFix) — unvalidated Origins never set the flag.
+            _o = urlsplit(req.headers.get('Origin') or '')
+            secure = req.scheme == 'https' or (
+                _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
             response.set_cookie(self.cookie_name, self.cookie_value, httponly=True,
                                 samesite='Strict', secure=secure,
                                 path=self.base_path or '/')

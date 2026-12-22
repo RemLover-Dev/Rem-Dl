@@ -294,7 +294,7 @@ class ZerochanWorker(BaseDownloader):
         return _DummyAsyncSession()
 
     def _verify_flag(self):
-        return bool(self.net_config.get("verify_tls", False))
+        return bool(self.net_config.get("verify_tls", True))
 
     def _blocking_get(self, url, headers=None, timeout=30, allow_redirects=True):
         session = self._ensure_curl_session()
@@ -908,6 +908,7 @@ class ZerochanWorker(BaseDownloader):
         for attempt in range(self.dl_retries):
             try:
                 if self.stop_event.is_set():
+                    self.enqueued_count -= 1
                     break
                 # first attempt stays quiet — [SUCCESS]/[FAILED] report the
                 # outcome; only retries earn a log line

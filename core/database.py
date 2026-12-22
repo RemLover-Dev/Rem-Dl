@@ -580,11 +580,12 @@ class SettingsManager:
         self.config = {
             "use_proxy": env_bool("USE_PROXY", False),
             "proxy_url": os.getenv("PROXY_URL", "http://127.0.0.1:10808"),
-            # TLS certificate verification is OFF by default (opt-in): many
-            # image hosts/proxies present chains this app cannot validate,
-            # so the user turns it on deliberately (Settings → Verify TLS,
-            # or VERIFY_TLS=true/1). See env_bool for accepted spellings.
-            "verify_tls": env_bool("VERIFY_TLS", False),
+            # TLS verification ON by default: credentials (Pixiv refresh
+            # token, site cookies/keys) travel on these connections, so
+            # unverified TLS would hand them to any network MITM. Users
+            # behind intercepting proxies opt out deliberately
+            # (Settings → Verify TLS off, or VERIFY_TLS=false/0).
+            "verify_tls": env_bool("VERIFY_TLS", True),
             "api_timeout": max(1, env_int("API_TIMEOUT", 10)),
             "retry_wait": max(0, env_int("RETRY_WAIT", 5)),
             "anti_ban_pause": max(0.0, env_float("ANTI_BAN_PAUSE", 3.0)),
@@ -658,8 +659,8 @@ class SettingsManager:
     def _upsert_env_keys(self, env_keys):
         # Quote values for python-dotenv; embedded newlines must never become keys.
         env_keys = {k: str(v) for k, v in env_keys.items()}
-        if any("\0" in value for value in env_keys.values()):
-            raise ValueError("Settings cannot contain NUL characters")
+        if any(any(c in value for c in "\0\n\r") for value in env_keys.values()):
+            raise ValueError("Settings cannot contain NUL or newline characters")
         def env_line(key, value):
             value = value.replace("\\", "\\\\").replace("'", "\\'")
             return f"{key}='{value}'\n"

@@ -66,8 +66,10 @@ class NekosApiWorker(BaseDownloader):
         collected = 0
         offset = 0
         batch_size = 50
+        dead_rounds = 0
 
         while collected < need and not self.stop_event.is_set():
+            round_start = collected
             params = self._query_params(min(batch_size, need - collected), offset)
 
             try:
@@ -107,6 +109,16 @@ class NekosApiWorker(BaseDownloader):
                                                rating=NEKOSAPI_RATING_CANON.get(img.get("rating"))):
                     collected += 1
 
+            # stagnation guard: if the API ignores offset (same page
+            # forever) every round is filtered/deduped and collected never
+            # moves — stop instead of hammering it until manual Stop
+            if collected == round_start:
+                dead_rounds += 1
+                if dead_rounds >= 3:
+                    self.log("No new images added in 3 rounds — stopping.")
+                    break
+            else:
+                dead_rounds = 0
             if collected >= need or not images: break
             offset += len(images)
             if not self.stop_event.is_set():

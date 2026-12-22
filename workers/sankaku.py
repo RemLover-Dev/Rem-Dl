@@ -81,19 +81,25 @@ class SankakuWorker(BaseWorker):
 
         return session
 
-    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None):
+    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None, prefetched=None):
         if artists is None: artists = []
         if filename in self.dl_history or filename in self.queued_items or os.path.exists(filepath):
+            self.skipped_count += 1
             return False
         if not self._claim_source_md5(filepath, source_md5, tags_list, artists,
                                       characters, copyrights, metadata_tags):
+            self.skipped_count += 1
             return False
         self.queued_items.add(filename)
         self.enqueued_count += 1
         # Download immediately — Sankaku signed URLs expire before queued download starts
         try:
+            if prefetched is None:
+                return await self._async_download_file(url, filepath, filename, tags_list, artists, 0,
+                                                       characters, copyrights, metadata_tags)
             return await self._async_download_file(url, filepath, filename, tags_list, artists, 0,
-                                                   characters, copyrights, metadata_tags)
+                                                   characters, copyrights, metadata_tags,
+                                                   prefetched=prefetched)
         finally:
             # no worker loop owns this item — the outcome is known right here
             self._release_source_claims((filepath,))
@@ -141,7 +147,7 @@ class SankakuWorker(BaseWorker):
                         if not retried_rate_limit:
                             retried_rate_limit = True
                             self.log(f"HTTP {resp.status} — waiting 30s, then retrying page {page}")
-                            await asyncio.sleep(30)
+                            await self._sleep_or_stop(30)
                             continue
                         try:
                             err = await resp.json()
@@ -176,7 +182,7 @@ class SankakuWorker(BaseWorker):
                 if consecutive_errors >= 3:
                     self.log("API failed 3 times in a row — giving up.")
                     break
-                await asyncio.sleep(5)
+                await self._sleep_or_stop(5)
                 continue
 
             consecutive_errors = 0
@@ -238,7 +244,7 @@ class SankakuWorker(BaseWorker):
 
             page += 1
             if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
-                await asyncio.sleep(self.anti_ban_pause)
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run

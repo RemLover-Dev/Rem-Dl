@@ -125,7 +125,7 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
     from core.database import env_bool
     # same env spelling/defaults as SettingsManager: TLS verify opt-in (off
     # by default), proxy opt-in
-    verify = env_bool("VERIFY_TLS", False)
+    verify = env_bool("VERIFY_TLS", True)
     proxy = (os.getenv("PROXY_URL") or None) if env_bool("USE_PROXY", False) else None
     # proxy first, direct second — the direct route is what answers hosts the
     # proxy can't reach, so it is never skipped
