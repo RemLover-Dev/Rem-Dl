@@ -39,6 +39,20 @@ def test_oversized_image_gets_fit_display_copy(tmp_path, monkeypatch):
         assert max(im.size) <= display_thumb.VIEWER_DISPLAY_LONG_EDGE
 
 
+def test_scan_excludes_trash_dirs(tmp_path, monkeypatch):
+    """Files deleted into .trash/.dedup-trash (brief move-to-trash era)
+    must not resurrect as gallery entries on rescan."""
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
+    Image.new("RGB", (8, 8)).save(tmp_path / "zztrashprobe.jpg")
+    trash = tmp_path / ".trash"
+    trash.mkdir()
+    Image.new("RGB", (8, 8)).save(trash / "zztrashprobe.jpg")
+    gallery, _added, _fixed, _checked = Rems_Dl._scan_and_merge_gallery()
+    hits = [i for i in gallery["images"] if i.get("filename") == "zztrashprobe.jpg"]
+    assert len(hits) == 1
+    assert ".trash" not in (hits[0].get("filepath") or "")
+
+
 def test_thumbnail_trust_guard_still_applies(tmp_path, monkeypatch):
     monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
     with pytest.raises(RuntimeError):

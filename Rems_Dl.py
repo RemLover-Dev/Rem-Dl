@@ -1204,7 +1204,8 @@ def set_clipboard():
                 if fallback_index is None:
                     # one tree walk per request, not one per unresolved path
                     fallback_index = {}
-                    for root, _, files in os.walk(base):
+                    for root, dirs, files in os.walk(base):
+                        dirs[:] = [d for d in dirs if d not in (".trash", ".dedup-trash")]
                         for f in files:
                             fallback_index.setdefault(f, root)
                 found = ""
@@ -2270,7 +2271,8 @@ def _walk_filepaths():
     # retained only as compatibility hints for old rows without a filepath.
     roots = [os.path.realpath(MASTER_FOLDER)] + _gallery_roots()
     for root_index, walk_root in enumerate(roots):
-        for root, _, files in os.walk(walk_root):
+        for root, dirs, files in os.walk(walk_root):
+            dirs[:] = [d for d in dirs if d not in (".trash", ".dedup-trash")]
             for fn in files:
                 ext = os.path.splitext(fn)[1].lower()
                 if ext not in EXTENSIONS_IMAGE and ext not in EXTENSIONS_VIDEO:
@@ -2867,20 +2869,6 @@ def toggle_gallery_fav_by_name():
         return jsonify({"success": True, "favourite": img["favourite"]})
 
 
-def _move_to_trash(full_path):
-    """Move a deleted image into a sibling .trash folder (recoverable)
-    instead of unlinking it forever."""
-    trash_dir = os.path.join(os.path.dirname(full_path), ".trash")
-    os.makedirs(trash_dir, exist_ok=True)
-    stem, ext = os.path.splitext(os.path.basename(full_path))
-    for n in range(10000):
-        candidate = os.path.join(trash_dir, stem + (f"-{n}" if n else "") + ext)
-        if not os.path.exists(candidate):
-            os.replace(full_path, candidate)
-            return candidate
-    raise OSError("trash name exhausted")
-
-
 def _delete_gallery_item(img_id=None, filename=None, filepath=None):
     """Delete one gallery occurrence, never every row sharing its basename."""
     wanted_path = shared.gallery_path_key(filepath, master_root=MASTER_FOLDER) if filepath else None
@@ -2942,7 +2930,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         if exists:
             try:
                 _evict_caches(full_path)
-                _move_to_trash(full_path)
+                os.remove(full_path)
             except OSError as e:
                 print("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
@@ -4068,8 +4056,9 @@ def _scan_and_merge_gallery():
 
     for walk_root, is_master in scan_roots:
         for root, dirs, files in os.walk(walk_root):
-            # Internal cache directories are not gallery content.
-            dirs[:] = [d for d in dirs if d not in (".remsdl", "__pycache__")]
+            # Internal cache directories (and trash folders left by the
+            # brief move-to-trash period) are not gallery content.
+            dirs[:] = [d for d in dirs if d not in (".remsdl", "__pycache__", ".trash", ".dedup-trash")]
             for fn in files:
                 ext = os.path.splitext(fn)[1].lower()
                 if ext not in EXTENSIONS_IMAGE and ext not in EXTENSIONS_VIDEO:

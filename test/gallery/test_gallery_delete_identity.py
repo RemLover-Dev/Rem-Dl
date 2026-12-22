@@ -91,14 +91,14 @@ def test_ambiguous_filename_delete_is_rejected(gallery_app_env):
 def test_permission_error_does_not_remove_gallery_or_history_rows(gallery_app_env, monkeypatch):
     root, client, _events = gallery_app_env
     first, second = _add_same_name_pair(root)
-    real_replace = os.replace
+    real_remove = os.remove
 
-    def fail_target(src, dst, *args, **kwargs):
-        if os.path.realpath(src) == os.path.realpath(first):
+    def fail_target(path, *args, **kwargs):
+        if os.path.realpath(path) == os.path.realpath(first):
             raise PermissionError("simulated access denied")
-        return real_replace(src, dst, *args, **kwargs)
+        return real_remove(path, *args, **kwargs)
 
-    monkeypatch.setattr(Rems_Dl.os, "replace", fail_target)
+    monkeypatch.setattr(Rems_Dl.os, "remove", fail_target)
     response = client.post("/api/gallery/delete_by_name", json={
         "filename": "same.jpg", "filepath": "Danbooru/tag-a/same.jpg",
     })

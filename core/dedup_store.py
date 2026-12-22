@@ -1164,14 +1164,7 @@ class DedupStore:
         replaced_stat = None
         if DELETE_REPLACED:
             try:
-                # Trash, don't unlink: a hash false-positive must be
-                # recoverable. replaced_path still names the old location
-                # (now gone) so gallery cleanup triggers as before.
-                trash_dir = os.path.join(os.path.dirname(old_path), ".dedup-trash")
-                os.makedirs(trash_dir, exist_ok=True)
-                stem, ext = os.path.splitext(os.path.basename(old_path))
-                trash_path = os.path.join(trash_dir, f"{stem}-{int(time.time() * 1000)}{ext}")
-                os.replace(old_path, trash_path)
+                os.remove(old_path)
                 replaced_path = old_path
                 replaced_stat = old_stat
             except OSError as e:
