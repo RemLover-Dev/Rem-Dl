@@ -173,7 +173,8 @@ def _install_source(local_path, ext_id):
     root = os.path.realpath(EXTENSIONS_DIR)
     os.makedirs(root, exist_ok=True)
     target = os.path.realpath(os.path.join(root, ext_id))
-    if os.path.commonpath([root, target]) != root:
+    # bare startswith+sep is CodeQL's containment barrier (commonpath is not)
+    if not target.startswith(root + os.sep):
         raise SecurityError("Extension target escapes extension directory")
     if os.path.islink(target):
         raise SecurityError("Extension target cannot be a symbolic link")

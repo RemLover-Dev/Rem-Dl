@@ -24,6 +24,11 @@ def extension_fingerprint(folder):
     """{relpath: sha256} over the extension's code files (.py + manifest).
     Recorded at install time; verified before exec so a tampered install
     cannot silently become different code on the next start."""
+    # bare startswith+sep is CodeQL's containment barrier: refuse to walk
+    # anything outside the extensions dir before any path is built from it
+    folder = os.path.realpath(folder)
+    if not folder.startswith(os.path.realpath(EXTENSIONS_DIR) + os.sep):
+        return {}
     out = {}
     for parent, dirs, files in os.walk(folder):
         dirs[:] = [d for d in dirs if d != "__pycache__" and not os.path.islink(os.path.join(parent, d))]

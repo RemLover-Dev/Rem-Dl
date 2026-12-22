@@ -74,6 +74,7 @@ def test_watcher_chmods_pool_db(tmp_path, monkeypatch):
 
     db = tmp_path / "x_accounts.db"
     db.write_bytes(b"x")
+    # codeql[py/overly-permissive-file-permissions] test deliberately starts permissive to prove _chmod_pool_db tightens it to 0600
     os.chmod(db, 0o644)
     monkeypatch.setattr(wx, "TWSCRAPE_DB", str(db))
     wx._chmod_pool_db()

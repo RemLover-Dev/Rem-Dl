@@ -47,15 +47,14 @@ _cfg: dict = {}
 
 
 def configure(*, master_folder, thumb_cache, display_cache_dir, preview_cache_dir,
-              allowed_image_base, allowed_image_dir, forget_fp_cache_path,
+              gallery_roots, forget_fp_cache_path,
               ts_cache, socketio, viewer_mute_active, background_mute_hold,
               ext_image, ext_video):
     _cfg.update({
         "master_folder": master_folder, "thumb_cache": thumb_cache,
         "display_cache_dir": display_cache_dir,
         "preview_cache_dir": preview_cache_dir,
-        "allowed_image_base": allowed_image_base,
-        "allowed_image_dir": allowed_image_dir,
+        "gallery_roots": gallery_roots,
         "forget_fp_cache_path": forget_fp_cache_path, "ts_cache": ts_cache,
         "socketio": socketio, "viewer_mute_active": viewer_mute_active,
         "background_mute_hold": background_mute_hold,
@@ -79,12 +78,19 @@ def _preview_cache_dir():
     return _cfg["preview_cache_dir"]()
 
 
-def _allowed_base(path):
-    return _cfg["allowed_image_base"](path)
+def _allowed_base(full):
+    """The master/extra root containing `full`, or None. The containment
+    test is a bare startswith because CodeQL's path-injection query only
+    recognises that shape as a barrier (a delegated helper call is not) —
+    keep the loop inline here rather than delegating to Rems_Dl."""
+    for b in [os.path.realpath(_master_folder())] + [os.path.realpath(r) for r in _cfg["gallery_roots"]()]:
+        if full.startswith(b + os.sep):
+            return b
+    return None
 
 
 def _allowed_dir(path):
-    return _cfg["allowed_image_dir"](path)
+    return _allowed_base(path) is not None
 
 
 _JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
@@ -512,6 +518,8 @@ def _thumb_alpha_hint(full):
     Memoized per stat-version in-process; the .json sidecar persists it across
     restarts. False on unreadable files — a broken header also defeats
     generation and falls through to the error path."""
+    if _allowed_base(os.path.realpath(full)) is None:
+        return False
     ext = os.path.splitext(full)[1].lower()
     if ext in (".jpg", ".jpeg"):
         return False
@@ -556,6 +564,8 @@ def _thumb_alpha_hint(full):
 
 
 def _thumb_source_version(full):
+    if _allowed_base(os.path.realpath(full)) is None:
+        raise OSError(f"Refusing to stat untrusted path: {full!r}")
     st = os.stat(full)
     return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
@@ -953,6 +963,8 @@ def _serve_stale_thumb(full):
 
 
 def redirect_to_thumb(full_path):
+    if _allowed_base(os.path.realpath(full_path)) is None:
+        return "Forbidden", 403
     try:
         if os.path.isfile(full_path):
             hit = _thumb_want_fast(full_path)
