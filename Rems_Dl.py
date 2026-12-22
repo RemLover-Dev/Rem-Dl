@@ -4486,7 +4486,10 @@ def _notif_thumb(target_url, source):
     if cached:
         return Response(cached[0], mimetype=cached[1])
     try:
-        shared.validate_public_url(safe_url)
+        # Proxy resolves remotely — local DNS answers (incl. fake-IP
+        # ranges) must not gate the fetch (mirrors the download path).
+        if not settings.get("use_proxy"):
+            shared.validate_public_url(safe_url)
         # Never follow a provider redirect to an arbitrary local/network service.
         # codeql[py/full-ssrf] safe_url rebuilt above from allowlisted host,
         # https-only, no credentials/nonstandard port; redirects not followed
