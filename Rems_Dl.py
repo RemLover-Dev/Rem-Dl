@@ -466,7 +466,7 @@ def index():
     html = html.replace(option + label, option[:-1] + ' selected>' + label, 1)
     for name in (
         "css/style.css", "css/jxl.css",
-        "js/script.js", "js/gpu-lanczos.js", "js/contextmenu.js", "js/selection.js",
+        "js/script.js", "js/gpu-lanczos.js", "js/viewer.js", "js/contextmenu.js", "js/selection.js",
         "js/planning.js", "js/ux.js", "js/jxl.js",
     ):
         asset_path = os.path.join(STATIC_FOLDER, *name.split("/"))

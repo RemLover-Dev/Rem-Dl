@@ -1,0 +1,382 @@
+/* Viewer raster pipeline: stage images, 1/3+1/6 samples, stepped
+ * scaler, CPU Lanczos worker. Extracted from script.js (removable:
+ * delete this file + its script tag and paste the block back).
+ * Loaded before script.js; all cross-references are call-time
+ * globals (paintViewer, viewerResource, scheduleViewerPaint). */
+// Image the canvas currently paints: the display copy at stage 1, the
+// original at stage 2. Painting goes through the canvas, never the <img>.
+let viewerStageImage = null;
+// animated rasters (gif/apng) can't go through the canvas painter — it freezes
+// them on frame 0 — so they render via the live <img> fallback path instead
+let viewerAnimatedRaster = false;
+
+// Gwenview-style multiresolution raster (lib/documentview/rasterimageitem):
+// the original plus 1/3 and 1/6 samples; paint picks the coarsest sample
+// still above the zoom threshold so a huge bitmap is never resampled whole.
+const VIEWER_SAMPLE_THIRD = 1 / 3;
+const VIEWER_SAMPLE_SIXTH = 1 / 6;
+const viewerDetailCache = new Map(); // url -> {img, third, sixth}
+function viewerDetailFor(url) {
+    const hit = viewerDetailCache.get(url);
+    if (hit) { viewerDetailCache.delete(url); viewerDetailCache.set(url, hit); }
+    return hit;
+}
+function viewerRasterBytes(image) {
+    return image ? (image.naturalWidth || image.width || 0) * (image.naturalHeight || image.height || 0) * 4 : 0;
+}
+function viewerRetainedBytes() {
+    const images = new Set();
+    for (const record of _viewerPreloadRecords.values()) if (!record.pending && record.image) images.add(record.image);
+    for (const detail of viewerDetailCache.values()) {
+        if (detail.img) images.add(detail.img);
+        if (detail.third) images.add(detail.third);
+        if (detail.sixth) images.add(detail.sixth);
+    }
+    let bytes = 0;
+    for (const image of images) bytes += viewerRasterBytes(image);
+    return bytes;
+}
+function trimViewerCaches() {
+    const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
+    const lite = typeof lightweightUI === 'function' && lightweightUI();
+    const budget = (lite ? (lowMemory ? 24 : 32) : (lowMemory ? 48 : 64)) * 1024 * 1024;
+    const maxDetails = lite ? 2 : 3;
+    const maxPreloads = lite ? 3 : 5;
+    const pinned = url => url === viewerResource.url || url === displayImageUrl(viewerResource.url);
+    const dropDetail = () => {
+        for (const [url, detail] of viewerDetailCache) {
+            if (detail.img === viewerStageImage || pinned(url)) continue;
+            viewerDetailCache.delete(url);
+            for (const sample of [detail.third, detail.sixth]) {
+                if (sample && sample.close) { try { sample.close(); } catch (e) {} }
+                else if (sample && sample.getContext) sample.width = sample.height = 1;
+            }
+            return true;
+        }
+        return false;
+    };
+    const dropPreload = () => {
+        for (const [url] of _viewerPreloadCache) {
+            const record = _viewerPreloadRecords.get(url);
+            if (pinned(url) || (record && record.image === viewerStageImage)) continue;
+            _viewerPreloadCache.delete(url);
+            _viewerPreloadRecords.delete(url);
+            if (record && record.image) {
+                record.image.onload = record.image.onerror = null;
+                record.image.src = '';
+                if (record.pending && record.cancel) record.cancel();
+            }
+            return true;
+        }
+        return false;
+    };
+    while (viewerDetailCache.size > maxDetails && dropDetail()) {}
+    while (_viewerPreloadCache.size > maxPreloads && dropPreload()) {}
+    // The active image is always usable, even when that image alone exceeds
+    // the reusable-cache budget. This is not a cap on total browser memory.
+    while (viewerRetainedBytes() > budget) {
+        if (!dropDetail() && !dropPreload()) break;
+    }
+}
+
+function releaseViewerCaches() {
+    for (const detail of viewerDetailCache.values()) {
+        for (const sample of [detail.third, detail.sixth]) {
+            if (sample && sample.close) { try { sample.close(); } catch (e) {} }
+            else if (sample && sample.getContext) sample.width = sample.height = 1;
+        }
+    }
+    viewerDetailCache.clear();
+    for (const record of _viewerPreloadRecords.values()) {
+        if (record && record.image) {
+            record.image.onload = record.image.onerror = null;
+            record.image.src = '';
+            if (record.pending && record.cancel) record.cancel();
+        }
+    }
+    _viewerPreloadRecords.clear();
+    _viewerPreloadCache.clear();
+}
+// Fit uses the software filter; only manual zoom needs reduced samples.
+function ensureViewerSample(detail, scale) {
+    if (!detail || viewerZoom === 1 || scale > VIEWER_SAMPLE_THIRD) return;
+    const name = scale <= VIEWER_SAMPLE_SIXTH ? 'sixth' : 'third';
+    if (detail[name] || detail[name + 'Pending']) return;
+    detail[name + 'Pending'] = true;
+    const image = detail.img;
+    buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD).then(sample => {
+        detail[name + 'Pending'] = false;
+        if (!sample) return;
+        if (viewerDetailCache.get(viewerResource.url) === detail && viewerStageImage === image) {
+            detail[name] = sample;
+            trimViewerCaches();
+            paintViewer();
+        } else if (sample.close) { try { sample.close(); } catch (e) {} }
+        else if (sample.getContext) sample.width = sample.height = 1;
+    }).catch(() => { detail[name + 'Pending'] = false; });
+}
+function buildViewerSample(image, scaleFactor) {
+    const w = Math.max(1, Math.round(image.naturalWidth * scaleFactor));
+    const h = Math.max(1, Math.round(image.naturalHeight * scaleFactor));
+    if (w >= image.naturalWidth || h >= image.naturalHeight) return Promise.resolve(null);
+    if (typeof createImageBitmap === 'function') {
+        return createImageBitmap(image, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
+            .catch(() => viewerSampleFallback(image, w, h));
+    }
+    return Promise.resolve(viewerSampleFallback(image, w, h));
+}
+// Stepped downscale for engines whose drawImage has no area prefilter
+// (WebKitGTK ignores imageSmoothingQuality): even a 0.75x single bilinear
+// draw moirés there, so ANY downscale first halves (repeated 0.5x steps
+// approximate area averaging) until at/below destination size, then the
+// final draw is a <=2x upscale. Upscales stay a single draw, so
+// pixel-peeping is untouched.
+function viewerDrawScaled(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh) {
+    if (!(sw > dw && sh > dh) || sw <= 2 || sh <= 2) {
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+        return;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    let src = img, ox = sx, oy = sy, cw = sw, ch = sh;
+    while (cw > dw && ch > dh && cw > 2 && ch > 2) {
+        const w = Math.max(1, Math.ceil(cw / 2)), h = Math.max(1, Math.ceil(ch / 2));
+        const t = document.createElement('canvas'); t.width = w; t.height = h;
+        const g = t.getContext('2d');
+        if (!g) break;
+        g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        g.drawImage(src, ox, oy, cw, ch, 0, 0, w, h);
+        src = t; ox = oy = 0; cw = w; ch = h;
+    }
+    ctx.drawImage(src, ox, oy, cw, ch, dx, dy, dw, dh);
+}
+function viewerSampleFallback(image, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    if (!g) { c.width = c.height = 1; return null; }
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    viewerDrawScaled(g, image, 0, 0, image.naturalWidth, image.naturalHeight, 0, 0, w, h);
+    return c;
+}
+
+// Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
+// Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
+// negative lobes across passes, safely un-premultiplies, and converts back.
+function viewerLanczosResize(pixels, sw, sh, dw, dh) {
+    let srgbToLin = viewerLanczosResize._srgbToLin;
+    let linToSrgb = viewerLanczosResize._linToSrgb;
+    if (!srgbToLin) {
+        srgbToLin = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+            const c = i / 255;
+            srgbToLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        linToSrgb = new Uint8ClampedArray(4096);
+        for (let i = 0; i < 4096; i++) {
+            const c = i / 4095;
+            const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+            linToSrgb[i] = Math.round(s * 255);
+        }
+        viewerLanczosResize._srgbToLin = srgbToLin;
+        viewerLanczosResize._linToSrgb = linToSrgb;
+    }
+    function taps(sourceSize, targetSize) {
+        const ratio = sourceSize / targetSize;
+        const scale = Math.max(1, ratio), radius = 3 * scale;
+        const rows = new Array(targetSize);
+        for (let x = 0; x < targetSize; x++) {
+            const center = (x + 0.5) * ratio - 0.5;
+            const first = Math.max(0, Math.ceil(center - radius));
+            const last = Math.min(sourceSize - 1, Math.floor(center + radius));
+            const weights = new Float32Array(last - first + 1);
+            let sum = 0;
+            for (let i = first; i <= last; i++) {
+                const t = Math.abs((i - center) / scale);
+                const p = Math.PI * t;
+                const weight = t < 1e-8 ? 1 : t < 3 ? Math.sin(p) * Math.sin(p / 3) / (p * p / 3) : 0;
+                weights[i - first] = weight;
+                sum += weight;
+            }
+            for (let i = 0; i < weights.length; i++) weights[i] /= sum;
+            rows[x] = { first, weights };
+        }
+        return rows;
+    }
+    const horizontal = new Map();
+    const freeRows = [];
+    const xTaps = taps(sw, dw), yTaps = taps(sh, dh);
+    function horizontalRow(y) {
+        if (horizontal.has(y)) return horizontal.get(y);
+        const row = freeRows.pop() || new Float32Array(dw * 4);
+        for (let x = 0; x < dw; x++) {
+            const { first, weights } = xTaps[x];
+            let r = 0, g = 0, b = 0, alpha = 0;
+            for (let j = 0; j < weights.length; j++) {
+                const i = (y * sw + first + j) * 4;
+                const weight = weights[j], opacity = pixels[i + 3] / 255;
+                const ow = opacity * weight;
+                r += srgbToLin[pixels[i]] * ow;
+                g += srgbToLin[pixels[i + 1]] * ow;
+                b += srgbToLin[pixels[i + 2]] * ow;
+                alpha += opacity * weight;
+            }
+            const o = x * 4;
+            row[o] = r; row[o + 1] = g;
+            row[o + 2] = b; row[o + 3] = alpha;
+        }
+        horizontal.set(y, row);
+        return row;
+    }
+    const out = new Uint8ClampedArray(dw * dh * 4);
+    for (let y = 0; y < dh; y++) {
+        const { first, weights } = yTaps[y];
+        for (const [sourceY, row] of horizontal) {
+            if (sourceY < first) { horizontal.delete(sourceY); freeRows.push(row); }
+        }
+        const rows = Array.from({length: weights.length}, (_, j) => horizontalRow(first + j));
+        for (let x = 0; x < dw; x++) {
+            let r = 0, g = 0, b = 0, alpha = 0;
+            for (let j = 0; j < weights.length; j++) {
+                const i = x * 4, weight = weights[j], row = rows[j];
+                r += row[i] * weight;
+                g += row[i + 1] * weight;
+                b += row[i + 2] * weight;
+                alpha += row[i + 3] * weight;
+            }
+            const o = (y * dw + x) * 4;
+            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
+            if (a > 1e-5) {
+                const inv = 1 / a;
+                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
+                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
+                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
+                out[o] = linToSrgb[Math.round(lr * 4095)];
+                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                out[o + 3] = Math.round(a * 255);
+            }
+        }
+    }
+    return out;
+}
+let viewerFitRaster = null;
+// Zoom changes the raster size, so a wheel gesture would start (and cancel)
+// a full-image extraction per tick. Start one only after the zoom settles;
+// the browser draw covers the gesture itself.
+let viewerRasterKey = '';
+let viewerRasterSettle = 0;
+let _viewerLanczosWorker = null;
+let _viewerLanczosWorkerUrl = null;
+let _viewerLanczosJobId = 0;
+let _viewerLanczosWorkerBlocked = false;
+function terminateViewerLanczosWorker() {
+    _viewerLanczosJobId++;
+    if (_viewerLanczosWorker) {
+        try { _viewerLanczosWorker.terminate(); } catch (e) {}
+        _viewerLanczosWorker = null;
+    }
+    if (_viewerLanczosWorkerUrl) {
+        try { URL.revokeObjectURL(_viewerLanczosWorkerUrl); } catch (e) {}
+        _viewerLanczosWorkerUrl = null;
+    }
+}
+function ensureViewerLanczosWorker() {
+    if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
+    if (_viewerLanczosWorker) return _viewerLanczosWorker;
+    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
+        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+        'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+    try {
+        _viewerLanczosWorker = new Worker(url);
+        _viewerLanczosWorkerUrl = url;
+        return _viewerLanczosWorker;
+    } catch (error) {
+        URL.revokeObjectURL(url);
+        _viewerLanczosWorkerBlocked = true;
+        return null;
+    }
+}
+function clearViewerFitRaster() {
+    _viewerLanczosJobId++;
+    if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
+    viewerFitRaster = null;
+    if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
+}
+function viewerPrepareFitRaster(image, width, height) {
+    const generation = viewerResource.generation;
+    if (viewerFitRaster && viewerFitRaster.image === image &&
+        viewerFitRaster.width === width && viewerFitRaster.height === height &&
+        viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
+    clearViewerFitRaster();
+    const jobId = ++_viewerLanczosJobId;
+    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
+    viewerFitRaster = job;
+    const sw = image.naturalWidth, sh = image.naturalHeight;
+    const finish = pixels => {
+        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+        const c = document.createElement('canvas');
+        c.width = width; c.height = height;
+        const g = c.getContext('2d');
+        if (!g) { c.width = c.height = 1; throw new Error('Viewer fit canvas unavailable'); }
+        const data = g.createImageData(width, height);
+        data.data.set(pixels);
+        g.putImageData(data, 0, 0);
+        job.canvas = c;
+        paintViewer();
+    };
+    const fail = error => {
+        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+        job.failed = true;
+        console.warn('Viewer fit raster failed; using regular draw', error);
+        scheduleViewerPaint();
+    };
+    try {
+        // Extract native pixels with a 1:1 draw, never a browser resize.
+        const input = document.createElement('canvas');
+        input.width = sw; input.height = sh;
+        const g = input.getContext('2d', { willReadFrequently: true });
+        g.drawImage(image, 0, 0);
+        const pixels = g.getImageData(0, 0, sw, sh).data;
+        input.width = input.height = 1;
+        const worker = ensureViewerLanczosWorker();
+        if (worker) {
+            worker.onmessage = e => {
+                if (!e.data || e.data.jobId !== jobId) return;
+                try { finish(new Uint8ClampedArray(e.data.pixels)); }
+                catch (error) { fail(error); }
+            };
+            worker.onerror = () => {
+                // Async worker failure (blocked blob worker, load race): tear down
+                // the broken worker and fall back to main-thread linear Lanczos3.
+                terminateViewerLanczosWorker();
+                _viewerLanczosWorkerBlocked = true;
+                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+                setTimeout(() => {
+                    if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+                    try {
+                        const c = document.createElement('canvas');
+                        c.width = sw; c.height = sh;
+                        const g2 = c.getContext('2d', { willReadFrequently: true });
+                        g2.drawImage(image, 0, 0);
+                        const px = g2.getImageData(0, 0, sw, sh).data;
+                        c.width = c.height = 1;
+                        finish(viewerLanczosResize(px, sw, sh, width, height));
+                    } catch (fallbackError) { fail(fallbackError); }
+                }, 0);
+            };
+            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
+        } else {
+            // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
+            setTimeout(() => {
+                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
+                try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
+                catch (error) { fail(error); }
+            }, 0);
+        }
+    } catch (error) { fail(error); }
+    return null;
+}
