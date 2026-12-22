@@ -395,7 +395,9 @@ class DatabaseManager:
         """No-op: the store commits per write. Kept for the exit hooks."""
 
     @staticmethod
-    def add_image_history(worker_name, filename, tags_list, artist_list, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
+    def add_image_history(worker_name, filename, tags_list, artist_list, filepath=None,
+                          characters=None, copyrights=None, metadata_tags=None,
+                          outfits=None, groups=None, hair=None, eyes=None):
         from core.shared import tags_dict_from_lists
         with _DB_LOCK:
             tags_dict = tags_dict_from_lists(tags_list, artist_list, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
@@ -758,4 +760,3 @@ def get_settings(base_dir=None):
 # the tags with it, so flush on every exit path that runs atexit
 atexit.register(DatabaseManager.flush_image_history)
 atexit.register(DatabaseManager.flush_learned_tags)
-

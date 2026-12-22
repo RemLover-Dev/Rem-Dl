@@ -210,7 +210,7 @@ def normalize_bulk_text(text, existing=None):
         for p in existing if isinstance(p, dict)
     }
     seen = set()
-    rows = []
+    rows: list[dict] = []
     current_site = None
     current_rating = ""  # a rating token carried by a label line ('Dan: rating:s')
     rating_site = None  # the site that label applies to
@@ -291,6 +291,7 @@ def normalize_bulk_text(text, existing=None):
             continue
 
         def attach_exclusion_to_previous():
+            # pylint: disable=cell-var-from-loop,unsubscriptable-object,unsupported-assignment-operation  # called synchronously in the same loop iteration; prev is a None-guarded dict row (astroid cannot infer list[dict] through _row appends)
             """'X tag' then '-Y tag' belong to ONE entry — an exclusion-only
             line merges into the previous row instead of becoming its own."""
             if not tags or not all(t.startswith("-") for t in tags):

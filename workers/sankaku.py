@@ -81,7 +81,22 @@ class SankakuWorker(BaseWorker):
 
         return session
 
-    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None, prefetched=None):
+    async def enqueue_download(self,
+        url,
+        filepath,
+        filename,
+        tags_list,
+        artists=None,
+        characters=None,
+        copyrights=None,
+        metadata_tags=None,
+        outfits=None,
+        groups=None,
+        hair=None,
+        eyes=None,
+        rating=None,
+        source_md5=None,
+        prefetched=None):
         if artists is None: artists = []
         if filename in self.dl_history or filename in self.queued_items or os.path.exists(filepath):
             self.skipped_count += 1
@@ -191,7 +206,7 @@ class SankakuWorker(BaseWorker):
 
             had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue

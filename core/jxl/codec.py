@@ -191,4 +191,3 @@ def convert(source, output_directory, options=Options()):
             'saving_percent': 100 * (1 - len(payload) / max(original_size, 1)),
             'seconds': time.monotonic() - started, 'width': size[0], 'height': size[1],
             'metrics': metrics, 'note': note, 'options': asdict(options)}
-

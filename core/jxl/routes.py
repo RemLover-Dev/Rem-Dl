@@ -22,9 +22,11 @@ _log = logging.getLogger("RemsDl.Jxl")
 # fallback and are only logged server-side.
 _KNOWN_JXL_ERRORS = {
     'Choose an image or folder first': 'Choose an image or folder first',
-    'Choose a path in the gallery, or use the desktop picker to select another location': 'Choose a path in the gallery, or use the desktop picker to select another location',
+    'Choose a path in the gallery, or use the desktop picker to select another '
+        'location': 'Choose a path in the gallery, or use the desktop picker to select another location',
     'A JPEG XL job is already running': 'A JPEG XL job is already running',
-    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then '
+        'restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
     'Unknown conversion mode': 'Unknown conversion mode',
     'Quality must be 1–99 and effort 1–9': 'Quality must be 1–99 and effort 1–9',
     'Subfolder selection must be true or false': 'Subfolder selection must be true or false',
@@ -83,7 +85,7 @@ def browser_png(path, cache, difference_with=None):
                 proc = subprocess.run(
                     ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
                      "-y", "-i", str(source), "-frames:v", "1", str(temporary)],
-                    capture_output=True, timeout=180)
+                    capture_output=True, timeout=180, check=False)
                 if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 0:
                     os.replace(temporary, target)
                     _prune_browser_png_cache(cache, target)
@@ -139,9 +141,15 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         try:
             return jsonify(job=service.start(data)), 202
         except RuntimeError as exc:
-            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
+            # codeql[py/stack-trace-exposure] allowlist-checked in
+            # _jxl_error_message; unknowns become fixed generic messages
+            return jsonify(error=_jxl_error_message(
+                exc, 'A JPEG XL job is already running or unavailable')), 409
         except (ValueError, OSError) as exc:
-            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
+            # codeql[py/stack-trace-exposure] allowlist-checked in
+            # _jxl_error_message; unknowns become fixed generic messages
+            return jsonify(error=_jxl_error_message(
+                exc, 'Invalid conversion settings or path')), 400
 
     @app.route('/api/jxl/cancel', methods=['POST'])
     def jxl_cancel():
@@ -181,7 +189,9 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
             if sys.platform == 'win32':
                 os.startfile(str(path))
             else:
-                subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(
+                    ['open' if sys.platform == 'darwin' else 'xdg-open', str(path)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return jsonify(success=True)
         except OSError:
             return jsonify(error='Could not open the containing folder. Copy its path from the status below.'), 500

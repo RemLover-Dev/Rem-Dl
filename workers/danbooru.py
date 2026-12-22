@@ -37,8 +37,8 @@ class DanbooruWorker(BaseWorker):
         # BasicAuth objects are deprecated in aiohttp 3.14 — pass the encoded header instead
         self._auth = {"Authorization": aiohttp.encode_basic_auth(self.dan_login, self.dan_api_key)} if (self.dan_login and self.dan_api_key) else None
 
-        FORMAT_WORDS = {"video", "image"}
-        clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-') and t not in FORMAT_WORDS)
+        format_words = {"video", "image"}
+        clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-') and t not in format_words)
         self.safe_tag = folder_component(clean_tag, fallback="danbooru")
         self.tag_dir = os.path.join(self.site_root, self.safe_tag)
         safe_ensure_dir(self.tag_dir)
@@ -86,7 +86,9 @@ class DanbooruWorker(BaseWorker):
             try:
                 self.log(f"Scanning API... (Page {page})")
 
-                async with self._session.get("https://danbooru.donmai.us/posts.json", params={"tags": self.api_tag, "page": page, "limit": page_limit}, headers=self._auth) as resp:
+                async with self._session.get("https://danbooru.donmai.us/posts.json",
+                    params={"tags": self.api_tag, "page": page, "limit": page_limit},
+                    headers=self._auth) as resp:
                     if resp.status in [403, 429]:
                         # one transient rate-limit hit should not kill a long
                         # run — pause once, refetch the same page
@@ -105,7 +107,9 @@ class DanbooruWorker(BaseWorker):
                         if self._auth:
                             self.log(f"ERROR 422: query exceeds your account's tag limit — your query has {n} tags. Reduce tags and retry.")
                         else:
-                            self.log(f"ERROR 422: Danbooru allows max 3 search tags without login (rating excluded) — your query has {n}. Add your login + API key in Options, or reduce tags.")
+                            self.log(f"ERROR 422: Danbooru allows max 3 search tags without login "
+                                     f"(rating excluded) — your query has {n}. Add your login + API key "
+                                     f"in Options, or reduce tags.")
                         break
                     resp.raise_for_status()
 
@@ -138,7 +142,7 @@ class DanbooruWorker(BaseWorker):
             retried_rate_limit = False
             had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue

@@ -22,7 +22,9 @@ def app_base_dir():
         portable = os.path.dirname(sys.executable)
         # A signed macOS application bundle must not be modified to store data.
         # Preserve an existing portable database if the user already has one.
-        if sys.platform == 'darwin' and '.app' + os.sep + 'Contents' + os.sep in portable + os.sep and not os.path.isdir(os.path.join(portable, 'database')):
+        if (sys.platform == 'darwin'
+                and '.app' + os.sep + 'Contents' + os.sep in portable + os.sep
+                and not os.path.isdir(os.path.join(portable, 'database'))):
             return os.path.expanduser('~/Library/Application Support/Rems-Dl')
         return portable
     return source_root()

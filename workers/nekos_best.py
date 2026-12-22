@@ -63,7 +63,7 @@ class NekosBestWorker(BaseWorker):
             safe_ensure_dir(cat_dir)
             before = collected_count
             for item in results:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 url = item.get("url")
                 if not url:

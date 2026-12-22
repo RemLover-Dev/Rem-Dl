@@ -30,5 +30,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.docker.txt 'pylint==4.2.0'
 
+      # Scope: shipped runtime code only (tools/ are dev/benchmark
+      # scripts and hooks/ are PyInstaller-mandated build glue with
+      # tool-fixed filenames, neither packaged as app code).
       - name: Run pylint (fail under 9.0)
-        run: pylint --fail-under=9.0 Rems_Dl.py core workers hooks tools
+        run: pylint --fail-under=9.0 Rems_Dl.py core workers

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# pylint: disable=invalid-name  # entry-point module name is frozen by Rems_Dl.spec
 
 # Worker entry must precede GUI imports, migrations, workers and server startup.
 # The same branch supports source installs and rebuilt frozen applications.
@@ -72,6 +73,7 @@ from flask_socketio import SocketIO
 from PIL import Image
 
 try:
+    # pylint: disable-next=unused-import  # import itself registers the plugin
     import pillow_jxl  # Registers optional JXL decoding for gallery thumbnails.
 
     # ponytail: plugin defaults to one libjxl thread per CPU core per decode;
@@ -173,8 +175,8 @@ try:
 except Exception:
     pass
 
-from core import shared
 from core import display_thumb as _display_thumb
+from core import shared
 
 # Re-exported cluster names: routes/tests reference Rems_Dl.<name>.
 # Assignments (not imports) keep linters quiet and monkeypatching live.
@@ -291,9 +293,10 @@ _HEADLESS = (
     or any(arg in sys.argv for arg in ("--headless", "--server", "--no-window"))
 )
 
-from core.web_security import AccessGuard
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import safe_join
+
+from core.web_security import AccessGuard
 
 access_guard = AccessGuard(app.wsgi_app, headless=_HEADLESS)
 # Honor X-Forwarded-For/Proto/Host/Prefix from the reverse proxy before the
@@ -348,9 +351,14 @@ def log_msg(worker_name, msg):
 
 shared.log_callback = log_msg
 
-def socketio_tag_handler(worker_name, filename, tags_list, artist_list, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
+def socketio_tag_handler(worker_name, filename, tags_list, artist_list,
+                         filepath=None, characters=None, copyrights=None,
+                         metadata_tags=None, outfits=None, groups=None,
+                         hair=None, eyes=None):
     try:
-        DatabaseManager.add_image_history(worker_name, filename, tags_list, artist_list, filepath, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
+        DatabaseManager.add_image_history(
+            worker_name, filename, tags_list, artist_list, filepath,
+            characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
         # Learn top tags from successfully downloaded images into local smart cache
         DatabaseManager.add_learned_tags(worker_name, (tags_list or [])[:10])
         socketio.emit("update_history")
@@ -405,16 +413,16 @@ def _merge_learned_and_online(site, query, online_tags, limit=50):
 _SUGGEST_HOSTS = frozenset({"safebooru.org", "konachan.com", "capi-v2.sankakucomplex.com"})
 
 
-def _live_tag_suggest(session, url, params=None, timeout=5):
+def _live_tag_suggest(session, target_url, params=None, timeout=5):
     """GET a public autocomplete endpoint and coerce the response to list[str].
 
     The URL is validated against a literal host allowlist before any
     request: callers pass constants, and anything else is refused."""
-    parts = urllib.parse.urlsplit(url)
+    parts = urllib.parse.urlsplit(target_url)
     if parts.scheme != "https" or parts.hostname not in _SUGGEST_HOSTS:
         return []
     try:
-        resp = session.get(url, params=params, timeout=timeout)
+        resp = session.get(target_url, params=params, timeout=timeout)
         if resp.status_code != 200:
             return []
         try:
@@ -492,20 +500,20 @@ def index():
     # version-stamp css/js links so the webview cache can never serve stale
     # assets after an edit (this bit us once: fixed CSS invisible until purge)
     with open(os.path.join(STATIC_FOLDER, "index.html"), encoding="utf-8") as f:
-        html = f.read()
+        page_html = f.read()
     # Render the durable effects choice before JavaScript or unrelated startup work.
     mode = DatabaseManager.load_ui_config().get("performance_mode", "lite")
     mode = "full" if mode == "full" else "lite"
-    html = html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
+    page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
     if access_guard.base_path:
         # nginx strips the subpath prefix before forwarding, so every URL the
         # browser uses must carry it — the frontend reads this global.
-        html = html.replace('<head>', '<head>\n    <script>window.REMS_BASE=' +
+        page_html = page_html.replace('<head>', '<head>\n    <script>window.REMS_BASE=' +
                             json.dumps(access_guard.base_path) + ';</script>', 1)
-    html = html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '">', 1)
+    page_html = page_html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '">', 1)
     label = "Full effects" if mode == "full" else "Lightweight (recommended)"
     option = '<option value="' + mode + '">'
-    html = html.replace(option + label, option[:-1] + ' selected>' + label, 1)
+    page_html = page_html.replace(option + label, option[:-1] + ' selected>' + label, 1)
     for name in (
         "css/style.css", "css/jxl.css",
         "js/script.js", "js/gpu-lanczos.js", "js/viewer.js", "js/contextmenu.js", "js/selection.js",
@@ -516,8 +524,8 @@ def index():
             continue
         st = os.stat(asset_path)
         v = f"{st.st_mtime_ns}-{st.st_size}"
-        html = html.replace(name + '"', f"{name}?v={v}\"")
-    return Response(html, mimetype="text/html")
+        page_html = page_html.replace(name + '"', f"{name}?v={v}\"")
+    return Response(page_html, mimetype="text/html")
 
 @app.route("/user_wallpapers/<path:filename>")
 def custom_wallpaper(filename):
@@ -753,7 +761,6 @@ def _pick_folder_desktop(start: str):
             pass
 
     # 2. Platform-specific CLI dialogs
-    import subprocess
     if sys.platform == "win32":
         try:
             ps_start = safe_start.replace("'", "''")
@@ -882,7 +889,6 @@ def _pick_image_file_desktop(kind="images"):
     _pick_folder_desktop's Linux branch — argv elements are literals).
     kind selects the dialog's file filter. Returns path str if selected,
     None if cancelled, or False if no picker available."""
-    import subprocess
     kdialog_filter, zenity_filter = _PICK_FILTERS.get(kind, _PICK_FILTERS["images"])
     dialog_home = os.path.expanduser("~")
     for cmd in (
@@ -933,7 +939,6 @@ def _pick_jxl_image():
     # order as /api/file/browse); the pywebview chooser surfaces a generic
     # toolkit file browser instead, which is what users reported seeing
     if sys.platform.startswith('linux'):
-        import subprocess
         for command in (['kdialog', '--getopenfilename', os.path.expanduser('~'), 'Images|*.png *.jpg *.jpeg *.webp *.jxl'],
                         ['zenity', '--file-selection', '--file-filter=Images | *.png *.jpg *.jpeg *.webp *.jxl']):
             try:
@@ -1047,7 +1052,6 @@ def _auto_jxl_hook(filepath):
 
 
 def _auto_jxl_spawn_worker(request_path, response_path):
-    import subprocess
     return subprocess.Popen(jxl_service.command(request_path, response_path),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=os.name != 'nt',
@@ -1055,8 +1059,6 @@ def _auto_jxl_spawn_worker(request_path, response_path):
 
 
 def _auto_jxl_convert_one(path, effort):
-    import json
-    import subprocess
     import tempfile
     from pathlib import Path
 
@@ -1151,7 +1153,6 @@ def set_clipboard():
     Resolves each path to local file and sets clipboard so content survives app exit.
     """
     import shutil
-    import subprocess
     from pathlib import Path
 
     data = request.get_data()
@@ -1381,16 +1382,15 @@ def pixiv_oauth_start():
     """Start gallery-dl's `oauth:pixiv` flow: mint a PKCE challenge and hand
     the user the login URL to open in their browser."""
     import base64 as _base64
-    import hashlib as _hashlib
     import secrets as _secrets
 
     verifier = _base64.urlsafe_b64encode(_secrets.token_bytes(64)).rstrip(b"=").decode()
     challenge = _base64.urlsafe_b64encode(
-        _hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     _PIXIV_OAUTH["verifier"] = verifier
-    url = ("https://app-api.pixiv.net/web/v1/login?client=pixiv-android"
+    oauth_url = ("https://app-api.pixiv.net/web/v1/login?client=pixiv-android"
            f"&code_challenge_method=S256&code_challenge={challenge}")
-    return jsonify({"success": True, "url": url})
+    return jsonify({"success": True, "url": oauth_url})
 
 
 def _pixiv_session(cookie=None):
@@ -1439,8 +1439,6 @@ def pixiv_exchange_cookie():
     Proxy is used only when use_proxy is on.
     """
     import base64 as _base64
-    import hashlib as _hashlib
-    import re as _re
     import secrets as _secrets
 
     body = _json_dict() or {}
@@ -1455,14 +1453,14 @@ def pixiv_exchange_cookie():
 
     try:
         if "PHPSESSID" in raw:
-            m = _re.search(r"PHPSESSID=([0-9a-fA-F_]+)", raw)
+            m = re.search(r"PHPSESSID=([0-9a-fA-F_]+)", raw)
             phpsessid = m.group(1) if m else raw.split(";")[0].strip()
             if not phpsessid or "=" in phpsessid:
                 return jsonify({"success": False, "error": "Could not find PHPSESSID in the provided cookie"}), 400
             session = _pixiv_session(phpsessid)
             verifier = _base64.urlsafe_b64encode(_secrets.token_bytes(64)).rstrip(b"=").decode()
             challenge = _base64.urlsafe_b64encode(
-                _hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+                hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
             state = _secrets.token_urlsafe(16)
 
             login_url = "https://app-api.pixiv.net/web/v1/login"
@@ -1473,26 +1471,29 @@ def pixiv_exchange_cookie():
             code = None
             for r in [resp, *resp.history]:
                 loc = r.headers.get("Location", "") or r.url
-                cm = _re.search(r"[?&]code=([^&#]+)", loc)
+                cm = re.search(r"[?&]code=([^&#]+)", loc)
                 if cm:
                     code = cm.group(1)
                     break
             if not code:
-                cm = _re.search(r"[?&]code=([^&#]+)", resp.text)
+                cm = re.search(r"[?&]code=([^&#]+)", resp.text)
                 code = cm.group(1) if cm else None
             if not code:
-                return jsonify({"success": False, "error": "Login with this cookie failed (no auth code returned). The cookie may be expired — log in to pixiv.net again and copy a fresh PHPSESSID."}), 400
+                return jsonify({"success": False, "error": "Login with this cookie failed (no auth code returned). The cookie may be expired — log "
+                    "in to pixiv.net again and copy a fresh PHPSESSID."}), 400
         else:
-            cm = _re.search(r"[?&]code=([^&#]+)", raw)
+            cm = re.search(r"[?&]code=([^&#]+)", raw)
             if cm:
                 code = urllib.parse.unquote(cm.group(1))
             elif " " in raw or raw.startswith("http"):
-                return jsonify({"success": False, "error": "No code= found — paste the 'code' value (or the full callback URL) of the last 'callback?state=...' Network entry."}), 400
+                return jsonify({"success": False, "error": "No code= found — paste the 'code' value (or the full callback URL) of the last "
+                    "'callback?state=...' Network entry."}), 400
             else:
                 code = raw
             verifier = _PIXIV_OAUTH["verifier"]
             if not verifier:
-                return jsonify({"success": False, "error": "No login URL started — click 'Get login URL' in Settings → Pixiv first (your code must match its code_challenge)."}), 400
+                return jsonify({"success": False, "error": "No login URL started — click 'Get login URL' in Settings → Pixiv first (your code must "
+                    "match its code_challenge)."}), 400
             session = _pixiv_session()
 
         refresh_token, err = _pixiv_token_post(session, code, verifier)
@@ -1899,26 +1900,23 @@ def _harvest_nekosapi_tags(now, disk):
                     seen.append(t)
     if seen:
         try:
-            import json as _json
             with open(os.path.join(DATABASE_DIR, "nekosapi_live_tags.json"),
                       "w", encoding="utf-8") as f:
-                _json.dump({"tags": seen, "at": now}, f)
+                json.dump({"tags": seen, "at": now}, f)
         except Exception:
             pass
         _nekosapi_live_cache.update(tags=seen, at=now)
 
-def _refresh_nekosapi_live_tags(net_config):
+def _refresh_nekosapi_live_tags(_net_config):
     # ponytail: no tag catalogue endpoint exists, so harvest the
     # vocabulary from browsed images instead, refreshed daily
-    import time as _time
-    now = _time.time()
+    now = time.time()
     if _nekosapi_live_cache["tags"] and now - _nekosapi_live_cache["at"] < 86400:
         return _nekosapi_live_cache["tags"]
     try:
-        import json as _json
         with open(os.path.join(DATABASE_DIR, "nekosapi_live_tags.json"),
                   "r", encoding="utf-8") as f:
-            saved = _json.load(f)
+            saved = json.load(f)
         disk = saved.get("tags", []) or []
         if disk and now - float(saved.get("at", 0)) < 86400:
             _nekosapi_live_cache.update(tags=disk, at=now)
@@ -1950,16 +1948,14 @@ _nekosbest_eps_cache = {"eps": {}, "at": 0.0}
 
 def _refresh_nekosbest_endpoints(net_config):
     # /endpoints is the API's own category catalogue — daily refresh like nekosapi
-    import time as _time
-    now = _time.time()
+    now = time.time()
     if _nekosbest_eps_cache["eps"] and now - _nekosbest_eps_cache["at"] < 86400:
         return _nekosbest_eps_cache["eps"]
     eps_file = os.path.join(DATABASE_DIR, "nekosbest_endpoints.json")
     disk = {}
     try:
-        import json as _json
         with open(eps_file, "r", encoding="utf-8") as f:
-            saved = _json.load(f)
+            saved = json.load(f)
         disk = saved.get("eps", {}) or {}
         if disk and now - float(saved.get("at", 0)) < 86400:
             _nekosbest_eps_cache.update(eps=disk, at=now)
@@ -1977,9 +1973,8 @@ def _refresh_nekosbest_endpoints(net_config):
                    for k, v in raw.items() if isinstance(k, str)}
             if eps:
                 try:
-                    import json as _json
                     with open(eps_file, "w", encoding="utf-8") as f:
-                        _json.dump({"eps": eps, "at": now}, f)
+                        json.dump({"eps": eps, "at": now}, f)
                 except Exception:
                     pass
                 _nekosbest_eps_cache.update(eps=eps, at=now)
@@ -1992,19 +1987,18 @@ _nekosia_tags_cache = {"tags": [], "at": 0}
 
 @app.route("/api/tags/nekosia", methods=["POST"])
 def get_nekosia_suggestions():
-    import time as _time
     data = request.json or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify([])
     # ponytail: /tags has no search param — fetch all once/hour, filter here
-    if not _nekosia_tags_cache["tags"] or _time.time() - _nekosia_tags_cache["at"] > 3600:
+    if not _nekosia_tags_cache["tags"] or time.time() - _nekosia_tags_cache["at"] > 3600:
         try:
             session = get_session("nekosia", data.get("net_config", {}))
             resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10)
             if resp.status_code == 200:
                 tags = resp.json().get("tags", [])
                 _nekosia_tags_cache["tags"] = [t for t in tags if isinstance(t, str)]
-                _nekosia_tags_cache["at"] = _time.time()
+                _nekosia_tags_cache["at"] = time.time()
         except Exception: pass
     live = [t for t in _nekosia_tags_cache["tags"] if t.lower().startswith(query)][:50]
     return jsonify(live)
@@ -2436,7 +2430,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             return False
         images = [i for i in images if matches_type(i)]
     if rating_filters:
-        SUPPORTED_RATINGS = {
+        supported_ratings = {
             "safebooru": {"safe"},
             "danbooru": {"safe", "sensitive", "questionable", "explicit"},
             "gelbooru": {"safe", "sensitive", "questionable", "explicit"},
@@ -2490,7 +2484,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             if is_inherently_safe and "safe" in rating_filters:
                 if not any(exp in fpl or any(exp in t for t in all_tags_l) for exp in ("explicit", "nsfw", "rating:e", "r18")):
                     return True
-            supported = SUPPORTED_RATINGS.get(site or "")
+            supported = supported_ratings.get(site or "")
             if supported is None:
                 return False
             for rf in rating_filters:
@@ -2897,7 +2891,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
     with shared._GALLERY_LOCK:
         gallery = shared.load_gallery()
         matches = []
-        for index, img in enumerate(gallery.get("images", [])):
+        for idx, img in enumerate(gallery.get("images", [])):
             if img_id is not None and img.get("id") != img_id:
                 continue
             if img_id is None and fn and img.get("filename") != fn:
@@ -2906,14 +2900,14 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
                 continue
             if wanted_path and shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER) != wanted_path:
                 continue
-            matches.append((index, img))
+            matches.append((idx, img))
         if not matches:
             return jsonify({"success": False, "error": "not found"}), 404
         if len(matches) > 1:
             return jsonify({"success": False,
                             "error": "filename is ambiguous; send gallery id or filepath"}), 409
 
-        index, img = matches[0]
+        idx, img = matches[0]
         stored_path = str(img.get("filepath") or "")
         fn = img.get("filename") or fn
         gid = img.get("id") or fn
@@ -2962,7 +2956,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
             print("Gallery index delete error:", e)
             return jsonify({"success": False,
                             "error": "File removed but gallery index update failed (details in server logs)"}), 500
-        gallery["images"].pop(index)
+        gallery["images"].pop(idx)
         shared.drop_gallery_path_index(img)
 
     # targeted forget: a full fp-cache invalidate made the next gallery
@@ -3217,10 +3211,11 @@ def gallery_roots_manage():
         home_parent = os.path.dirname(home)
         # the drive-root base must not make home, its ancestors, or its
         # siblings on the same parent selectable
+        protected_parent = (home_parent != os.path.dirname(home_parent)
+                            and p.startswith(home_parent + os.sep)
+                            and not p.startswith(home + os.sep))
         if (p == home or p == os.path.dirname(p) or home.startswith(p + os.sep)
-                or (home_parent != os.path.dirname(home_parent)
-                    and p.startswith(home_parent + os.sep)
-                    and not p.startswith(home + os.sep))):
+                or protected_parent):
             return jsonify(error="Choose a folder inside your home or on an external drive"), 400
         if not os.path.isdir(p):
             return jsonify(error="Folder does not exist"), 400
@@ -3350,8 +3345,7 @@ def gallery_viewing():
     payload = request.get_json(silent=True)
     if payload is None:
         try:
-            import json as _json
-            payload = _json.loads(request.get_data(as_text=True))
+            payload = json.loads(request.get_data(as_text=True))
         except (ValueError, TypeError):
             payload = {}
     if not isinstance(payload, dict):
@@ -3483,8 +3477,10 @@ def _sweep_viewer_leases_locked():
 
 def _refresh_mute_locked():
     _sweep_viewer_leases_locked()
-    _foreground_muted.set() if (_open_priority_waiters <= 0 and
-                                not _viewer_leases) else _foreground_muted.clear()
+    if _open_priority_waiters <= 0 and not _viewer_leases:
+        _foreground_muted.set()
+    else:
+        _foreground_muted.clear()
 
 
 def _open_priority_enter(full):
@@ -3563,7 +3559,7 @@ def _display_queue_depth():
         return 0
 
 
-def _display_backlogged(full):
+def _display_backlogged(_full):
     return _display_queue_depth() > 3
 
 
@@ -3834,8 +3830,7 @@ def _scan_and_merge_gallery():
     count_added = count_fixed = count_checked = 0
 
     initial_ids = [item.get("id") or item.get("filename") for item in images]
-    initial_ids = [gid for gid in initial_ids if gid is not None]
-    initial_id_set = set(initial_ids)
+    initial_id_set = {gid for gid in initial_ids if gid is not None}
     cached_tags = shared.gallery_tags_for(initial_ids) if initial_ids else {}
 
     def _stored(img):
@@ -3873,6 +3868,7 @@ def _scan_and_merge_gallery():
     adopted_ids = set()
     master_real = os.path.realpath(MASTER_FOLDER)
     scan_roots = [(master_real, True)] + [(root, False) for root in roots]
+    _canon = set(shared.SITE_CANONICAL.values())
 
     def _stored_full(item):
         stored = item.get("filepath") or ""
@@ -3888,10 +3884,192 @@ def _scan_and_merge_gallery():
                 and not os.path.isfile(_stored_full(item))]
         return rows
 
+    def _adopt_orphan(fn, stored, path_key, mtime):
+        # A uniquely identifiable prior row whose old file is gone may
+        # follow a moved image into another root. Avoid guessing when
+        # several same-name rows are present.
+        nonlocal count_fixed
+        candidates = _orphan_candidates(fn)
+        if len(candidates) != 1:
+            return False
+        with shared._GALLERY_LOCK:
+            existing = candidates[0]
+            old_key = shared.gallery_path_key(existing.get("filepath"), master_root=MASTER_FOLDER)
+            if old_key:
+                by_path.pop(old_key, None)
+            existing["filepath"] = stored
+            existing["meta_mtime"] = mtime
+            by_path[path_key] = existing
+        adopted_ids.add(existing.get("id") or id(existing))
+        count_fixed += 1
+        return True
+
+    def _adopt_jxl_sibling(fn, full, stored, path_key, mtime):
+        # JXL auto-conversion changes the suffix in place. Adopt only a
+        # stale same-directory/same-stem image row.
+        nonlocal count_fixed
+        stem = os.path.splitext(fn)[0]
+        for item in by_name.get(stem + ".jpg", []) + by_name.get(stem + ".png", []) + by_name.get(stem + ".jpeg", []):
+            prev_full = _stored_full(item)
+            if os.path.isfile(prev_full):
+                continue
+            if os.path.dirname(prev_full) != os.path.dirname(os.path.realpath(full)):
+                continue
+            with shared._GALLERY_LOCK:
+                old_key = shared.gallery_path_key(item.get("filepath"), master_root=MASTER_FOLDER)
+                if old_key:
+                    by_path.pop(old_key, None)
+                item["filename"], item["filepath"] = fn, stored
+                item["meta_mtime"] = mtime
+                by_path[path_key] = item
+                by_name.setdefault(fn, []).append(item)
+            count_fixed += 1
+            return item
+        return None
+
+    def _repair_existing(existing, full, stored, path_key, mtime, folder_site, _canon):
+        nonlocal count_fixed, count_checked
+        with shared._GALLERY_LOCK:
+            if not existing.get("filepath"):
+                existing["filepath"] = stored
+                by_path[path_key] = existing
+                count_fixed += 1
+            # Rows created before folder names stopped being sources
+            # carry the artist/archive folder as their site — drop it.
+            # Embedded metadata re-attributes when tags refresh.
+            ex_site = existing.get("site")
+            if ex_site:
+                ex_norm = shared.normalize_site(ex_site)
+                if ex_norm == "unknown" or (ex_norm == folder_site
+                                            and ex_norm not in _canon):
+                    existing["site"] = ""
+                    count_fixed += 1
+            have = _stored(existing)
+            if shared.count_tags(have) <= 1 and existing.get("meta_mtime") != mtime:
+                existing["meta_mtime"] = mtime
+                count_checked += 1
+                file_sites, file_tags = _tags_from_file(full)
+                if shared.count_tags(file_tags) > shared.count_tags(have):
+                    existing["tags"] = file_tags
+                    if file_sites and existing.get("site") != shared.normalize_site(file_sites[0]):
+                        existing["site"] = shared.normalize_site(file_sites[0])
+                    count_fixed += 1
+            elif not existing.get("site"):
+                # legacy row whose tags were imported back when
+                # folder names counted as sites: its embedded site
+                # was read but never written, so the row is
+                # invisible under every site filter. One metadata
+                # re-read repairs attribution; a file that names
+                # no site marks itself attempted (negative
+                # meta_mtime) so the rescan doesn't pay for it
+                # again until the file changes.
+                repaired = existing.get("meta_mtime")
+                if repaired is None or repaired >= 0 or -repaired != mtime:
+                    file_sites, _ftags = _tags_from_file(full)
+                    for s in file_sites:
+                        norm = shared.normalize_site(s)
+                        if norm in _canon:
+                            existing["site"] = norm
+                            count_fixed += 1
+                            break
+                    if not existing.get("site"):
+                        existing["meta_mtime"] = -mtime
+
+    def _create_entry(full, fn, stored, path_key, mtime, folder_site, _canon, parts):
+        nonlocal count_added
+        tag = parts[1] if len(parts) > 2 else ""
+        sites, tags = _tags_from_file(full)
+        if not shared.count_tags(tags) and tag:
+            tags = {"tag": [tag]}
+        attributed = shared.normalize_site(sites[0]) if sites else folder_site
+        if attributed not in _canon:
+            attributed = ""
+        entry = {
+            "id": shared.gallery_id_for_path(
+                attributed, stored, fn, master_root=MASTER_FOLDER),
+            "filename": fn, "filepath": stored,
+            "site": attributed,
+            "tags": tags, "favourite": False,
+            "downloaded_at": datetime.fromtimestamp(mtime).isoformat(),
+        }
+        if shared.count_tags(tags) <= 1:
+            entry["meta_mtime"] = mtime
+        with shared._GALLERY_LOCK:
+            images.append(entry)
+            by_path[path_key] = entry
+            by_name.setdefault(fn, []).append(entry)
+        count_added += 1
+        if count_added % 20 == 0:
+            socketio_emit("scan_progress", {
+                "added": count_added, "total": len(images)})
+
+    def _collapse_duplicates():
+        nonlocal count_fixed
+        # Collapse only duplicate rows for the SAME canonical path. Equal
+        # basenames in separate folders are valid independent gallery entries.
+        with shared._GALLERY_LOCK:
+            if gallery["images"] is not images:
+                # TTL auto-cull rebound the list while the walk was running:
+                # re-attach the scan's own appends so they survive the save.
+                # Cull-pruned rows are re-verified against disk first — their
+                # files are gone, and blindly re-adding every scan-list row
+                # would resurrect the ghosts the prune just removed.
+                have = {shared.gallery_path_key(i.get("filepath"), master_root=MASTER_FOLDER)
+                        for i in gallery["images"]}
+                for img in images:
+                    k = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
+                    if not k or k in have:
+                        continue
+                    fp = img.get("filepath") or ""
+                    probe = fp if os.path.isabs(fp) else os.path.join(MASTER_FOLDER, fp)
+                    if not os.path.isfile(probe):
+                        continue
+                    gallery["images"].append(img)
+            seen = {}
+            unique = []
+            pathless = []
+            for img in gallery["images"]:
+                key = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
+                if not key:
+                    pathless.append(img)
+                    continue
+                prev = seen.get(key)
+                if prev is None:
+                    seen[key] = img
+                    unique.append(img)
+                else:
+                    t_img = _stored(img)
+                    t_prev = _stored(prev)
+                    if shared.count_tags(t_img) > shared.count_tags(t_prev):
+                        prev["tags"] = t_img
+                    if img.get("favourite"):
+                        prev["favourite"] = True
+            # A pathless legacy twin (pre-path record) merges into its UNIQUE
+            # same-name pathed row — same merge rules as same-path duplicates.
+            # Several pathed same-name rows make the twin ambiguous: keep it.
+            by_fn_pathed = {}
+            for img in unique:
+                by_fn_pathed.setdefault(img.get("filename"), []).append(img)
+            for img in pathless:
+                twins = by_fn_pathed.get(img.get("filename") or "", [])
+                if len(twins) != 1:
+                    unique.append(img)
+                    continue
+                prev = twins[0]
+                t_img = _stored(img)
+                t_prev = _stored(prev)
+                if shared.count_tags(t_img) > shared.count_tags(t_prev):
+                    prev["tags"] = t_img
+                if img.get("favourite"):
+                    prev["favourite"] = True
+                count_fixed += 1
+            gallery["images"] = unique
+        return gallery["images"]
+
     for walk_root, is_master in scan_roots:
         for root, dirs, files in os.walk(walk_root):
             # Internal cache directories are not gallery content.
-            dirs[:] = [d for d in dirs if d != ".remsdl" and d != "__pycache__"]
+            dirs[:] = [d for d in dirs if d not in (".remsdl", "__pycache__")]
             for fn in files:
                 ext = os.path.splitext(fn)[1].lower()
                 if ext not in EXTENSIONS_IMAGE and ext not in EXTENSIONS_VIDEO:
@@ -3933,184 +4111,20 @@ def _scan_and_merge_gallery():
                 # only attributes when it normalizes to a canonical site
                 # (the master tree's site folders) — everything else is "".
                 folder_site = shared.normalize_site(parts[0]) if len(parts) > 1 else ""
-                _CANON = set(shared.SITE_CANONICAL.values())
 
-                if existing is None:
-                    # A uniquely identifiable prior row whose old file is gone
-                    # may follow a moved image into another root. Avoid
-                    # guessing when several same-name rows are present.
-                    candidates = _orphan_candidates(fn)
-                    if len(candidates) == 1:
-                        with shared._GALLERY_LOCK:
-                            existing = candidates[0]
-                            old_key = shared.gallery_path_key(existing.get("filepath"), master_root=MASTER_FOLDER)
-                            if old_key:
-                                by_path.pop(old_key, None)
-                            existing["filepath"] = stored
-                            existing["meta_mtime"] = mtime
-                            by_path[path_key] = existing
-                        adopted_ids.add(existing.get("id") or id(existing))
-                        count_fixed += 1
-                        # If the row's tags are already durable, no need to
-                        # reread metadata just because it changed roots.
-                        continue
+                if existing is None and _adopt_orphan(fn, stored, path_key, mtime):
+                    continue
 
                 if existing is None and ext == ".jxl":
-                    # JXL auto-conversion changes the suffix in place. Adopt
-                    # only a stale same-directory/same-stem image row.
-                    stem = os.path.splitext(fn)[0]
-                    for item in by_name.get(stem + ".jpg", []) + by_name.get(stem + ".png", []) + by_name.get(stem + ".jpeg", []):
-                        prev_full = _stored_full(item)
-                        if os.path.isfile(prev_full):
-                            continue
-                        if os.path.dirname(prev_full) != os.path.dirname(os.path.realpath(full)):
-                            continue
-                        with shared._GALLERY_LOCK:
-                            old_key = shared.gallery_path_key(item.get("filepath"), master_root=MASTER_FOLDER)
-                            if old_key:
-                                by_path.pop(old_key, None)
-                            item["filename"], item["filepath"] = fn, stored
-                            item["meta_mtime"] = mtime
-                            by_path[path_key] = item
-                            by_name.setdefault(fn, []).append(item)
-                        existing = item
-                        count_fixed += 1
-                        break
+                    existing = _adopt_jxl_sibling(fn, full, stored, path_key, mtime)
 
                 if existing is not None:
-                    with shared._GALLERY_LOCK:
-                        if not existing.get("filepath"):
-                            existing["filepath"] = stored
-                            by_path[path_key] = existing
-                            count_fixed += 1
-                        # Rows created before folder names stopped being sources
-                        # carry the artist/archive folder as their site — drop it.
-                        # Embedded metadata re-attributes when tags refresh.
-                        ex_site = existing.get("site")
-                        if ex_site:
-                            ex_norm = shared.normalize_site(ex_site)
-                            if ex_norm == "unknown" or (ex_norm == folder_site
-                                                        and ex_norm not in _CANON):
-                                existing["site"] = ""
-                                count_fixed += 1
-                        have = _stored(existing)
-                        if shared.count_tags(have) <= 1 and existing.get("meta_mtime") != mtime:
-                            existing["meta_mtime"] = mtime
-                            count_checked += 1
-                            file_sites, file_tags = _tags_from_file(full)
-                            if shared.count_tags(file_tags) > shared.count_tags(have):
-                                existing["tags"] = file_tags
-                                if file_sites and existing.get("site") != shared.normalize_site(file_sites[0]):
-                                    existing["site"] = shared.normalize_site(file_sites[0])
-                                count_fixed += 1
-                        elif not existing.get("site"):
-                            # legacy row whose tags were imported back when
-                            # folder names counted as sites: its embedded site
-                            # was read but never written, so the row is
-                            # invisible under every site filter. One metadata
-                            # re-read repairs attribution; a file that names
-                            # no site marks itself attempted (negative
-                            # meta_mtime) so the rescan doesn't pay for it
-                            # again until the file changes.
-                            repaired = existing.get("meta_mtime")
-                            if repaired is None or repaired >= 0 or -repaired != mtime:
-                                file_sites, _ftags = _tags_from_file(full)
-                                for s in file_sites:
-                                    norm = shared.normalize_site(s)
-                                    if norm in _CANON:
-                                        existing["site"] = norm
-                                        count_fixed += 1
-                                        break
-                                if not existing.get("site"):
-                                    existing["meta_mtime"] = -mtime
+                    _repair_existing(existing, full, stored, path_key, mtime, folder_site, _canon)
                     continue
 
-                tag = parts[1] if len(parts) > 2 else ""
-                sites, tags = _tags_from_file(full)
-                if not shared.count_tags(tags) and tag:
-                    tags = {"tag": [tag]}
-                attributed = shared.normalize_site(sites[0]) if sites else folder_site
-                if attributed not in _CANON:
-                    attributed = ""
-                entry = {
-                    "id": shared.gallery_id_for_path(
-                        attributed, stored, fn, master_root=MASTER_FOLDER),
-                    "filename": fn, "filepath": stored,
-                    "site": attributed,
-                    "tags": tags, "favourite": False,
-                    "downloaded_at": datetime.fromtimestamp(mtime).isoformat(),
-                }
-                if shared.count_tags(tags) <= 1:
-                    entry["meta_mtime"] = mtime
-                with shared._GALLERY_LOCK:
-                    images.append(entry)
-                    by_path[path_key] = entry
-                    by_name.setdefault(fn, []).append(entry)
-                count_added += 1
-                if count_added % 20 == 0:
-                    socketio_emit("scan_progress", {
-                        "added": count_added, "total": len(images)})
+                _create_entry(full, fn, stored, path_key, mtime, folder_site, _canon, parts)
 
-    # Collapse only duplicate rows for the SAME canonical path. Equal
-    # basenames in separate folders are valid independent gallery entries.
-    with shared._GALLERY_LOCK:
-        if gallery["images"] is not images:
-            # TTL auto-cull rebound the list while the walk was running:
-            # re-attach the scan's own appends so they survive the save.
-            # Cull-pruned rows are re-verified against disk first — their
-            # files are gone, and blindly re-adding every scan-list row
-            # would resurrect the ghosts the prune just removed.
-            have = {shared.gallery_path_key(i.get("filepath"), master_root=MASTER_FOLDER)
-                    for i in gallery["images"]}
-            for img in images:
-                k = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
-                if not k or k in have:
-                    continue
-                fp = img.get("filepath") or ""
-                probe = fp if os.path.isabs(fp) else os.path.join(MASTER_FOLDER, fp)
-                if not os.path.isfile(probe):
-                    continue
-                gallery["images"].append(img)
-            images = gallery["images"]
-        seen = {}
-        unique = []
-        pathless = []
-        for img in gallery["images"]:
-            key = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
-            if not key:
-                pathless.append(img)
-                continue
-            prev = seen.get(key)
-            if prev is None:
-                seen[key] = img
-                unique.append(img)
-            else:
-                t_img = _stored(img)
-                t_prev = _stored(prev)
-                if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                    prev["tags"] = t_img
-                if img.get("favourite"):
-                    prev["favourite"] = True
-        # A pathless legacy twin (pre-path record) merges into its UNIQUE
-        # same-name pathed row — same merge rules as same-path duplicates.
-        # Several pathed same-name rows make the twin ambiguous: keep it.
-        by_fn_pathed = {}
-        for img in unique:
-            by_fn_pathed.setdefault(img.get("filename"), []).append(img)
-        for img in pathless:
-            twins = by_fn_pathed.get(img.get("filename") or "", [])
-            if len(twins) != 1:
-                unique.append(img)
-                continue
-            prev = twins[0]
-            t_img = _stored(img)
-            t_prev = _stored(prev)
-            if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                prev["tags"] = t_img
-            if img.get("favourite"):
-                prev["favourite"] = True
-            count_fixed += 1
-        gallery["images"] = unique
+    images = _collapse_duplicates()
     fp_cache["__by_name__"] = fp_by_name
     fp_cache["__paths__"] = fp_paths
     _fp_cache["data"] = fp_cache
@@ -4425,7 +4439,7 @@ def watchers_check_now():
 def tag_excludes_list():
     return jsonify({"sites": list(tag_excludes.SITES),
                     "tags": tag_excludes.get(request.args.get("site")),
-                    "all": tag_excludes.all()})
+                    "all": tag_excludes.all_tags()})
 
 
 @app.route("/api/tag-excludes", methods=["POST"])
@@ -4450,21 +4464,21 @@ _THUMB_SOURCES = {
 }
 
 
-def _notif_thumb(url, source):
+def _notif_thumb(target_url, source):
     """Fetch a hotlink-protected thumbnail server-side (shared by sources)."""
     from urllib.parse import urlsplit, urlunsplit
     referer, suffixes = _THUMB_SOURCES[source]
     try:
-        parsed = urlsplit(url)
-        host = parsed.hostname or ""
+        parsed = urlsplit(target_url)
+        thumb_host = parsed.hostname or ""
         if (parsed.scheme != "https" or parsed.username or parsed.password
                 or parsed.port not in (None, 443)
-                or not any(host == s or host.endswith("." + s) for s in suffixes)):
+                or not any(thumb_host == s or thumb_host.endswith("." + s) for s in suffixes)):
             return jsonify({"error": "bad thumbnail URL"}), 400
         # Rebuild the request URL from validated parts only: https scheme,
         # the allowlisted host, and the original path/query — userinfo,
         # fragment and any ambient authority never reach the fetch.
-        safe_url = urlunsplit(("https", host, parsed.path, parsed.query, ""))
+        safe_url = urlunsplit(("https", thumb_host, parsed.path, parsed.query, ""))
     except ValueError:
         return jsonify({"error": "bad thumbnail URL"}), 400
     with _NOTIF_THUMB_LOCK:
@@ -4474,7 +4488,8 @@ def _notif_thumb(url, source):
     try:
         shared.validate_public_url(safe_url)
         # Never follow a provider redirect to an arbitrary local/network service.
-        # codeql[py/full-ssrf] safe_url is rebuilt above from an allowlisted host (literal CDN suffixes per source), https-only, no credentials or nonstandard port; redirects are not followed
+        # codeql[py/full-ssrf] safe_url rebuilt above from allowlisted host,
+        # https-only, no credentials/nonstandard port; redirects not followed
         with requests.get(safe_url, timeout=15, headers={"Referer": referer,
                           "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", True)) as r:
             if r.status_code != 200:
@@ -4583,7 +4598,7 @@ def handle_disconnect():
     shutdown_timer = threading.Timer(3.0, shutdown_server)
     shutdown_timer.start()
 
-def _flush_before_sigterm(signum, frame):
+def _flush_before_sigterm(signum, _frame):
     # SIGTERM (systemctl stop, kill): flush history/learned tags and close
     # the SQLite stores so their WALs are checkpointed.
     _close_stores()
@@ -4734,7 +4749,10 @@ def _dispatch_worker(data):
         worker_safebooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("exclusions", []), net_config)
     elif worker == "rule34":
         from workers.rule34 import worker_rule34
-        worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("method", "and"), data.get("sort_type", "id"), data.get("sort_order", "desc"), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
+        worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
+                      data.get("method", "and"), data.get("sort_type", "id"),
+                      data.get("sort_order", "desc"), data.get("exclusions", []),
+                      net_config, data.get("exclude_ai", False))
     elif worker == "gelbooru":
         from workers.gelbooru import worker_gelbooru
         worker_gelbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
@@ -4762,7 +4780,9 @@ def _dispatch_worker(data):
     elif worker == "pixiv":
         from workers.pixiv import worker_pixiv
         net_config["pixiv_refresh_token"] = os.getenv("PIXIV_REFRESH_TOKEN", "")
-        worker_pixiv(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
+        worker_pixiv(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
+                     data.get("rating", ""), data.get("exclusions", []),
+                     net_config, data.get("exclude_ai", False))
     elif worker == "eshuushuu":
         from workers.eshuushuu import worker_eshuushuu
         worker_eshuushuu(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
@@ -4822,7 +4842,10 @@ def handle_start_worker(data):
                     q.append(data)
                     entry = _queue_entry(data)
                     # count only jobs that stay behind — this one starts now
-                    shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} ({len(q) - 1} waiting) <<<" if len(q) > 1 else f">>> Enqueued {entry['tag']} <<<")
+                    shared.log_msg(
+                        entry["site"],
+                        f">>> Enqueued {entry['tag']} <<<" if len(q) == 1
+                        else f">>> Enqueued {entry['tag']} ({len(q) - 1} waiting) <<<")
                 job = q.pop(0)
                 ACTIVE_JOBS[site] = job
                 _start_job_thread(job)
@@ -5094,9 +5117,9 @@ def _persist_generated_access_token():
     if not getattr(access_guard, "token_generated", False):
         return None
     os.makedirs(DATABASE_DIR, exist_ok=True)
-    token_path = os.path.join(DATABASE_DIR, "rems_access_token")
+    access_token_path = os.path.join(DATABASE_DIR, "rems_access_token")
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(token_path, flags, 0o600)
+    fd = os.open(access_token_path, flags, 0o600)
     try:
         os.fchmod(fd, 0o600)
         data = (access_guard.token + "\n").encode("utf-8")
@@ -5107,10 +5130,10 @@ def _persist_generated_access_token():
     finally:
         os.close(fd)
     try:
-        os.chmod(token_path, 0o600)
+        os.chmod(access_token_path, 0o600)
     except OSError:
         pass
-    return token_path
+    return access_token_path
 
 
 def _acquire_instance_lock(lock_path):
@@ -5123,7 +5146,7 @@ def _acquire_instance_lock(lock_path):
     """
     parent = os.path.dirname(os.path.abspath(lock_path))
     os.makedirs(parent, exist_ok=True)
-    lock_file = open(lock_path, "a+")
+    lock_file = open(lock_path, "a+", encoding="utf-8")
     try:
         import fcntl
     except ImportError:
@@ -5138,9 +5161,9 @@ def _acquire_instance_lock(lock_path):
         lock_file.seek(0)
         try:
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
-        except OSError:
+        except OSError as exc:
             lock_file.close()
-            raise BlockingIOError("instance lock held")
+            raise BlockingIOError("instance lock held") from exc
         return lock_file
     try:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -5159,20 +5182,19 @@ if __name__ == "__main__":
     try:
         _instance_lock_f = _acquire_instance_lock(
             os.path.join(DATABASE_DIR, "instance.lock"))
-    except BlockingIOError:
+    except BlockingIOError as exc:
         # Terminal=false desktop launches hide the print — surface via
         # notification when possible, otherwise it's "nothing happened"
         print("Rems Dl is already running — refusing to start a second "
               "instance (close the other window first)", flush=True)
         try:
-            import subprocess
             subprocess.run(
                 ["notify-send", "Rems Dl",
                  "Already running — a second instance is refusing to start"],
                 timeout=5, check=False)
         except Exception:
             pass
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     def _pick_loopback_port():
         import socket as _socket

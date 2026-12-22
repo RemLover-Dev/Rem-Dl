@@ -26,7 +26,7 @@ OVERLAP = 120  # seconds of slack on since_time; dedup drops the repeats
 SNOWFLAKE_EPOCH_MS = 1288834974657
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     handle = XWorker.normalize_handle((tags or [""])[0])
     if not handle:
         raise RuntimeError("enter an account handle (e.g. @artist)")
@@ -59,8 +59,8 @@ def _post(t):
 async def _walk(q, handle, since):
     try:
         from twscrape import API, AccountsPool
-    except ImportError:
-        raise RuntimeError("twscrape is not installed — run: pip install twscrape")
+    except ImportError as exc:
+        raise RuntimeError("twscrape is not installed — run: pip install twscrape") from exc
     from core.database import get_settings
     st = get_settings()
     cfg = st.load_api_settings()

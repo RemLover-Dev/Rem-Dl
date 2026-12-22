@@ -8,9 +8,12 @@ from werkzeug.wrappers import Request, Response
 
 LOGIN_PAGE = '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Rems Dl — Sign in</title>
-<style>body{background:#17191f;color:#eee;font:16px system-ui;max-width:420px;margin:12vh auto;padding:24px}input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}button{cursor:pointer}p{line-height:1.5}</style>
+<style>body{background:#17191f;color:#eee;font:16px system-ui;max-width:420px;margin:12vh auto;padding:24px}
+input,button{font:inherit;padding:12px;box-sizing:border-box;width:100%;margin:8px 0}
+button{cursor:pointer}p{line-height:1.5}</style>
 <h1>Rems Dl</h1><p id="loginHint" hidden>Enter the access token shown by the app, or configured in REMS_ACCESS_TOKEN.</p>
-<form hidden><input type="password" aria-label="Access token" autocomplete="off" required><button>Sign in</button></form><p id="status" role="status">Opening Rems Dl…</p>
+<form hidden><input type="password" aria-label="Access token" autocomplete="off" required><button>Sign in</button></form>
+<p id="status" role="status">Opening Rems Dl…</p>
 <script>
 const BASE = "__REMS_BASE__";
 const token = new URLSearchParams(location.hash.slice(1)).get('rems-token');
@@ -122,8 +125,9 @@ class AccessGuard:
             # unsafe-eval only for the authenticated desktop session: the
             # User-Agent alone is client-controlled and proves nothing.
             _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')
+            _bearer = req.headers.get('Authorization', '')[7:] if req.headers.get('Authorization', '').startswith('Bearer ') else ''
             _authed = self._valid(req.cookies.get(self.cookie_name), self.cookie_value) \
-                or self._valid((req.headers.get('Authorization', '')[7:] if req.headers.get('Authorization', '').startswith('Bearer ') else ''), self.token)
+                or self._valid(_bearer, self.token)
             if _desktop_ok and _authed:
                 _script_src += " 'unsafe-eval'"
             headers += [('X-Content-Type-Options', 'nosniff'),

@@ -22,6 +22,7 @@ def _result(ok, **extra):
 def _open_image(src):
     from PIL import Image
     try:
+        # pylint: disable-next=unused-import  # import itself registers the plugin
         import pillow_jxl  # noqa: F401  registers the JXL plugin
     except Exception:
         pass

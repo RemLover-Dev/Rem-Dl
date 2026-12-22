@@ -5,8 +5,8 @@ only per-image percentage available is an inference: a measured seconds-per-
 pixel rate turns elapsed time into a fraction of the current file. Rates are
 learned per (kind, effort) after the first completed file of that shape.
 """
-from pathlib import Path
 import threading
+from pathlib import Path
 
 # shortcut: bootstrap rates (s/MP at effort 5) until the first real sample
 # replaces them — only the first file of a fresh kind/effort is approximate.

@@ -72,7 +72,7 @@ def test_read_vs_unread(store):
 
 
 def test_startup_discovery_and_toast(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
     monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
     batch = [_work(1), _work(2), _work(3)]
     monkeypatch.setattr(pn, "_fetch_works",
@@ -87,7 +87,7 @@ def test_startup_discovery_and_toast(store, monkeypatch):
 
 
 def test_multi_upload_batch(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
     monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
     seen = []
     monkeypatch.setattr(pn, "_fetch_works",
@@ -100,7 +100,7 @@ def test_multi_upload_batch(store, monkeypatch):
 
 
 def test_auth_failure_isolated(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "bad"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "bad"})
     monkeypatch.setattr(pn, "_build_api",
                         lambda cfg: (_ for _ in ()).throw(ValueError("Invalid refresh token")))
     res = pn.run_check()
@@ -140,7 +140,7 @@ def test_invalid_refresh_token_logs_steps(store, monkeypatch):
 
 
 def test_missing_token_reported_not_raised(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", dict)
+    monkeypatch.setattr(pn, "_get_config_fn", dict)
     res = pn.run_check()
     assert res["new"] == 0 and "refresh token" in res["error"].lower()
     assert pn.load_items() == []
@@ -150,7 +150,7 @@ def test_missing_token_reported_not_raised(store, monkeypatch):
 
 def test_missing_token_logs_steps_once(store, monkeypatch):
     lines = []
-    monkeypatch.setattr(pn, "_get_config", dict)
+    monkeypatch.setattr(pn, "_get_config_fn", dict)
     monkeypatch.setattr(pn, "_log_fn", lines.append)
     monkeypatch.setattr(pn, "_hint_logged", False)
     res = pn.run_check()

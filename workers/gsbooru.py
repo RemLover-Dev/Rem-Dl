@@ -92,7 +92,7 @@ class GsbooruWorker(BaseWorker):
         headers = {"Authorization": f"Bearer {self.api_key}"}
         last = "unknown error"
         loop = asyncio.get_running_loop()
-        for attempt in range(4):
+        for _attempt in range(4):
             if self.stop_event.is_set():
                 return None
             # global pacing for this worker: every launch (posts + tags, all
@@ -167,8 +167,8 @@ class GsbooruWorker(BaseWorker):
         if self.stop_event.is_set():
             return
         for page in (1, 2, 3):
-            chars = [ch for ch in by_char
-                     if any(n not in self.tag_cache for n in by_char[ch])]
+            chars = [ch for ch, names_ in by_char.items()
+                     if any(n not in self.tag_cache for n in names_)]
             if not chars:
                 break
             results = await self._throttled_get(
@@ -259,10 +259,7 @@ class GsbooruWorker(BaseWorker):
 
                 if (
                     self.stop_event.is_set()
-                    or (
-                        self.amount > 0
-                        and enqueued_total >= self.amount
-                    )
+                    or (0 < self.amount <= enqueued_total)
                 ):
                     break
 

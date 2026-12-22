@@ -48,6 +48,7 @@ from rule34Py.tag import TagType
 class Rule34Worker(BaseWorker):
     def __init__(self, tag, amount, method, sort_type, sort_order, exclusions, net_config, exclude_ai=False):
         super().__init__("rule34", "Rule34", amount, net_config)
+        self.client = None  # created lazily in _create_session
         self.original_tag = tag.strip().lower()
         self.exclude_ai = exclude_ai
         self.method = method
@@ -61,27 +62,27 @@ class Rule34Worker(BaseWorker):
             tag_list = tag_list[:10]
 
         self.tag_list = tag_list
-        TAGS = []
+        tags = []
         if method == "or":
             if any(t.startswith('-') for t in tag_list):
                 self.log("Error: Cannot use negative (-tag) in OR method.")
                 self.log("Auto-switching to AND method...")
-                TAGS.extend(tag_list)
+                tags.extend(tag_list)
             else:
-                TAGS.append(" ~ ".join(tag_list))
+                tags.append(" ~ ".join(tag_list))
         else:
-            TAGS.extend(tag_list)
+            tags.extend(tag_list)
 
         if sort_order == "desc":
-            TAGS.append(f"sort:{sort_type}")
+            tags.append(f"sort:{sort_type}")
         else:
-            TAGS.append(f"sort:{sort_type}:{sort_order}")
+            tags.append(f"sort:{sort_type}:{sort_order}")
 
         if exclusions:
-            TAGS.extend(exclusions)
+            tags.extend(exclusions)
 
-        self.api_tags = TAGS
-        self.log(f"Final Payload sent to rule34Py: {TAGS}")
+        self.api_tags = tags
+        self.log(f"Final Payload sent to rule34Py: {tags}")
 
         clean_folder_name = " ".join([t for t in tag_list if not t.startswith('-')])
         self.safe_tag = folder_component(clean_folder_name.replace("~", ""), fallback="mixed_tags")
@@ -164,7 +165,7 @@ class Rule34Worker(BaseWorker):
 
             had_valid = False
             for result in results:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 file_url = result.image
                 if not file_url:
@@ -208,7 +209,15 @@ class Rule34Worker(BaseWorker):
 
                 # rule34Py maps the API's JSON `hash` (the source md5) to the
                 # Post.hash property — `pHash` in the lib is a local variable
-                if await self.enqueue_download(file_url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=getattr(result, "hash", None)):
+                if await self.enqueue_download(file_url,
+                    filepath,
+                    filename,
+                    tags_list,
+                    artists,
+                    characters,
+                    copyrights,
+                    metadata_tags,
+                    source_md5=getattr(result, "hash", None)):
                     collected_count += 1
                     had_valid = True
 

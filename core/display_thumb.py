@@ -455,7 +455,6 @@ def _dedup_replaced_cleanup(old_path, stat_info=None):
     except Exception as e:
         print("Dedup replace cache-evict error:", e)
 
-    removed = False
     removed_id = None
     stored_path = None
     try:
@@ -473,7 +472,6 @@ def _dedup_replaced_cleanup(old_path, stat_info=None):
                     if removed_id:
                         shared._store().delete(removed_id)
                     gallery["images"].pop(index)
-                    removed = True
                     shared.drop_gallery_path_index(item)
                     break
     except Exception as e:
@@ -685,10 +683,13 @@ def _generate_thumb_bytes(full):
                     "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
         if sys.platform.startswith("linux"):
             try:
-                proc = media_sandbox.run_media(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
+                proc = media_sandbox.run_media(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                     "-threads", "1", "-filter_threads", "1",
                                        "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
                                        "-y", "-i", full, "-vframes", "1", "-ss", "0",
-                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
+                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,"
+                                       f"hwdownload,format=nv12,format=yuvj420p",
                                        *endargs],
                                       capture_output=True, timeout=10, check=False,
                                       creationflags=no_window)
@@ -846,7 +847,7 @@ def _thumb_cache_write(data, thumb_ext, full):
     return _thumb_cache_path(full, thumb_ext)
 
 
-def _dedup_shared_decode_thumb(path, source):
+def _dedup_shared_decode_thumb(path, _source):
     """Rescan hook: the dedup job just decoded `path` — persist a thumbnail for
     it if none exists. Generation is one ffmpeg pass (no second in-process
     decode), so the caller's decode is not reused."""

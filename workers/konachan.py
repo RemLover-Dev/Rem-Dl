@@ -81,7 +81,8 @@ class KonachanWorker(BaseWorker):
             try:
                 self.log(f"Scanning API... (Page {page})")
 
-                async with self._session.get("https://konachan.com/post.json", params={"tags": self.api_tag, "page": page, "limit": page_limit, **auth}) as resp:
+                async with self._session.get("https://konachan.com/post.json",
+                    params={"tags": self.api_tag, "page": page, "limit": page_limit, **auth}) as resp:
                     if resp.status in [403, 429]:
                         if not retried_rate_limit:
                             retried_rate_limit = True
@@ -98,7 +99,8 @@ class KonachanWorker(BaseWorker):
                             self.log(f"ZERO images found for '{self.api_tag}'.")
                             if self.rating_allowed & {"q", "e"}:
                                 if auth:
-                                    self.log("Authenticated, got 0 non-safe posts. Check 'Show explicit content' is enabled in your konachan.com profile settings.")
+                                    self.log("Authenticated, got 0 non-safe posts. Check 'Show explicit content' is enabled in your konachan.com "
+                                        "profile settings.")
                                 else:
                                     self.log("No Konachan credentials configured (Options tab) - non-safe content needs a logged-in account.")
                         break
@@ -145,7 +147,7 @@ class KonachanWorker(BaseWorker):
                 await self._fetch_tag_types(all_tags)
 
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue

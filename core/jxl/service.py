@@ -256,7 +256,11 @@ class JxlService:
         for root, dirs, names in os.walk(source, followlinks=False):
             if self.cancel_event.is_set():
                 break
-            dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('JXL output', 'Restored images') and not Path(root, d).is_symlink()) if recursive else []
+            dirs[:] = (sorted(d for d in dirs
+                              if not d.startswith('.')
+                              and d not in ('JXL output', 'Restored images')
+                              and not Path(root, d).is_symlink())
+                       if recursive else [])
             for name in sorted(names):
                 path = Path(root, name)
                 if path.suffix.lower() in extensions and not path.is_symlink() and path.is_file():

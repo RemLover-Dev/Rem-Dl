@@ -8,11 +8,11 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from typing import Any
 
 import urllib3
-import xml.etree.ElementTree as ET
 from curl_cffi import requests as curl_requests
 
 from core import media_sandbox
@@ -260,6 +260,8 @@ class ZerochanWorker(BaseDownloader):
 
         self.curl_session = None
         self.proxy = None
+        self._gdl_listing = None
+        self._gdl_limit = 200
 
         if not (self._zerochan_user and self._zerochan_pass):
             self.log("For more access, please set your Zerochan Login in the Settings tab.")
@@ -778,7 +780,7 @@ class ZerochanWorker(BaseDownloader):
         downloaded from spending one request per known post.
         """
         url = post.get("file_url") or post.get("full") or ""
-        name = urllib.parse.unquote(str(url).split("?")[0].split("/")[-1]).lstrip(".")
+        name = urllib.parse.unquote(str(url).split("?", maxsplit=1)[0].split("/")[-1]).lstrip(".")
         if not name:
             name = str(post.get("filename") or "").strip()
         if not name:
@@ -928,7 +930,7 @@ class ZerochanWorker(BaseDownloader):
                     status = int(getattr(resp, "status_code", 0) or 0)
                     if status != 200:
                         resp.close()
-                        raise Exception(f"HTTP {status}")
+                        raise RuntimeError(f"HTTP {status}")
                     try:
                         total = int(resp.headers.get("Content-Length", 0) or 0)
                     except Exception:
@@ -960,10 +962,10 @@ class ZerochanWorker(BaseDownloader):
 
                 ctype, content = await asyncio.to_thread(_do_download)
                 if len(content) <= 1000:
-                    raise Exception(f"file too small ({len(content)} bytes)")
+                    raise RuntimeError(f"file too small ({len(content)} bytes)")
                 # Cloudflare sometimes returns an HTML challenge with 200
                 if "text/html" in ctype and b"Just a moment" in content[:8192]:
-                    raise Exception("Cloudflare challenge (HTTP 200 with JS check) — retrying")
+                    raise RuntimeError("Cloudflare challenge (HTTP 200 with JS check) — retrying")
 
                 if self.stop_event.is_set():
                     if os.path.exists(part_path):
@@ -1027,15 +1029,15 @@ class ZerochanWorker(BaseDownloader):
 
         collected_count = 0
         page = 1
-        MAX_PAGES = 50
-        PAGE_SIZE = 10
+        max_pages = 50
+        page_size = 10
         # One gallery-dl process covers the whole run: its listing is sliced
         # locally, so the range follows the requested amount (200 is the floor
         # — known posts are filtered out after listing and must not starve it).
         # 2000 caps one listing walk (~20 requests) for absurd amounts.
         self._gdl_limit = min(max(200, self.amount or 200), 2000)
         # a local gallery-dl slice is 10 posts; the page cap must cover the limit
-        MAX_PAGES = max(MAX_PAGES, (self._gdl_limit + PAGE_SIZE - 1) // PAGE_SIZE)
+        max_pages = max(max_pages, (self._gdl_limit + page_size - 1) // page_size)
         if self.amount <= 0 or self.amount > self._gdl_limit:
             self.log(f"gallery-dl lists at most {self._gdl_limit} posts per run; "
                      f"re-run to continue past that.")
@@ -1066,22 +1068,22 @@ class ZerochanWorker(BaseDownloader):
             async with sem:
                 return await _with_metadata(post)
 
-        while page <= MAX_PAGES:
+        while page <= max_pages:
             if self.stop_event.is_set():
                 break
-            if self.amount > 0 and collected_count >= self.amount:
+            if 0 < self.amount <= collected_count:
                 break
 
             if use_gallery_dl:
                 # the whole tag is listed once; later pages are local slices
                 self.log(f"Scanning gallery-dl... (Page {page})")
                 posts, engine_ok = await asyncio.to_thread(
-                    self._gallery_dl_enumerate, self.encoded_tag, page, PAGE_SIZE)
+                    self._gallery_dl_enumerate, self.encoded_tag, page, page_size)
                 if not engine_ok:
                     self.log("gallery-dl engine unavailable — switching "
                              "to the built-in Zerochan API.")
                     use_gallery_dl = False
-                    page = (page - 1) * PAGE_SIZE // json_per_page + 1
+                    page = (page - 1) * page_size // json_per_page + 1
                     continue
                 if not posts:
                     if page == 1:
@@ -1138,7 +1140,7 @@ class ZerochanWorker(BaseDownloader):
             for post in posts:
                 if self.stop_event.is_set():
                     break
-                if self.amount > 0 and collected_count >= self.amount:
+                if 0 < self.amount <= collected_count:
                     break
                 if await self._enqueue_post_dict(post):
                     collected_count += 1

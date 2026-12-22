@@ -17,6 +17,7 @@ NAME = "Anime DL"
 
 def _cf_get(url, **kw):
     from curl_cffi import requests as curl_requests
+
     from core.database import get_settings
     st = get_settings()
     s = curl_requests.Session(impersonate="chrome131")
@@ -29,7 +30,7 @@ def _cf_get(url, **kw):
     return s.get(url, **kw)
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # AND via spaces; the site search has no '-' negation — dashed
     # tokens are dropped (limitation, not filtered client-side)
     return " ".join(str(t) for t in tags

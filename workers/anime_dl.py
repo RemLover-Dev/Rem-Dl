@@ -72,7 +72,7 @@ class AnimeDlWorker(BaseDownloader):
         self.tag_slug = folder_component(self.tag, fallback="anime_pictures")
         self.tag_dir = os.path.join(self.site_root, self.tag_slug)
         safe_ensure_dir(self.tag_dir)
-        
+
         self.curl_session: Any = None
 
     def _excluded(self, tag_names):
@@ -81,7 +81,22 @@ class AnimeDlWorker(BaseDownloader):
         return any(n.replace("_", " ").strip().lower() in self._exclude_norm for n in tag_names)
 
     # rating rides the base queue tuple (always None here) — arity must match
-    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, prefetched=None):
+    async def _async_download_file(self,
+        url,
+        filepath,
+        filename,
+        tags_list,
+        artists,
+        file_size=0,
+        characters=None,
+        copyrights=None,
+        metadata_tags=None,
+        outfits=None,
+        groups=None,
+        hair=None,
+        eyes=None,
+        rating=None,
+        prefetched=None):
         if self.stop_event.is_set():
             self.enqueued_count -= 1
             return False
@@ -111,13 +126,13 @@ class AnimeDlWorker(BaseDownloader):
                 )
                 if resp.status_code != 200:
                     resp.close()
-                    raise Exception(f"HTTP {resp.status_code}")
+                    raise RuntimeError(f"HTTP {resp.status_code}")
                 try:
                     total = int(resp.headers.get("Content-Length", 0) or 0)
                 except Exception:
                     total = 0
 
-                def _stream_body():
+                def _stream_body(resp=resp, total=total, loop=loop):
                     chunks = []
                     got = 0
                     try:
@@ -142,7 +157,7 @@ class AnimeDlWorker(BaseDownloader):
 
                 content = await asyncio.to_thread(_stream_body)
                 if len(content) <= 1000:
-                    raise Exception(f"file too small ({len(content)} bytes)")
+                    raise RuntimeError(f"file too small ({len(content)} bytes)")
 
                 if self.stop_event.is_set():
                     if os.path.exists(part_path): os.remove(part_path)
@@ -179,9 +194,9 @@ class AnimeDlWorker(BaseDownloader):
                 if self.stop_event.is_set():
                     self.enqueued_count -= 1
                     break
-                if attempt < self.dl_retries - 1: 
+                if attempt < self.dl_retries - 1:
                     await asyncio.sleep(2)
-                else: 
+                else:
                     self.enqueued_count -= 1
                     self.failed_count += 1
                     err_msg = str(e).strip()
@@ -218,7 +233,7 @@ class AnimeDlWorker(BaseDownloader):
 
     async def scraper_task(self):
         self.log(f"Initializing worker for tag: '{self.tag}'")
-        
+
         # Init curl session
         s = curl_requests.Session()
         s.impersonate = "chrome131"
@@ -256,15 +271,15 @@ class AnimeDlWorker(BaseDownloader):
             except Exception as e:
                 self.log(f"API Exception: {e}")
                 break
-                
+
             posts = data.get("posts", [])
             total_found = data.get("posts_count", 0)
-            
+
             if page == 0 and total_found > 0:
                 self.log(f"Total valid items found: {total_found}")
                 if self.amount > 0 and total_found < self.amount:
                     self.log(f"⚠️ Notice: You requested {self.amount} images, but only {total_found} exist for '{self.tag}'.")
-            
+
             if not posts:
                 self.log("No more posts found.")
                 break
@@ -337,7 +352,15 @@ class AnimeDlWorker(BaseDownloader):
                             elif tag_type == 7: metadata_tags.append(tag_name)
                             else: general.append(tag_name)
 
-                        if await self.enqueue_download(dl_url, filepath, filename, general, artists, characters, copyrights, metadata_tags, source_md5=detail.get("md5")):
+                        if await self.enqueue_download(dl_url,
+                            filepath,
+                            filename,
+                            general,
+                            artists,
+                            characters,
+                            copyrights,
+                            metadata_tags,
+                            source_md5=detail.get("md5")):
                             collected += 1
             finally:
                 for t in pending:

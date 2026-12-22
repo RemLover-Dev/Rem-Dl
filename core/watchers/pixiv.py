@@ -16,7 +16,7 @@ _api = None
 _api_token = None
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # pixiv search is a plain AND of words; '-' has no meaning there
     words = [str(t).strip() for t in tags]
     return " ".join(t for t in words if t and not t.startswith("-"))
@@ -60,7 +60,7 @@ def fetch(api_tag, pid):
 
 
 def keep(w, p):
-    codes = {str(r).split(":")[-1].lower() for r in (w.get("ratings") or [])}
+    codes = {str(r).rsplit(":", maxsplit=1)[-1].lower() for r in (w.get("ratings") or [])}
     if codes:
         allowed = set().union(*(X_BY_CODE.get(c, {0}) for c in codes))
         if int(p.get("x_restrict") or 0) not in allowed:

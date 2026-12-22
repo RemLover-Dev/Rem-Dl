@@ -62,7 +62,7 @@ def get(site):
     return _clean(site, tags)[:_cap(site)]
 
 
-def all():
+def all_tags():
     raw = _load()
     return {site: _clean(site, raw.get(site, []))[:_cap(site)] for site in SITES}
 

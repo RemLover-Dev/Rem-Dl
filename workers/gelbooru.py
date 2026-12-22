@@ -29,7 +29,7 @@ def build_query(tag, rating):
         if len(codes) == 1:
             api_tag = f"{original_tag} rating:{RATING_CODE_MAP[codes[0]]}".strip()
         else:
-            neg = " ".join(f"-rating:{RATING_CODE_MAP[c]}" for c in RATING_CODE_MAP if c not in codes)
+            neg = " ".join(f"-rating:{label}" for c, label in RATING_CODE_MAP.items() if c not in codes)
             api_tag = f"{original_tag} {neg}".strip()
     rating_display = ", ".join(RATING_LABEL_MAP[RATING_CODE_MAP[c]] for c in codes)
     return api_tag, rating_allowed, rating_display
@@ -113,7 +113,7 @@ class GelbooruWorker(BaseWorker):
                     if resp.status == 401:
                         self.log("ERROR 401: Unauthorized! Enter API Key in Options.")
                         break
-                    elif resp.status in [403, 429]:
+                    if resp.status in [403, 429]:
                         # one transient rate-limit hit should not kill a long
                         # run — pause once, refetch the same page
                         if not retried_rate_limit:
@@ -156,7 +156,7 @@ class GelbooruWorker(BaseWorker):
 
             had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount): break
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count): break
                 if not isinstance(post, dict): continue
 
                 post_rating = post.get("rating", "")
@@ -186,7 +186,15 @@ class GelbooruWorker(BaseWorker):
                     made_dirs.add(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                if await self.enqueue_download(file_url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
+                if await self.enqueue_download(file_url,
+                    filepath,
+                    filename,
+                    tags_list,
+                    artists,
+                    characters,
+                    copyrights,
+                    metadata_tags,
+                    source_md5=post.get("md5")):
                     collected_count += 1
                     had_valid = True
 

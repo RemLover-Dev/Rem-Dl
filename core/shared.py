@@ -208,7 +208,14 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
         b["skipped"] = b.get("skipped", 0) + skipped
         # payload built inside the same critical section — two concurrent
         # finish_reports for one site otherwise interleave the counters
-        payload = {"worker": site, "downloaded": b["downloaded"], "failed": b["failed"], "duplicates": b["duplicates"], "skipped": b["skipped"], "stopped": stopped, "jobs": b["jobs"], "more": more}
+        payload = {"worker": site,
+            "downloaded": b["downloaded"],
+            "failed": b["failed"],
+            "duplicates": b["duplicates"],
+            "skipped": b["skipped"],
+            "stopped": stopped,
+            "jobs": b["jobs"],
+            "more": more}
         if not more:
             _BATCH_STATS.pop(site, None)
     notes = []
@@ -288,7 +295,18 @@ def log_msg(worker_name, msg):
     from core.privacy import redact
     log_callback(worker_name, redact(msg))
 
-def default_tag_handler(worker_name, filename, tags_list, artist_list, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None): pass
+def default_tag_handler(_worker_name,
+    _filename,
+    _tags_list,
+    _artist_list,
+    _filepath=None,
+    _characters=None,
+    _copyrights=None,
+    _metadata_tags=None,
+    _outfits=None,
+    _groups=None,
+    _hair=None,
+    _eyes=None): pass
 post_download_callback = None  # Rems_Dl assigns the JXL auto-convert hook
 
 tag_callback = default_tag_handler
@@ -315,7 +333,7 @@ def normalize_site(site):
 # tags on a post that name a site (crosspost source markers like "twitter"/
 # "pixiv") — embedded as extra `site:` lines so the origin chain survives
 # folder moves
-SITE_TAG_NAMES = ({v for v in SITE_CANONICAL.values()} | set(SITE_CANONICAL)
+SITE_TAG_NAMES = (set(SITE_CANONICAL.values()) | set(SITE_CANONICAL)
                   | {"twitter", "fanbox", "patreon"})
 
 
@@ -383,7 +401,14 @@ def build_tagd(artists=None, characters=None, copyrights=None, metadata_tags=Non
         if _t:
             seen.append(f"artist:{_t}")
     pills = 0
-    for _cat, _items in (("character", characters), ("copyright", copyrights), ("metadata", metadata_tags), ("outfit", outfits), ("group", groups), ("hair", hair), ("eyes", eyes), ("tag", tags_list)):
+    for _cat, _items in (("character", characters),
+        ("copyright", copyrights),
+        ("metadata", metadata_tags),
+        ("outfit", outfits),
+        ("group", groups),
+        ("hair", hair),
+        ("eyes", eyes),
+        ("tag", tags_list)):
         for _t in _items or []:
             _t = _t.strip()
             if _t and pills < limit:
@@ -527,6 +552,7 @@ def validate_public_url(url):
             continue
         if not ip.is_global:
             raise ValueError(f"Blocked host resolving to non-public address: {host}")
+    return None
 
 
 def media_subdir(ext: str) -> str:
@@ -636,7 +662,8 @@ def _publish_spec(spec):
     except Exception as e:
         failed.append("gallery")
         print(f"[DEDUP] gallery publish failed for {filepath}: {e}")
-    spec["log"](f"[SUCCESS] Downloaded {filename} {spec['count_head']} |PATH| {rel_path} |TAGS| {spec['top_tags']} |TAGD| {spec['tagd']}{dims_log_token(filepath)}")
+    spec["log"](f"[SUCCESS] Downloaded {filename} {spec['count_head']} "
+                f"|PATH| {rel_path} |TAGS| {spec['top_tags']} |TAGD| {spec['tagd']}{dims_log_token(filepath)}")
     if failed:
         spec["log"](f"[WARN] {filename} downloaded but not indexed ({', '.join(failed)})")
     if not os.path.exists(filepath):
@@ -690,11 +717,13 @@ def safe_filepath(folder: str, filename: str) -> tuple:
     safe_dir = safe_ensure_dir(folder)
     return os.path.join(safe_dir, safe_name), safe_name
 
-def send_tags(worker_name, filename, tags_list, artist_list=None, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
+def send_tags(worker_name, filename, tags_list, artist_list=None, filepath=None,
+              characters=None, copyrights=None, metadata_tags=None, outfits=None,
+              groups=None, hair=None, eyes=None):
     if artist_list is None: artist_list = []
     tag_callback(worker_name, filename, tags_list, artist_list, filepath, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
 
-def default_emit(event, data): pass
+def default_emit(_event, _data): pass
 emit_callback = default_emit
 def socketio_emit(event, data): emit_callback(event, data)
 
@@ -1221,7 +1250,9 @@ def recategorize_all():
     _recat_fp = fp  # cache state fully healed — later passes skip until it changes
     return changed_g, changed_h
 
-def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None):
+def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None,
+                   copyrights=None, metadata_tags=None, outfits=None, groups=None,
+                   hair=None, eyes=None, rating=None):
     with _GALLERY_LOCK:
         gallery = _gallery_cached_locked()
         # Some old tests/integrations replace the cache dict directly; hydrate
@@ -1472,7 +1503,7 @@ def _ebml_size(data, j):
     if j >= len(data):
         return None
     w, mask = 1, 0x80
-    while w <= 8 and not (data[j] & mask):
+    while w <= 8 and not data[j] & mask:
         mask >>= 1
         w += 1
     if w > 8 or j + w > len(data):
@@ -1607,7 +1638,9 @@ def _write_mp4_metadata_streaming(filepath, payload):
     return True
 
 
-def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, *, extra_sites=None):
+def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None,
+                             copyrights=None, metadata_tags=None, outfits=None,
+                             groups=None, hair=None, eyes=None, *, extra_sites=None):
     """Embed tags via the media-sandbox worker (downloaded bytes are
     decoded by PIL in a child process, not here); in-process fallback."""
     from core import media_sandbox
@@ -1628,7 +1661,154 @@ def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None
                          extra_sites=extra_sites)
 
 
-def write_image_metadata(filepath, tags_list, artists, site, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, *, extra_sites=None, raw_metadata=None):
+def _embed_jpeg(filepath, data, meta_text):
+    # inject a COM segment at byte level — saving through PIL here would
+    # recompress the image (3MB originals were shrinking to ~1.4MB)
+    payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
+    if len(payload) > 65531:
+        raise ValueError('JPEG tag metadata exceeds the COM segment limit')
+    if not data.startswith(b"\xff\xd8"):
+        return
+    # segment length includes the 2 length bytes themselves
+    seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
+    tmp = filepath + ".meta"
+    with open(tmp, "wb") as f:
+        f.write(data[:2] + seg + data[2:])
+    os.replace(tmp, filepath)
+
+
+def _embed_png(filepath, data, meta_text):
+    # byte-level chunk insert after IHDR. The old PIL img.save() path
+    # both re-encoded the whole image (slow) AND failed outright: the
+    # ".meta" temp name made PIL infer the format from the extension,
+    # raising "unknown file extension" — so PNGs never got metadata.
+    raw = meta_text.encode("utf-8")
+    try:
+        ctype = b"tEXt"
+        payload = b"Rems_Dl\x00" + meta_text.encode("latin-1")
+    except UnicodeEncodeError:
+        # PIL PngInfo.add_text semantics: non-latin1 falls back to iTXt
+        ctype = b"iTXt"
+        payload = b"Rems_Dl\x00\x00\x00\x00\x00" + raw
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return
+    chunk = (len(payload).to_bytes(4, "big") + ctype + payload +
+             (zlib.crc32(ctype + payload) & 0xFFFFFFFF).to_bytes(4, "big"))
+    out = bytearray(data[:8])
+    i, inserted = 8, False
+    while i + 12 <= len(data):
+        ln = int.from_bytes(data[i:i + 4], "big")
+        kind = data[i + 4:i + 8]
+        if kind in (b"tEXt", b"iTXt") and data[i + 8:i + 16] == b"Rems_Dl\x00":
+            i += 12 + ln  # drop a stale entry from a previous write
+            continue
+        out += data[i:i + 12 + ln]
+        if kind == b"IHDR" and not inserted:
+            out += chunk
+            inserted = True
+        i += 12 + ln
+    tmp = filepath + ".meta"
+    with open(tmp, "wb") as f:
+        f.write(out)
+    os.replace(tmp, filepath)
+
+
+def _embed_riff(filepath, data, meta_text, ext):
+    # RIFF: append an unknown chunk (spec says readers skip them) and
+    # fix the RIFF size field — bitstream untouched
+    payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
+    if not data.startswith(b"RIFF"):
+        return
+    form = data[8:12]
+    if (ext == 'webp' and form != b"WEBP") or (ext == 'avi' and form != b"AVI "):
+        return
+    chunks = _riff_chunks(data)
+    if chunks is None:
+        return
+    out = bytearray(data[:12])
+    for kind, s, e in chunks:
+        if kind != b"Rems":
+            out += data[s:e]
+    out += b"Rems" + len(payload).to_bytes(4, "little") + payload
+    if len(payload) & 1:
+        out.append(0)
+    out[4:8] = (len(out) - 8).to_bytes(4, "little")
+    tmp = filepath + ".meta"
+    with open(tmp, "wb") as f:
+        f.write(out)
+    os.replace(tmp, filepath)
+
+
+def _embed_gif(filepath, data, meta_text):
+    # Comment Extension after the color table — decoders skip comments
+    payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
+    parsed = _gif_blocks(data)
+    if not parsed:
+        return
+    gct_end, blocks = parsed
+    rest = bytearray()
+    for s, e, label in blocks:
+        if label == 0xFE and _gif_subblocks(data[s + 2:e - 1]).startswith(b"Rems_Dl\n"):
+            continue  # drop a stale comment from a previous write
+        rest += data[s:e]
+    out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
+    tmp = filepath + ".meta"
+    with open(tmp, "wb") as f:
+        f.write(out)
+    os.replace(tmp, filepath)
+
+
+def _embed_mkv(filepath, data, meta_text):
+    # standard Matroska <Tags> appended at the end of the Segment and
+    # the Segment size patched — nothing before it shifts
+    payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
+    if data[:4] != b"\x1a\x45\xdf\xa3":
+        return
+    hdr = _ebml_size(data, 4)
+    if not hdr or hdr[1] is None:
+        return
+    seg = hdr[0] + hdr[1]
+    if data[seg:seg + 4] != b"\x18\x53\x80\x67":
+        return
+    sp = _ebml_size(data, seg + 4)
+    if not sp:
+        return
+    pstart, psize = sp
+    simple = _ebml_elem(b"\x67\xc8",
+                        _ebml_elem(b"\x45\xa3", b"Rems_Dl") +
+                        _ebml_elem(b"\x44\x87", payload))
+    tags = _ebml_elem(b"\x12\x54\xc3\x27", _ebml_elem(b"\x73\x73", simple))
+    if psize is None:
+        out = bytearray(data + tags)  # unknown-size Segment = runs to EOF
+    else:
+        seg_end = pstart + psize
+        if seg_end > len(data):
+            return
+        new_size = psize + len(tags)
+        vw = pstart - (seg + 4)
+        w = vw
+        while w < 8 and new_size >= (1 << (7 * w)) - 1:
+            w += 1
+        if w == vw:
+            out = bytearray(data[:seg_end] + tags + data[seg_end:])
+            out[seg + 4:pstart] = (new_size | (1 << (7 * vw))).to_bytes(vw, "big")
+        else:
+            # ponytail: widening the Segment vint shifts every
+            # SeekHead/Cues offset — only reachable within bytes of a
+            # vint boundary, i.e. never for real gallery files
+            out = bytearray(data[:seg + 4] +
+                            (new_size | (1 << (7 * w))).to_bytes(w, "big") +
+                            data[pstart:seg_end] + tags + data[seg_end:])
+    tmp = filepath + ".meta"
+    with open(tmp, "wb") as f:
+        f.write(out)
+    os.replace(tmp, filepath)
+
+
+def write_image_metadata(filepath, tags_list, artists, site, characters=None,
+                         copyrights=None, metadata_tags=None, outfits=None,
+                         groups=None, hair=None, eyes=None, *,
+                         extra_sites=None, raw_metadata=None):
     ext = filepath.rsplit('.', 1)[-1].lower() if '.' in filepath else ''
     tags_dict = tags_dict_from_lists(tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
     # one `site:` line per name: primary (download site) first, then extras
@@ -1653,139 +1833,15 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None, co
         with open(filepath, "rb") as f:
             data = f.read()
         if ext in ('jpg', 'jpeg'):
-            # inject a COM segment at byte level — saving through PIL here would
-            # recompress the image (3MB originals were shrinking to ~1.4MB)
-            payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-            if len(payload) > 65531:
-                raise ValueError('JPEG tag metadata exceeds the COM segment limit')
-            if not data.startswith(b"\xff\xd8"):
-                return
-            # segment length includes the 2 length bytes themselves
-            seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(data[:2] + seg + data[2:])
-            os.replace(tmp, filepath)
+            _embed_jpeg(filepath, data, meta_text)
         elif ext == 'png':
-            # byte-level chunk insert after IHDR. The old PIL img.save() path
-            # both re-encoded the whole image (slow) AND failed outright: the
-            # ".meta" temp name made PIL infer the format from the extension,
-            # raising "unknown file extension" — so PNGs never got metadata.
-            raw = meta_text.encode("utf-8")
-            try:
-                ctype = b"tEXt"
-                payload = b"Rems_Dl\x00" + meta_text.encode("latin-1")
-            except UnicodeEncodeError:
-                # PIL PngInfo.add_text semantics: non-latin1 falls back to iTXt
-                ctype = b"iTXt"
-                payload = b"Rems_Dl\x00\x00\x00\x00\x00" + raw
-            if data[:8] != b"\x89PNG\r\n\x1a\n":
-                return
-            chunk = (len(payload).to_bytes(4, "big") + ctype + payload +
-                     (zlib.crc32(ctype + payload) & 0xFFFFFFFF).to_bytes(4, "big"))
-            out = bytearray(data[:8])
-            i, inserted = 8, False
-            while i + 12 <= len(data):
-                ln = int.from_bytes(data[i:i + 4], "big")
-                kind = data[i + 4:i + 8]
-                if kind in (b"tEXt", b"iTXt") and data[i + 8:i + 16] == b"Rems_Dl\x00":
-                    i += 12 + ln  # drop a stale entry from a previous write
-                    continue
-                out += data[i:i + 12 + ln]
-                if kind == b"IHDR" and not inserted:
-                    out += chunk
-                    inserted = True
-                i += 12 + ln
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(out)
-            os.replace(tmp, filepath)
+            _embed_png(filepath, data, meta_text)
         elif ext in ('webp', 'avi'):
-            # RIFF: append an unknown chunk (spec says readers skip them) and
-            # fix the RIFF size field — bitstream untouched
-            payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-            if not data.startswith(b"RIFF"):
-                return
-            form = data[8:12]
-            if (ext == 'webp' and form != b"WEBP") or (ext == 'avi' and form != b"AVI "):
-                return
-            chunks = _riff_chunks(data)
-            if chunks is None:
-                return
-            out = bytearray(data[:12])
-            for kind, s, e in chunks:
-                if kind != b"Rems":
-                    out += data[s:e]
-            out += b"Rems" + len(payload).to_bytes(4, "little") + payload
-            if len(payload) & 1:
-                out.append(0)
-            out[4:8] = (len(out) - 8).to_bytes(4, "little")
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(out)
-            os.replace(tmp, filepath)
+            _embed_riff(filepath, data, meta_text, ext)
         elif ext == 'gif':
-            # Comment Extension after the color table — decoders skip comments
-            payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-            parsed = _gif_blocks(data)
-            if not parsed:
-                return
-            gct_end, blocks = parsed
-            rest = bytearray()
-            for s, e, label in blocks:
-                if label == 0xFE and _gif_subblocks(data[s + 2:e - 1]).startswith(b"Rems_Dl\n"):
-                    continue  # drop a stale comment from a previous write
-                rest += data[s:e]
-            out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(out)
-            os.replace(tmp, filepath)
+            _embed_gif(filepath, data, meta_text)
         elif ext in ('mkv', 'webm'):
-            # standard Matroska <Tags> appended at the end of the Segment and
-            # the Segment size patched — nothing before it shifts
-            payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-            if data[:4] != b"\x1a\x45\xdf\xa3":
-                return
-            hdr = _ebml_size(data, 4)
-            if not hdr or hdr[1] is None:
-                return
-            seg = hdr[0] + hdr[1]
-            if data[seg:seg + 4] != b"\x18\x53\x80\x67":
-                return
-            sp = _ebml_size(data, seg + 4)
-            if not sp:
-                return
-            pstart, psize = sp
-            simple = _ebml_elem(b"\x67\xc8",
-                                _ebml_elem(b"\x45\xa3", b"Rems_Dl") +
-                                _ebml_elem(b"\x44\x87", payload))
-            tags = _ebml_elem(b"\x12\x54\xc3\x27", _ebml_elem(b"\x73\x73", simple))
-            if psize is None:
-                out = bytearray(data + tags)  # unknown-size Segment = runs to EOF
-            else:
-                seg_end = pstart + psize
-                if seg_end > len(data):
-                    return
-                new_size = psize + len(tags)
-                vw = pstart - (seg + 4)
-                w = vw
-                while w < 8 and new_size >= (1 << (7 * w)) - 1:
-                    w += 1
-                if w == vw:
-                    out = bytearray(data[:seg_end] + tags + data[seg_end:])
-                    out[seg + 4:pstart] = (new_size | (1 << (7 * vw))).to_bytes(vw, "big")
-                else:
-                    # ponytail: widening the Segment vint shifts every
-                    # SeekHead/Cues offset — only reachable within bytes of a
-                    # vint boundary, i.e. never for real gallery files
-                    out = bytearray(data[:seg + 4] +
-                                    (new_size | (1 << (7 * w))).to_bytes(w, "big") +
-                                    data[pstart:seg_end] + tags + data[seg_end:])
-            tmp = filepath + ".meta"
-            with open(tmp, "wb") as f:
-                f.write(out)
-            os.replace(tmp, filepath)
+            _embed_mkv(filepath, data, meta_text)
         # bmp/tiff: no container mechanism to hang metadata on — stay skipped
     except Exception as e:
         print(f"Metadata write error on {filepath}: {e}")
@@ -2107,7 +2163,7 @@ async def pace_requests():
         await asyncio.sleep(delay)
 
 
-async def _pace_on_request_start(session, ctx, params):
+async def _pace_on_request_start(_session, _ctx, _params):
     await pace_requests()
 
 
@@ -2162,6 +2218,7 @@ class BaseDownloader:
         self.dl_history = load_history(self.site_root)
 
         self.session = None  # created lazily in _create_session
+        self.proxy = None  # set by _create_session
         self.downloaded_count = 0
         self.failed_count = 0
         self.duplicate_count = 0
@@ -2201,7 +2258,9 @@ class BaseDownloader:
             self.log(f"Total valid items found: {total_found}")
             if self.amount > 0 and total_found < self.amount:
                 extra = f" ({self.failed_count} failed)" if self.failed_count else ""
-                self.log(f"⚠️ Notice: You requested {self.amount} {noun}, but only {total_found} were downloaded{extra}. The site may have blocked further pages, or downloads failed.")
+                self.log(f"⚠️ Notice: You requested {self.amount} {noun}, but only "
+                         f"{total_found} were downloaded{extra}. The site may have blocked "
+                         f"further pages, or downloads failed.")
 
     @property
     def _session(self) -> aiohttp.ClientSession:
@@ -2327,9 +2386,12 @@ class BaseDownloader:
             store.release_source_md5(fp)
             self._src_claims.discard(fp)
 
-    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None, prefetched=None):
+    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None,
+                               characters=None, copyrights=None, metadata_tags=None,
+                               outfits=None, groups=None, hair=None, eyes=None,
+                               rating=None, source_md5=None, prefetched=None):
         if artists is None: artists = []
-        
+
         # Defensive sanitization against prohibited filesystem characters in folders and filenames
         clean_filename = sanitize_filename(filename, fallback="image.jpg")
         file_dir = os.path.dirname(filepath)
@@ -2466,7 +2528,10 @@ class BaseDownloader:
         # this spec when its grace window closes — no per-file timers
         return True
 
-    async def _async_download_file(self, url, filepath, filename, tags_list, artists, file_size=0, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, prefetched=None):
+    async def _async_download_file(self, url, filepath, filename, tags_list, artists,
+                                   file_size=0, characters=None, copyrights=None,
+                                   metadata_tags=None, outfits=None, groups=None,
+                                   hair=None, eyes=None, rating=None, prefetched=None):
         if self.stop_event.is_set():
             self.enqueued_count -= 1
             return False
@@ -2584,7 +2649,7 @@ class BaseDownloader:
                         # response is content-encoded (CL then describes compressed bytes)
                         if not resp.headers.get('Content-Encoding') or file_size:
                             if total_expected and downloaded != total_expected:
-                                raise Exception(f"Incomplete download: got {downloaded} of {total_expected} bytes")
+                                raise RuntimeError(f"Incomplete download: got {downloaded} of {total_expected} bytes")
 
                 if self.stop_event.is_set():
                     if os.path.exists(part_path): os.remove(part_path)
@@ -2596,7 +2661,7 @@ class BaseDownloader:
                 # incrementally computed hash — no second read of the file
                 if want_md5 and h_md5.hexdigest() != want_md5:
                     os.remove(part_path)
-                    raise Exception("md5 mismatch: server sent a different/degraded file")
+                    raise RuntimeError("md5 mismatch: server sent a different/degraded file")
 
                 # publish under the real name only after full verification — a
                 # killed app must never leave a truncated file posing as complete
@@ -2641,9 +2706,9 @@ class BaseDownloader:
                 # HTTP-status rejections and md5 mismatches start over
                 if isinstance(e, aiohttp.ClientResponseError) or "md5 mismatch" in str(e):
                     if os.path.exists(part_path): os.remove(part_path)
-                if attempt < self.dl_retries - 1: 
+                if attempt < self.dl_retries - 1:
                     await asyncio.sleep(2)
-                else: 
+                else:
                     if os.path.exists(part_path): os.remove(part_path)
                     self.enqueued_count -= 1
                     err_msg = str(e).strip()

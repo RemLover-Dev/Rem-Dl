@@ -29,15 +29,15 @@ def _headers(kw):
 
 
 def get(url, **kw):
-    kw.setdefault("timeout", 30)
+    timeout = kw.pop("timeout", 30)
     kw.setdefault("verify", bool(get_settings().get("verify_tls", True)))
-    return requests.get(url, headers=_headers(kw), **kw)
+    return requests.get(url, headers=_headers(kw), timeout=timeout, **kw)
 
 
 def post(url, **kw):
-    kw.setdefault("timeout", 30)
+    timeout = kw.pop("timeout", 30)
     kw.setdefault("verify", bool(get_settings().get("verify_tls", True)))
-    return requests.post(url, headers=_headers(kw), **kw)
+    return requests.post(url, headers=_headers(kw), timeout=timeout, **kw)
 
 
 def std_fields(p):

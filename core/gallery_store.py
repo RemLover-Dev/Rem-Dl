@@ -276,8 +276,7 @@ class GalleryStore:
                 bad = [k for k, fp in expected.items() if got.get(k) != fp]
                 if bad:
                     raise MigrationError(
-                        "%d entries did not round-trip their tags (first: %s)"
-                        % (len(bad), bad[:3]))
+                        f"{len(bad)} entries did not round-trip their tags (first: {bad[:3]})")
                 self._import_history_locked(conn)
                 conn.commit()
             except Exception:
@@ -664,7 +663,7 @@ class GalleryStore:
                     else fields[c] for c in cols]
             try:
                 conn.execute(
-                    "UPDATE gallery SET {} WHERE id = ?".format(", ".join(f"{c} = ?" for c in cols)),
+                    f"UPDATE gallery SET {', '.join(f'{c} = ?' for c in cols)} WHERE id = ?",
                     vals + [gid])
                 conn.commit()
             except Exception:
@@ -827,14 +826,14 @@ class GalleryStore:
         if terms or from_ts or to_ts:
             # tags can be stored with \\uXXXX escapes (e.g. >_\\u003c for >_<)
             # — decode them so a user's search of the DISPLAYED tag matches
-            _UNI_ESC = re.compile(r"\\[uU]([0-9a-fA-F]{4})")
+            _uni_esc = re.compile(r"\\[uU]([0-9a-fA-F]{4})")
 
             def _hay(d):
                 tag_vals = []
                 for v in (d.get("tags") or {}).values():
                     if isinstance(v, list):
                         tag_vals.extend(str(t) for t in v)
-                return _UNI_ESC.sub(lambda m: chr(int(m.group(1), 16)),
+                return _uni_esc.sub(lambda m: chr(int(m.group(1), 16)),
                                     (d.get("site") or "") + " "
                                     + (d.get("filepath") or d.get("filename") or "") + " "
                                     + " ".join(tag_vals)).lower().replace("_", " ")

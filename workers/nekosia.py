@@ -97,26 +97,26 @@ class NekosiaWorker(BaseDownloader):
                     img_tags = [(t or "").lower() for t in (img.get("tags") or [])]
                     if not all(w in img_tags for w in wanted):
                         continue
-                
+
                 # Try getting the original image URL, fallback to compressed
                 img_data = img.get("image", {})
                 url_data = img_data.get("original") or img_data.get("compressed")
                 if not url_data: continue
                 url = url_data.get("url")
                 if not url: continue
-                
+
                 img_id = img.get("id", "unknown")
                 ext = url_data.get("extension", "jpg")
                 filename = sanitize_filename(f"{img_id}.{ext}", fallback=f"nekosia_{img_id}.jpg")
                 filepath = os.path.join(self.rating_dir, filename)
-                
+
                 tags = img.get("tags", [])
                 attr = img.get("attribution", {})
                 artist_name = attr.get("artist", {}).get("username")
                 artists = [artist_name] if artist_name else []
                 copyright_str = attr.get("copyright", "")
                 copyrights = [copyright_str] if copyright_str else []
-                
+
                 if await self.enqueue_download(url, filepath, filename, tags, artists, copyrights=copyrights):
                     collected += 1
 

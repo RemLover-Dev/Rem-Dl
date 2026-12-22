@@ -40,8 +40,6 @@ MAX_PAGES_PER_CHECK = 10   # bounded scan per check (resumable via scan_pid)
 MAX_CYCLE_PAGES = 100
 ANTI_BAN_PAUSE = env_float("ANTI_BAN_PAUSE", 3.0)
 
-from core.watchers.net import RATING_TOKENS  # noqa: E402
-
 from core.watchers import (  # noqa: E402
     anime_dl,
     danbooru,
@@ -51,12 +49,13 @@ from core.watchers import (  # noqa: E402
     konachan,
     pixiv,
     rule34,
-    sankaku,
     safebooru,
+    sankaku,
     x_twitter,
     yande,
     zerochan,
 )
+from core.watchers.net import RATING_TOKENS  # noqa: E402
 
 _ADAPTERS = {
     "gelbooru": gelbooru,
@@ -339,7 +338,7 @@ def check_watcher(w):
                 # baseline if that ever bites
                 cutoff = float(w.get("baseline_at") or 0)
                 fresh = [p for p in posts
-                         if cutoff > 0 and _ts_flex(p.get("created_at")) >= cutoff
+                         if 0 < cutoff <= _ts_flex(p.get("created_at"))
                          and (not keep or keep(p))]
                 new_entries = (notifications.ingest(w["source"],
                                                     _entries(w, fresh))

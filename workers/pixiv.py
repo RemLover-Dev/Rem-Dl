@@ -74,7 +74,8 @@ class PixivAppAPI:
             return
         if not self.refresh_token:
             _log_token_hint()
-            raise ValueError("PIXIV_REFRESH_TOKEN missing — Settings → Pixiv → 'Get login URL' → log in → paste the code from Network 'callback?state=...' → 'Get token'")
+            raise ValueError("PIXIV_REFRESH_TOKEN missing — Settings → Pixiv → 'Get login URL' → log in → paste the code from Network 'callback?state=...' "
+                "→ 'Get token'")
 
         self.log("Refreshing access token")
         url = "https://oauth.secure.pixiv.net/auth/token"
@@ -114,7 +115,7 @@ class PixivAppAPI:
             nonlocal rate_strikes
             rate_strikes += 1
             if rate_strikes > 3:
-                raise Exception("Pixiv rate limited repeatedly — giving up.")
+                raise RuntimeError("Pixiv rate limited repeatedly — giving up.")
             self.log("Rate limited - waiting 300s")
             deadline = time.time() + 300
             while time.time() < deadline:
@@ -143,7 +144,7 @@ class PixivAppAPI:
                 if rate_limited():
                     return {}
                 continue
-            raise Exception(f"Pixiv API error: {msg}")
+            raise RuntimeError(f"Pixiv API error: {msg}")
 
     def ugoira_meta(self, illust_id):
         data = self._call("/v1/ugoira/metadata",
@@ -271,9 +272,9 @@ class PixivWorker(BaseDownloader):
 
         collected = 0
         page = 0
-        MAX_PAGES = 100
+        max_pages = 100
         no_new_pages = 0
-        while (need == 0 or collected < need) and not self.stop_event.is_set() and page < MAX_PAGES:
+        while (need == 0 or collected < need) and not self.stop_event.is_set() and page < max_pages:
             data = None
             try:
                 # ponytail: 3 attempts — a transient API blip must not kill
@@ -397,7 +398,7 @@ class PixivWorker(BaseDownloader):
 
         for file_info in files:
             if self.stop_event.is_set(): break
-            if allowance > 0 and count >= allowance: break
+            if 0 < allowance <= count: break
 
             url = file_info["url"]
             ext = file_info.get("ext")

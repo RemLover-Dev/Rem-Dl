@@ -47,7 +47,6 @@ class BaseWorker(BaseDownloader, ABC):
     @abstractmethod
     async def scraper_task(self):
         """Core scraping logic. Must be an async coroutine."""
-        ...
 
     def _categorize_tags(self, tag_names):
         artists, characters, copyrights, metadata_tags, general = [], [], [], [], []

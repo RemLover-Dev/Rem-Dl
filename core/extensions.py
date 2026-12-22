@@ -40,6 +40,7 @@ def extension_fingerprint(folder):
             h = hashlib.sha256()
             try:
                 with open(full, "rb") as stream:
+                    # pylint: disable-next=cell-var-from-loop  # lambda consumed by iter() in this same with-block
                     for chunk in iter(lambda: stream.read(1 << 20), b""):
                         h.update(chunk)
             except OSError:
