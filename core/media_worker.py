@@ -1,5 +1,10 @@
 """PIL jobs that must not decode untrusted media in the server process.
 
+Verification status: covered by the automated test suite and direct
+worker smoke tests (thumb/display_copy/normalize/embed executed
+standalone). Live visual verification in the running desktop app is
+still pending — see CHANGELOG [Unreleased].
+
 Invoked as: <exe> --media-worker <task>   (see core/media_sandbox.py)
 Reads one JSON object from stdin, writes files per args, prints one JSON
 result line to stdout. Keep imports lazy (PIL + core.shared only inside

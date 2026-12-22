@@ -124,6 +124,7 @@ def test_generate_thumb_bytes_rejects_untrusted_path(tmp_path):
 def test_ffmpeg_sinks_use_protocol_whitelist():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rems = open(os.path.join(root, "Rems_Dl.py"), encoding="utf-8").read()
+    rems += open(os.path.join(root, "core", "display_thumb.py"), encoding="utf-8").read()
     assert rems.count('"-protocol_whitelist", "file,pipe"') >= 4
     prev = open(os.path.join(root, "core", "preview_cache.py"), encoding="utf-8").read()
     assert prev.count('"-protocol_whitelist", "file,pipe"') >= 2

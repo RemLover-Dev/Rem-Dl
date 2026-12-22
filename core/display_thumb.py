@@ -1,0 +1,976 @@
+"""Display-copy and thumbnail generation cluster, extracted from Rems_Dl.py.
+
+Owns: fit-to-screen display copies, thumbnail generation/caching/warming,
+cache pruning/eviction, and the decode gate. Media decoding itself is
+isolated in child processes (core/media_sandbox.py); this module only
+orchestrates cache paths and generation calls.
+
+Rems_Dl-owned globals are read through configure() getters (call-time
+lambdas over Rems_Dl's namespace) so monkeypatching Rems_Dl.MASTER_FOLDER
+/ THUMB_CACHE / DISPLAY_CACHE_DIR / PREVIEW_CACHE_DIR in tests keeps
+working exactly as when this code lived in Rems_Dl.py.
+"""
+import contextlib
+import ctypes
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from flask import make_response, send_file
+from PIL import Image, ImageOps
+
+try:
+    import pillow_jxl  # noqa: F401  registers the JXL plugin
+except (ImportError, OSError):
+    pillow_jxl = None
+
+from core import media_sandbox, shared
+from core.database import DATABASE_DIR, DatabaseManager
+from core.jobs import submit_shared
+from core.preview_cache import evict as evict_preview
+from core.preview_cache import preview_path
+
+try:
+    _libc = ctypes.CDLL("libc.so.6")
+except OSError:
+    _libc = None
+
+_cfg: dict = {}
+
+
+def configure(*, master_folder, thumb_cache, display_cache_dir, preview_cache_dir,
+              allowed_image_base, allowed_image_dir, forget_fp_cache_path,
+              ts_cache, socketio, viewer_mute_active, background_mute_hold,
+              ext_image, ext_video):
+    _cfg.update({
+        "master_folder": master_folder, "thumb_cache": thumb_cache,
+        "display_cache_dir": display_cache_dir,
+        "preview_cache_dir": preview_cache_dir,
+        "allowed_image_base": allowed_image_base,
+        "allowed_image_dir": allowed_image_dir,
+        "forget_fp_cache_path": forget_fp_cache_path, "ts_cache": ts_cache,
+        "socketio": socketio, "viewer_mute_active": viewer_mute_active,
+        "background_mute_hold": background_mute_hold,
+        "ext_image": ext_image, "ext_video": ext_video,
+    })
+
+
+def _master_folder():
+    return _cfg["master_folder"]()
+
+
+def _thumb_cache_dir():
+    return _cfg["thumb_cache"]()
+
+
+def _display_cache_dir():
+    return _cfg["display_cache_dir"]()
+
+
+def _preview_cache_dir():
+    return _cfg["preview_cache_dir"]()
+
+
+def _allowed_base(path):
+    return _cfg["allowed_image_base"](path)
+
+
+def _allowed_dir(path):
+    return _cfg["allowed_image_dir"](path)
+
+
+_JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
+
+
+def _jxl_display_image(data, long_edge):
+    """Decode JXL bytes for a viewer display copy (~70% of the JXL library is
+    JPEG-reconstructed: pulling the embedded JPEG out of the container and
+    draft-decoding it to the display edge is 0.1-0.7s instead of the 1.5-5s
+    full JXL decode). Native stream decodes through the same Decoder call
+    with the viewer's thread budget; bytes map to PIL exactly like
+    JpegXLImagePlugin._open does."""
+    assert pillow_jxl is not None
+    jpeg, info, payload, icc_profile, jxl_boxes = pillow_jxl.Decoder(
+        num_threads=_JXL_DISPLAY_DECODE_THREADS)(data)
+    if info.mode == "F;16":          # float16 pixels -> float32, like the plugin
+        info.mode = "F"
+    if jpeg:
+        if not payload.startswith(b"\xff\xd8"):
+            raise ValueError("invalid JPEG reconstruction")
+        im = Image.open(io.BytesIO(payload))
+        if getattr(im, "is_animated", False) or getattr(im, "n_frames", 1) > 1:
+            im.close()
+            return None
+        im.draft("RGB", (long_edge * 2, long_edge * 2))
+        return im
+    if info.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "F"):
+        raise ValueError(f"unsupported JXL pixel mode {info.mode}")
+    im = Image.frombytes(info.mode, (info.width, info.height), payload)
+    for box in jxl_boxes:
+        if box.box_type == b"Exif" and len(box.data) >= 8:
+            im.info["exif"] = (box.data[4:8] in (b"II\x2a\x00", b"MM\x00\x2a")
+                               and box.data[4:] or box.data)
+    if isinstance(icc_profile, bytes) and icc_profile:
+        im.info["icc_profile"] = icc_profile
+    return im
+
+
+def _open_display_source(full, long_edge):
+    """Source image for a viewer display copy. Everything else keeps
+    Image.open; JXL surprises fall back to the ordinary decode."""
+    if os.path.splitext(full)[1].lower() == ".jxl" and pillow_jxl is not None:
+        try:
+            with open(full, "rb") as f:
+                im = _jxl_display_image(f.read(), long_edge)
+            if im is not None:
+                return im
+        except Exception:
+            pass  # numeric/pixel surprises fall back to the ordinary decode
+    return Image.open(full)
+
+
+_alpha_hint_cache = {}
+_ALPHA_HINT_MAX = 4096
+
+
+def _fast_image_dimensions(full, ext):
+    """Header-only (width, height) or None. ffprobe reads JXL headers
+    without decoding pixels; PIL size is lazy for other formats. Lets
+    _make_display_copy skip the full decode when no resize is needed —
+    that decode used to run (seconds of CPU) just to be discarded."""
+    try:
+        if ext == ".jxl":
+            proc = media_sandbox.run_media(
+                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                 "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                 "-of", "csv=p=0", full],
+                capture_output=True, text=True, timeout=15, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            parts = (proc.stdout or "").strip().split(",")
+            if len(parts) == 2:
+                return int(parts[0]), int(parts[1])
+            return None
+        with Image.open(full) as im:
+            return im.width, im.height
+    except Exception:
+        return None
+
+
+def _display_copy_via_ffmpeg(full, cache_path):
+    """Isolated decode for the fit-to-screen copy: an ffmpeg child process
+    decodes, rotates (EXIF autorotation), and scales — hostile JXL/PNG
+    bytes crash a disposable child, not this server process. Returns
+    True when cache_path was written; False falls through to PIL."""
+    try:
+        with Image.open(full) as probe_im:
+            if getattr(probe_im, "n_frames", 1) > 1:
+                return False  # animated: PIL path returns None (serve original)
+    except Exception:
+        pass
+    alpha = _thumb_alpha_hint(full)
+    tmp = f"{cache_path}.{threading.get_ident()}.tmp" + (".png" if alpha else ".jpg")
+    vf = (f"scale={VIEWER_DISPLAY_LONG_EDGE}:{VIEWER_DISPLAY_LONG_EDGE}"
+          ":force_original_aspect_ratio=decrease:flags=lanczos")
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+           "-y", "-i", full, "-vf", vf, "-frames:v", "1"]
+    cmd += (["-f", "image2pipe", "-vcodec", "png"] if alpha
+            else ["-q:v", "3", "-pix_fmt", "yuvj444p"])
+    cmd.append(tmp if not alpha else "pipe:1")
+    try:
+        proc = media_sandbox.run_media(cmd, capture_output=True, timeout=120, check=False,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        payload = proc.stdout if alpha else None
+        if proc.returncode != 0 or (not alpha and not os.path.isfile(tmp)):
+            return False
+        if alpha:
+            if not payload:
+                return False
+            with open(tmp, "wb") as fh:
+                fh.write(payload)
+        os.replace(tmp, cache_path)
+        return True
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def _make_display_copy(full):
+    cache_path = _display_cache_path(full)
+    if os.path.exists(cache_path):
+        return cache_path
+    ext = os.path.splitext(full)[1].lower()
+    if ext in _cfg["ext_video"]:
+        return None
+    dims = _fast_image_dimensions(full, ext)
+    if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
+        return None  # already fit-to-screen size: serving the original is the copy
+    os.makedirs(_display_cache_dir(), exist_ok=True)
+    try:
+        if _display_copy_via_ffmpeg(full, cache_path):
+            _prune_generated_caches()
+            return cache_path
+    except Exception:
+        pass  # fall through to the sandboxed PIL worker below
+    # Sandboxed PIL worker (child process) before the in-process path:
+    # thumbnail/display decodes of untrusted files stay out of the server.
+    tmp_base = f"{cache_path}.{threading.get_ident()}.tmp"
+    res = media_sandbox.run_media_python(
+        "display_copy", {"src": full, "out": tmp_base, "long_edge": VIEWER_DISPLAY_LONG_EDGE},
+        timeout=180)
+    if res and res.get("reason") == "animated":
+        return None
+    if res and res.get("ok"):
+        try:
+            os.replace(tmp_base + res.get("ext", ".jpg"), cache_path)
+        except OSError:
+            pass
+        else:
+            _prune_generated_caches()
+            return cache_path
+    try:
+        with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
+            if not src:
+                return None  # animated reconstructed JPEG: unshrinkable
+            if getattr(src, "is_animated", False) or getattr(src, "n_frames", 1) > 1:
+                return None
+            w, h = src.size
+            scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
+            if scale >= 1:
+                return None  # already small enough for the raw fit-to-screen
+            # EXIF rotate: browsers honor rotation on the original but PIL
+            # saves the unrotated pixels, so portrait shots would display
+            # sideways in the viewer until the original swaps in
+            try:
+                src = ImageOps.exif_transpose(src)
+            except Exception:
+                pass
+            alpha = "A" in src.getbands() or "transparency" in src.info
+            if alpha and src.mode != "RGBA":
+                src = src.convert("RGBA")
+            w, h = src.size
+            scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
+            im = src.resize((max(1, round(w * scale)), max(1, round(h * scale))),
+                            Image.Resampling.LANCZOS)
+    except Exception:
+        return None
+    if not alpha and im.mode != "RGB":
+        im = im.convert("RGB")
+    # per-thread tmp + atomic replace: concurrent request threads never read
+    # a torn file (same pattern as _cached_thumb)
+    tmp = f"{cache_path}.{threading.get_ident()}.tmp"
+    try:
+        if alpha:
+            im.save(tmp, format="PNG", compress_level=3)
+        else:
+            im.save(tmp, format="JPEG", quality=93, subsampling=0)
+        os.replace(tmp, cache_path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return None
+    finally:
+        _trim_decode_heap()
+    _prune_generated_caches()
+    return cache_path
+
+
+THUMB_CACHE = os.path.join(DATABASE_DIR, "thumb_cache")
+os.makedirs(THUMB_CACHE, exist_ok=True)
+# gallery tiles render at ~250px in the app's windows; 300px thumbs decoded
+# 360KB+ each and paging accumulated them in the webview's image cache —
+# 256px keeps tiles sharp while cutting decoded thumb RAM ~30%
+THUMB_PX = 256
+# cache filenames embed THUMB_PX: a size change must not be shadowed by
+# entries generated at the old size
+_LEGACY_THUMB_RE = re.compile(r"^[0-9a-f]{16}\.(jpg|png|json)$")
+
+
+def _cleanup_legacy_thumbs():
+    marker = os.path.join(_thumb_cache_dir(), ".v256_cleaned")
+    if os.path.exists(marker):
+        return
+    try:
+        for name in os.listdir(_thumb_cache_dir()):
+            if _LEGACY_THUMB_RE.match(name):
+                try:
+                    os.remove(os.path.join(_thumb_cache_dir(), name))
+                except OSError:
+                    pass
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write("1")
+    except OSError:
+        pass
+
+
+# audio-free remuxes for hover previews: WebKitGTK blocks the main thread for
+# seconds when a muted <video> with an audio track is stopped (see preview_cache)
+PREVIEW_CACHE_DIR = os.path.join(DATABASE_DIR, "preview_cache")
+os.makedirs(PREVIEW_CACHE_DIR, exist_ok=True)
+# fit-to-screen JPEGs for the viewer's instant open (see gallery_display route)
+DISPLAY_CACHE_DIR = os.path.join(DATABASE_DIR, "display_cache")
+os.makedirs(DISPLAY_CACHE_DIR, exist_ok=True)
+VIEWER_DISPLAY_LONG_EDGE = 2560
+
+
+def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v3"):
+    """Suffix-specified display key; accepts pre-unlink stat identity."""
+    if stat_info is None:
+        st = os.stat(full)
+        size, mtime_ns = st.st_size, st.st_mtime_ns
+    else:
+        mtime_ns, size = stat_info
+    identity = f"{version}:{os.path.realpath(full)}:{size}:{mtime_ns}"
+    return os.path.join(_display_cache_dir(), hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
+
+
+def _display_cache_path(full):
+    st = os.stat(full)
+    # Version the derived format and source bytes, not only the pathname.
+    identity = f"display-v3:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
+    suffix = ".png" if _thumb_alpha_hint(full) else ".jpg"
+    return os.path.join(_display_cache_dir(), hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
+
+
+def _thumb_cache_path(full, thumb_ext=".jpg"):
+    # .png and .jpg are separate cache files for the same key: an old
+    # flattened JPEG of a transparent source must never be mistaken for a
+    # transparency-preserving thumbnail
+    return os.path.join(_thumb_cache_dir(), hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{THUMB_PX}" + thumb_ext)
+
+
+DISPLAY_CACHE_MAX_BYTES = 512 * 1024 * 1024
+THUMB_CACHE_MAX_BYTES = 256 * 1024 * 1024
+_CACHE_PRUNE_EVERY = 100
+_cache_writes_since_prune = 0
+_cache_prune_lock = threading.Lock()
+
+
+def _prune_cache_dir(cache_dir, max_bytes):
+    """Delete the oldest cache files until the directory fits max_bytes."""
+    try:
+        names = os.listdir(cache_dir)
+    except OSError:
+        return 0
+    entries = []
+    total = 0
+    for name in names:
+        if name.endswith(".tmp"):
+            continue
+        path = os.path.join(cache_dir, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        entries.append((st.st_mtime, st.st_size, path))
+        total += st.st_size
+    if total <= max_bytes:
+        return 0
+    removed = 0
+    for _mtime, size, path in sorted(entries):
+        if total <= max_bytes:
+            break
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def _prune_generated_caches(force=False):
+    """Bound display and thumbnail caches; called at startup and periodically."""
+    global _cache_writes_since_prune
+    with _cache_prune_lock:
+        if not force:
+            _cache_writes_since_prune += 1
+            if _cache_writes_since_prune < _CACHE_PRUNE_EVERY:
+                return 0
+        _cache_writes_since_prune = 0
+        removed = _prune_cache_dir(_display_cache_dir(), DISPLAY_CACHE_MAX_BYTES)
+        removed += _prune_cache_dir(_thumb_cache_dir(), THUMB_CACHE_MAX_BYTES)
+        return removed
+
+
+def _evict_caches(full, stat_info=None):
+    """Drop thumb, preview-remux and display cache entries for a file.
+
+    ``stat_info`` is the old ``(mtime_ns, size)`` identity captured before a
+    dedup replacement unlinks the file. Manual delete paths call this before
+    unlink and can leave it unset.
+    """
+    try:
+        evict_preview(full, _preview_cache_dir(), stat_info=stat_info)
+    except TypeError:
+        # Keep compatibility with preview-cache adapters from older bundles.
+        try:
+            evict_preview(full, _preview_cache_dir())
+        except Exception:
+            pass
+    except Exception:
+        pass
+    for thumb_ext in (".png", ".jpg", ".json"):
+        try:
+            os.remove(_thumb_cache_path(full, thumb_ext))
+        except OSError:
+            pass
+    for ver in ("display-v3", "display-v2"):
+        for suf in (".png", ".jpg"):
+            try:
+                os.remove(_display_cache_path_raw(full, suf, stat_info, version=ver))
+            except OSError:
+                pass
+
+
+def _dedup_replaced_cleanup(old_path, stat_info=None):
+    """Remove stale gallery/history rows and caches after a keep-larger swap.
+
+    This runs from a download worker thread after the dedup store confirms
+    the old physical file was unlinked. Exact canonical path identity is used;
+    a same-named file in another folder is never removed.
+    """
+    fn = os.path.basename(old_path)
+    _cfg["forget_fp_cache_path"](old_path)
+    try:
+        _evict_caches(old_path, stat_info=stat_info)
+    except Exception as e:
+        print("Dedup replace cache-evict error:", e)
+
+    removed = False
+    removed_id = None
+    stored_path = None
+    try:
+        old_key = shared.gallery_path_key(old_path)
+        with shared._GALLERY_LOCK:
+            gallery = shared.load_gallery()
+            for index, item in enumerate(gallery.get("images", [])):
+                # a row at old_path must carry its basename — prefilter by
+                # name so one replacement doesn't realpath the whole library
+                if item.get("filename") != fn:
+                    continue
+                if shared.gallery_path_key(item.get("filepath"), master_root=_master_folder()) == old_key:
+                    removed_id = item.get("id")
+                    stored_path = item.get("filepath")
+                    if removed_id:
+                        shared._store().delete(removed_id)
+                    gallery["images"].pop(index)
+                    removed = True
+                    shared.drop_gallery_path_index(item)
+                    break
+    except Exception as e:
+        print("Dedup replace gallery cleanup error:", e)
+
+    try:
+        for k in list(_cfg["ts_cache"]):
+            if isinstance(k, tuple) and k and k[0] in (stored_path, old_path):
+                _cfg["ts_cache"].pop(k, None)
+    except Exception:
+        pass
+
+    try:
+        target = stored_path or old_path
+        removed_h = DatabaseManager.remove_image_history_by_filepath(target)
+        if not removed_h and not stored_path:
+            # no gallery row — history may store the master-relative form
+            # while old_path is absolute (exact-match delete can't see it)
+            rel = os.path.relpath(old_path, _master_folder()).replace("\\", "/")
+            if not rel.startswith(".."):
+                DatabaseManager.remove_image_history_by_filepath(rel)
+    except Exception as e:
+        print("Dedup replace history cleanup error:", e)
+
+    # Always announce the swap: without the row the UI never learns the file
+    # died and its log card lingers (fallback path in the master-relative
+    # form the front-end cards carry). A no-match emission is harmless.
+    emit_fp = stored_path if stored_path else os.path.relpath(old_path, _master_folder())
+    _cfg["socketio"].emit("image_deleted", {
+        "id": removed_id, "filename": fn, "filepath": emit_fp,
+    })
+
+
+shared.dedup_replaced_hook = _dedup_replaced_cleanup
+shared.history_delete_hook = DatabaseManager.remove_image_history_by_filepath
+
+
+def _thumb_alpha_hint(full):
+    """Cheap alpha probe from the image/stream header (no pixel decode).
+    Memoized per stat-version in-process; the .json sidecar persists it across
+    restarts. False on unreadable files — a broken header also defeats
+    generation and falls through to the error path."""
+    ext = os.path.splitext(full)[1].lower()
+    if ext in (".jpg", ".jpeg"):
+        return False
+    try:
+        st = os.stat(full)
+        memo_key = (full, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return False
+    cached = _alpha_hint_cache.get(memo_key)
+    if cached is None:
+        probed = False
+        if ext in _cfg["ext_image"] and ext != ".jxl":
+            try:
+                with Image.open(full) as im:
+                    cached = "A" in im.getbands() or "transparency" in im.info
+                probed = True
+            except Exception:
+                probed = False
+        if not probed:
+            try:
+                proc = media_sandbox.run_media(
+                    ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
+                     "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
+                    capture_output=True, text=True, timeout=20, check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                fmt = (proc.stdout or "").strip().lower()
+                # pal8 carries GIF/PNG-8 transparency through the palette
+                cached = fmt.startswith(
+                    ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
+            except FileNotFoundError:
+                try:
+                    with Image.open(full) as im:
+                        cached = "A" in im.getbands() or "transparency" in im.info
+                except Exception:
+                    cached = False
+            except Exception:
+                cached = False
+        if len(_alpha_hint_cache) >= _ALPHA_HINT_MAX:
+            _alpha_hint_cache.clear()
+        _alpha_hint_cache[memo_key] = cached
+    return cached
+
+
+def _thumb_source_version(full):
+    st = os.stat(full)
+    return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _remember_thumb_kind(full, suffix):
+    from core.atomic_io import write_json
+    try:
+        write_json(_thumb_cache_path(full, ".json"), {
+            "version": _thumb_source_version(full), "suffix": suffix}, backup=False)
+    except OSError:
+        pass  # A missing hint may cost a header probe, never a thumbnail.
+
+
+def _thumb_want_fast(full):
+    """Disk/json-only want decision: NEVER decodes the source (no alpha
+    probe). None when undecidable without a probe — the calling route then
+    decides whether to probe (generation) or fast-fail (serving)."""
+    import json
+    try:
+        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
+            hint = json.load(stream)
+        suffix = hint.get("suffix")
+        if suffix in (".png", ".jpg") and hint.get("version") == _thumb_source_version(full):
+            return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+    except (OSError, ValueError, AttributeError):
+        pass
+    if os.path.splitext(full)[1].lower() in _cfg["ext_video"]:
+        return _thumb_cache_path(full, ".jpg"), "image/jpeg"
+    if os.path.isfile(_thumb_cache_path(full, ".png")):
+        return _thumb_cache_path(full, ".png"), "image/png"
+    return None
+
+
+def _thumb_want(full):
+    """Restore the cached format without opening the source on every launch.
+
+    Old JPEG thumbnails still get a one-time alpha check, so legacy flattened
+    transparent sources regenerate as PNG. Hints expire if the source changes:
+    a mismatch (edited source) or a missing hint (legacy entry, renames never
+    got one) drops the on-disk files so nobody serves stale pixels."""
+    import json
+    try:
+        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
+            hint = json.load(stream)
+        trusted = hint.get("suffix") in (".png", ".jpg") and \
+            hint.get("version") == _thumb_source_version(full)
+    except (OSError, ValueError, AttributeError):
+        trusted = False
+    if not trusted and any(os.path.isfile(_thumb_cache_path(full, ext))
+                           for ext in (".json", ".png", ".jpg")):
+        _remove_stale_thumb(full)
+    try:
+        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
+            suffix = json.load(stream).get("suffix")
+    except (OSError, ValueError, AttributeError):
+        suffix = None
+    if suffix in (".png", ".jpg"):
+        return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+    if os.path.splitext(full)[1].lower() in _cfg["ext_video"]:
+        suffix = ".jpg"
+    elif os.path.isfile(_thumb_cache_path(full, ".png")):
+        suffix = ".png"  # Only alpha-preserving thumbnails use this suffix.
+    else:
+        # A fresh (never-cached) source is about to be generated anyway —
+        # probing alpha here decodes the whole file (pillow_jxl decodes at
+        # open). Skip it: _cached_thumb derives alpha during generation, and
+        # the serving routes re-derive the want after that writes the hint.
+        suffix = None
+    if suffix is None:
+        return None, None
+    _remember_thumb_kind(full, suffix)
+    return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+
+
+def _preserve_converted_thumb(before, after):
+    """Carry a ready thumbnail to the converted path without decoding pixels."""
+    import shutil
+    temporary = None
+    try:
+        # Do not open an uncached source just to decide that there is no cache.
+        if not any(os.path.isfile(_thumb_cache_path(before, ext)) for ext in (".png", ".jpg")):
+            return
+        cached, _mime = _thumb_want(before)
+        if not cached or not os.path.isfile(cached):
+            return
+        suffix = os.path.splitext(cached)[1]
+        target = _thumb_cache_path(after, suffix)
+        temporary = target + "." + str(threading.get_ident()) + ".tmp"
+        shutil.copyfile(cached, temporary)
+        os.replace(temporary, target)
+        _remember_thumb_kind(after, suffix)
+    except OSError:
+        pass  # Cache failure must not break a verified image conversion.
+    finally:
+        if temporary and os.path.exists(temporary):
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+
+
+def _generate_thumb_bytes(full):
+    """(bytes, cache_ext, mime): THUMB_PX thumb. Prefers one ffmpeg pass
+    (no in-process decode, so a huge source costs a bounded child instead
+    of a resident frame) and falls back to Pillow when ffmpeg is absent or
+    fails. PNG (alpha kept, palette transparency included) for transparent
+    sources; JPEG otherwise."""
+    if not full or _allowed_base(os.path.realpath(full)) is None:
+        raise RuntimeError(f"Refusing to thumbnail untrusted path: {full!r}")
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    ext = os.path.splitext(full)[1].lower()
+    if ext in _cfg["ext_video"]:
+        # VA-API decode + GPU scale measured ~45% faster than software for
+        # 4K H.264 first-frame extraction; falls back to the software chain
+        # unchanged when the hardware path is unavailable or fails
+        endargs = ["-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
+        vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
+        cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
+                    "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
+        if sys.platform.startswith("linux"):
+            try:
+                proc = media_sandbox.run_media(["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
+                                       "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
+                                       "-y", "-i", full, "-vframes", "1", "-ss", "0",
+                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
+                                       *endargs],
+                                      capture_output=True, timeout=10, check=False,
+                                      creationflags=no_window)
+                if proc.returncode == 0 and proc.stdout:
+                    return proc.stdout, ".jpg", "image/jpeg"
+            except Exception:
+                pass  # documented VAAPI probe: hardware decode unavailable on this system
+        proc = media_sandbox.run_media(cmd_soft, capture_output=True, timeout=10,
+                              check=False, creationflags=no_window)
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout, ".jpg", "image/jpeg"
+        raise RuntimeError("ffmpeg frame extraction failed")
+    def _pillow_thumb():
+        # Isolated decode first (media sandbox child); local PIL fallback.
+        fd, tmp = tempfile.mkstemp(prefix=".thumb-", suffix=".tmp")
+        os.close(fd)
+        try:
+            res = media_sandbox.run_media_python(
+                "thumb", {"src": full, "out": tmp, "thumb_px": THUMB_PX}, timeout=120)
+            if res and res.get("ok"):
+                with open(tmp, "rb") as fh:
+                    return fh.read(), res["ext"], res["mime"]
+        except Exception:
+            pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return _pillow_thumb_local()
+
+    def _pillow_thumb_local():
+        try:
+            with _decode_gate(full), Image.open(full) as source:
+                img = source
+                try:
+                    orientation = img.getexif().get(0x0112)
+                except Exception:
+                    orientation = None
+                if orientation:
+                    try:
+                        img = ImageOps.exif_transpose(img)
+                    except Exception:
+                        pass
+                alpha = "A" in img.getbands() or "transparency" in img.info
+                if alpha:
+                    if img.mode != "RGBA":
+                        img = img.convert("RGBA")
+                    img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    img.save(buf, format="PNG")
+                    return buf.getvalue(), ".png", "image/png"
+                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+                if img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=82)
+                return buf.getvalue(), ".jpg", "image/jpeg"
+        finally:
+            _trim_decode_heap()
+
+    try:
+        small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
+    except OSError:
+        small_non_jxl = False
+    if small_non_jxl:
+        try:
+            return _pillow_thumb()
+        except Exception:
+            pass
+
+    # image: one ffmpeg pass (alpha sources keep PNG), isolating large/JXL decodes
+    vf = (f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease"
+          ":flags=lanczos")
+    if _thumb_alpha_hint(full):
+        codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                                  ".png", "image/png")
+    else:
+        codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "mjpeg",
+                                   "-q:v", "4", "pipe:1"], ".jpg", "image/jpeg")
+    proc = None
+    with _thumb_child_slot:
+        try:
+            proc = media_sandbox.run_media(
+                ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", full, "-vframes", "1",
+                 "-vf", vf, *codec], capture_output=True, timeout=120,
+                check=False, creationflags=no_window)
+        except FileNotFoundError:
+            proc = None
+    if proc is not None and proc.returncode == 0 and proc.stdout:
+        return proc.stdout, thumb_ext, mime
+    # Pillow fallback when ffmpeg is not installed (e.g. stock Windows) or fails
+    return _pillow_thumb()
+
+
+_BIG_SOURCE_BYTES = 12 * 1024 * 1024
+_big_decode_slot = threading.Semaphore(1)
+_thumb_child_slot = threading.Semaphore(2)
+
+
+def _decode_gate(full):
+    # Path trust boundary: decodes are the expensive/unsafe operation, so
+    # refuse anything outside the master + extra gallery roots outright.
+    real = os.path.realpath(full or "")
+    if _allowed_base(real) is None:
+        raise OSError(f"Refusing to decode untrusted path: {full!r}")
+    try:
+        big = os.path.getsize(real) > _BIG_SOURCE_BYTES
+    except OSError:
+        big = False
+    return _big_decode_slot if big else contextlib.nullcontext()
+
+
+def _trim_decode_heap():
+    """A 79MP JXL decode peaks ~700MB (raw frame held twice by pillow_jxl and
+    PIL, ~9 bytes/px); glibc keeps that arena resident so the RSS ratchets
+    toward GBs over a browsing session. Hand freed blocks back to the OS after
+    each decode (Linux-only; no-op elsewhere)."""
+    if _libc is None:
+        return
+    try:
+        _libc.malloc_trim(0)
+    except Exception:
+        pass
+
+
+def _cap_malloc_arenas():
+    """Python threads each get their own 64MB glibc arena, so a few concurrent
+    decodes fragment the heap and RSS never comes back down. Two arenas keep
+    the post-decode floor near the idle baseline."""
+    if _libc is None:
+        return
+    try:
+        _libc.mallopt(-8, 2)  # M_ARENA_MAX
+    except Exception:
+        pass
+
+
+def _thumb_cache_write(data, thumb_ext, full):
+    """Atomic disk write + versioned hint for a freshly generated thumb."""
+    cache_path = _thumb_cache_path(full, thumb_ext)
+    tmp = f"{cache_path}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, cache_path)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    _remember_thumb_kind(full, thumb_ext)
+    _prune_generated_caches()
+    return _thumb_cache_path(full, thumb_ext)
+
+
+def _dedup_shared_decode_thumb(path, source):
+    """Rescan hook: the dedup job just decoded `path` — persist a thumbnail for
+    it if none exists. Generation is one ffmpeg pass (no second in-process
+    decode), so the caller's decode is not reused."""
+    try:
+        for ext in (".png", ".jpg"):
+            if os.path.isfile(_thumb_cache_path(path, ext)):
+                return
+    except OSError:
+        pass
+    data, thumb_ext, _mime = _generate_thumb_bytes(path)
+    _thumb_cache_write(data, thumb_ext, path)
+
+
+def _cached_thumb(full):
+    """THUMB_PX thumb on disk under thumb_cache — survives restarts, nothing in
+    RAM. The disk thumb is trusted only through the versioned hint: legacy
+    entries and edited sources regenerate, not serve stale. Exceptions aren't
+    cached, so a mid-download read retries next request. Returns
+    (cache_path, mime); .png and .jpg caches never collide on one key."""
+    cache_path, mime = _thumb_want(full)
+    if cache_path and os.path.isfile(cache_path):
+        return cache_path, mime
+    data, thumb_ext, mime = _generate_thumb_bytes(full)
+    cache_path = _thumb_cache_write(data, thumb_ext, full)
+    return cache_path, "image/jpeg" if thumb_ext == ".jpg" else "image/png"
+
+
+def _remove_stale_thumb(full):
+    """Invalidate unusable thumb entries for `full` — only when a hint exists
+    but disagrees with the source, or a legacy file sits with no hint."""
+    for thumb_ext in (".json", ".png", ".jpg"):
+        try:
+            p = _thumb_cache_path(full, thumb_ext)
+            if os.path.isfile(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+
+# gallery page returns, then the browser starts asking for its thumbs —
+# generate them onto disk here first with a bounded background pool, so
+# browser requests share existing work and hit the cache instead of
+# paying ~100-300ms of PNG decode each. Failures aren't cached, so the
+# browser request still retries.
+_thumb_warm_pool = ThreadPoolExecutor(max_workers=min(2, max(2, (os.cpu_count() or 4) // 2)), thread_name_prefix="thumbwarm")
+# own pool: a remux can run minutes (ffmpeg timeout), never block thumb workers
+_preview_warm_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="previewwarm")
+# in-flight thumb decodes: warm pool + the 6 browser connections hit the same
+# page seconds apart — without this, every PNG is decoded twice per fresh page
+_thumb_inflight = {}
+_thumb_inflight_lock = threading.RLock()
+_preview_inflight = {}
+_preview_inflight_lock = threading.RLock()
+
+def _warm_preview(full):
+    try:
+        _cfg["background_mute_hold"]()  # image opens own the box first
+        preview_path(full, _preview_cache_dir())
+    except Exception as e:
+        print("Preview remux failed:", full, e)
+
+
+def _queue_thumb_warm(full, background=False):
+    return submit_shared(_thumb_warm_pool, _thumb_inflight,
+                         _thumb_inflight_lock, full, _warm_thumb,
+                         max_pending=32 if background else None)
+
+
+def _queue_preview_warm(full):
+    return submit_shared(_preview_warm_pool, _preview_inflight,
+                         _preview_inflight_lock, full, _warm_preview,
+                         max_pending=8)
+
+
+def _warm_thumb(full):
+    try:
+        _cfg["background_mute_hold"]()  # image opens own the box first
+        _cached_thumb(full)
+    except Exception:
+        pass
+    # Audio probes/remuxes belong to the separate preview pool. Thumbnail
+    # requests must never wait for minutes of preview work.
+
+
+def warm_page_thumbs(images):
+    for img in images:
+        fp = img.get("filepath")
+        if fp:
+            afp = os.path.join(_master_folder(), fp)
+            _queue_thumb_warm(afp, background=True)
+            # Video conversion starts on hover, not for every search result.
+
+
+def _send_thumb(cache_path, mimetype: str | None = "image/jpeg"):
+    """Serve the disk-cached THUMB_PX thumb. no-cache: the browser keeps the copy
+    but revalidates, so a deleted source 404s instead of showing a ghost."""
+    resp = send_file(cache_path, mimetype=mimetype, conditional=True)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return resp
+
+
+def _serve_stale_thumb(full):
+    """Deleted-source fallback: any existing thumb (old JPEG included) still
+    beats a broken icon."""
+    for path, mime in ((_thumb_cache_path(full, ".png"), "image/png"),
+                       (_thumb_cache_path(full, ".jpg"), "image/jpeg")):
+        if os.path.exists(path):
+            return _send_thumb(path, mime)
+    return "Image was deleted", 404
+
+
+def redirect_to_thumb(full_path):
+    try:
+        if os.path.isfile(full_path):
+            hit = _thumb_want_fast(full_path)
+            if hit and os.path.exists(hit[0]):
+                return _send_thumb(hit[0], hit[1])
+            # never stall a browser connection behind an open: miss during
+            # mute answers at once; the viewer's card re-requests later
+            if _cfg["viewer_mute_active"]():
+                resp = make_response("", 503)
+                resp.headers["Retry-After"] = "2"
+                return resp
+            want, mime = _thumb_want(full_path)
+            if want and os.path.exists(want):
+                return _send_thumb(want, mime)
+            _cfg["background_mute_hold"]()  # an open image owns the decode cores first
+            path, mime = _cached_thumb(full_path)
+        else:
+            return _serve_stale_thumb(full_path)
+        return _send_thumb(path, mime)
+    except Exception:
+        return "Thumbnail generation failed", 415
