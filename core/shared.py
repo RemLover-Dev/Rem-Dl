@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -508,6 +509,18 @@ VIDEO_EXTS = {"mp4", "webm", "mov", "avi", "mkv", "zip"}
 
 _SSRF_BLOCKED_HOSTS = frozenset({"metadata.google.internal", "metadata", "instance-data"})
 
+# 198.18.0.0/15 is benchmark space that fake-IP proxies (Clash/v2ray TUN)
+# hand out for every domain — connections route via the TUN to the real
+# host, so it must not count as "non-public" here.
+_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _ssrf_blocked_ip(ip):
+    if ip in _FAKE_IP_NET:
+        return False
+    return (ip.is_loopback or ip.is_link_local or ip.is_multicast
+            or ip.is_unspecified or ip.is_private)
+
 
 def validate_public_url(url):
     """SSRF guard for server-side fetches of user-supplied URLs.
@@ -538,20 +551,24 @@ def validate_public_url(url):
     except ValueError:
         literal = None
     if literal is not None:
-        if not literal.is_global:
+        if _ssrf_blocked_ip(literal):
             raise ValueError(f"Blocked non-public address: {host}")
         return None
     try:
         infos = socket.getaddrinfo(host, None)
     except (OSError, UnicodeError):
         return None  # unresolvable here — fail open (see docstring)
+    resolved = []
     for info in infos:
         try:
-            ip = ipaddress.ip_address(info[4][0])
+            resolved.append(ipaddress.ip_address(info[4][0]))
         except (ValueError, IndexError):
             continue
-        if not ip.is_global:
-            raise ValueError(f"Blocked host resolving to non-public address: {host}")
+    # Block only when EVERY record is non-public (the DNS-rebinding
+    # shape). One stray private/ULA record beside public ones is a
+    # misconfigured-but-legitimate host, not a rebinding attack.
+    if resolved and all(_ssrf_blocked_ip(ip) for ip in resolved):
+        raise ValueError(f"Blocked host resolving to non-public address: {host}")
     return None
 
 
@@ -2575,7 +2592,10 @@ class BaseDownloader:
                     # SSRF guard: image URLs come from remote API responses —
                     # never fetch literal private/metadata addresses. DNS
                     # failures fail open inside the helper (proxies resolve).
-                    validate_public_url(url)
+                    # With a proxy, names resolve remotely — local DNS
+                    # answers (incl. fake-IP ranges) must not gate the fetch.
+                    if not getattr(self, "proxy", None):
+                        validate_public_url(url)
                     async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
                         resumed = bool(base) and getattr(resp, "status", None) == 206
                         resp.raise_for_status()
