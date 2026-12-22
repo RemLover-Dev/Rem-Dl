@@ -105,7 +105,11 @@ def _contained_path(full):
     rejects `..` escapes and symlink tricks at the same time."""
     real = os.path.realpath(full or "")
     for base in _roots():
-        joined = safe_join(str(base), os.path.relpath(real, str(base)))
+        try:
+            rel = os.path.relpath(real, str(base))
+        except ValueError:
+            continue  # different drive (Windows): cannot be contained
+        joined = safe_join(str(base), rel)
         if joined is not None and os.path.realpath(joined) == real:
             return joined
     return None
