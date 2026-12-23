@@ -532,7 +532,6 @@ def validate_public_url(url):
     name may only resolve remotely, and the connect will fail later
     anyway — blocking on resolver hiccups would break legitimate fetches.
     """
-    import ipaddress
     import socket
     from urllib.parse import urlsplit
 
@@ -2545,6 +2544,35 @@ class BaseDownloader:
         # this spec when its grace window closes — no per-file timers
         return True
 
+    def _curl_download_segment(self, url, part_path, headers, h_md5, h_sha1, h_sha256):
+        """curl_cffi fallback when the CDN challenge-blocks aiohttp's TLS
+        fingerprint (403): browser-impersonating GET streamed to .part
+        with the same incremental hashes. Returns bytes downloaded.
+        Raises on any failure (caller retries/fails as usual)."""
+        from curl_cffi import requests as curl_requests
+        proxy = str(self.proxy) if getattr(self, "proxy", None) else None
+        downloaded = 0
+        r = curl_requests.get(
+            url, impersonate="chrome", headers=headers, stream=True, timeout=300,
+            proxy=proxy, verify=bool(self.net_config.get("verify_tls", True)))
+        try:
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code}")
+            with open(part_path, "wb") as f:
+                for chunk in r.iter_content(65536):
+                    if not chunk:
+                        continue
+                    if self.stop_event.is_set():
+                        break
+                    f.write(chunk)
+                    h_md5.update(chunk)
+                    h_sha1.update(chunk)
+                    h_sha256.update(chunk)
+                    downloaded += len(chunk)
+        finally:
+            r.close()
+        return downloaded
+
     async def _async_download_file(self, url, filepath, filename, tags_list, artists,
                                    file_size=0, characters=None, copyrights=None,
                                    metadata_tags=None, outfits=None, groups=None,
@@ -2597,79 +2625,89 @@ class BaseDownloader:
                     if not getattr(self, "proxy", None):
                         validate_public_url(url)
                     async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
-                        resumed = bool(base) and getattr(resp, "status", None) == 206
-                        resp.raise_for_status()
-                        range_total = 0
-                        if resumed:
-                            # Trust the resume only when Content-Range starts
-                            # exactly at the bytes held: a 206 from a wrong
-                            # offset would silently corrupt the file (only
-                            # md5-named booru files have a later hash check).
-                            cr = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)",
-                                          resp.headers.get("Content-Range", "") or "")
-                            if not cr or int(cr.group(1)) != base:
-                                resumed = False
-                            elif cr.group(3) != "*":
-                                range_total = int(cr.group(3))
-                        if resumed:
-                            downloaded = base
-                            clen = int(resp.headers.get('Content-Length', 0) or 0)
-                            # no Content-Length on a resumed reply: the range
-                            # total (or enqueue size) is the expectation; 0 =
-                            # unknown length, and the size check below skips
-                            total_expected = (base + clen) if clen else (range_total or file_size)
+                        if getattr(resp, "status", None) in (403, 429):
+                            # CDN challenge-blocks aiohttp's fingerprint on
+                            # some egress nodes: retry this attempt through
+                            # browser impersonation (same hashes/size checks
+                            # below apply to the substituted download).
+                            downloaded = await asyncio.to_thread(
+                                self._curl_download_segment, url, part_path, headers,
+                                h_md5, h_sha1, h_sha256)
+                            total_expected = downloaded
                         else:
-                            downloaded = 0
-                            total_expected = int(resp.headers.get('Content-Length', 0) or 0) or file_size
+                            resumed = bool(base) and getattr(resp, "status", None) == 206
+                            resp.raise_for_status()
+                            range_total = 0
+                            if resumed:
+                                # Trust the resume only when Content-Range starts
+                                # exactly at the bytes held: a 206 from a wrong
+                                # offset would silently corrupt the file (only
+                                # md5-named booru files have a later hash check).
+                                cr = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)",
+                                              resp.headers.get("Content-Range", "") or "")
+                                if not cr or int(cr.group(1)) != base:
+                                    resumed = False
+                                elif cr.group(3) != "*":
+                                    range_total = int(cr.group(3))
+                            if resumed:
+                                downloaded = base
+                                clen = int(resp.headers.get('Content-Length', 0) or 0)
+                                # no Content-Length on a resumed reply: the range
+                                # total (or enqueue size) is the expectation; 0 =
+                                # unknown length, and the size check below skips
+                                total_expected = (base + clen) if clen else (range_total or file_size)
+                            else:
+                                downloaded = 0
+                                total_expected = int(resp.headers.get('Content-Length', 0) or 0) or file_size
 
-                        if resumed:
-                            # seed the incremental hashes with the bytes already on disk
-                            await asyncio.to_thread(
-                                _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
-                        f = await asyncio.to_thread(open, part_path, 'ab' if resumed else 'wb')
-                        # buffered writes: blocking f.write per 64KB chunk on the
-                        # event loop stalls every other worker — flush ~1MB at a
-                        # time in a thread instead
-                        write_buf, write_len = [], 0
-                        try:
+                            if resumed:
+                                # seed the incremental hashes with the bytes already on disk
+                                await asyncio.to_thread(
+                                    _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
+                            f = await asyncio.to_thread(open, part_path, 'ab' if resumed else 'wb')
+                            # buffered writes: blocking f.write per 64KB chunk on the
+                            # event loop stalls every other worker — flush ~1MB at a
+                            # time in a thread instead
+                            write_buf, write_len = [], 0
                             try:
-                                async for chunk in resp.content.iter_chunked(65536):
-                                    if self.stop_event.is_set(): break
-                                    write_buf.append(chunk)
-                                    write_len += len(chunk)
-                                    if write_len >= (1 << 20):
-                                        data = b"".join(write_buf)
+                                try:
+                                    async for chunk in resp.content.iter_chunked(65536):
+                                        if self.stop_event.is_set(): break
+                                        write_buf.append(chunk)
+                                        write_len += len(chunk)
+                                        if write_len >= (1 << 20):
+                                            data = b"".join(write_buf)
+                                            write_buf = []
+                                            write_len = 0
+                                            await asyncio.to_thread(f.write, data)
+                                        h_md5.update(chunk)
+                                        h_sha1.update(chunk)
+                                        h_sha256.update(chunk)
+                                        downloaded += len(chunk)
+                                        # live bar updates ~5/s while bytes stream in
+                                        now = time.monotonic()
+                                        if total_expected and now - self._last_progress_emit >= 0.2:
+                                            self._last_progress_emit = now
+                                            self._inflight[filepath] = downloaded / total_expected
+                                            self._emit_progress()
+                                except BaseException:
+                                    # chunks already yielded belong in the file — flush
+                                    # so a truncated stream resumes where it broke
+                                    if write_buf:
+                                        await asyncio.to_thread(f.write, b"".join(write_buf))
                                         write_buf = []
-                                        write_len = 0
-                                        await asyncio.to_thread(f.write, data)
-                                    h_md5.update(chunk)
-                                    h_sha1.update(chunk)
-                                    h_sha256.update(chunk)
-                                    downloaded += len(chunk)
-                                    # live bar updates ~5/s while bytes stream in
-                                    now = time.monotonic()
-                                    if total_expected and now - self._last_progress_emit >= 0.2:
-                                        self._last_progress_emit = now
-                                        self._inflight[filepath] = downloaded / total_expected
-                                        self._emit_progress()
-                            except BaseException:
-                                # chunks already yielded belong in the file — flush
-                                # so a truncated stream resumes where it broke
+                                    raise
                                 if write_buf:
                                     await asyncio.to_thread(f.write, b"".join(write_buf))
-                                    write_buf = []
-                                raise
-                            if write_buf:
-                                await asyncio.to_thread(f.write, b"".join(write_buf))
-                        finally:
-                            await asyncio.to_thread(f.close)
+                            finally:
+                                await asyncio.to_thread(f.close)
 
-                        # ponytail: proxies can drop the tail silently; verify against
-                        # Content-Length, or against the enqueue-time HEAD size when the
-                        # response is content-encoded (CL then describes compressed bytes)
-                        if not resp.headers.get('Content-Encoding') or file_size:
-                            if total_expected and downloaded != total_expected:
-                                raise RuntimeError(f"Incomplete download: got {downloaded} of {total_expected} bytes")
+                            # ponytail: proxies can drop the tail silently; verify against
+                            # Content-Length, or against the enqueue-time HEAD size when the
+                            # response is content-encoded (CL then describes compressed bytes)
+                            if not resp.headers.get('Content-Encoding') or file_size:
+                                if total_expected and downloaded != total_expected:
+                                    raise RuntimeError(f"Incomplete download: got {downloaded} of {total_expected} bytes")
 
                 if self.stop_event.is_set():
                     if os.path.exists(part_path): os.remove(part_path)

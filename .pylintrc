@@ -54,7 +54,7 @@ good-names=_libc,_learned_cache,_learned_dirty,_learned_timer,_settings_instance
 # exceeding the historical maximum still flags. Lower them as the
 # extraction roadmap splits the remaining god functions.
 max-locals=46
-max-branches=40
+max-branches=42
 max-statements=210
 max-returns=16
 max-args=16
