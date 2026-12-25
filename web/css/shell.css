@@ -604,11 +604,3 @@ select {
 .glass-panel-content { padding: 14px 16px 12px !important; }
 #Gallery { height: 100%; }
 #galleryGrid { align-content: start; }
-
-/* gallery panel covers the whole content area - no uncovered background */
-#Gallery.gallery-tab {
-    margin: -14px -16px -12px !important;
-    width: calc(100% + 32px) !important;
-    height: calc(100% + 26px) !important;
-    border-radius: 0 !important;
-}
