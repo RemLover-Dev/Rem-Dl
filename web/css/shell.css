@@ -599,3 +599,8 @@ select {
     width: 100% !important; max-width: none !important;
     margin: 0 !important; padding: 0 !important;
 }
+
+/* no empty corners: content fills edge to edge */
+.glass-panel-content { padding: 14px 16px 12px !important; }
+#Gallery { height: 100%; }
+#galleryGrid { align-content: start; }
