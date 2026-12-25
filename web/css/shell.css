@@ -589,3 +589,13 @@ select {
 .gallery-tab, #Gallery { max-width: none !important; width: 100%; }
 .gallery-toolbar { width: 100%; }
 .gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
+
+/* gallery: original thumb size, container box fills the window */
+#galleryGrid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+    gap: 12px !important;
+}
+#Gallery, .gallery-tab {
+    width: 100% !important; max-width: none !important;
+    margin: 0 !important; padding: 0 !important;
+}
