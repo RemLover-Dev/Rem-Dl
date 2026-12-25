@@ -604,3 +604,8 @@ select {
 .glass-panel-content { padding: 14px 16px 12px !important; }
 #Gallery { height: 100%; }
 #galleryGrid { align-content: start; }
+
+/* gallery covers all sides: no padding around it, padding inside instead */
+.glass-panel-content:has(#Gallery[style*="block"]),
+.glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0 !important; }
+#Gallery.gallery-tab { margin: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0 !important; }
