@@ -531,6 +531,7 @@ class DatabaseManager:
         return {
             "theme_mode": "dark",
             "performance_mode": "lite",
+            "surface_style": "frost",
             "mute_auth_warnings": False,
             "gallery_roots": [],
             "wallpapers": {

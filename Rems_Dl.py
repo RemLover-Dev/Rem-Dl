@@ -114,6 +114,11 @@ load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
 from core import notifications, pixiv_notify, tag_excludes, watchers
 from core.database import DatabaseManager, SettingsManager
+from core.ui_config import (
+    filter_ui_config_changes,
+    resolve_surface_style,
+    validate_ui_config_changes,
+)
 from core.planning_import import (
     DEFAULT_SITE,
     SITE_ALIASES,
@@ -502,21 +507,23 @@ def index():
     with open(os.path.join(STATIC_FOLDER, "index.html"), encoding="utf-8") as f:
         page_html = f.read()
     # Render the durable effects choice before JavaScript or unrelated startup work.
-    mode = DatabaseManager.load_ui_config().get("performance_mode", "lite")
+    _ui_cfg = DatabaseManager.load_ui_config()
+    mode = _ui_cfg.get("performance_mode", "lite")
     mode = "full" if mode == "full" else "lite"
+    surface = resolve_surface_style(_ui_cfg)
     page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
     if access_guard.base_path:
         # nginx strips the subpath prefix before forwarding, so every URL the
         # browser uses must carry it — the frontend reads this global.
         page_html = page_html.replace('<head>', '<head>\n    <script>window.REMS_BASE=' +
                             json.dumps(access_guard.base_path) + ';</script>', 1)
-    page_html = page_html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '">', 1)
+    page_html = page_html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '" data-surface="' + surface + '">', 1)
     label = "Full effects" if mode == "full" else "Lightweight (recommended)"
     option = '<option value="' + mode + '">'
     page_html = page_html.replace(option + label, option[:-1] + ' selected>' + label, 1)
     for name in (
-        "css/style.css", "css/jxl.css",
-        "js/script.js", "js/gpu-lanczos.js", "js/viewer.js", "js/contextmenu.js", "js/selection.js",
+        "css/style.css", "css/shell.css", "css/jxl.css",
+        "js/appearance.js", "js/script.js", "js/gpu-lanczos.js", "js/viewer.js", "js/contextmenu.js", "js/selection.js",
         "js/planning.js", "js/ux.js", "js/jxl.js",
     ):
         asset_path = os.path.join(STATIC_FOLDER, *name.split("/"))
@@ -4265,23 +4272,10 @@ def import_gallery_from_history():
 def manage_ui_config():
     if request.method == "POST":
         changes = request.get_json(silent=True)
-        if not isinstance(changes, dict):
-            return jsonify({"error": "UI settings must be an object"}), 400
-        if "performance_mode" in changes and changes["performance_mode"] not in ("lite", "full"):
-            return jsonify({"error": "Invalid visual effects mode"}), 400
-        # Allowlist: the frontend POSTs the whole loaded config back, so
-        # unlisted keys are dropped silently (never persisted) instead of
-        # rejecting the save. gallery_roots is deliberately NOT listed —
-        # it is managed only by /api/gallery/roots, whose confinement
-        # checks this route would bypass; dropping it here also means the
-        # frontend's echo of the stored roots cannot overwrite them.
-        _UI_CONFIG_KEYS = {
-            "theme_mode", "performance_mode", "mute_auth_warnings",
-            "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
-            "viewer_zoom_pct", "fullscreen_key",
-        }
-        DatabaseManager.update_ui_config(
-            {k: v for k, v in changes.items() if k in _UI_CONFIG_KEYS})
+        error = validate_ui_config_changes(changes)
+        if error:
+            return jsonify({"error": error}), 400
+        DatabaseManager.update_ui_config(filter_ui_config_changes(changes))
         return jsonify({"success": True})
     return jsonify(DatabaseManager.load_ui_config())
 

@@ -327,6 +327,7 @@ async function loadUIConfig() {
         if (modeRevision !== performanceModeRevision) loaded.performance_mode = uiConfig.performance_mode;
         uiConfig = loaded;
         applyPerformanceMode();
+        applySurfaceStyle(uiConfig.surface_style);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");
@@ -391,38 +392,9 @@ function captureFullscreenKey(e) {
     return false;
 }
 
-function applyRenderTheme(themeStr) {
-    currentActiveTheme = themeStr;
-    document.documentElement.setAttribute('data-theme', themeStr);
 
-    let colors = uiConfig.colors[themeStr];
-    if (!colors) return;
-    updateLiveColor('title', colors.title, false);
-    updateLiveColor('text', colors.text, false);
-    updateLiveColor('accent', colors.accent, false);
-    updateLiveColor('tab_text', colors.tab_text, false);
-    updateLiveColor('tab_hover_bg', colors.tab_hover_bg, false);
-    updateLiveColor('tab_active_bg', colors.tab_active_bg, false);
-    updateLiveColor('btn_start_bg', colors.btn_start_bg, false);
-    updateLiveColor('btn_start_text', colors.btn_start_text, false);
-    updateLiveColor('btn_stop_bg', colors.btn_stop_bg, false);
-    updateLiveColor('btn_stop_text', colors.btn_stop_text, false);
 
-    let activeTabBtn = document.querySelector(".tab-btn.active");
-    if (activeTabBtn) {
-        let tabMatch = activeTabBtn.getAttribute("onclick").match(/'([^']+)'/);
-        if (tabMatch) updateBackground(tabMatch[1]);
-    }
-    if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
-    else setTimeout(preloadWallpapers, 3000);
-}
 
-function changeThemeMode(mode) {
-    uiConfig.theme_mode = mode;
-    let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
-    applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
-}
 
 function updateLiveColor(key, hexVal, saveToConfig = true) {
     let cssKey = key;
@@ -665,7 +637,10 @@ async function resetWallpapersUI() {
     setTimeout(() => { status.textContent = ""; }, 2000);
 }
 
-const socket = io({ transports: ["polling"], path: withBase("/socket.io") });
+// WebSocket first (one held connection instead of a polling request cycle
+// per log line); polling stays as the fallback for proxies/WebViews that
+// refuse the upgrade.
+const socket = io({ transports: ["websocket", "polling"], path: withBase("/socket.io") });
 
 const WORKER_TO_TAB = {
     "neko": "neko", "nekos_life": "nekos_life", "zero": "zero",

@@ -3,24 +3,33 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#0b0e14">
     <title>Rems Dl</title>
     <link rel="icon" type="image/x-icon" href="icons/icon.ico">
     <link rel="icon" type="image/png" href="icons/icon.png">
     <link rel="stylesheet" href="vendor/fonts.css">
     <link rel="stylesheet" href="css/style.css">
-    <script src="vendor/socket.io.min.js"></script>
+    <link rel="stylesheet" href="css/shell.css">
     <link rel="stylesheet" href="css/jxl.css">
 </head>
-<body style="background-image: url('wallpaper/Rem_main_d.png');">
+<body>
 
     <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
     <div id="connectionBanner" class="ux-connection" role="status" aria-live="polite" hidden><span id="connectionMessage"></span><button id="connectionRetry" class="action-btn">Retry now</button><button id="connectionSignIn" class="action-btn" hidden>Sign in again</button></div>
 
     <div class="glass-panel">
-        <div class="tab-buttons">
+        <nav class="tab-buttons" aria-label="Primary">
+            <div class="brand">
+                <img class="brand-icon" src="icons/icon.png" alt="" width="34" height="34">
+                <span class="brand-text"><strong>Rems Dl</strong><small>image downloader</small></span>
+            </div>
+            <div class="nav-filter">
+                <input type="search" id="navFilter" placeholder="Filter sources…" aria-label="Filter navigation" autocomplete="off">
+            </div>
             <div class="tab-group-title" onclick="toggleMenu('group-menu')">Menu <span class="chevron">▼</span></div>
             <div class="tab-group-content" id="group-menu">
-                <button class="tab-btn active" onclick="openTab('Main', this)">MAIN</button>
+                <button class="tab-btn active" onclick="openTab('Main', this)">Home</button>
                 <button class="tab-btn" onclick="openTab('Gallery', this)">Gallery</button>
                 <button class="tab-btn" onclick="openTab('History', this)">History</button>
                 <button class="tab-btn" onclick="openTab('Planning', this)">Planning List</button>
@@ -54,7 +63,7 @@
                 <button class="tab-btn" onclick="openTab('TagExcludes', this)" title="Permanent tag excludes">Tag Excludes</button>
                 <button class="tab-btn" onclick="openTab('Options', this)">Settings<span id="jxlDot" class="notif-dot" style="display:none;" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
             </div>
-        </div>
+        </nav>
         <div class="glass-panel-content">
 
         <div class="tab-container">
@@ -226,6 +235,15 @@
                                     <label><input type="radio" name="themeMode" value="system" onchange="changeThemeMode(this.value)"><span>System Auto</span></label>
                                 </div>
                             </div>
+                            <div class="field-row">
+                                <label>Surface Style:</label>
+                                <div class="theme-mode-group">
+                                    <label><input type="radio" name="surfaceStyle" value="frost" onchange="changeSurfaceStyle(this.value)"><span>Frost</span></label>
+                                    <label><input type="radio" name="surfaceStyle" value="glass" onchange="changeSurfaceStyle(this.value)"><span>Glass</span></label>
+                                    <label><input type="radio" name="surfaceStyle" value="solid" onchange="changeSurfaceStyle(this.value)"><span>Solid</span></label>
+                                </div>
+                            </div>
+                            <p style="font-size: 12px; opacity: 0.75; margin-top: 8px;">Frost is a soft blurred backdrop, Glass is clearer and more transparent, Solid is flat with no blur. Switch anytime; it applies instantly.</p>
                         </div>
 
                         <div class="settings-card">
@@ -1195,13 +1213,15 @@
         <div id="galleryViewerMeta" class="gallery-viewer-meta"></div>
     </div>
 
-    <script src="js/contextmenu.js"></script>
-    <script src="js/gpu-lanczos.js"></script>
-    <script src="js/viewer.js"></script>
-    <script src="js/script.js"></script>
-    <script src="js/selection.js"></script>
-    <script src="js/planning.js"></script>
-    <script src="js/ux.js"></script>
+    <script defer src="vendor/socket.io.min.js"></script>
+    <script defer src="js/contextmenu.js"></script>
+    <script defer src="js/gpu-lanczos.js"></script>
+    <script defer src="js/viewer.js"></script>
+    <script defer src="js/appearance.js"></script>
+    <script defer src="js/script.js"></script>
+    <script defer src="js/selection.js"></script>
+    <script defer src="js/planning.js"></script>
+    <script defer src="js/ux.js"></script>
     <div id="jxlCompareModal" class="jxl-modal" hidden>
         <section class="jxl-comparison" role="dialog" aria-modal="true" aria-labelledby="jxlCompareTitle">
             <header><h3 id="jxlCompareTitle">Original / converted</h3><button id="jxlCompareClose" class="action-btn" type="button">Close (Esc)</button></header>
@@ -1212,6 +1232,6 @@
             <footer><div id="jxlCompareStatus" role="status" aria-live="polite"></div>Drag divider to reveal · drag image to pan · wheel to zoom · hold Space for original · F fit · 1 actual size<br>Comparison uses 8-bit display copies. Lossless conversion verifies full 16-bit samples separately. Difference includes RGB and alpha; black means identical display samples. Zoom 100%+ uses unfiltered pixels.</footer>
         </section>
     </div>
-    <script src="js/jxl.js"></script>
+    <script defer src="js/jxl.js"></script>
 </body>
 </html>
