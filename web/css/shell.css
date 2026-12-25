@@ -541,3 +541,15 @@ select {
     backdrop-filter: blur(12px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
 }
+
+/* frost also softens the wallpaper itself, like the reference app:
+   whole background blurred + slightly darkened, cards clearer on top */
+:root[data-surface="frost"] .wp-bg {
+    filter: blur(14px) brightness(0.72) saturate(1.25);
+    transform: scale(1.06);
+}
+:root[data-surface="glass"] .wp-bg {
+    filter: blur(4px) brightness(0.85) saturate(1.15);
+    transform: scale(1.03);
+}
+:root[data-surface="solid"] .wp-bg { filter: brightness(0.55); transform: none; }
