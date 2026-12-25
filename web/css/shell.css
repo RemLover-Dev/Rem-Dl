@@ -580,3 +580,12 @@ select {
 /* every page uses the full window width, no centered column */
 .options-scroll { max-width: none !important; margin: 0 !important; }
 .tab-content { max-width: none !important; }
+
+/* gallery fills the window: bigger thumbs, no dead margins */
+#galleryGrid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
+    gap: 14px !important; width: 100%;
+}
+.gallery-tab, #Gallery { max-width: none !important; width: 100%; }
+.gallery-toolbar { width: 100%; }
+.gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
