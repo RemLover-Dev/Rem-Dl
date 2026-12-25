@@ -6005,11 +6005,9 @@ function refreshViewerBlur() {
     viewerPendingBlur = null;
 }
 // Viewer resource: tracks the in-flight raster load (URL, generation, abort).
-// Display swaps in the preloaded image; Copy fetches its Blob on demand.
 let viewerResource = {
     url: null,
     filename: null,
-    blob: null,
     objectUrl: null,
     loadPromise: null,
     abortController: null,
@@ -6029,7 +6027,6 @@ function clearViewerResource() {
     r.generation++;
     r.loadPromise = null;
     if (r.objectUrl) { try { URL.revokeObjectURL(r.objectUrl); } catch (e) {} r.objectUrl = null; }
-    r.blob = null;
     r.url = null;
     r.filename = null;
 }
@@ -6741,19 +6738,28 @@ function toggleViewerFav() {
             }
         }
 
+        // browser clipboard path: use the fit-to-screen display copy, not the
+        // original — a 64MB PNG takes seconds to fetch/decode for no visible gain
+        const blobUrl = (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") ? "" : displayImageUrl(url)) || url;
+        let blob = null;
+        const getBlob = async () => {
+            if (!blob) {
+                const r = await fetch(blobUrl);
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                blob = await r.blob();
+            }
+            return blob;
+        };
         // 2. Try standard browser clipboard API
         try {
-            let blob = (viewerResource && viewerResource.blob) || await (await fetch(url)).blob();
-            await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+            const b = await getBlob();
+            await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
             showToast("Image copied to clipboard", { icon: COPY_ICON });
         } catch (webErr) {
             // 3. insecure context (remote over plain HTTP): legacy canvas copy
             try {
-                let blob = (viewerResource && viewerResource.blob) || await fetch(url).then(r => {
-                    if (!r.ok) throw new Error("HTTP " + r.status);
-                    return r.blob();
-                });
-                const bmp = await createImageBitmap(blob);
+                const b = await getBlob();
+                const bmp = await createImageBitmap(b);
                 const canvas = document.createElement('canvas');
                 canvas.width = bmp.width;
                 canvas.height = bmp.height;
@@ -6797,21 +6803,8 @@ function toggleViewerFav() {
                 url = rel ? `/api/gallery/file/${rel.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : `/api/thumb_by_name/${encodeURIComponent(img.filename || '')}`;
                 filename = img.filename;
             }
-            if (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") || (!viewerResource.blob && !viewerResource.loadPromise)) {
-                await copyToClipboard(url, filename);
-                return;
-            }
-            const generation = viewerResource.generation;
-            if (!viewerResource.blob && viewerResource.loadPromise) {
-                try {
-                    await viewerResource.loadPromise;
-                } catch (err) {
-                    if (generation !== viewerResource.generation) showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON });
-                    else showToast("Copy failed: image did not load", { warn: true, icon: WARN_ICON });
-                    return;
-                }
-            }
-            if (generation !== viewerResource.generation) { showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON }); return; }
+            // no image load wait: localhost copies the path immediately, remote
+            // clients fetch the small display copy on demand inside copyToClipboard
             await copyToClipboard(url, filename);
         } catch (e) { showToast("Copy failed: " + (e && e.message || e), { warn: true, icon: WARN_ICON }); }
         finally { _copyBusy = false; }
