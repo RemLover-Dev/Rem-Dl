@@ -486,3 +486,37 @@ select {
 .options-scroll { max-width: 1180px; margin: 0 auto; width: 100%; }
 .settings-cards-grid { gap: 18px; align-items: start; }
 @media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr !important; } }
+
+/* ---- frost tuned to reference: clear, subtle, dark-tinted.
+   Mostly transparent with a soft blur and a faint haze —
+   clearer than glass, not milky. ---- */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu {
+    background: linear-gradient(135deg,
+        color-mix(in srgb, #ffffff 7%, transparent),
+        color-mix(in srgb, var(--bg) 30%, transparent) 60%,
+        color-mix(in srgb, #ffffff 4%, transparent));
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid color-mix(in srgb, #ffffff 13%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 12%, transparent),
+                0 10px 34px rgba(0, 0, 0, 0.26);
+}
+:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
+:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
+:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper,
+:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container,
+:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log {
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+:root[data-surface="frost"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 8%, transparent),
+        color-mix(in srgb, var(--bg) 18%, transparent));
+}
