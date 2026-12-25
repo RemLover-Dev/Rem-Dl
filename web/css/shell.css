@@ -635,3 +635,10 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 860px) { .tab-buttons { width: 196px !important; max-width: 196px !important; min-width: 196px; } }
 @media (max-width: 640px) { .tab-buttons { width: 64px !important; max-width: 64px !important; min-width: 64px; } }
+
+/* buttons never touch/crop at edges: inner padding on every tab */
+.tab-content { padding: 18px 20px 16px !important; box-sizing: border-box; }
+#Gallery.gallery-tab { padding: 14px 16px !important; }
+.gallery-toolbar { padding: 2px 2px 12px; }
+.input-group { padding-right: 2px; }
+.action-btn, .gallery-dropdown-btn, .clear-log-btn { flex: none; }
