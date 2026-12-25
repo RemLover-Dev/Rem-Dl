@@ -1,4 +1,4 @@
-let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
+let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": true, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
 // sees it, so the browser must prefix every same-origin URL itself. The server
@@ -327,6 +327,7 @@ async function loadUIConfig() {
         if (modeRevision !== performanceModeRevision) loaded.performance_mode = uiConfig.performance_mode;
         uiConfig = loaded;
         applyPerformanceMode();
+        applySurfaceStyle(uiConfig.surface_style);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");
@@ -391,38 +392,9 @@ function captureFullscreenKey(e) {
     return false;
 }
 
-function applyRenderTheme(themeStr) {
-    currentActiveTheme = themeStr;
-    document.documentElement.setAttribute('data-theme', themeStr);
 
-    let colors = uiConfig.colors[themeStr];
-    if (!colors) return;
-    updateLiveColor('title', colors.title, false);
-    updateLiveColor('text', colors.text, false);
-    updateLiveColor('accent', colors.accent, false);
-    updateLiveColor('tab_text', colors.tab_text, false);
-    updateLiveColor('tab_hover_bg', colors.tab_hover_bg, false);
-    updateLiveColor('tab_active_bg', colors.tab_active_bg, false);
-    updateLiveColor('btn_start_bg', colors.btn_start_bg, false);
-    updateLiveColor('btn_start_text', colors.btn_start_text, false);
-    updateLiveColor('btn_stop_bg', colors.btn_stop_bg, false);
-    updateLiveColor('btn_stop_text', colors.btn_stop_text, false);
 
-    let activeTabBtn = document.querySelector(".tab-btn.active");
-    if (activeTabBtn) {
-        let tabMatch = activeTabBtn.getAttribute("onclick").match(/'([^']+)'/);
-        if (tabMatch) updateBackground(tabMatch[1]);
-    }
-    if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
-    else setTimeout(preloadWallpapers, 3000);
-}
 
-function changeThemeMode(mode) {
-    uiConfig.theme_mode = mode;
-    let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
-    applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
-}
 
 function updateLiveColor(key, hexVal, saveToConfig = true) {
     let cssKey = key;
@@ -665,7 +637,10 @@ async function resetWallpapersUI() {
     setTimeout(() => { status.textContent = ""; }, 2000);
 }
 
-const socket = io({ transports: ["polling"], path: withBase("/socket.io") });
+// WebSocket first (one held connection instead of a polling request cycle
+// per log line); polling stays as the fallback for proxies/WebViews that
+// refuse the upgrade.
+const socket = io({ transports: ["websocket", "polling"], path: withBase("/socket.io") });
 
 const WORKER_TO_TAB = {
     "neko": "neko", "nekos_life": "nekos_life", "zero": "zero",
@@ -5526,718 +5501,6 @@ let viewerNaturalWidth = 0;
 let viewerNaturalHeight = 0;
 let viewerPanX = 0;
 let viewerPanY = 0;
-// Image the canvas currently paints: the display copy at stage 1, the
-// original at stage 2. Painting goes through the canvas, never the <img>.
-let viewerStageImage = null;
-// animated rasters (gif/apng) can't go through the canvas painter — it freezes
-// them on frame 0 — so they render via the live <img> fallback path instead
-let viewerAnimatedRaster = false;
-
-// Gwenview-style multiresolution raster (lib/documentview/rasterimageitem):
-// the original plus 1/3 and 1/6 samples; paint picks the coarsest sample
-// still above the zoom threshold so a huge bitmap is never resampled whole.
-const VIEWER_SAMPLE_THIRD = 1 / 3;
-const VIEWER_SAMPLE_SIXTH = 1 / 6;
-const viewerDetailCache = new Map(); // url -> {img, third, sixth}
-function viewerDetailFor(url) {
-    const hit = viewerDetailCache.get(url);
-    if (hit) { viewerDetailCache.delete(url); viewerDetailCache.set(url, hit); }
-    return hit;
-}
-function viewerRasterBytes(image) {
-    return image ? (image.naturalWidth || image.width || 0) * (image.naturalHeight || image.height || 0) * 4 : 0;
-}
-function viewerRetainedBytes() {
-    const images = new Set();
-    for (const record of _viewerPreloadRecords.values()) if (!record.pending && record.image) images.add(record.image);
-    for (const detail of viewerDetailCache.values()) {
-        if (detail.img) images.add(detail.img);
-        if (detail.third) images.add(detail.third);
-        if (detail.sixth) images.add(detail.sixth);
-    }
-    let bytes = 0;
-    for (const image of images) bytes += viewerRasterBytes(image);
-    return bytes;
-}
-function trimViewerCaches() {
-    const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
-    const lite = typeof lightweightUI === 'function' && lightweightUI();
-    const budget = (lite ? (lowMemory ? 24 : 32) : (lowMemory ? 48 : 64)) * 1024 * 1024;
-    const maxDetails = lite ? 2 : 3;
-    const maxPreloads = lite ? 3 : 5;
-    const pinned = url => url === viewerResource.url || url === displayImageUrl(viewerResource.url);
-    const dropDetail = () => {
-        for (const [url, detail] of viewerDetailCache) {
-            if (detail.img === viewerStageImage || pinned(url)) continue;
-            viewerDetailCache.delete(url);
-            for (const sample of [detail.third, detail.sixth]) {
-                if (sample && sample.close) { try { sample.close(); } catch (e) {} }
-                else if (sample && sample.getContext) sample.width = sample.height = 1;
-            }
-            return true;
-        }
-        return false;
-    };
-    const dropPreload = () => {
-        for (const [url] of _viewerPreloadCache) {
-            const record = _viewerPreloadRecords.get(url);
-            if (pinned(url) || (record && record.image === viewerStageImage)) continue;
-            _viewerPreloadCache.delete(url);
-            _viewerPreloadRecords.delete(url);
-            if (record && record.image) {
-                record.image.onload = record.image.onerror = null;
-                record.image.src = '';
-                if (record.pending && record.cancel) record.cancel();
-            }
-            return true;
-        }
-        return false;
-    };
-    while (viewerDetailCache.size > maxDetails && dropDetail()) {}
-    while (_viewerPreloadCache.size > maxPreloads && dropPreload()) {}
-    // The active image is always usable, even when that image alone exceeds
-    // the reusable-cache budget. This is not a cap on total browser memory.
-    while (viewerRetainedBytes() > budget) {
-        if (!dropDetail() && !dropPreload()) break;
-    }
-}
-
-function releaseViewerCaches() {
-    for (const detail of viewerDetailCache.values()) {
-        for (const sample of [detail.third, detail.sixth]) {
-            if (sample && sample.close) { try { sample.close(); } catch (e) {} }
-            else if (sample && sample.getContext) sample.width = sample.height = 1;
-        }
-    }
-    viewerDetailCache.clear();
-    for (const record of _viewerPreloadRecords.values()) {
-        if (record && record.image) {
-            record.image.onload = record.image.onerror = null;
-            record.image.src = '';
-            if (record.pending && record.cancel) record.cancel();
-        }
-    }
-    _viewerPreloadRecords.clear();
-    _viewerPreloadCache.clear();
-}
-// Fit uses the software filter; only manual zoom needs reduced samples.
-function ensureViewerSample(detail, scale) {
-    if (!detail || viewerZoom === 1 || scale > VIEWER_SAMPLE_THIRD) return;
-    const name = scale <= VIEWER_SAMPLE_SIXTH ? 'sixth' : 'third';
-    if (detail[name] || detail[name + 'Pending']) return;
-    detail[name + 'Pending'] = true;
-    const image = detail.img;
-    buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD).then(sample => {
-        detail[name + 'Pending'] = false;
-        if (!sample) return;
-        if (viewerDetailCache.get(viewerResource.url) === detail && viewerStageImage === image) {
-            detail[name] = sample;
-            trimViewerCaches();
-            paintViewer();
-        } else if (sample.close) { try { sample.close(); } catch (e) {} }
-        else if (sample.getContext) sample.width = sample.height = 1;
-    }).catch(() => { detail[name + 'Pending'] = false; });
-}
-function buildViewerSample(image, scaleFactor) {
-    const w = Math.max(1, Math.round(image.naturalWidth * scaleFactor));
-    const h = Math.max(1, Math.round(image.naturalHeight * scaleFactor));
-    if (w >= image.naturalWidth || h >= image.naturalHeight) return Promise.resolve(null);
-    if (typeof createImageBitmap === 'function') {
-        return createImageBitmap(image, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
-            .catch(() => viewerSampleFallback(image, w, h));
-    }
-    return Promise.resolve(viewerSampleFallback(image, w, h));
-}
-function viewerSampleFallback(image, w, h) {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const g = c.getContext('2d');
-    if (!g) { c.width = c.height = 1; return null; }
-    g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(image, 0, 0, w, h);
-    return c;
-}
-
-// Pooled offscreen WebGL2 2-pass separable Linear-Light Lanczos3 renderer.
-// Runs horizontal (sRGB -> Linear RGBA16F FBO, premultiplied alpha, negative
-// lobes preserved) and vertical (RGBA16F -> Linear -> sRGB, clamped safe
-// un-premultiplication) entirely on the GPU without touching #galleryViewerCanvas's
-// 2D context or calling getImageData(). Falls back cleanly to the CPU worker.
-const viewerGpuLanczos = (() => {
-    const MAX_TAPS = 128;
-    const VS_SRC = `#version 300 es
-void main() {
-    vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
-    gl_Position = vec4(p, 0.0, 1.0);
-}`;
-    const FS_H_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 srgbToLinear(vec3 c) {
-    vec3 lo = c / 12.92;
-    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
-    return mix(lo, hi, step(vec3(0.04045), c));
-}
-void main() {
-    int px = int(gl_FragCoord.x);
-    int py = clamp(int(gl_FragCoord.y), 0, uSrcSize.y - 1);
-    float ratio = float(uSrcSize.x) / float(uDstSize.x);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(px) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.x - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int ix = first + k;
-        if (ix > last) break;
-        float t = abs((float(ix) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
-        vec3 lin = srgbToLinear(s.rgb) * s.a;
-        acc += vec4(lin, s.a) * w;
-        weightSum += w;
-    }
-    fragColor = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-}`;
-    const FS_V_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 linearToSrgb(vec3 c) {
-    c = clamp(c, 0.0, 1.0);
-    vec3 lo = 12.92 * c;
-    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
-    return mix(lo, hi, step(vec3(0.0031308), c));
-}
-void main() {
-    int px = clamp(int(gl_FragCoord.x), 0, uSrcSize.x - 1);
-    int dstY = uDstSize.y - 1 - int(gl_FragCoord.y);
-    float ratio = float(uSrcSize.y) / float(uDstSize.y);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(dstY) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.y - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int iy = first + k;
-        if (iy > last) break;
-        float t = abs((float(iy) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(px, iy), 0);
-        acc += s * w;
-        weightSum += w;
-    }
-    vec4 norm = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-    float a = clamp(norm.a, 0.0, 1.0);
-    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
-    fragColor = vec4(linearToSrgb(lin), a);
-}`;
-
-    let supported = null;
-    let canvas = null;
-    let gl = null;
-    let maxTex = 0;
-    let progH = null;
-    let progV = null;
-    let vao = null;
-    let uH = null;
-    let uV = null;
-    let fbo = null;
-    let fboTex = null;
-    let fboW = 0;
-    let fboH = 0;
-    let srcTex = null;
-    let srcImage = null;
-    let srcW = 0;
-    let srcH = 0;
-    let lastImage = null;
-    let lastDw = 0;
-    let lastDh = 0;
-
-    function resetState() {
-        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
-        srcImage = lastImage = null;
-        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
-    }
-
-    function compile(ctx, type, src) {
-        const s = ctx.createShader(type);
-        if (!s) return null;
-        ctx.shaderSource(s, src);
-        ctx.compileShader(s);
-        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) {
-            ctx.deleteShader(s);
-            return null;
-        }
-        return s;
-    }
-
-    function link(ctx, fsSrc) {
-        const vs = compile(ctx, ctx.VERTEX_SHADER, VS_SRC);
-        const fs = compile(ctx, ctx.FRAGMENT_SHADER, fsSrc);
-        if (!vs || !fs) {
-            if (vs) ctx.deleteShader(vs);
-            if (fs) ctx.deleteShader(fs);
-            return null;
-        }
-        const p = ctx.createProgram();
-        ctx.attachShader(p, vs);
-        ctx.attachShader(p, fs);
-        ctx.linkProgram(p);
-        ctx.deleteShader(vs);
-        ctx.deleteShader(fs);
-        if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
-            ctx.deleteProgram(p);
-            return null;
-        }
-        return p;
-    }
-
-    function init() {
-        if (supported === false) return false;
-        if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
-        try {
-            if (!canvas) {
-                canvas = document.createElement('canvas');
-                canvas.width = canvas.height = 1;
-                canvas.addEventListener('webglcontextlost', e => {
-                    e.preventDefault();
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-                canvas.addEventListener('webglcontextrestored', () => {
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-            }
-            const ctx = canvas.getContext('webgl2', {
-                alpha: true,
-                antialias: false,
-                depth: false,
-                stencil: false,
-                premultipliedAlpha: false,
-                preserveDrawingBuffer: true
-            });
-            if (!ctx || ctx.isContextLost()) {
-                if (!ctx) supported = false;
-                return false;
-            }
-            const ext = ctx.getExtension('EXT_color_buffer_float') || ctx.getExtension('EXT_color_buffer_half_float');
-            if (!ext) {
-                supported = false;
-                return false;
-            }
-            const pH = link(ctx, FS_H_SRC);
-            const pV = link(ctx, FS_V_SRC);
-            if (!pH || !pV) {
-                if (pH) ctx.deleteProgram(pH);
-                if (pV) ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            const testFbo = ctx.createFramebuffer();
-            const testTex = ctx.createTexture();
-            ctx.bindTexture(ctx.TEXTURE_2D, testTex);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
-            ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA16F, 4, 4, 0, ctx.RGBA, ctx.HALF_FLOAT, null);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, testFbo);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, testTex, 0);
-            const status = ctx.checkFramebufferStatus(ctx.FRAMEBUFFER);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, null, 0);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
-            ctx.bindTexture(ctx.TEXTURE_2D, null);
-            ctx.deleteTexture(testTex);
-            if (status !== ctx.FRAMEBUFFER_COMPLETE) {
-                ctx.deleteFramebuffer(testFbo);
-                ctx.deleteProgram(pH);
-                ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            gl = ctx;
-            progH = pH;
-            progV = pV;
-            fbo = testFbo;
-            vao = ctx.createVertexArray();
-            uH = {
-                uTex: ctx.getUniformLocation(pH, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pH, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pH, 'uDstSize')
-            };
-            uV = {
-                uTex: ctx.getUniformLocation(pV, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pV, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
-            };
-            maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
-            supported = true;
-            return true;
-        } catch (e) {
-            supported = false;
-            return false;
-        }
-    }
-
-    function release() {
-        lastImage = null;
-        lastDw = lastDh = 0;
-        srcImage = null;
-        srcW = srcH = fboW = fboH = 0;
-        if (gl && !gl.isContextLost()) {
-            try {
-                if (fbo) {
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                }
-                if (srcTex) gl.deleteTexture(srcTex);
-                if (fboTex) gl.deleteTexture(fboTex);
-            } catch (e) {}
-        }
-        srcTex = null;
-        fboTex = null;
-        if (canvas) { canvas.width = canvas.height = 1; }
-    }
-
-    function render(image, dw, dh) {
-        if (!image || dw < 1 || dh < 1) return null;
-        const sw = image.naturalWidth || image.width || 0;
-        const sh = image.naturalHeight || image.height || 0;
-        if (sw < 1 || sh < 1) return null;
-        if (!init()) return null;
-        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
-        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
-            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
-        if (lastImage === image && lastDw === dw && lastDh === dh &&
-            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
-            return canvas;
-        }
-        try {
-            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
-                if (!srcTex) srcTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, srcTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
-                srcImage = image;
-                srcW = sw;
-                srcH = sh;
-            }
-            if (!fboTex || fboW !== dw || fboH !== sh) {
-                if (!fboTex) fboTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, fboTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
-                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
-                fboW = dw;
-                fboH = sh;
-            }
-            if (canvas.width !== dw || canvas.height !== dh) {
-                canvas.width = dw;
-                canvas.height = dh;
-            }
-            gl.disable(gl.BLEND);
-            gl.colorMask(true, true, true, true);
-            gl.bindVertexArray(vao);
-
-            // Pass 1 (Horizontal): source RGBA8 -> intermediate RGBA16F FBO (dw x sh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-            gl.viewport(0, 0, dw, sh);
-            gl.useProgram(progH);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, srcTex);
-            gl.uniform1i(uH.uTex, 0);
-            gl.uniform2i(uH.uSrcSize, sw, sh);
-            gl.uniform2i(uH.uDstSize, dw, sh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            // Pass 2 (Vertical): intermediate RGBA16F FBO -> output canvas (dw x dh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, dw, dh);
-            gl.useProgram(progV);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, fboTex);
-            gl.uniform1i(uV.uTex, 0);
-            gl.uniform2i(uV.uSrcSize, dw, sh);
-            gl.uniform2i(uV.uDstSize, dw, dh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            gl.bindTexture(gl.TEXTURE_2D, null);
-            gl.bindVertexArray(null);
-            lastImage = image;
-            lastDw = dw;
-            lastDh = dh;
-            return canvas;
-        } catch (e) {
-            release();
-            return null;
-        }
-    }
-
-    return { render, release };
-})();
-
-// Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
-// Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
-// negative lobes across passes, safely un-premultiplies, and converts back.
-function viewerLanczosResize(pixels, sw, sh, dw, dh) {
-    let srgbToLin = viewerLanczosResize._srgbToLin;
-    let linToSrgb = viewerLanczosResize._linToSrgb;
-    if (!srgbToLin) {
-        srgbToLin = new Float32Array(256);
-        for (let i = 0; i < 256; i++) {
-            const c = i / 255;
-            srgbToLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-        }
-        linToSrgb = new Uint8ClampedArray(4096);
-        for (let i = 0; i < 4096; i++) {
-            const c = i / 4095;
-            const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-            linToSrgb[i] = Math.round(s * 255);
-        }
-        viewerLanczosResize._srgbToLin = srgbToLin;
-        viewerLanczosResize._linToSrgb = linToSrgb;
-    }
-    function taps(sourceSize, targetSize) {
-        const ratio = sourceSize / targetSize;
-        const scale = Math.max(1, ratio), radius = 3 * scale;
-        const rows = new Array(targetSize);
-        for (let x = 0; x < targetSize; x++) {
-            const center = (x + 0.5) * ratio - 0.5;
-            const first = Math.max(0, Math.ceil(center - radius));
-            const last = Math.min(sourceSize - 1, Math.floor(center + radius));
-            const weights = new Float32Array(last - first + 1);
-            let sum = 0;
-            for (let i = first; i <= last; i++) {
-                const t = Math.abs((i - center) / scale);
-                const p = Math.PI * t;
-                const weight = t < 1e-8 ? 1 : t < 3 ? Math.sin(p) * Math.sin(p / 3) / (p * p / 3) : 0;
-                weights[i - first] = weight;
-                sum += weight;
-            }
-            for (let i = 0; i < weights.length; i++) weights[i] /= sum;
-            rows[x] = { first, weights };
-        }
-        return rows;
-    }
-    const horizontal = new Map();
-    const freeRows = [];
-    const xTaps = taps(sw, dw), yTaps = taps(sh, dh);
-    function horizontalRow(y) {
-        if (horizontal.has(y)) return horizontal.get(y);
-        const row = freeRows.pop() || new Float32Array(dw * 4);
-        for (let x = 0; x < dw; x++) {
-            const { first, weights } = xTaps[x];
-            let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = (y * sw + first + j) * 4;
-                const weight = weights[j], opacity = pixels[i + 3] / 255;
-                const ow = opacity * weight;
-                r += srgbToLin[pixels[i]] * ow;
-                g += srgbToLin[pixels[i + 1]] * ow;
-                b += srgbToLin[pixels[i + 2]] * ow;
-                alpha += opacity * weight;
-            }
-            const o = x * 4;
-            row[o] = r; row[o + 1] = g;
-            row[o + 2] = b; row[o + 3] = alpha;
-        }
-        horizontal.set(y, row);
-        return row;
-    }
-    const out = new Uint8ClampedArray(dw * dh * 4);
-    for (let y = 0; y < dh; y++) {
-        const { first, weights } = yTaps[y];
-        for (const [sourceY, row] of horizontal) {
-            if (sourceY < first) { horizontal.delete(sourceY); freeRows.push(row); }
-        }
-        const rows = Array.from({length: weights.length}, (_, j) => horizontalRow(first + j));
-        for (let x = 0; x < dw; x++) {
-            let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = x * 4, weight = weights[j], row = rows[j];
-                r += row[i] * weight;
-                g += row[i + 1] * weight;
-                b += row[i + 2] * weight;
-                alpha += row[i + 3] * weight;
-            }
-            const o = (y * dw + x) * 4;
-            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
-            if (a > 1e-5) {
-                const inv = 1 / a;
-                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
-                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
-                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
-                out[o] = linToSrgb[Math.round(lr * 4095)];
-                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
-                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
-                out[o + 3] = Math.round(a * 255);
-            }
-        }
-    }
-    return out;
-}
-let viewerFitRaster = null;
-// Zoom changes the raster size, so a wheel gesture would start (and cancel)
-// a full-image extraction per tick. Start one only after the zoom settles;
-// the browser draw covers the gesture itself.
-let viewerRasterKey = '';
-let viewerRasterSettle = 0;
-let _viewerLanczosWorker = null;
-let _viewerLanczosWorkerUrl = null;
-let _viewerLanczosJobId = 0;
-let _viewerLanczosWorkerBlocked = false;
-function terminateViewerLanczosWorker() {
-    _viewerLanczosJobId++;
-    if (_viewerLanczosWorker) {
-        try { _viewerLanczosWorker.terminate(); } catch (e) {}
-        _viewerLanczosWorker = null;
-    }
-    if (_viewerLanczosWorkerUrl) {
-        try { URL.revokeObjectURL(_viewerLanczosWorkerUrl); } catch (e) {}
-        _viewerLanczosWorkerUrl = null;
-    }
-}
-function ensureViewerLanczosWorker() {
-    if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
-    if (_viewerLanczosWorker) return _viewerLanczosWorker;
-    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
-        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
-        'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
-    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
-    try {
-        _viewerLanczosWorker = new Worker(url);
-        _viewerLanczosWorkerUrl = url;
-        return _viewerLanczosWorker;
-    } catch (error) {
-        URL.revokeObjectURL(url);
-        _viewerLanczosWorkerBlocked = true;
-        return null;
-    }
-}
-function clearViewerFitRaster() {
-    _viewerLanczosJobId++;
-    if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
-    viewerFitRaster = null;
-    viewerGpuLanczos.release();
-}
-function viewerPrepareFitRaster(image, width, height) {
-    const generation = viewerResource.generation;
-    if (viewerFitRaster && viewerFitRaster.image === image &&
-        viewerFitRaster.width === width && viewerFitRaster.height === height &&
-        viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
-    clearViewerFitRaster();
-    const jobId = ++_viewerLanczosJobId;
-    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
-    viewerFitRaster = job;
-    const sw = image.naturalWidth, sh = image.naturalHeight;
-    const finish = pixels => {
-        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        const c = document.createElement('canvas');
-        c.width = width; c.height = height;
-        const g = c.getContext('2d');
-        if (!g) { c.width = c.height = 1; throw new Error('Viewer fit canvas unavailable'); }
-        const data = g.createImageData(width, height);
-        data.data.set(pixels);
-        g.putImageData(data, 0, 0);
-        job.canvas = c;
-        paintViewer();
-    };
-    const fail = error => {
-        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        job.failed = true;
-        console.warn('Viewer fit raster failed; using regular draw', error);
-        scheduleViewerPaint();
-    };
-    try {
-        // Extract native pixels with a 1:1 draw, never a browser resize.
-        const input = document.createElement('canvas');
-        input.width = sw; input.height = sh;
-        const g = input.getContext('2d', { willReadFrequently: true });
-        g.drawImage(image, 0, 0);
-        const pixels = g.getImageData(0, 0, sw, sh).data;
-        input.width = input.height = 1;
-        const worker = ensureViewerLanczosWorker();
-        if (worker) {
-            worker.onmessage = e => {
-                if (!e.data || e.data.jobId !== jobId) return;
-                try { finish(new Uint8ClampedArray(e.data.pixels)); }
-                catch (error) { fail(error); }
-            };
-            worker.onerror = () => {
-                // Async worker failure (blocked blob worker, load race): tear down
-                // the broken worker and fall back to main-thread linear Lanczos3.
-                terminateViewerLanczosWorker();
-                _viewerLanczosWorkerBlocked = true;
-                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                setTimeout(() => {
-                    if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                    try {
-                        const c = document.createElement('canvas');
-                        c.width = sw; c.height = sh;
-                        const g2 = c.getContext('2d', { willReadFrequently: true });
-                        g2.drawImage(image, 0, 0);
-                        const px = g2.getImageData(0, 0, sw, sh).data;
-                        c.width = c.height = 1;
-                        finish(viewerLanczosResize(px, sw, sh, width, height));
-                    } catch (fallbackError) { fail(fallbackError); }
-                }, 0);
-            };
-            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
-        } else {
-            // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
-            setTimeout(() => {
-                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                catch (error) { fail(error); }
-            }, 0);
-        }
-    } catch (error) { fail(error); }
-    return null;
-}
-
 // The pill shows the user-applied zoom offset from fit-to-window (0 = fit).
 // Only values above 0% show the pill; the % glyph is an SVG, not text.
 const VIEWER_ZOOM_PCT_ICON = `<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-0.15em;display:inline-block;"><path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>`;
@@ -6717,11 +5980,9 @@ function refreshViewerBlur() {
     viewerPendingBlur = null;
 }
 // Viewer resource: tracks the in-flight raster load (URL, generation, abort).
-// Display swaps in the preloaded image; Copy fetches its Blob on demand.
 let viewerResource = {
     url: null,
     filename: null,
-    blob: null,
     objectUrl: null,
     loadPromise: null,
     abortController: null,
@@ -6741,7 +6002,6 @@ function clearViewerResource() {
     r.generation++;
     r.loadPromise = null;
     if (r.objectUrl) { try { URL.revokeObjectURL(r.objectUrl); } catch (e) {} r.objectUrl = null; }
-    r.blob = null;
     r.url = null;
     r.filename = null;
 }
@@ -6860,7 +6120,15 @@ function loadViewerRaster(url, filename) {
         // after the viewer closes. Only the image the user actually settles
         // on decodes; abort/generation checks skip the rest.
         if (dispUrl && dispUrl !== url) {
-            await new Promise(res => {
+            // Server flags display copies that ARE the full-size original
+            // (identical bytes to stage 2): skip the second full decode.
+            let displayFull = false;
+            try {
+                const headResp = await fetch(dispUrl, { method: 'HEAD', signal: controller.signal });
+                displayFull = headResp.headers.get('x-rems-display-full') === '1';
+            } catch (e) { /* fall through to stage 2 */ }
+            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+            if (!displayFull) await new Promise(res => {
                 let settled = false;
                 const done = () => {
                     if (settled) return;
@@ -6879,11 +6147,13 @@ function loadViewerRaster(url, filename) {
                 };
                 viewerStage2Trigger = trigger;
             });
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            const full = await preloadViewerRaster(url);
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            if (!full) throw new Error("Image load failed");
-            await revealViewer(url, true);
+            if (!displayFull) {
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                const full = await preloadViewerRaster(url);
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                if (!full) throw new Error("Image load failed");
+                await revealViewer(url, true);
+            }
         }
         return null;
     })().catch((err) => {
@@ -7316,7 +6586,7 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; viewerGpuLanczos.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -7443,19 +6713,28 @@ function toggleViewerFav() {
             }
         }
 
+        // browser clipboard path: use the fit-to-screen display copy, not the
+        // original — a 64MB PNG takes seconds to fetch/decode for no visible gain
+        const blobUrl = (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") ? "" : displayImageUrl(url)) || url;
+        let blob = null;
+        const getBlob = async () => {
+            if (!blob) {
+                const r = await fetch(blobUrl);
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                blob = await r.blob();
+            }
+            return blob;
+        };
         // 2. Try standard browser clipboard API
         try {
-            let blob = (viewerResource && viewerResource.blob) || await (await fetch(url)).blob();
-            await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+            const b = await getBlob();
+            await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
             showToast("Image copied to clipboard", { icon: COPY_ICON });
         } catch (webErr) {
             // 3. insecure context (remote over plain HTTP): legacy canvas copy
             try {
-                let blob = (viewerResource && viewerResource.blob) || await fetch(url).then(r => {
-                    if (!r.ok) throw new Error("HTTP " + r.status);
-                    return r.blob();
-                });
-                const bmp = await createImageBitmap(blob);
+                const b = await getBlob();
+                const bmp = await createImageBitmap(b);
                 const canvas = document.createElement('canvas');
                 canvas.width = bmp.width;
                 canvas.height = bmp.height;
@@ -7499,21 +6778,8 @@ function toggleViewerFav() {
                 url = rel ? `/api/gallery/file/${rel.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : `/api/thumb_by_name/${encodeURIComponent(img.filename || '')}`;
                 filename = img.filename;
             }
-            if (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") || (!viewerResource.blob && !viewerResource.loadPromise)) {
-                await copyToClipboard(url, filename);
-                return;
-            }
-            const generation = viewerResource.generation;
-            if (!viewerResource.blob && viewerResource.loadPromise) {
-                try {
-                    await viewerResource.loadPromise;
-                } catch (err) {
-                    if (generation !== viewerResource.generation) showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON });
-                    else showToast("Copy failed: image did not load", { warn: true, icon: WARN_ICON });
-                    return;
-                }
-            }
-            if (generation !== viewerResource.generation) { showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON }); return; }
+            // no image load wait: localhost copies the path immediately, remote
+            // clients fetch the small display copy on demand inside copyToClipboard
             await copyToClipboard(url, filename);
         } catch (e) { showToast("Copy failed: " + (e && e.message || e), { warn: true, icon: WARN_ICON }); }
         finally { _copyBusy = false; }
@@ -7631,19 +6897,21 @@ function toggleViewerFav() {
         if (viewerStageImage && L.zoom * dpr < 1) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
-            // Past ~2x the viewport area the browser's minification is mild
-            // enough and a near-native raster would stall the settle.
-            if (fw * fh <= bw * bh * 2) {
+            // Past ~4x the viewport area a full-size raster would stall the
+            // settle; the browser path below downscales in halving steps.
+            if (fw * fh <= bw * bh * 4) {
                 const key = fw + 'x' + fh;
                 if (viewerZoom === 1 || key === viewerRasterKey) {
-                    const gpuCanvas = viewerGpuLanczos.render(viewerStageImage, fw, fh);
+                    // Tiled GPU (separate file, removable); null when the
+                    // stack lacks WebGL2 or its probe fails -> CPU worker.
+                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh);
                     if (gpuCanvas) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'webgl2-linear-lanczos3';
+                        canvas.dataset.viewerRaster = 'webgl2-tiled-lanczos3';
                         commitViewerBlur();
                         return;
                     }
@@ -7700,7 +6968,7 @@ function toggleViewerFav() {
         const rw = Math.min(rep.width, Math.ceil(ix1 * repScale)) - rx;
         const rh = Math.min(rep.height, Math.ceil(iy1 * repScale)) - ry;
         if (rw <= 0 || rh <= 0) return;
-        ctx.drawImage(rep, rx, ry, rw, rh,
+        viewerDrawScaled(ctx, rep, rx, ry, rw, rh,
             L.offX - sx + rx / repScale * L.zoom,
             L.offY - sy + ry / repScale * L.zoom,
             rw / repScale * L.zoom,
@@ -7897,7 +7165,7 @@ function toggleViewerFav() {
         _contextCanvas.addEventListener('contextlost', event => {
             event.preventDefault();
             clearViewerFitRaster();
-            viewerGpuLanczos.release();
+            if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
             if (viewerStageImage) viewerImageFallback(_contextCanvas, viewerLayoutState());
         });
         _contextCanvas.addEventListener('contextrestored', () => {

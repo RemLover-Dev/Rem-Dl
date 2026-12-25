@@ -20,7 +20,7 @@ class EShuushuuWorker(BaseDownloader):
         self.original_tag = tag.strip()
         self.exclusions = exclusions
         self.user_id = user_id.strip() if user_id else ""
-        
+
         if self.user_id and not self.user_id.isdigit():
             resolved = self._resolve_user_id(self.user_id)
             if resolved:
@@ -28,7 +28,7 @@ class EShuushuuWorker(BaseDownloader):
                 self.log(f"Resolved username to user_id={resolved}")
             else:
                 self.log(f"Could not resolve username '{self.user_id}' from DB")
-                
+
         self.tag_names = [t for t in self.original_tag.split() if not t.startswith('-')]
         # site search has no negation (live: tags=-ID still serves the plain
         # feed) — dashed tokens are filtered client-side instead
@@ -83,7 +83,7 @@ class EShuushuuWorker(BaseDownloader):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             s.proxies = {"http": p, "https": p}
-        s.verify = self.net_config.get("verify_tls", False)
+        s.verify = self.net_config.get("verify_tls", True)
         # tag-resolve + page scans share the global ISP pace
         return pace_session(s)
 
@@ -241,7 +241,7 @@ class EShuushuuWorker(BaseDownloader):
             pages = await asyncio.gather(*(fetch_post(i) for i in thumb_ids))
 
             for img_id, ph in zip(thumb_ids, pages):
-                if self.stop_event.is_set() or (self.amount > 0 and collected >= self.amount): break
+                if self.stop_event.is_set() or (0 < self.amount <= collected): break
                 if not ph: continue
                 try:
                     m = re.search(r'image:\{(.*?)user:\{', ph, re.DOTALL)

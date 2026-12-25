@@ -235,17 +235,17 @@ _DCT_M16 = [
 def _compute_phash_pure(img: Image.Image) -> PureHash:
     gray = img.convert('L').resize((32, 32), Image.Resampling.BILINEAR)
     pixels = list(gray.tobytes())
-    T = [[0.0] * 32 for _ in range(16)]
+    trans = [[0.0] * 32 for _ in range(16)]
     for k in range(16):
         m_row = _DCT_M16[k]
         for col in range(32):
             s = 0.0
             for n in range(32):
                 s += m_row[n] * pixels[n * 32 + col]
-            T[k][col] = s
+            trans[k][col] = s
     coeffs = []
     for k in range(16):
-        t_row = T[k]
+        t_row = trans[k]
         for l in range(16):
             m_col = _DCT_M16[l]
             s = 0.0
@@ -543,8 +543,9 @@ def sizes_comparable(new_path: str, old_path: str) -> bool:
     always smaller than the PNG/JPEG it replaced. Comparing bytes across the
     two would keep the bigger original and throw the converted file away.
     """
-    jxl = lambda p: os.path.splitext(str(p or ""))[1].lower() == ".jxl"
-    return jxl(new_path) == jxl(old_path)
+    def _is_jxl(p):
+        return os.path.splitext(str(p or ""))[1].lower() == ".jxl"
+    return _is_jxl(new_path) == _is_jxl(old_path)
 
 
 def compute_signature(path: str) -> Signature:
@@ -906,9 +907,8 @@ class DedupStore:
                 if os.path.exists(matched_fp):
                     matched_row = row
                     break
-                else:
-                    # Previous download was deleted from disk: remove ghost record
-                    stale_ids.append(row["id"])
+                # Previous download was deleted from disk: remove ghost record
+                stale_ids.append(row["id"])
 
         if stale_ids:
             self._prune_ids(stale_ids)

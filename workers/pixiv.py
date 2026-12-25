@@ -20,6 +20,7 @@ import asyncio
 import hashlib
 import io
 import os
+import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -73,7 +74,8 @@ class PixivAppAPI:
             return
         if not self.refresh_token:
             _log_token_hint()
-            raise ValueError("PIXIV_REFRESH_TOKEN missing — Settings → Pixiv → 'Get login URL' → log in → paste the code from Network 'callback?state=...' → 'Get token'")
+            raise ValueError("PIXIV_REFRESH_TOKEN missing — Settings → Pixiv → 'Get login URL' → log in → paste the code from Network 'callback?state=...' "
+                "→ 'Get token'")
 
         self.log("Refreshing access token")
         url = "https://oauth.secure.pixiv.net/auth/token"
@@ -113,7 +115,7 @@ class PixivAppAPI:
             nonlocal rate_strikes
             rate_strikes += 1
             if rate_strikes > 3:
-                raise Exception("Pixiv rate limited repeatedly — giving up.")
+                raise RuntimeError("Pixiv rate limited repeatedly — giving up.")
             self.log("Rate limited - waiting 300s")
             deadline = time.time() + 300
             while time.time() < deadline:
@@ -142,7 +144,7 @@ class PixivAppAPI:
                 if rate_limited():
                     return {}
                 continue
-            raise Exception(f"Pixiv API error: {msg}")
+            raise RuntimeError(f"Pixiv API error: {msg}")
 
     def ugoira_meta(self, illust_id):
         data = self._call("/v1/ugoira/metadata",
@@ -158,24 +160,41 @@ def _encode_ugoira(resp, frames, gif_path):
     # Every frame is decoded and held until the GIF is written, so bound the
     # total pixels: a 200-frame 3000px ugoira would otherwise take ~14 GB of
     # RGBA frames and OOM the whole app. GIFs are preview-sized anyway.
-    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-        names = zf.namelist()
-        frame_images = []
-        delays = []
-        for f in frames:
-            if len(frame_images) >= _UGOIRA_MAX_FRAMES:
-                break
-            fname = f.get("file", "")
-            delay = f.get("delay", 50)
-            if not fname or fname not in names:
-                continue
-            try:
-                img = Image.open(io.BytesIO(zf.read(fname)))
-                img.thumbnail((_UGOIRA_MAX_SIDE, _UGOIRA_MAX_SIDE))
-                frame_images.append(img.convert("RGBA"))
-                delays.append(delay)
-            except Exception:
-                continue
+    # The zip itself streams to a temp file first — resp.content would hold
+    # the whole archive in RAM before the frame cap ever applies.
+    frame_images = []
+    delays = []
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp_path = tmp.name
+    try:
+        with tmp:
+            if hasattr(resp, "iter_content"):
+                for chunk in resp.iter_content(1 << 20):
+                    if chunk:
+                        tmp.write(chunk)
+            elif getattr(resp, "content", None):
+                tmp.write(resp.content)
+        with zipfile.ZipFile(tmp_path) as zf:
+            names = zf.namelist()
+            for f in frames:
+                if len(frame_images) >= _UGOIRA_MAX_FRAMES:
+                    break
+                fname = f.get("file", "")
+                delay = f.get("delay", 50)
+                if not fname or fname not in names:
+                    continue
+                try:
+                    img = Image.open(io.BytesIO(zf.read(fname)))
+                    img.thumbnail((_UGOIRA_MAX_SIDE, _UGOIRA_MAX_SIDE))
+                    frame_images.append(img.convert("RGBA"))
+                    delays.append(delay)
+                except Exception:
+                    continue
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
     if not frame_images:
         return False
@@ -203,7 +222,7 @@ class PixivWorker(BaseDownloader):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             self.api_session.proxies = {"http": p, "https": p}
-        self.api_session.verify = self.net_config.get("verify_tls", False)
+        self.api_session.verify = self.net_config.get("verify_tls", True)
         # login/_call/ugoira zip all funnel through this session — pace it
         pace_session(self.api_session)
 
@@ -253,9 +272,9 @@ class PixivWorker(BaseDownloader):
 
         collected = 0
         page = 0
-        MAX_PAGES = 100
+        max_pages = 100
         no_new_pages = 0
-        while (need == 0 or collected < need) and not self.stop_event.is_set() and page < MAX_PAGES:
+        while (need == 0 or collected < need) and not self.stop_event.is_set() and page < max_pages:
             data = None
             try:
                 # ponytail: 3 attempts — a transient API blip must not kill
@@ -379,7 +398,7 @@ class PixivWorker(BaseDownloader):
 
         for file_info in files:
             if self.stop_event.is_set(): break
-            if allowance > 0 and count >= allowance: break
+            if 0 < allowance <= count: break
 
             url = file_info["url"]
             ext = file_info.get("ext")
@@ -461,31 +480,37 @@ class PixivWorker(BaseDownloader):
             resp = await asyncio.to_thread(
                 self.api_session.get, zip_src, stream=True, timeout=120,
                 headers={"Referer": "https://www.pixiv.net/"})
-            resp.raise_for_status()
+            try:
+                resp.raise_for_status()
 
-            safe_ensure_dir(rating_dir)
-            gif_name = sanitize_filename(f"{work_id}.gif", fallback=f"pixiv_{work_id}.gif")
-            gif_path = os.path.join(rating_dir, gif_name)
+                safe_ensure_dir(rating_dir)
+                gif_name = sanitize_filename(f"{work_id}.gif", fallback=f"pixiv_{work_id}.gif")
+                gif_path = os.path.join(rating_dir, gif_name)
 
-            if not await asyncio.to_thread(_encode_ugoira, resp, frames, gif_path):
-                self.log(f"No frames extracted from ugoira {work_id}")
-                return False
+                if not await asyncio.to_thread(_encode_ugoira, resp, frames, gif_path):
+                    self.log(f"No frames extracted from ugoira {work_id}")
+                    return False
 
-            # persistent perceptual-hash dedup (see core/shared.py)
-            dup = await asyncio.to_thread(check_duplicate, gif_path, self.name, work_id)
-            if dup is not None and dup.is_duplicate:
+                # persistent perceptual-hash dedup (see core/shared.py)
+                dup = await asyncio.to_thread(check_duplicate, gif_path, self.name, work_id)
+                if dup is not None and dup.is_duplicate:
+                    try:
+                        os.remove(gif_path)
+                    except OSError:
+                        pass
+                    self.duplicate_count += 1
+                    self._remember_filename(gif_name)
+                    await asyncio.to_thread(absorb_duplicate, dup, self.name, tags, artists)
+                    return False
+
+                return await self._finish_download(
+                    gif_path, gif_name, zip_src, None, tags, artists,
+                    rating=rating, dup=dup)
+            finally:
                 try:
-                    os.remove(gif_path)
-                except OSError:
+                    resp.close()
+                except Exception:
                     pass
-                self.duplicate_count += 1
-                self._remember_filename(gif_name)
-                await asyncio.to_thread(absorb_duplicate, dup, self.name, tags, artists)
-                return False
-
-            return await self._finish_download(
-                gif_path, gif_name, zip_src, None, tags, artists,
-                rating=rating, dup=dup)
 
         except Exception as e:
             self.log(f"Ugoira conversion failed for {work_id}: {e}")

@@ -54,7 +54,7 @@ class MockSession:
 def test_truncated_download_resumes_with_range(monkeypatch, tmp_path):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
     monkeypatch.setattr("core.shared.check_duplicate", lambda *a, **k: None)
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
 
@@ -124,7 +124,7 @@ def test_truncated_download_resumes_with_range(monkeypatch, tmp_path):
 def test_prefetched_bytes_publish_without_a_transfer(monkeypatch, tmp_path):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
     monkeypatch.setattr("core.shared.check_duplicate", lambda *a, **k: None)
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
 
@@ -166,7 +166,7 @@ def _resume_scenario(monkeypatch, tmp_path, second_headers, second_body, file_si
     """First attempt truncates at half; the retry answers per second_headers."""
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
     monkeypatch.setattr("core.shared.check_duplicate", lambda *a, **k: None)
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
 

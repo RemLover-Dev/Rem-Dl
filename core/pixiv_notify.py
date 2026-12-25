@@ -31,7 +31,7 @@ _check_lock = threading.Lock()   # held for a whole check (may sit in rate-limit
 _state_lock = threading.Lock()   # guards pending_toast only — GET must never block
 _wakeup = threading.Event()
 _emit_fn = None
-_get_config = dict
+_get_config_fn = dict
 _log_fn = None
 _hint_logged = False
 
@@ -136,8 +136,9 @@ def _build_api(cfg):
     if cfg.get("use_proxy") and cfg.get("proxy_url"):
         p = cfg["proxy_url"]
         session.proxies = {"http": p, "https": p}
-    session.verify = cfg.get("verify_tls", False)
-    log = lambda *a, **k: None
+    session.verify = cfg.get("verify_tls", True)
+    def log(*_a, **_k):
+        pass
     return PixivAppAPI(session, log, cfg.get("refresh_token") or "")
 
 
@@ -167,7 +168,7 @@ def run_check():
     STATE["checking"] = True
     try:
         try:
-            cfg = _get_config() or {}
+            cfg = _get_config_fn() or {}
             if not cfg.get("refresh_token"):
                 STATE["error"] = "No Pixiv refresh token — set it in Settings → Pixiv"
                 _log_token_hint()
@@ -254,8 +255,8 @@ def check_now():
 
 
 def start_watcher(get_config, emit_fn, log_fn=None):
-    global _get_config, _emit_fn, _log_fn
-    _get_config = get_config
+    global _get_config_fn, _emit_fn, _log_fn
+    _get_config_fn = get_config
     _emit_fn = emit_fn
     _log_fn = log_fn
     if STATE["watching"]:

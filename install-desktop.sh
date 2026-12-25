@@ -33,12 +33,20 @@ fi
 
 DESKTOP_FILE="$APPS_DIR/Rems_Dl.desktop"
 
+# Desktop-entry Exec quoting: wrap paths in double quotes and escape
+# " \ ` $ so install dirs containing spaces (e.g. "Rems Dl") still launch.
+_esc() { printf '%s' "$1" | sed 's/["\\`$]/\\&/g'; }
+case "$BIN_PATH" in
+    "python3 "*) EXEC_LINE="python3 \"$(_esc "${BIN_PATH#python3 }")\"" ;;
+    *) EXEC_LINE="\"$(_esc "$BIN_PATH")\"" ;;
+esac
+
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Rems Dl
 Comment=Multi-threaded image & media scraper with glass-morphism web UI
-Exec=$BIN_PATH
+Exec=$EXEC_LINE
 Path=$SCRIPT_DIR
 Icon=$INSTALLED_ICON
 Terminal=false

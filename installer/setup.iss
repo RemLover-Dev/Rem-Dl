@@ -84,17 +84,8 @@ begin
   Result := FileExists(ExpandConstant('{tmp}\vc_redist.x64.exe')) and VCRedistNeedsInstall();
 end;
 
-// Download VC++ runtime if not bundled and needed
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  ResultCode: Integer;
-  VCRedistPath: String;
-begin
-  Result := '';
-  VCRedistPath := ExpandConstant('{tmp}\vc_redist.x64.exe');
-  if VCRedistNeedsInstall() and not FileExists(VCRedistPath) then
-  begin
-    // Attempt download using powershell if not bundled
-    Exec('powershell.exe', '-NoProfile -Command "Invoke-WebRequest -Uri https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile ''' + VCRedistPath + '''"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  end;
-end;
+// No download fallback: the redistributable is bundled by CI (build.yml
+// fetches it into dependencies\ and copies it beside the app). Executing
+// a network-fetched binary at install time with no integrity check is
+// exactly the supply-chain hole this removes; a build without the bundle
+// simply fails to launch with the standard VC++ error.

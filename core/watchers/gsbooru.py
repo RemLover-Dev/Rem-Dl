@@ -16,8 +16,8 @@ def query(tags, ratings):
     # all three codes == the whole site, same as no param
     tag = " ".join(str(t) for t in tags
                    if str(t).strip() and not str(t).startswith("-"))
-    codes = sorted({str(r).split(":")[-1] for r in (ratings or [])
-                    if str(r).split(":")[-1] in ("g", "s", "q")})
+    codes = sorted({str(r).rsplit(":", maxsplit=1)[-1] for r in (ratings or [])
+                    if str(r).rsplit(":", maxsplit=1)[-1] in ("g", "s", "q")})
     return tag, (",".join(codes) if codes and len(codes) < 3 else "")
 
 
@@ -27,7 +27,7 @@ def keep(w, p):
     if not ex:
         return True
     names = {t for t in str(p.get("tag_string") or "").split() if t}
-    return not (ex & names)
+    return not ex & names
 
 
 def fetch(api_tag, pid):

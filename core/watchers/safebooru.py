@@ -2,6 +2,8 @@
 metatags work via the same negation trick)."""
 
 from core.watchers.gelbooru import query
+
+__all__ = ["query"]  # re-exported: watchers engine + tests call <mod>.query(...)
 from core.watchers.net import get, std_fields
 
 API = "https://safebooru.org/index.php"

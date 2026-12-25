@@ -54,7 +54,7 @@ def _tag_id(name):
     return ""
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # the site search takes comma-joined numeric tag ids and has no
     # negation (live: tags=-ID still serves the plain feed) — dashed
     # tokens are dropped

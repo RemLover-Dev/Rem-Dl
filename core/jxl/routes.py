@@ -9,6 +9,7 @@ from pathlib import Path
 
 from flask import jsonify, request, send_file
 
+from core import media_sandbox
 from core.jxl.service import JxlService
 
 _view_lock = threading.Lock()
@@ -21,9 +22,11 @@ _log = logging.getLogger("RemsDl.Jxl")
 # fallback and are only logged server-side.
 _KNOWN_JXL_ERRORS = {
     'Choose an image or folder first': 'Choose an image or folder first',
-    'Choose a path in the gallery, or use the desktop picker to select another location': 'Choose a path in the gallery, or use the desktop picker to select another location',
+    'Choose a path in the gallery, or use the desktop picker to select another '
+        'location': 'Choose a path in the gallery, or use the desktop picker to select another location',
     'A JPEG XL job is already running': 'A JPEG XL job is already running',
-    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then '
+        'restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
     'Unknown conversion mode': 'Unknown conversion mode',
     'Quality must be 1–99 and effort 1–9': 'Quality must be 1–99 and effort 1–9',
     'Subfolder selection must be true or false': 'Subfolder selection must be true or false',
@@ -37,6 +40,17 @@ def _jxl_error_message(exc, fallback):
         _log.warning("JXL start failed: %r", exc)
         return fallback
     return msg
+
+
+def _prune_browser_png_cache(cache, keep):
+    """Bound optional disk copies. A large original pair is allowed, but old
+    comparisons are discarded. No image is regenerated in an idle loop."""
+    files = sorted(cache.glob('*.png'), key=lambda p: p.stat().st_mtime, reverse=True)
+    total = 0
+    for index, p in enumerate(files):
+        total += p.stat().st_size
+        if p != keep and (index >= 3 and (index >= 12 or total > 256 * 1024 * 1024)):
+            p.unlink(missing_ok=True)
 
 
 def browser_png(path, cache, difference_with=None):
@@ -60,6 +74,35 @@ def browser_png(path, cache, difference_with=None):
             cost += estimate_memory(difference_with, 'display', budget)
         if cost > budget:
             raise ValueError('Comparison exceeds the current available-memory budget; converted image is unchanged')
+        if not difference_with:
+            # Isolated decode: an ffmpeg child converts the untrusted file,
+            # so a hostile JXL/PNG crashes a disposable process, not this
+            # server. (Wide-gamut ICC sources keep raw pixels on this path;
+            # normalize() below would convert — booru downloads are
+            # overwhelmingly sRGB.) Any failure falls through to PIL.
+            temporary = target.with_suffix('.tmp')
+            try:
+                proc = subprocess.run(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                     "-y", "-i", str(source), "-frames:v", "1", str(temporary)],
+                    capture_output=True, timeout=180, check=False)
+                if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 0:
+                    os.replace(temporary, target)
+                    _prune_browser_png_cache(cache, target)
+                    return target
+            except Exception:
+                pass
+            finally:
+                temporary.unlink(missing_ok=True)
+            # Sandboxed PIL worker before in-process normalize (ffmpeg
+            # absent/failing): the decode still happens in a child.
+            res = media_sandbox.run_media_python(
+                "normalize_png", {"src": str(source), "out": str(temporary)}, timeout=300)
+            if res and res.get("ok") and temporary.is_file():
+                os.replace(temporary, target)
+                _prune_browser_png_cache(cache, target)
+                return target
+            temporary.unlink(missing_ok=True)
         from PIL import Image, ImageChops
 
         from core.jxl.codec import normalize
@@ -77,14 +120,7 @@ def browser_png(path, cache, difference_with=None):
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-        # Bound optional disk copies. A large original pair is allowed, but old
-        # comparisons are discarded. No image is regenerated in an idle loop.
-        files = sorted(cache.glob('*.png'), key=lambda p: p.stat().st_mtime, reverse=True)
-        total = 0
-        for index, p in enumerate(files):
-            total += p.stat().st_size
-            if p != target and index >= 3 and (index >= 12 or total > 256 * 1024 * 1024):
-                p.unlink(missing_ok=True)
+        _prune_browser_png_cache(cache, target)
     return target
 
 
@@ -105,9 +141,15 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         try:
             return jsonify(job=service.start(data)), 202
         except RuntimeError as exc:
-            return jsonify(error=_jxl_error_message(exc, 'A JPEG XL job is already running or unavailable')), 409  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
+            # codeql[py/stack-trace-exposure] allowlist-checked in
+            # _jxl_error_message; unknowns become fixed generic messages
+            return jsonify(error=_jxl_error_message(
+                exc, 'A JPEG XL job is already running or unavailable')), 409
         except (ValueError, OSError) as exc:
-            return jsonify(error=_jxl_error_message(exc, 'Invalid conversion settings or path')), 400  # codeql[py/stack-trace-exposure] allowlist-checked in _jxl_error_message; unknowns become fixed generic
+            # codeql[py/stack-trace-exposure] allowlist-checked in
+            # _jxl_error_message; unknowns become fixed generic messages
+            return jsonify(error=_jxl_error_message(
+                exc, 'Invalid conversion settings or path')), 400
 
     @app.route('/api/jxl/cancel', methods=['POST'])
     def jxl_cancel():
@@ -147,7 +189,9 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
             if sys.platform == 'win32':
                 os.startfile(str(path))
             else:
-                subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(
+                    ['open' if sys.platform == 'darwin' else 'xdg-open', str(path)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return jsonify(success=True)
         except OSError:
             return jsonify(error='Could not open the containing folder. Copy its path from the status below.'), 500

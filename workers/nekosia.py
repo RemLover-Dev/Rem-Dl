@@ -46,6 +46,7 @@ class NekosiaWorker(BaseDownloader):
         dead_rounds = 0
 
         while collected < need and not self.stop_event.is_set():
+            round_start = collected
             # ponytail: nekosia.cat returns an empty array for count=1; always ask for >=2
             params: dict[str, str | int] = {"count": max(2, min(batch_size, need - collected))}
             if self.rating:
@@ -85,7 +86,6 @@ class NekosiaWorker(BaseDownloader):
                     if not self.stop_event.is_set():
                         await asyncio.sleep(self.anti_ban_pause)
                     continue
-                dead_rounds = 0
             except Exception as e:
                 self.log(f"API error: {e}")
                 break
@@ -97,29 +97,38 @@ class NekosiaWorker(BaseDownloader):
                     img_tags = [(t or "").lower() for t in (img.get("tags") or [])]
                     if not all(w in img_tags for w in wanted):
                         continue
-                
+
                 # Try getting the original image URL, fallback to compressed
                 img_data = img.get("image", {})
                 url_data = img_data.get("original") or img_data.get("compressed")
                 if not url_data: continue
                 url = url_data.get("url")
                 if not url: continue
-                
+
                 img_id = img.get("id", "unknown")
                 ext = url_data.get("extension", "jpg")
                 filename = sanitize_filename(f"{img_id}.{ext}", fallback=f"nekosia_{img_id}.jpg")
                 filepath = os.path.join(self.rating_dir, filename)
-                
+
                 tags = img.get("tags", [])
                 attr = img.get("attribution", {})
                 artist_name = attr.get("artist", {}).get("username")
                 artists = [artist_name] if artist_name else []
                 copyright_str = attr.get("copyright", "")
                 copyrights = [copyright_str] if copyright_str else []
-                
+
                 if await self.enqueue_download(url, filepath, filename, tags, artists, copyrights=copyrights):
                     collected += 1
 
+            # fresh IDs that are all already on disk: progress-based stop,
+            # the repeated-ID check above never fires on unique IDs
+            if collected == round_start:
+                dead_rounds += 1
+                if dead_rounds >= 3:
+                    self.log("No new images added in 3 rounds — stopping.")
+                    break
+            else:
+                dead_rounds = 0
             if collected >= need or not images: break
             if not self.stop_event.is_set():
                 await asyncio.sleep(self.anti_ban_pause)

@@ -13,7 +13,16 @@ def available_memory():
         try:
             import ctypes
             class MemoryStatus(ctypes.Structure):
-                _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [(name, ctypes.c_ulonglong) for name in ('total_phys', 'avail_phys', 'total_page', 'avail_page', 'total_virtual', 'avail_virtual', 'extended')]
+                _fields_ = [('length', ctypes.c_ulong),
+                    ('load',
+                        ctypes.c_ulong)] + [(name,
+                        ctypes.c_ulonglong) for name in ('total_phys',
+                        'avail_phys',
+                        'total_page',
+                        'avail_page',
+                        'total_virtual',
+                        'avail_virtual',
+                        'extended')]
             status = MemoryStatus()
             status.length = ctypes.sizeof(status)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
@@ -21,7 +30,7 @@ def available_memory():
         except (AttributeError, OSError):
             pass
     try:
-        for line in Path('/proc/meminfo').read_text().splitlines():
+        for line in Path('/proc/meminfo').read_text(encoding="utf-8").splitlines():
             if line.startswith('MemAvailable:'):
                 amounts.append(int(line.split()[1]) * 1024)
     except (OSError, ValueError):
@@ -32,8 +41,8 @@ def available_memory():
         except (AttributeError, OSError, ValueError):
             pass
     try:
-        limit = int(Path('/sys/fs/cgroup/memory.max').read_text())
-        used = int(Path('/sys/fs/cgroup/memory.current').read_text())
+        limit = int(Path('/sys/fs/cgroup/memory.max').read_text(encoding="utf-8"))
+        used = int(Path('/sys/fs/cgroup/memory.current').read_text(encoding="utf-8"))
         amounts.append(max(1, limit - used))
     except (OSError, ValueError):
         pass
@@ -61,8 +70,9 @@ def plan(path, mode, budget=0):
                 # itself (which made the budget check a no-op): a legacy JXL
                 # still decodes to a full RGBA frame in the app process.
                 try:
-                    from PIL import Image
+                    # registers the JXL codec with PIL (pylint: disable-next=unused-import)
                     import pillow_jxl  # noqa: F401 - registers the JXL codec
+                    from PIL import Image
                     with Image.open(path) as image:
                         pixels = image.width * image.height
                 except Exception:

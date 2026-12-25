@@ -47,7 +47,7 @@ def test_nekosapi_uses_commas():
 def test_all_returns_cleaned_tags_for_every_site():
     tag_excludes.save("gelbooru", ["Guro"])
     tag_excludes.save("zero", ["Ines (Arknights)"])
-    every = tag_excludes.all()
+    every = tag_excludes.all_tags()
     assert every["gelbooru"] == ["guro"]
     assert every["zero"] == ["Ines (Arknights)"]
     assert set(every) == set(tag_excludes.SITES)

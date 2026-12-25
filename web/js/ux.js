@@ -2,6 +2,36 @@
 (function () {
     'use strict';
     if (new URLSearchParams(window.location.hash.slice(1)).has('rems-token')) history.replaceState(null, '', window.location.pathname + window.location.search);
+
+    // Sidebar filter: 17 downloaders is a lot of scrolling to reach one.
+    const navFilter = document.getElementById('navFilter');
+    if (navFilter) {
+        const groups = [...document.querySelectorAll('.tab-buttons .tab-group-content')];
+        navFilter.addEventListener('input', () => {
+            const q = navFilter.value.trim().toLowerCase();
+            for (const group of groups) {
+                let visible = 0;
+                for (const btn of group.querySelectorAll('.tab-btn')) {
+                    const match = !q || btn.textContent.toLowerCase().includes(q);
+                    btn.hidden = !match;
+                    if (match) visible++;
+                }
+                // a group with no matches (or a collapsed group being filtered)
+                // must not leave its heading floating over nothing
+                group.classList.toggle('collapsed', q ? visible === 0 : false);
+                const title = group.previousElementSibling;
+                if (title) title.style.display = q && visible === 0 ? 'none' : '';
+            }
+        });
+        navFilter.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
+            if (event.key === 'Enter') {
+                const first = document.querySelector('.tab-buttons .tab-btn:not([hidden])');
+                if (first) first.click();
+            }
+        });
+    }
+
     let dirty = false, revision = 0;
     const status = document.getElementById('settingsSaveStatus');
     const savedFields = new Set(['r34Key','r34Uid','danLogin','danApiKey','gelKey','gelUid','gsApiKey',

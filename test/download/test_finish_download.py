@@ -9,7 +9,7 @@ from core.shared import BaseDownloader
 
 def test_finish_download_cleans_replaced_and_fires_hook(monkeypatch, tmp_path):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
 
     cleaned = []
     monkeypatch.setattr("core.shared.cleanup_replaced",

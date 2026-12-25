@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import logging
@@ -16,6 +17,36 @@ def _log_safe(value):
 
 EXTENSIONS_DIR = os.path.join(_app_base_dir(), "extensions")
 EXTENSIONS_CONFIG_FILE = os.path.join(DATABASE_DIR, "extensions.json")
+INTEGRITY_FILE = ".rems-integrity.json"
+
+
+def extension_fingerprint(folder):
+    """{relpath: sha256} over the extension's code files (.py + manifest).
+    Recorded at install time; verified before exec so a tampered install
+    cannot silently become different code on the next start."""
+    # bare startswith+sep is CodeQL's containment barrier: refuse to walk
+    # anything outside the extensions dir before any path is built from it
+    folder = os.path.realpath(folder)
+    if not folder.startswith(os.path.realpath(EXTENSIONS_DIR) + os.sep):
+        return {}
+    out = {}
+    for parent, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not os.path.islink(os.path.join(parent, d))]
+        for name in files:
+            if not (name.endswith(".py") or name == "manifest.json"):
+                continue
+            full = os.path.join(parent, name)
+            rel = os.path.relpath(full, folder)
+            h = hashlib.sha256()
+            try:
+                with open(full, "rb") as stream:
+                    # pylint: disable-next=cell-var-from-loop  # lambda consumed by iter() in this same with-block
+                    for chunk in iter(lambda: stream.read(1 << 20), b""):
+                        h.update(chunk)
+            except OSError:
+                continue
+            out[rel] = h.hexdigest()
+    return out
 
 # Official catalog of discoverable extensions
 OFFICIAL_CATALOG = [
@@ -163,6 +194,17 @@ class ExtensionManager:
         if not os.path.exists(plugin_file):
             logger.error(f"Extension '{_log_safe(ext_id)}' entry point missing: {_log_safe(plugin_file)}")
             return False
+
+        sidecar = os.path.join(folder, INTEGRITY_FILE)
+        if os.path.isfile(sidecar):
+            try:
+                with open(sidecar, encoding="utf-8") as stream:
+                    recorded = json.load(stream)
+            except Exception:
+                recorded = None
+            if not isinstance(recorded, dict) or recorded != extension_fingerprint(folder):
+                logger.error(f"Extension '{_log_safe(ext_id)}' failed integrity verification — refusing to load")
+                return False
 
         try:
             module_name = f"rems_ext_{ext_id.replace('-', '_')}"

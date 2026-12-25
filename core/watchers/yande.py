@@ -1,6 +1,8 @@
 """Yande.re watcher adapter: moebooru post.json (no auth)."""
 
 from core.watchers.moe import fields, keep, query
+
+__all__ = ["fields", "keep", "query"]  # re-exported: watchers engine + tests call <mod>.query(...)
 from core.watchers.net import get
 
 LIMIT = 100

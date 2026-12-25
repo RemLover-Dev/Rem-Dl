@@ -121,7 +121,7 @@ class SafebooruWorker(BaseWorker):
 
             had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue
@@ -153,7 +153,15 @@ class SafebooruWorker(BaseWorker):
                 metadata_tags = cats["metadata"]
                 tags_list = cats["tag"]
 
-                if await self.enqueue_download(file_url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("hash")):
+                if await self.enqueue_download(file_url,
+                    filepath,
+                    filename,
+                    tags_list,
+                    artists,
+                    characters,
+                    copyrights,
+                    metadata_tags,
+                    source_md5=post.get("hash")):
                     collected_count += 1
                     had_valid = True
 

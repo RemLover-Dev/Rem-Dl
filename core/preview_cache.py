@@ -7,11 +7,24 @@ import threading
 import time
 import weakref
 
+from pathlib import Path
+
+from werkzeug.security import safe_join
+
+from core import media_sandbox
+
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _locks = weakref.WeakValueDictionary()
 _no_audio: dict[str, bool] = {}
 _guard = threading.Lock()
 _original_fallback = {}
+
+
+def _contained_file(path):
+    """safe_join containment for subprocess input files: the resolved
+    path iff it round-trips through safe_join(parent, name), else None."""
+    resolved = Path(path).resolve()
+    return safe_join(str(resolved.parent), resolved.name)
 
 
 def _lock(key):
@@ -27,12 +40,16 @@ def _has_audio(src: str) -> bool:
     cached = _no_audio.get(key)
     if cached is not None:
         return not cached
+    contained = _contained_file(src)
+    if contained is None:
+        return True  # unknown: be safe and strip
     try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a",
-             "-show_entries", "stream=index", "-of", "json", src],
-            capture_output=True, text=True, timeout=15, check=True,
-            creationflags=_NO_WINDOW).stdout
+        with open(contained, "rb") as fh:
+            out = media_sandbox.run_media(
+                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
+                 "-show_entries", "stream=index", "-of", "json", "pipe:0"],
+                stdin=fh, capture_output=True, text=True, timeout=15, check=True,
+                creationflags=_NO_WINDOW).stdout
         audio = bool(json.loads(out).get("streams"))
     except Exception:
         audio = True  # unknown: be safe and strip
@@ -150,14 +167,18 @@ def preview_path(src: str, cache_dir: str) -> str:
         if not _has_audio(src):
             return src
         os.makedirs(cache_dir, exist_ok=True)
+        contained = _contained_file(src)
+        if contained is None:
+            return src
         fd, tmp = tempfile.mkstemp(dir=cache_dir, suffix=".mp4")
         os.close(fd)
         try:
-            subprocess.run(
-                ["ffmpeg", "-nostdin", "-y", "-v", "error", "-threads", "1", "-i", src,
-                 "-map", "0:v:0", "-an", "-c:v", "copy",
-                 "-movflags", "+faststart", tmp],
-                check=True, timeout=120, creationflags=_NO_WINDOW)
+            with open(contained, "rb") as fh:
+                media_sandbox.run_media(
+                    ["ffmpeg", "-nostdin", "-protocol_whitelist", "file,pipe", "-y", "-v", "error", "-threads", "1", "-i", "pipe:0",
+                     "-map", "0:v:0", "-an", "-c:v", "copy",
+                     "-movflags", "+faststart", tmp],
+                    stdin=fh, check=True, timeout=120, creationflags=_NO_WINDOW)
             os.replace(tmp, dst)
         except Exception:
             with _guard:

@@ -7,9 +7,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
 [![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#-pre-built-downloads--releases)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#downloads)
 
-[English](README.md) | [فارسی](README_fa.md) | [Linux & Docker](#-run-and-configure-on-linux)
+[English](README.md) | [فارسی](README_fa.md) | [Linux & Docker](#linux-headless-and-docker)
 
 </div>
 
@@ -35,29 +35,27 @@ local tag database you can search without hitting the sites again.
 
 ---
 
+## Contents
+
+- [Screenshots](#screenshots) · [Features](#features) · [Supported sources](#supported-sources)
+- [Downloads](#downloads) · [Windows](#windows) · [Linux, headless and Docker](#linux-headless-and-docker)
+- [Project structure](#project-structure) · [Build from source](#build-from-source) · [FAQ](#faq)
+
+## Quick start
+
+- **Windows:** download the installer from [Releases](../../releases) and run it.
+- **Linux:** download the tarball from [Releases](../../releases), extract, run `./Rems_Dl`.
+- **Docker:** `docker pull ghcr.io/remlover-dev/rems-dl:latest` — see [Docker](#6-running-with-docker-zero-host-dependencies) for the run command and required token/host settings.
+- **From source:** `git clone https://github.com/RemLover-Dev/Rem-Dl.git && cd Rem-Dl && pip install -r requirements.txt && python Rems_Dl.py`
+
 ## Screenshots
 
 | Gallery | Viewer |
 |---|---|
-| ![Rem-Dl gallery grid](docs/screenshots/gallery.png) | ![Rem-Dl image viewer](docs/screenshots/viewer.png) |
-
-| Viewer toolbar and tags | Gallery selection and context menu |
-|---|---|
-| ![Rem-Dl viewer toolbar and tag hover](docs/screenshots/viewer-tags.png) | ![Rem-Dl gallery selection and right-click menu](docs/screenshots/gallery-selection.png) |
-
-| Downloading | Settings |
-|---|---|
-| ![Rem-Dl download queue](docs/screenshots/downloader.png) | ![Rem-Dl settings](docs/screenshots/settings.png) |
-
-| Main tab | Customize |
-|---|---|
-| ![Rem-Dl main tab with system setup and favourite tags](docs/screenshots/main.png) | ![Rem-Dl customize tab with theme and wallpaper options](docs/screenshots/customize.png) |
-
-| Tag history | |
-|---|---|
-| ![Rem-Dl tag search history and downloaded images archive](docs/screenshots/history.png) | |
-
----
+| ![Gallery grid](docs/screenshots/gallery.png) | ![Image viewer](docs/screenshots/viewer.png) |
+| ![Viewer toolbar and tags](docs/screenshots/viewer-tags.png) | ![Gallery selection and context menu](docs/screenshots/gallery-selection.png) |
+| ![Download queue](docs/screenshots/downloader.png) | ![Settings](docs/screenshots/settings.png) |
+| ![Home tab](docs/screenshots/main.png) | ![Customize tab](docs/screenshots/customize.png) |
 
 ## Features
 
@@ -99,7 +97,7 @@ local tag database you can search without hitting the sites again.
 - **Per-site permanent tag excludes** — tags automatically excluded from every search on that site
 - **Download parameters** — API timeout, retry wait, anti-ban pause, download retries and request limit
 - **JPEG XL (JXL)** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or a folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), choose quality and effort, include subfolders, and **restore** files to their previous format; embedded tags are preserved and verified
-- **Appearance** — dark, light or system-auto themes; custom color palette (text, accents, tabs, start/stop buttons); per-tab wallpapers for dark and light modes; lightweight vs full visual effects
+- **Appearance** — dark, light or system-auto themes; custom color palette (text, accents, tabs, start/stop buttons); per-tab wallpapers for dark and light modes; a filter box in the sidebar to jump straight to a source; lightweight (default) vs full visual effects
 - **Viewer controls** — fullscreen keybind and zoom speed
 - **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator and `Ctrl+S` to save settings
 - **Video previews** — hover video previews and video thumbnails when FFmpeg is installed
@@ -109,6 +107,7 @@ local tag database you can search without hitting the sites again.
 - **Headless / Docker mode** — long-running server that persists across browser tab closures; requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding
 - **URL subpath support** — `REMS_BASE_PATH` for reverse-proxy deployments
 - **Local-first** — backend binds to `127.0.0.1` by default, settings stored locally, no telemetry, and SSRF-hardened notification thumbnails
+- **Light by default** — lightweight effects mode out of the box, WebSocket transport with polling fallback, cached static assets, and compressed wallpapers (~9 MB total instead of ~86 MB)
 
 ### Gallery search syntax
 
@@ -128,7 +127,7 @@ finds `braid` and `long_bra`. Mix freely: `kafka, "braid", -ai_generated`.
 
 ---
 
-## Supported Platforms
+## Supported sources
 
 | Platform | Tags | NSFW | Notes |
 |----------|------|------|-------|
@@ -154,7 +153,7 @@ Not supported: e621, Nozomi.la, Szurubooru, Philomena, Shimmie2 and Pinterest.
 
 ---
 
-## 📦 Pre-Built Downloads & Releases
+## Downloads
 
 Automated GitHub Actions workflows build and test every release for Windows and Linux with standardized filenames:
 
@@ -168,7 +167,7 @@ Download them from the [Releases](../../releases) page.
 
 ---
 
-## 🪟 Windows Setup & Installation
+## Windows
 
 ### Option 1: Windows Installer (Recommended)
 1. Download **`Rems-Dl-Windows-x64-Setup.exe`** from [Releases](../../releases).
@@ -186,7 +185,7 @@ Download them from the [Releases](../../releases) page.
 
 ---
 
-## 🐧 Run and Configure on Linux
+## Linux, headless and Docker
 
 Rems Dl runs on Linux as either a **native desktop application** (via WebKitGTK), a **headless web server** in your favorite browser, or inside **Docker**.
 
@@ -232,8 +231,8 @@ The script writes a `.desktop` entry with this machine's absolute paths and copi
 
 ### 4. Running from Source on Linux
 ```bash
-git clone https://github.com/RemLover-Dev/Rems-Dl.git
-cd Rems-Dl
+git clone https://github.com/RemLover-Dev/Rem-Dl.git
+cd Rem-Dl
 pip install -r requirements.txt
 python Rems_Dl.py
 ```
@@ -243,9 +242,9 @@ Copy `.env.example` to `.env` or configure options from the **Settings** tab:
 ```env
 USE_PROXY=false
 PROXY_URL=http://127.0.0.1:10808
-VERIFY_TLS=false
+VERIFY_TLS=true
 ```
-TLS certificate verification is off by default (opt-in via `VERIFY_TLS=true` or in Settings).
+TLS certificate verification is **on** by default — credentials travel on these connections. Turn it off (`VERIFY_TLS=false` or Settings) only behind an intercepting proxy whose CA you cannot install.
 
 ### 5. Automatic Fallback & Headless / Server Mode
 - **Missing WebKitGTK?** No problem! If `pywebview` or WebKitGTK is not installed on your system, Rems Dl will automatically notify you and launch smoothly in your default web browser at `http://127.0.0.1:<port>`.
@@ -384,7 +383,7 @@ Rems Dl/
 
 ---
 
-## 🪟 Build from Source (EXE / Binary)
+## Build from source
 
 ### Windows `.exe` (one command)
 ```bash
@@ -459,7 +458,7 @@ An optional setting that re-encodes downloaded images to `.jxl` to save disk spa
 No. Everything runs locally and nothing is sent anywhere except to the sites you download from.
 
 **How do I report a bug or contribute?**
-Open an issue or pull request on [GitHub](https://github.com/RemLover-Dev/Rems-Dl). UI changes should follow `docs/UI_CONVENTIONS.md`.
+Open an issue or pull request on [GitHub](https://github.com/RemLover-Dev/Rem-Dl). UI changes should follow `docs/UI_CONVENTIONS.md`.
 
 ---
 

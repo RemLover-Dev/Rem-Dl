@@ -8,7 +8,7 @@ LIMIT = 1000  # dapi max
 NAME = "Rule34"
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # AND space-join; the dapi honors -tag negations
     return [" ".join(str(t) for t in tags if str(t).strip())]
 

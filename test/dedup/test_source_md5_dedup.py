@@ -40,7 +40,7 @@ def _mk_store(tmp_path, name="dedup.sqlite3"):
 
 def _mk_dl(tmp_path, monkeypatch, name="test_worker", site="Test:Site"):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
     dl = BaseDownloader(name, site, 10, {"anti_ban_pause": 0, "download_retries": 1})
@@ -726,7 +726,7 @@ class TestAdapters:
         store = _mk_store(tmp_path, "anime.sqlite3")
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
         # the custom path now ends in shared._finish_download — patch there
-        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)
@@ -780,7 +780,7 @@ class TestAdapters:
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
         import workers.zerochan as zmod
         # the custom path now ends in shared._finish_download — patch there
-        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)

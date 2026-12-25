@@ -48,6 +48,7 @@ from rule34Py.tag import TagType
 class Rule34Worker(BaseWorker):
     def __init__(self, tag, amount, method, sort_type, sort_order, exclusions, net_config, exclude_ai=False):
         super().__init__("rule34", "Rule34", amount, net_config)
+        self.client = None  # created lazily in _create_session
         self.original_tag = tag.strip().lower()
         self.exclude_ai = exclude_ai
         self.method = method
@@ -61,27 +62,27 @@ class Rule34Worker(BaseWorker):
             tag_list = tag_list[:10]
 
         self.tag_list = tag_list
-        TAGS = []
+        tags = []
         if method == "or":
             if any(t.startswith('-') for t in tag_list):
                 self.log("Error: Cannot use negative (-tag) in OR method.")
                 self.log("Auto-switching to AND method...")
-                TAGS.extend(tag_list)
+                tags.extend(tag_list)
             else:
-                TAGS.append(" ~ ".join(tag_list))
+                tags.append(" ~ ".join(tag_list))
         else:
-            TAGS.extend(tag_list)
+            tags.extend(tag_list)
 
         if sort_order == "desc":
-            TAGS.append(f"sort:{sort_type}")
+            tags.append(f"sort:{sort_type}")
         else:
-            TAGS.append(f"sort:{sort_type}:{sort_order}")
+            tags.append(f"sort:{sort_type}:{sort_order}")
 
         if exclusions:
-            TAGS.extend(exclusions)
+            tags.extend(exclusions)
 
-        self.api_tags = TAGS
-        self.log(f"Final Payload sent to rule34Py: {TAGS}")
+        self.api_tags = tags
+        self.log(f"Final Payload sent to rule34Py: {tags}")
 
         clean_folder_name = " ".join([t for t in tag_list if not t.startswith('-')])
         self.safe_tag = folder_component(clean_folder_name.replace("~", ""), fallback="mixed_tags")
@@ -105,10 +106,10 @@ class Rule34Worker(BaseWorker):
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             client.session.proxies = {"http": p, "https": p}
-            client.session.verify = self.net_config.get("verify_tls", False)
+            client.session.verify = self.net_config.get("verify_tls", True)
         else:
             client.session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-            client.session.verify = self.net_config.get("verify_tls", False)
+            client.session.verify = self.net_config.get("verify_tls", True)
 
         self.client = client
         return session
@@ -125,6 +126,7 @@ class Rule34Worker(BaseWorker):
         while not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
             self.log(f"Scanning via rule34Py... (Page {page})")
             results = None
+            malformed = False
             max_retries = 5
 
             for attempt in range(max_retries):
@@ -133,18 +135,22 @@ class Rule34Worker(BaseWorker):
                     results = await asyncio.to_thread(self.client.search, self.api_tags, page_id=page, limit=page_limit, exclude_ai=self.exclude_ai)
                     break
                 except TypeError as e:
-                    if "string indices must be integers" in str(e):
-                        results = []
-                        break
-                    else:
-                        raise
+                    # malformed API payload (lib choking on shape): never
+                    # report this as "zero images" — that's a different lie
+                    self.log(f"Rule34 returned a malformed response ({e}) — treating as error, not empty.")
+                    malformed = True
+                    results = []
+                    break
                 except Exception as e:
-                    error_msg = str(e)
-                    if "timeout" in error_msg.lower() or "read timed out" in error_msg.lower():
-                        self.log(f"Network Timeout (Attempt {attempt+1}/{max_retries}). Retrying in 3s...")
-                        await asyncio.sleep(3)
+                    if attempt < max_retries - 1:
+                        self.log(f"Search error (attempt {attempt+1}/{max_retries}): {e} — retrying in 3s...")
+                        await self._sleep_or_stop(3)
                     else:
-                        raise
+                        self.log(f"Search error after {max_retries} attempts: {e}")
+                        results = None
+
+            if malformed:
+                break
 
             if results is None:
                 self.log("Failed to connect to Rule34 after 5 attempts. Check your VPN/Proxy.")
@@ -159,7 +165,7 @@ class Rule34Worker(BaseWorker):
 
             had_valid = False
             for result in results:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 file_url = result.image
                 if not file_url:
@@ -203,7 +209,15 @@ class Rule34Worker(BaseWorker):
 
                 # rule34Py maps the API's JSON `hash` (the source md5) to the
                 # Post.hash property — `pHash` in the lib is a local variable
-                if await self.enqueue_download(file_url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=getattr(result, "hash", None)):
+                if await self.enqueue_download(file_url,
+                    filepath,
+                    filename,
+                    tags_list,
+                    artists,
+                    characters,
+                    copyrights,
+                    metadata_tags,
+                    source_md5=getattr(result, "hash", None)):
                     collected_count += 1
                     had_valid = True
 
@@ -211,7 +225,7 @@ class Rule34Worker(BaseWorker):
             if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
                 delay = random.uniform(self.anti_ban_pause, self.anti_ban_pause + 2.0)
                 self.log(f"Anti-ban pause... ({delay:.1f}s)")
-                await asyncio.sleep(delay)
+                await self._sleep_or_stop(delay)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run

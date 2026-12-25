@@ -92,7 +92,7 @@ class GsbooruWorker(BaseWorker):
         headers = {"Authorization": f"Bearer {self.api_key}"}
         last = "unknown error"
         loop = asyncio.get_running_loop()
-        for attempt in range(4):
+        for _attempt in range(4):
             if self.stop_event.is_set():
                 return None
             # global pacing for this worker: every launch (posts + tags, all
@@ -167,8 +167,8 @@ class GsbooruWorker(BaseWorker):
         if self.stop_event.is_set():
             return
         for page in (1, 2, 3):
-            chars = [ch for ch in by_char
-                     if any(n not in self.tag_cache for n in by_char[ch])]
+            chars = [ch for ch, names_ in by_char.items()
+                     if any(n not in self.tag_cache for n in names_)]
             if not chars:
                 break
             results = await self._throttled_get(
@@ -213,14 +213,17 @@ class GsbooruWorker(BaseWorker):
         )
 
         page = 1
+        enqueued_total = 0
 
         # Scan page by page until the requested number of UNIQUE
-        # images has been enqueued.
+        # images has been enqueued. Bound on enqueued-this-run only:
+        # downloaded_count is a subset of it (completions), so adding
+        # the two double-counts a mid-page completion and stops early.
         while (
             not self.stop_event.is_set()
             and (
                 self.amount == 0
-                or self.downloaded_count < self.amount
+                or enqueued_total < self.amount
             )
         ):
 
@@ -256,14 +259,7 @@ class GsbooruWorker(BaseWorker):
 
                 if (
                     self.stop_event.is_set()
-                    or (
-                        self.amount > 0
-                        and (
-                            self.downloaded_count
-                            + page_enqueued
-                            >= self.amount
-                        )
-                    )
+                    or (0 < self.amount <= enqueued_total)
                 ):
                     break
 
@@ -378,6 +374,7 @@ class GsbooruWorker(BaseWorker):
                     source_md5=post.get("md5")
                 ):
                     page_enqueued += 1
+                    enqueued_total += 1
 
             # Wait for this page's downloads and pHash
             # deduplication to finish.
@@ -397,7 +394,7 @@ class GsbooruWorker(BaseWorker):
                 not self.stop_event.is_set()
                 and (
                     self.amount == 0
-                    or self.downloaded_count < self.amount
+                    or enqueued_total < self.amount
                 )
             ):
                 # API limit: 3 queries / 5 s — never go faster

@@ -7,8 +7,8 @@ from core.watchers.net import std_fields
 
 
 def letters_of(ratings):
-    return {str(r).split(":")[-1] for r in (ratings or [])
-            if str(r).split(":")[-1] in ("s", "q", "e")}
+    return {str(r).rsplit(":", maxsplit=1)[-1] for r in (ratings or [])
+            if str(r).rsplit(":", maxsplit=1)[-1] in ("s", "q", "e")}
 
 
 def query(tags, ratings):

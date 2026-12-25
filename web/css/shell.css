@@ -1,0 +1,644 @@
+/* App shell + surface styles (frost/glass/solid). Loaded after style.css;
+   overrides the legacy floating glass panel rules there. */
+/* ============================================================
+   2026 shell redesign
+   Flat app shell (sidebar left, content right) replacing the
+   floating glass panel. The per-tab wallpaper stays, but as a
+   dimmed backdrop behind solid surfaces instead of the thing
+   every control floats on — that, plus dropping the full-window
+   backdrop blur, is most of the "2017" look and a good chunk of
+   the compositor cost on WebKitGTK.
+   ============================================================ */
+:root {
+    --bg: #0b0e14;
+    --surface: #11151f;
+    --surface-2: #171c29;
+    --surface-3: #1e2536;
+    --line: rgba(255, 255, 255, 0.08);
+    --muted: #98a2b8;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+[data-theme="light"] {
+    --bg: #eef0f4;
+    --surface: #f7f8fa;
+    --surface-2: #ffffff;
+    --surface-3: #eceef3;
+    --line: rgba(15, 23, 42, 0.1);
+    --muted: #5b6577;
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+body { background: var(--bg); font-size: 14px; }
+::selection { background: var(--title-color); color: #062a30; }
+:focus-visible { outline: 2px solid var(--title-color); outline-offset: 2px; }
+
+/* wallpaper: present, not in charge */
+.wp-bg { opacity: 0.3; }
+[data-theme="light"] .wp-bg { opacity: 0.38; }
+:root:not([data-effects="full"]) .wp-bg { opacity: 0.22; }
+
+/* ---- shell ---- */
+.glass-panel {
+    width: 100vw; max-width: none; height: 100dvh; max-height: none;
+    border-radius: 0; border: none; box-shadow: none;
+    background: transparent;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    flex-direction: row; /* sidebar left */
+}
+.glass-panel-content { padding: 26px 30px 22px; gap: 0; min-width: 0; }
+.tab-container { padding: 0; }
+
+/* ---- sidebar ---- */
+.tab-buttons {
+    width: 238px; max-width: 238px; flex: none;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-left: none; border-right: 1px solid var(--line);
+    padding: 18px 14px 24px;
+    scrollbar-width: thin;
+}
+:root[data-effects="full"] .tab-buttons {
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 2px 8px 16px; }
+.brand-icon { width: 34px; height: 34px; border-radius: 9px; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-color); text-shadow: none; }
+.brand-text small { font-size: 11px; color: var(--muted); text-shadow: none; }
+.nav-filter { padding: 0 2px 12px; }
+.nav-filter input {
+    width: 100%; height: 34px; padding: 0 11px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 9px; color: var(--text-color); font-size: 13px; outline: none;
+}
+.nav-filter input::placeholder { color: var(--muted); }
+.nav-filter input:focus { border-color: var(--title-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--title-color) 22%, transparent); }
+.tab-group-title {
+    font-size: 11px; font-weight: 650; letter-spacing: 0.09em;
+    color: var(--muted); margin: 16px 8px 6px; padding-right: 0;
+}
+.tab-group-content { gap: 2px; }
+.tab-btn {
+    padding: 8px 11px; margin-bottom: 0; border-radius: 9px;
+    font-size: 13.5px; font-weight: 500; color: var(--tab-text);
+    text-shadow: none; letter-spacing: 0;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tab-btn:hover { background: var(--surface-3); }
+.tab-btn.active {
+    background: color-mix(in srgb, var(--title-color) 16%, transparent);
+    color: var(--title-color); font-weight: 650;
+    box-shadow: inset 2px 0 0 var(--title-color);
+}
+.tab-btn:active { transform: none; }
+.tab-btn[hidden] { display: none; }
+
+/* ---- content typography ---- */
+h2, label, span, button { text-shadow: none; letter-spacing: 0; }
+h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-color); }
+.tab-content > h2 { margin-bottom: 20px; }
+.tab-content.has-queue > h2 { margin-bottom: 4px; }
+label { color: var(--muted); font-size: 13px; }
+
+/* ---- controls ---- */
+input[type="text"], input[type="email"], input[type="number"],
+input[type="password"], input[type="search"], select, textarea {
+    min-height: 38px; padding: 8px 12px; border-radius: 9px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    box-shadow: none; color: var(--text-color); font-size: 13.5px;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+input:focus, select:focus, textarea:focus {
+    border-color: var(--title-color);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--title-color) 22%, transparent) !important;
+}
+input[type="checkbox"] { accent-color: var(--title-color); }
+.action-btn {
+    min-height: 38px; padding: 8px 18px; border-radius: 9px;
+    font-size: 13.5px; font-weight: 650; box-shadow: var(--shadow);
+    transition: filter 0.12s ease, background-color 0.12s ease;
+}
+.action-btn:hover { filter: brightness(1.08); transform: none; box-shadow: var(--shadow); }
+.action-btn:active { transform: none; filter: brightness(0.94); }
+
+/* ---- surfaces ---- */
+.settings-card, .dual-progress-container {
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+.console-wrapper {
+    background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
+    border: 1px solid var(--line) !important; border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+.console-wrapper .console-log { padding: 14px 16px; font-size: 12.5px; }
+.image-card-log {
+    background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    /* long logs/history: skip layout+paint for off-screen cards */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 132px;
+}
+.gallery-card { border-radius: var(--radius); }
+.progress-bar-bg { height: 8px; border-radius: 99px; background: var(--surface-3); }
+.progress-bar-fill { border-radius: 99px; }
+.autosuggest-dropdown, .gallery-dropdown-menu {
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: var(--radius); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* thin, quiet scrollbars everywhere */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 40%, transparent); border-radius: 99px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+@media (max-width: 860px) {
+    .tab-buttons { width: 196px; max-width: 196px; }
+    .glass-panel-content { padding: 18px 16px 14px; }
+}
+@media (max-width: 640px) {
+    .tab-buttons { width: 64px; max-width: 64px; padding: 14px 8px; }
+    .brand-text, .nav-filter, .tab-group-title { display: none; }
+    .brand { justify-content: center; padding: 0 0 12px; }
+    .tab-btn { font-size: 0; text-align: center; padding: 10px 4px; }
+    .tab-btn::first-letter { font-size: 14px; font-weight: 700; }
+}
+
+/* ============================================================
+   Surface styles: frost (default) / glass / solid.
+   The wallpaper is meant to be seen now — surfaces sit on it
+   with a scrim for readability instead of burying it at 22%
+   opacity behind solid panels (the near-black blank look).
+   ============================================================ */
+.wp-bg { opacity: 0.82; }
+[data-theme="light"] .wp-bg { opacity: 0.72; }
+:root:not([data-effects="full"]) .wp-bg { opacity: 0.78; }
+.glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 30%, transparent),
+        color-mix(in srgb, var(--bg) 46%, transparent));
+}
+[data-theme="light"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 30%, transparent),
+        color-mix(in srgb, var(--bg) 45%, transparent));
+}
+
+/* ---- frost: soft, milky, strongly blurred ---- */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log {
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border-color: color-mix(in srgb, #ffffff 14%, var(--line));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent), var(--shadow);
+}
+:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
+:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
+:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper {
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+}
+:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log,
+:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+[data-theme="light"]:root[data-surface="frost"] .tab-buttons,
+[data-theme="light"]:root[data-surface="frost"] .settings-card,
+[data-theme="light"]:root[data-surface="frost"] .console-wrapper {
+    background: color-mix(in srgb, #ffffff 55%, transparent);
+}
+
+/* ---- glass: clearer, more transparent, classic ---- */
+:root[data-surface="glass"] .wp-bg { opacity: 0.92; }
+:root[data-surface="glass"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 22%, transparent),
+        color-mix(in srgb, var(--bg) 38%, transparent));
+}
+:root[data-surface="glass"] .tab-buttons,
+:root[data-surface="glass"] .settings-card,
+:root[data-surface="glass"] .dual-progress-container,
+:root[data-surface="glass"] .console-wrapper,
+:root[data-surface="glass"] .image-card-log {
+    background: color-mix(in srgb, var(--surface) 38%, transparent);
+    backdrop-filter: blur(12px) saturate(130%);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    border-color: color-mix(in srgb, #ffffff 20%, var(--line));
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 color-mix(in srgb, #ffffff 16%, transparent);
+}
+:root[data-surface="glass"] h2,
+:root[data-surface="glass"] .tab-btn { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); }
+[data-theme="light"]:root[data-surface="glass"] h2,
+[data-theme="light"]:root[data-surface="glass"] .tab-btn { text-shadow: 0 1px 8px rgba(255, 255, 255, 0.6); }
+
+/* ---- solid: flat, no blur, wallpaper quiet ---- */
+:root[data-surface="solid"] .wp-bg { opacity: 0.3; }
+:root[data-surface="solid"] .glass-panel-content { background: transparent; }
+:root[data-surface="solid"] .tab-buttons { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-surface="solid"] .settings-card,
+:root[data-surface="solid"] .dual-progress-container,
+:root[data-surface="solid"] .console-wrapper,
+:root[data-surface="solid"] .image-card-log {
+    background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
+/* ---- frost, properly: milky translucent everywhere, not just sidebar.
+   Reference look: bright diffused backdrop, soft white haze, controls
+   sitting in the same material instead of solid blocks on top. ---- */
+:root[data-surface="frost"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 12%, transparent),
+        color-mix(in srgb, var(--bg) 24%, transparent));
+}
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu {
+    background: linear-gradient(135deg,
+        color-mix(in srgb, #ffffff 16%, transparent),
+        color-mix(in srgb, var(--surface) 34%, transparent) 55%,
+        color-mix(in srgb, #ffffff 8%, transparent));
+    backdrop-filter: blur(28px) saturate(180%) brightness(1.12);
+    -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.12);
+    border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent),
+                inset 0 -1px 0 color-mix(in srgb, #ffffff 6%, transparent),
+                0 12px 40px rgba(0, 0, 0, 0.30);
+}
+:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
+:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
+:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper,
+:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container,
+:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log {
+    backdrop-filter: blur(20px) saturate(170%) brightness(1.10);
+    -webkit-backdrop-filter: blur(20px) saturate(170%) brightness(1.10);
+}
+/* controls in the same material */
+:root[data-surface="frost"] input[type="text"],
+:root[data-surface="frost"] input[type="email"],
+:root[data-surface="frost"] input[type="number"],
+:root[data-surface="frost"] input[type="password"],
+:root[data-surface="frost"] input[type="search"],
+:root[data-surface="frost"] select,
+:root[data-surface="frost"] textarea,
+:root[data-surface="frost"] .nav-filter input {
+    background: color-mix(in srgb, #ffffff 10%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+}
+:root[data-surface="frost"] .action-btn {
+    background: color-mix(in srgb, var(--title-color) 82%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 26%, transparent);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent),
+                0 6px 20px color-mix(in srgb, var(--title-color) 28%, transparent);
+}
+:root[data-surface="frost"] .tab-btn:hover {
+    background: color-mix(in srgb, #ffffff 12%, transparent);
+}
+:root[data-surface="frost"] .tab-btn.active {
+    background: color-mix(in srgb, var(--title-color) 22%, transparent);
+    border: 1px solid color-mix(in srgb, var(--title-color) 35%, transparent);
+}
+:root[data-surface="frost"] .progress-bar-bg {
+    background: color-mix(in srgb, #ffffff 14%, transparent);
+}
+[data-theme="light"]:root[data-surface="frost"] .tab-buttons,
+[data-theme="light"]:root[data-surface="frost"] .settings-card,
+[data-theme="light"]:root[data-surface="frost"] .console-wrapper,
+[data-theme="light"]:root[data-surface="frost"] .dual-progress-container,
+[data-theme="light"]:root[data-surface="frost"] .image-card-log {
+    background: linear-gradient(135deg,
+        color-mix(in srgb, #ffffff 62%, transparent),
+        color-mix(in srgb, #ffffff 38%, transparent));
+    border-color: color-mix(in srgb, #ffffff 65%, transparent);
+}
+
+/* ---- one button system: same height, radius, padding, type ---- */
+.action-btn, .clear-log-btn, .gallery-dropdown-btn {
+    height: 38px; min-height: 38px; padding: 0 18px;
+    border-radius: 10px; font-size: 13.5px; font-weight: 650;
+    line-height: 1; display: inline-flex; align-items: center;
+    justify-content: center; gap: 8px;
+}
+.tab-btn { height: 36px; display: flex; align-items: center; border-radius: 10px; }
+input[type="text"], input[type="email"], input[type="number"],
+input[type="password"], input[type="search"], select, textarea,
+.nav-filter input {
+    height: 38px; min-height: 38px; border-radius: 10px;
+}
+textarea { height: auto; min-height: 76px; }
+label:has(> input[type="radio"]) {
+    height: 38px; padding: 0 16px; border-radius: 10px;
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13.5px; font-weight: 600;
+}
+
+/* ---- Customize tab redesign ---- */
+#Customize .options-scroll { max-width: 1180px; margin: 0 auto; width: 100%; }
+#Customize h2 { color: var(--text-color) !important; font-size: 24px; margin-bottom: 4px !important; }
+#Customize .settings-cards-grid { gap: 18px; margin-top: 18px; align-items: start; }
+#Customize .settings-card { padding: 20px 22px; border-radius: 16px; gap: 14px; }
+#Customize .settings-card h3 {
+    color: var(--text-color); font-size: 15px; font-weight: 700;
+    border-bottom: none; padding-bottom: 0; margin-bottom: 2px;
+    letter-spacing: -0.01em;
+}
+#Customize .field-row { gap: 14px; flex-wrap: wrap; }
+#Customize .field-row > label { min-width: 118px; color: var(--muted); font-weight: 600; }
+#Customize .theme-mode-group { display: flex; gap: 8px; flex-wrap: wrap; }
+#Customize .theme-mode-group label {
+    background: color-mix(in srgb, #ffffff 8%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 16%, transparent);
+    cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+#Customize .theme-mode-group label:hover { background: color-mix(in srgb, #ffffff 14%, transparent); }
+#Customize .theme-mode-group label:has(input:checked) {
+    background: color-mix(in srgb, var(--title-color) 20%, transparent);
+    border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
+    color: var(--title-color);
+}
+#Customize .color-picker-wrapper {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 0;
+    padding: 10px 12px; border-radius: 12px;
+    background: color-mix(in srgb, #ffffff 6%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 10%, transparent);
+}
+#Customize .color-picker-wrapper span { font-size: 13.5px; font-weight: 550; color: var(--text-color); }
+#Customize .color-circle { width: 34px; height: 34px; flex: none; }
+#Customize .color-circle::-webkit-color-swatch { border: 2px solid color-mix(in srgb, #ffffff 35%, transparent); }
+#Customize #wpGridUI { gap: 14px 18px !important; max-height: 460px !important; }
+#Customize .wp-box {
+    flex: 1; width: auto; height: 52px; border-radius: 12px;
+    border: 1.5px dashed color-mix(in srgb, #ffffff 28%, transparent);
+    background: color-mix(in srgb, #ffffff 7%, transparent);
+    color: var(--text-color); font-size: 12.5px; text-align: center;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+#Customize .wp-box.light-mode {
+    background: color-mix(in srgb, #ffffff 72%, transparent);
+    color: #2a3040; border-color: color-mix(in srgb, #000000 22%, transparent);
+}
+#Customize .wp-box:hover { transform: none; border-color: var(--title-color);
+    background: color-mix(in srgb, var(--title-color) 12%, transparent); }
+@media (max-width: 980px) {
+    #Customize .settings-cards-grid { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   Modern UI pass: every surface/control follows the same
+   system — no legacy teal headings, solid boxes, or
+   mismatched controls left behind in Settings/Customize.
+   ============================================================ */
+h2, h3, h4 { color: var(--text-color) !important; text-shadow: none !important; }
+h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.settings-card h3 { border-bottom: none !important; padding-bottom: 0 !important; }
+p { line-height: 1.55; }
+
+/* all cards, every tab */
+.settings-card, .dual-progress-container, .console-wrapper, .image-card-log {
+    border-radius: 16px !important;
+    padding: 20px 22px;
+}
+.console-wrapper { padding: 0 !important; overflow: hidden; }
+.image-card-log { padding: 14px 16px; }
+
+/* frost/glass reach every card-like box, not a whitelist */
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="glass"] .settings-card { border-radius: 16px; }
+
+/* checkboxes: modern, aligned, accent when checked */
+input[type="checkbox"] {
+    width: 18px; height: 18px; border-radius: 6px;
+    border: 1.5px solid color-mix(in srgb, #ffffff 30%, transparent);
+    box-shadow: none; background: color-mix(in srgb, #ffffff 8%, transparent);
+    vertical-align: middle; margin-right: 7px; cursor: pointer;
+}
+input[type="checkbox"]:checked {
+    background: var(--title-color);
+    border-color: var(--title-color);
+}
+label:has(> input[type="checkbox"]), label[for] { font-size: 13.5px; }
+
+/* selects + inputs everywhere match buttons */
+select {
+    appearance: none; -webkit-appearance: none;
+    padding-right: 34px !important;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%;
+    background-size: 6px 6px; background-repeat: no-repeat;
+}
+.input-group { gap: 10px; align-items: center; flex-wrap: wrap; }
+.input-group > label { font-weight: 600; color: var(--muted); }
+
+/* console + logs */
+.console-log { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; line-height: 1.6; }
+.clear-log-btn {
+    background: color-mix(in srgb, #ffffff 10%, transparent) !important;
+    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent) !important;
+    color: var(--text-color) !important; backdrop-filter: blur(10px);
+}
+.clear-log-btn:hover { background: color-mix(in srgb, #ffffff 18%, transparent) !important; }
+
+/* dropdowns */
+.gallery-dropdown-menu, .autosuggest-dropdown {
+    border-radius: 14px !important; padding: 6px;
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+}
+.dd-item { border-radius: 9px; padding: 8px 10px; }
+.dd-item:hover { background: color-mix(in srgb, #ffffff 12%, transparent); }
+
+/* gallery */
+.gallery-toolbar { gap: 10px; flex-wrap: wrap; }
+.gallery-card { border-radius: 14px; overflow: hidden; }
+
+/* tag chips */
+.tag-visualizer { gap: 6px; }
+.tag-chip, .tag-visualizer > span {
+    border-radius: 99px; padding: 4px 11px; font-size: 12.5px;
+    background: color-mix(in srgb, var(--title-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--title-color) 32%, transparent);
+}
+
+/* progress */
+.dual-progress-container { gap: 8px; }
+.progress-bar-bg { height: 8px; }
+.progress-bar-fill { background: var(--title-color); }
+
+/* settings/customize page rhythm */
+.options-scroll { max-width: 1180px; margin: 0 auto; width: 100%; }
+.settings-cards-grid { gap: 18px; align-items: start; }
+@media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr !important; } }
+
+/* ---- frost tuned to reference: clear, subtle, dark-tinted.
+   Mostly transparent with a soft blur and a faint haze —
+   clearer than glass, not milky. ---- */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu {
+    background: linear-gradient(135deg,
+        color-mix(in srgb, #ffffff 7%, transparent),
+        color-mix(in srgb, var(--bg) 48%, transparent) 60%,
+        color-mix(in srgb, #ffffff 4%, transparent));
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border: 1px solid color-mix(in srgb, #ffffff 13%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 12%, transparent),
+                0 10px 34px rgba(0, 0, 0, 0.26);
+}
+:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
+:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
+:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper,
+:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container,
+:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log {
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+:root[data-surface="frost"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 8%, transparent),
+        color-mix(in srgb, var(--bg) 18%, transparent));
+}
+
+/* lite mode blanket-kills backdrop-filter with !important in style.css;
+   frost/glass surfaces must win or there is no frost at all */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu {
+    backdrop-filter: blur(18px) saturate(145%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+}
+:root[data-surface="glass"] .tab-buttons,
+:root[data-surface="glass"] .settings-card,
+:root[data-surface="glass"] .dual-progress-container,
+:root[data-surface="glass"] .console-wrapper,
+:root[data-surface="glass"] .image-card-log {
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+}
+
+/* frost also softens the wallpaper itself, like the reference app:
+   whole background blurred + slightly darkened, cards clearer on top */
+:root[data-surface="frost"] .wp-bg {
+    filter: blur(14px) brightness(0.72) saturate(1.25);
+    transform: scale(1.06);
+}
+:root[data-surface="glass"] .wp-bg {
+    filter: blur(4px) brightness(0.85) saturate(1.15);
+    transform: scale(1.03);
+}
+:root[data-surface="solid"] .wp-bg { filter: brightness(0.55); transform: none; }
+
+/* ---- Customize: use the whole window, no dead space ---- */
+#Customize .options-scroll { max-width: none; }
+#Customize .settings-cards-grid {
+    grid-template-columns: minmax(420px, 5fr) 7fr;
+}
+#Customize .settings-card:has(.color-picker-wrapper) {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    align-content: start;
+}
+#Customize .settings-card:has(.color-picker-wrapper) > h3,
+#Customize .settings-card:has(.color-picker-wrapper) > div:not(.color-picker-wrapper) {
+    grid-column: 1 / -1;
+}
+#Customize .color-picker-wrapper { padding: 8px 12px; }
+#Customize #wpGridUI {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)) !important;
+    max-height: none !important; overflow: visible !important;
+}
+#Customize .wp-box { height: 46px; }
+@media (max-width: 1100px) {
+    #Customize .settings-cards-grid { grid-template-columns: 1fr; }
+}
+
+/* every page uses the full window width, no centered column */
+.options-scroll { max-width: none !important; margin: 0 !important; }
+.tab-content { max-width: none !important; }
+
+/* gallery fills the window: bigger thumbs, no dead margins */
+#galleryGrid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
+    gap: 14px !important; width: 100%;
+}
+.gallery-tab, #Gallery { max-width: none !important; width: 100%; }
+.gallery-toolbar { width: 100%; }
+.gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
+
+/* gallery: original thumb size, container box fills the window */
+#galleryGrid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+    gap: 12px !important;
+}
+#Gallery, .gallery-tab {
+    width: 100% !important; max-width: none !important;
+    margin: 0 !important; padding: 0 !important;
+}
+
+/* no empty corners: content fills edge to edge */
+.glass-panel-content { padding: 14px 16px 12px !important; }
+#Gallery { height: 100%; }
+#galleryGrid { align-content: start; }
+
+/* gallery covers all sides: no padding around it, padding inside instead */
+.glass-panel-content:has(#Gallery[style*="block"]),
+.glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0 !important; }
+#Gallery.gallery-tab { margin: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+
+/* gallery box sticks to sidebar + top/bottom, no crop:
+   content area loses its padding, gallery flexes to fill */
+.tab-container { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#Gallery.gallery-tab { flex: 1; min-height: 0; }
+
+/* kill the old 95%/94vh panel cap everywhere, incl. media queries */
+.glass-panel {
+    width: 100vw !important; height: 100dvh !important;
+    max-width: none !important; max-height: none !important;
+    margin: 0 !important;
+}
+body { margin: 0 !important; padding: 0 !important; }
+
+/* 100vw overflows past the scrollbar and crops the sidebar: use 100% */
+.glass-panel { width: 100% !important; height: 100% !important; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+
+/* all tabs edge-to-edge; sidebar buttons never cropped */
+.glass-panel-content { padding: 0 !important; }
+.tab-content { padding: 16px 18px 14px; height: 100%; overflow-y: auto; }
+#Gallery.gallery-tab { padding: 12px; overflow: hidden; }
+.tab-buttons { width: 238px !important; max-width: 238px !important; min-width: 238px; box-sizing: border-box; }
+.tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) { .tab-buttons { width: 196px !important; max-width: 196px !important; min-width: 196px; } }
+@media (max-width: 640px) { .tab-buttons { width: 64px !important; max-width: 64px !important; min-width: 64px; } }
+
+/* buttons never touch/crop at edges: inner padding on every tab */
+.tab-content { padding: 18px 20px 16px !important; box-sizing: border-box; }
+#Gallery.gallery-tab { padding: 14px 16px !important; }
+.gallery-toolbar { padding: 2px 2px 12px; }
+.input-group { padding-right: 2px; }
+.action-btn, .gallery-dropdown-btn, .clear-log-btn { flex: none; }

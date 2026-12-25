@@ -88,7 +88,7 @@ _dead_hosts = set()
 STOP = False
 
 
-def _request_stop(signum, frame):
+def _request_stop(_signum, _frame):
     global STOP
     STOP = True
 
@@ -122,10 +122,11 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
     if host in _dead_hosts:
         raise HostDead(host)
     from curl_cffi import requests
+
     from core.database import env_bool
     # same env spelling/defaults as SettingsManager: TLS verify opt-in (off
     # by default), proxy opt-in
-    verify = env_bool("VERIFY_TLS", False)
+    verify = env_bool("VERIFY_TLS", True)
     proxy = (os.getenv("PROXY_URL") or None) if env_bool("USE_PROXY", False) else None
     # proxy first, direct second — the direct route is what answers hosts the
     # proxy can't reach, so it is never skipped
@@ -458,7 +459,7 @@ def refetch_gallery_bare(limit=None, dry=False, entries=None, progress=None,
     stats = refetch_entries(entries, dry=dry, progress=progress, fullsize=fullsize,
                             tags_map=tagmap,
                             checkpoint=None if dry
-                            else (lambda batch: shared.save_gallery_partial(batch)))
+                            else shared.save_gallery_partial)
     return stats
 
 
@@ -507,7 +508,7 @@ def main(argv=None):
     stats = refetch_entries([*todo, *extra], dry=args.dry, progress=progress,
                             fullsize=args.fullsize,
                             checkpoint=None if args.dry
-                            else (lambda batch: shared.save_gallery_partial(batch)))
+                            else shared.save_gallery_partial)
     if not args.dry and dropped and not todo and not extra:
         # the miss pops above are the only mutation this run made — without
         # this save every future launch re-does the same stale-miss sweep

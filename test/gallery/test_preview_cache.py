@@ -227,6 +227,7 @@ def test_thumbnails_use_ffmpeg_not_pil(tmp_path, monkeypatch):
         raise AssertionError("PIL must not decode thumbnails")
 
     monkeypatch.setattr(Rems_Dl.Image, "open", no_pil)
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
     assert Rems_Dl._thumb_alpha_hint(str(png)) is True
     data, ext, mime = Rems_Dl._generate_thumb_bytes(str(png))
     assert (ext, mime) == (".png", "image/png")
@@ -234,7 +235,8 @@ def test_thumbnails_use_ffmpeg_not_pil(tmp_path, monkeypatch):
 
 
 @requires_ffmpeg
-def test_opaque_thumbnail_is_jpeg(tmp_path):
+def test_opaque_thumbnail_is_jpeg(tmp_path, monkeypatch):
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
     jpg = tmp_path / "plain.jpg"
     _make_image(jpg, "yuvj420p")
     data, ext, mime = Rems_Dl._generate_thumb_bytes(str(jpg))

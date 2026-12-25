@@ -4,6 +4,20 @@ All notable changes to Rems Dl will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Security
+- **Media sandbox:** untrusted image/video decoding and re-encoding now runs in disposable, resource-limited child processes (`core/media_sandbox.py` + `--media-worker`): display copies, thumbnails, `browser_png` conversion, and metadata embedding decode in a child (ffmpeg first, PIL worker second, in-process only as last-resort fallback). All gallery media responses carry `Content-Security-Policy: default-src 'none'; sandbox`.
+- **TLS verification defaults ON** (was opt-in/off while credentials travel on those connections); the Settings toggle remains as an explicit opt-out.
+- **Hunt fixes F1–F11:** SSRF guard `validate_public_url` wired into download/thumbnail fetches, loopback Origin exact-port rule, documented-example token denylist, `.env` newline-injection rejection, extension-enable env gate, extension code fingerprints verified before exec, download/dedup/gallery deletes move files to trash folders instead of unlinking, ffmpeg/ffprobe `-protocol_whitelist` at every sink, decode-path trust boundary.
+- **Note:** worker-backed media paths are covered by automated tests and direct worker smoke tests, but have not yet had live visual verification in the running desktop app.
+
+### Changed
+- Display/thumbnail generation cluster extracted from `Rems_Dl.py` to `core/display_thumb.py` (same functions, imported back under the same names); fullscreen GPU Lanczos removed in favour of the tiled GPU path; viewer raster pipeline extracted to `web/js/viewer.js`.
+- First open of a JXL no longer decodes it twice server-side (header dimension probe + `X-Rems-Display-Full` skips the duplicate stage-2 decode in the viewer).
+
+---
+
 ## [6.0.0] - Rem 6.0: X (Twitter), Multi-Site Watchers, Planning List, Security Hardening & Performance - 2026-12-18
 
 ### Added

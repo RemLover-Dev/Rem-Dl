@@ -16,7 +16,7 @@ def redact(message):
     for name in _SECRET_NAMES:
         value = os.getenv(name, '')
         if len(value) >= 4:
-            for variant in {value, quote(value, safe=''), quote_plus(value)}:
+            for variant in (value, quote(value, safe=''), quote_plus(value)):
                 text = text.replace(variant, '[redacted]')
     text = re.sub(r'(https?://)[^/\s@]+@', r'\1[redacted]@', text)
     text = re.sub(r'(?i)([?&](?:api_key|password|password_hash|access_token|refresh_token|token)=)[^&\s]+', r'\1[redacted]', text)

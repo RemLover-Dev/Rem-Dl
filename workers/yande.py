@@ -31,8 +31,8 @@ class YandeWorker(BaseWorker):
         if len(codes) == 1:
             self.api_tag = f"{self.original_tag} rating:{codes[0]}".strip()
 
-        FORMAT_WORDS = {"video", "image"}
-        clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-') and t not in FORMAT_WORDS)
+        format_words = {"video", "image"}
+        clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-') and t not in format_words)
         self.safe_tag = folder_component(clean_tag, fallback="yande")
         self.tag_dir = os.path.join(self.site_root, self.safe_tag)
         safe_ensure_dir(self.tag_dir)
@@ -139,7 +139,7 @@ class YandeWorker(BaseWorker):
 
             had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue

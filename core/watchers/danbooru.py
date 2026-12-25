@@ -10,7 +10,7 @@ NAME = "Danbooru"
 
 def query(tags, ratings):
     tag = " ".join(str(t) for t in tags if str(t).strip())
-    codes = sorted({str(r).split(":")[-1] for r in (ratings or [])
+    codes = sorted({str(r).rsplit(":", maxsplit=1)[-1] for r in (ratings or [])
                     if str(r).strip() in RATING_TOKENS})
     if codes and len(codes) < 4:
         tag = (tag + " rating:" + ",".join(codes)).strip()

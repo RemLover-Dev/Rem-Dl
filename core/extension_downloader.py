@@ -12,7 +12,12 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from core.extensions import EXTENSIONS_DIR, get_extension_manager
+from core.extensions import (
+    EXTENSIONS_DIR,
+    INTEGRITY_FILE,
+    extension_fingerprint,
+    get_extension_manager,
+)
 
 logger = logging.getLogger("RemsDl.ExtensionDownloader")
 
@@ -57,12 +62,13 @@ def _github_get(url, **kwargs):
              "objects.githubusercontent.com", "release-assets.githubusercontent.com",
              "github-releases.githubusercontent.com"}
     from core.database import get_settings
-    kwargs.setdefault("verify", get_settings().get("verify_tls", False))
+    kwargs.setdefault("verify", get_settings().get("verify_tls", True))
+    timeout = kwargs.pop("timeout", 30)
     for _ in range(6):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.username or parsed.password or parsed.port not in (None, 443):
             raise SecurityError("Invalid GitHub download URL")
-        response = requests.get(url, allow_redirects=False, **kwargs)
+        response = requests.get(url, allow_redirects=False, timeout=timeout, **kwargs)
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
         location = response.headers.get("Location", "")
@@ -121,8 +127,9 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
             for member in members:
                 name = member.filename
                 parts = name.rstrip("/").split("/")
-                if (not name or "\\" in name or ":" in name or name.startswith("/")
-                        or any(p in ("", ".", "..") or p.endswith((" ", ".")) for p in parts)
+                bad_part = any(p in ("", ".", "..") or p.endswith((" ", ".")) for p in parts)
+                unsafe_chars = "\\" in name or ":" in name or name.startswith("/")
+                if (not name or unsafe_chars or bad_part
                         or stat.S_ISLNK(member.external_attr >> 16)):
                     raise SecurityError("Unsafe archive path")
                 key = name.rstrip("/").casefold()
@@ -139,6 +146,7 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
                     continue
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 with zip_ref.open(member) as src, open(dest, "wb") as out:
+                    # pylint: disable-next=cell-var-from-loop  # lambda consumed by iter() in this same with-block
                     for chunk in iter(lambda: src.read(1024 * 1024), b""):
                         written += len(chunk)
                         if written > MAX_EXTRACTED:
@@ -173,7 +181,8 @@ def _install_source(local_path, ext_id):
     root = os.path.realpath(EXTENSIONS_DIR)
     os.makedirs(root, exist_ok=True)
     target = os.path.realpath(os.path.join(root, ext_id))
-    if os.path.commonpath([root, target]) != root:
+    # bare startswith+sep is CodeQL's containment barrier (commonpath is not)
+    if not target.startswith(root + os.sep):
         raise SecurityError("Extension target escapes extension directory")
     if os.path.islink(target):
         raise SecurityError("Extension target cannot be a symbolic link")
@@ -212,6 +221,10 @@ def _install_source(local_path, ext_id):
             os.replace(target, backup)
         try:
             os.replace(stage, target)
+            # Record code fingerprints before first exec; the loader
+            # verifies them on every subsequent load.
+            with open(os.path.join(target, INTEGRITY_FILE), "w", encoding="utf-8") as stream:
+                json.dump(extension_fingerprint(target), stream)
             if not manager.enable_extension(ext_id):
                 raise RuntimeError("Extension setup failed")
         except Exception:
@@ -292,7 +305,7 @@ def check_for_updates(ext_id: str, repo: str) -> dict[str, Any]:
             return [int(n) for n in nums] if nums else [0]
         has_update = parse_v(latest_ver) > parse_v(current_ver)
     except Exception:
-        has_update = (latest_ver != current_ver and latest_ver != "latest")
+        has_update = latest_ver not in (current_ver, "latest")
 
     return {
         "has_update": has_update,

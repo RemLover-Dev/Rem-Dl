@@ -86,7 +86,7 @@ def _migrate_legacy_pixiv(raw):
         return
     legacy = DatabaseManager.load_json(LEGACY_PIXIV_FILE)
     if isinstance(legacy, dict):
-        known = {i.get("key") for i in raw["items"]} | set(raw["seen"])
+        known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
         for it in legacy.get("items") or []:
             if not isinstance(it, dict):
@@ -99,12 +99,12 @@ def _migrate_legacy_pixiv(raw):
             e["external_id"] = wid
             e["watcher_id"] = ""
             e["key"] = _key("pixiv", wid)
-            if e["key"] in known:
+            if e["key"] in known_keys:
                 continue
-            known.add(e["key"])
+            known_keys.add(e["key"])
             fresh.append(e)
         seen = [_key("pixiv", s) for s in (legacy.get("seen") or [])
-                if s and _key("pixiv", s) not in known]
+                if s and _key("pixiv", s) not in known_keys]
         if fresh:
             raw["items"] = (fresh + raw["items"])[:MAX_ITEMS]
         if seen:
@@ -126,16 +126,16 @@ def ingest(source, entries):
     Returns the fresh entries with source/key set."""
     with _lock:
         raw = _load()
-        known = {i.get("key") for i in raw["items"]} | set(raw["seen"])
+        known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
         for entry in entries:
             eid = str(entry.get("external_id") or "")
             if not eid:
                 continue
             k = _key(source, eid, entry.get("watcher_id") or "")
-            if k in known:
+            if k in known_keys:
                 continue
-            known.add(k)
+            known_keys.add(k)
             e = dict(entry)
             e["source"] = source
             e["external_id"] = eid
@@ -198,15 +198,15 @@ def summary(source=None):
     same request would re-parse the whole store three times."""
     with _lock:
         raw = _load()
-        out, unread, by = [], 0, {}
+        out, unread_count, by = [], 0, {}
         for i in raw["items"]:
             if not i.get("read"):
-                unread += 1
+                unread_count += 1
                 s = i.get("source") or "?"
                 by[s] = by.get(s, 0) + 1
             if source is None or i.get("source") == source:
                 out.append(i)
-        return out, unread, by
+        return out, unread_count, by
 
 
 def mark_read(source, keys=None):
@@ -245,7 +245,7 @@ def _is_downloaded(item, text, digest):
     for h in _HASH_RE.findall(urls):
         if h == digest or h in text:
             return True
-    for pid in {str(item.get("external_id") or ""), str(md.get("post_id") or "")}:
+    for pid in (str(item.get("external_id") or ""), str(md.get("post_id") or "")):
         if pid and _mentions(text, pid.lower()):
             return True
     return False

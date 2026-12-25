@@ -9,7 +9,7 @@ BASE = "https://www.zerochan.net"
 NAME = "Zerochan"
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # AND via spaces inside one group; the site search has no negation —
     # dashed tokens are dropped (limitation, not filtered client-side)
     tag = " ".join(str(t) for t in tags
@@ -20,6 +20,7 @@ def query(tags, ratings):
 def fetch(encoded_tag, pid):
     """One page (p is 1-based; pid stays 0-based)."""
     from curl_cffi import requests as curl_requests
+
     from core.database import get_settings
     st = get_settings()
     s = curl_requests.Session(impersonate="chrome131")
@@ -32,7 +33,7 @@ def fetch(encoded_tag, pid):
                           # a browser UA gets the "Checking browser..."
                           # interstitial; zerochan allows gallery-dl clients
                           "User-Agent": "gallery-dl"},
-                 verify=bool(st.get("verify_tls", False)))
+                 verify=bool(st.get("verify_tls", True)))
     text = resp.text or ""
     if not text or (resp.status_code != 200 and '"items"' not in text):
         raise RuntimeError(f"HTTP {resp.status_code}")
