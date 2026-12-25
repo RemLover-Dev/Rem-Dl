@@ -609,3 +609,8 @@ select {
 .glass-panel-content:has(#Gallery[style*="block"]),
 .glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0 !important; }
 #Gallery.gallery-tab { margin: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+
+/* gallery box sticks to sidebar + top/bottom, no crop:
+   content area loses its padding, gallery flexes to fill */
+.tab-container { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#Gallery.gallery-tab { flex: 1; min-height: 0; }
