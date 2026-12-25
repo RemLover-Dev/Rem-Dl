@@ -626,3 +626,12 @@ body { margin: 0 !important; padding: 0 !important; }
 /* 100vw overflows past the scrollbar and crops the sidebar: use 100% */
 .glass-panel { width: 100% !important; height: 100% !important; }
 html, body { width: 100%; height: 100%; overflow: hidden; }
+
+/* all tabs edge-to-edge; sidebar buttons never cropped */
+.glass-panel-content { padding: 0 !important; }
+.tab-content { padding: 16px 18px 14px; height: 100%; overflow-y: auto; }
+#Gallery.gallery-tab { padding: 12px; overflow: hidden; }
+.tab-buttons { width: 238px !important; max-width: 238px !important; min-width: 238px; box-sizing: border-box; }
+.tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) { .tab-buttons { width: 196px !important; max-width: 196px !important; min-width: 196px; } }
+@media (max-width: 640px) { .tab-buttons { width: 64px !important; max-width: 64px !important; min-width: 64px; } }
