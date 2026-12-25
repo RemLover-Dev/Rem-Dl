@@ -553,3 +553,26 @@ select {
     transform: scale(1.03);
 }
 :root[data-surface="solid"] .wp-bg { filter: brightness(0.55); transform: none; }
+
+/* ---- Customize: use the whole window, no dead space ---- */
+#Customize .options-scroll { max-width: none; }
+#Customize .settings-cards-grid {
+    grid-template-columns: minmax(420px, 5fr) 7fr;
+}
+#Customize .settings-card:has(.color-picker-wrapper) {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    align-content: start;
+}
+#Customize .settings-card:has(.color-picker-wrapper) > h3,
+#Customize .settings-card:has(.color-picker-wrapper) > div:not(.color-picker-wrapper) {
+    grid-column: 1 / -1;
+}
+#Customize .color-picker-wrapper { padding: 8px 12px; }
+#Customize #wpGridUI {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)) !important;
+    max-height: none !important; overflow: visible !important;
+}
+#Customize .wp-box { height: 46px; }
+@media (max-width: 1100px) {
+    #Customize .settings-cards-grid { grid-template-columns: 1fr; }
+}
