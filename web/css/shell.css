@@ -614,3 +614,11 @@ select {
    content area loses its padding, gallery flexes to fill */
 .tab-container { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #Gallery.gallery-tab { flex: 1; min-height: 0; }
+
+/* kill the old 95%/94vh panel cap everywhere, incl. media queries */
+.glass-panel {
+    width: 100vw !important; height: 100dvh !important;
+    max-width: none !important; max-height: none !important;
+    margin: 0 !important;
+}
+body { margin: 0 !important; padding: 0 !important; }
