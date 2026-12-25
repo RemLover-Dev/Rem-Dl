@@ -399,3 +399,90 @@ label:has(> input[type="radio"]) {
 @media (max-width: 980px) {
     #Customize .settings-cards-grid { grid-template-columns: 1fr; }
 }
+
+/* ============================================================
+   Modern UI pass: every surface/control follows the same
+   system — no legacy teal headings, solid boxes, or
+   mismatched controls left behind in Settings/Customize.
+   ============================================================ */
+h2, h3, h4 { color: var(--text-color) !important; text-shadow: none !important; }
+h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.settings-card h3 { border-bottom: none !important; padding-bottom: 0 !important; }
+p { line-height: 1.55; }
+
+/* all cards, every tab */
+.settings-card, .dual-progress-container, .console-wrapper, .image-card-log {
+    border-radius: 16px !important;
+    padding: 20px 22px;
+}
+.console-wrapper { padding: 0 !important; overflow: hidden; }
+.image-card-log { padding: 14px 16px; }
+
+/* frost/glass reach every card-like box, not a whitelist */
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="glass"] .settings-card { border-radius: 16px; }
+
+/* checkboxes: modern, aligned, accent when checked */
+input[type="checkbox"] {
+    width: 18px; height: 18px; border-radius: 6px;
+    border: 1.5px solid color-mix(in srgb, #ffffff 30%, transparent);
+    box-shadow: none; background: color-mix(in srgb, #ffffff 8%, transparent);
+    vertical-align: middle; margin-right: 7px; cursor: pointer;
+}
+input[type="checkbox"]:checked {
+    background: var(--title-color);
+    border-color: var(--title-color);
+}
+label:has(> input[type="checkbox"]), label[for] { font-size: 13.5px; }
+
+/* selects + inputs everywhere match buttons */
+select {
+    appearance: none; -webkit-appearance: none;
+    padding-right: 34px !important;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%;
+    background-size: 6px 6px; background-repeat: no-repeat;
+}
+.input-group { gap: 10px; align-items: center; flex-wrap: wrap; }
+.input-group > label { font-weight: 600; color: var(--muted); }
+
+/* console + logs */
+.console-log { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; line-height: 1.6; }
+.clear-log-btn {
+    background: color-mix(in srgb, #ffffff 10%, transparent) !important;
+    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent) !important;
+    color: var(--text-color) !important; backdrop-filter: blur(10px);
+}
+.clear-log-btn:hover { background: color-mix(in srgb, #ffffff 18%, transparent) !important; }
+
+/* dropdowns */
+.gallery-dropdown-menu, .autosuggest-dropdown {
+    border-radius: 14px !important; padding: 6px;
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+}
+.dd-item { border-radius: 9px; padding: 8px 10px; }
+.dd-item:hover { background: color-mix(in srgb, #ffffff 12%, transparent); }
+
+/* gallery */
+.gallery-toolbar { gap: 10px; flex-wrap: wrap; }
+.gallery-card { border-radius: 14px; overflow: hidden; }
+
+/* tag chips */
+.tag-visualizer { gap: 6px; }
+.tag-chip, .tag-visualizer > span {
+    border-radius: 99px; padding: 4px 11px; font-size: 12.5px;
+    background: color-mix(in srgb, var(--title-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--title-color) 32%, transparent);
+}
+
+/* progress */
+.dual-progress-container { gap: 8px; }
+.progress-bar-bg { height: 8px; }
+.progress-bar-fill { background: var(--title-color); }
+
+/* settings/customize page rhythm */
+.options-scroll { max-width: 1180px; margin: 0 auto; width: 100%; }
+.settings-cards-grid { gap: 18px; align-items: start; }
+@media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr !important; } }
