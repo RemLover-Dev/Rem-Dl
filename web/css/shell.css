@@ -520,3 +520,24 @@ select {
         color-mix(in srgb, var(--bg) 8%, transparent),
         color-mix(in srgb, var(--bg) 18%, transparent));
 }
+
+/* lite mode blanket-kills backdrop-filter with !important in style.css;
+   frost/glass surfaces must win or there is no frost at all */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu {
+    backdrop-filter: blur(18px) saturate(145%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+}
+:root[data-surface="glass"] .tab-buttons,
+:root[data-surface="glass"] .settings-card,
+:root[data-surface="glass"] .dual-progress-container,
+:root[data-surface="glass"] .console-wrapper,
+:root[data-surface="glass"] .image-card-log {
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+}
