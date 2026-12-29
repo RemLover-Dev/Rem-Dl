@@ -20,6 +20,7 @@
         addSankakuTag: () => addSankakuTag(),
         addYandeTag: () => addYandeTag(),
         loadGallery: () => loadGallery(1),
+        installExtensionFromForm: () => installExtensionFromForm(),
         addGalleryRoot: () => addGalleryRoot(),
     };
     const CALL_ACTIONS = {
@@ -58,6 +59,8 @@
         planShowMore: () => planShowMore(),
         clearNotifications: () => clearNotifications(),
         checkGelWatchersNow: () => checkGelWatchersNow(),
+        loadExtensions: () => loadExtensions(),
+        installExtensionFromForm: () => installExtensionFromForm(),
         saveGelWatcher: () => saveGelWatcher(),
         cancelGelWatcherEdit: () => cancelGelWatcherEdit(),
         updatePixivMode: () => updatePixivMode(),
@@ -136,6 +139,10 @@
         'watcher-edit': ['click', el => editGelWatcher(el.dataset.arg)],
         'watcher-toggle': ['click', el => toggleGelWatcher(el.dataset.arg, el.dataset.arg2 === 'true')],
         'watcher-delete': ['click', el => deleteGelWatcher(el.dataset.arg)],
+        'extension-install': ['click', el => installExtension(el.dataset.arg)],
+        'extension-toggle': ['click', el => toggleExtension(el.dataset.arg, el.dataset.arg2 === 'true')],
+        'extension-uninstall': ['click', el => uninstallExtension(el.dataset.arg)],
+        'extension-check-update': ['click', el => checkExtensionUpdate(el.dataset.arg)],
         'remove-tag-exclude': ['click', el => removeTagExclude(el.dataset.arg)],
         'flash-notif': ['click', el => flashNotif(Number(el.dataset.arg))],
         'pixiv-artist': ['click', el => pixivGotoArtist(el.dataset.arg)],

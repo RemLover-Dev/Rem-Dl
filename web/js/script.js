@@ -2575,7 +2575,16 @@ function renderQueueChip(data) {
         const chip = document.createElement("div");
         chip.className = "queue-chip";
         chip.dataset.site = site;
+        chip.tabIndex = 0;
+        chip.setAttribute("role", "button");
+        chip.setAttribute("aria-haspopup", "true");
+        chip.setAttribute("aria-expanded", String(openQueueSite === site));
+        chip.setAttribute("aria-label", `${siteLabel(site)} download queue`);
         chip.onclick = toggleQueueList;
+        chip.onkeydown = e => {
+            if (e.target !== chip || (e.key !== "Enter" && e.key !== " ")) return;
+            e.preventDefault(); toggleQueueList(e);
+        };
         const text = document.createElement("span");
         if (acts.length) {
             text.textContent = `▶ ${siteLabel(site)}: ${displayTagList(acts[0].tag, site)}`;
@@ -2706,10 +2715,13 @@ function toggleQueueList(ev) {
     const opening = list.style.display === "none";
     document.querySelectorAll(".queue-chip-row .queue-list").forEach(l => l.style.display = "none");
     list.style.display = opening ? "block" : "none";
+    document.querySelectorAll(".queue-chip").forEach(c => c.setAttribute("aria-expanded", "false"));
+    chip.setAttribute("aria-expanded", String(opening));
     openQueueSite = opening ? chip.dataset.site : null;
 }
 document.addEventListener("click", function () {
     document.querySelectorAll(".queue-chip-row .queue-list").forEach(l => l.style.display = "none");
+    document.querySelectorAll(".queue-chip").forEach(c => c.setAttribute("aria-expanded", "false"));
     openQueueSite = null;
 });
 
@@ -3020,6 +3032,7 @@ function openTab(tabName, btn) {
     if (tabName === "Notifications") loadNotifications();
     if (tabName === "TagExcludes") loadTagExcludes();
     if (tabName === "Planning") loadPlanning();
+    if (tabName === "Options") loadExtensions();
 }
 
 // --- Multi-source notifications ---
@@ -3702,6 +3715,158 @@ async function saveAllSettings() {
         _settingsSavePending = false;
         if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
     }
+}
+
+// --- Extensions panel (cycle29): catalog + quarantine surfacing ---
+// Backend fields integrity/verified/quarantined/allow_unverified may be
+// absent on older servers: only render a badge when the field is present,
+// never guess "unverified" from absence. Contributions/manifest markup is
+// extension-supplied and is deliberately never rendered as HTML here.
+let extensionsCatalog = [];
+let _extensionsSeq = 0;
+const _extensionBusy = new Set();
+
+function extensionBadges(ext) {
+    const badges = [];
+    const badge = (cls, text) => badges.push(`<span class="v-tag ${cls}">${escapeHtml(text)}</span>`);
+    if (!ext.installed) { badge('neutral', 'Not installed'); return badges.join(''); }
+    if (ext.is_active) badge('neutral', 'Active');
+    else if (ext.enabled) badge('warning', 'Enabled, not active');
+    else badge('neutral', 'Disabled');
+    if (ext.quarantined) badge('warning', 'Quarantined');
+    if (ext.integrity === 'mismatch') badge('warning', 'Integrity mismatch');
+    else if (ext.integrity === 'missing') badge('warning', 'No integrity record');
+    else if (ext.integrity === 'ok' && ext.verified) badge('neutral', 'Verified');
+    else if (ext.verified === false && !ext.quarantined) badge('warning', 'Unverified');
+    if (ext.allow_unverified) badge('warning', 'Unverified allowed');
+    return badges.join('');
+}
+
+function renderExtensions() {
+    const list = document.getElementById('extensionsList');
+    if (!list) return;
+    if (!extensionsCatalog.length) {
+        list.innerHTML = '<div class="extension-empty">No extensions in the catalog.</div>';
+        return;
+    }
+    list.innerHTML = extensionsCatalog.map(ext => {
+        const id = escapeHtml(ext.id ?? '');
+        const name = escapeHtml(ext.name || ext.id || 'Extension');
+        const busy = _extensionBusy.has(ext.id) ? ' disabled aria-busy="true"' : '';
+        const sub = [ext.author, ext.version ? 'v' + ext.version : '', ext.repository]
+            .filter(Boolean).map(v => escapeHtml(v)).join(' · ');
+        let actions = '';
+        if (!ext.installed) {
+            actions = `<button class="action-btn" type="button" data-action="extension-install" data-arg="${id}" aria-label="Install ${name}"${busy}>Install</button>`;
+        } else {
+            const enableBlocked = ext.quarantined && !ext.allow_unverified && !ext.enabled;
+            actions =
+                `<button class="action-btn" type="button" data-action="extension-toggle" data-arg="${id}" data-arg2="${String(!ext.enabled)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${name}"${busy}${enableBlocked ? ' disabled title="Quarantined: no verified integrity record"' : ''}>${ext.enabled ? 'Disable' : 'Enable'}</button>` +
+                (ext.repository ? `<button class="action-btn" type="button" data-action="extension-check-update" data-arg="${id}" aria-label="Check updates for ${name}"${busy}>Check updates</button>` : '') +
+                `<button class="action-btn stop-btn" type="button" data-action="extension-uninstall" data-arg="${id}" aria-label="Uninstall ${name}"${busy}>Uninstall</button>`;
+        }
+        return `<div class="extension-row"><div class="extension-meta">` +
+            `<div class="extension-name">${name}</div>` +
+            (sub ? `<div class="extension-sub">${sub}</div>` : '') +
+            (ext.description ? `<div class="extension-desc">${escapeHtml(ext.description)}</div>` : '') +
+            `<div class="extension-badges">${extensionBadges(ext)}</div></div>` +
+            `<div class="extension-actions">${actions}</div></div>`;
+    }).join('');
+}
+
+async function loadExtensions() {
+    const seq = ++_extensionsSeq;
+    const status = document.getElementById('extensionsStatus');
+    try {
+        const r = await fetch('/api/extensions', { cache: 'no-store' });
+        const d = await r.json().catch(() => ({}));
+        if (seq !== _extensionsSeq) return;
+        if (!r.ok || !d.success || !Array.isArray(d.extensions)) throw new Error(d.error || 'Extension catalog failed');
+        extensionsCatalog = d.extensions;
+        renderExtensions();
+        const quarantined = extensionsCatalog.filter(e => e.quarantined).length;
+        if (status) status.textContent = quarantined
+            ? `${quarantined} extension${quarantined === 1 ? ' is' : 's are'} quarantined and will not load.`
+            : '';
+    } catch (e) {
+        if (seq !== _extensionsSeq) return;
+        // keep the last render on transient failure; Refresh is the retry
+        if (status) status.textContent = 'Could not load extensions: ' + (e.message || e);
+        if (!extensionsCatalog.length) {
+            const list = document.getElementById('extensionsList');
+            if (list) list.innerHTML = '<div class="extension-empty">Extensions unavailable. Use Refresh to retry.</div>';
+        }
+    }
+}
+
+async function extensionPost(path, body, failMsg) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.success) throw new Error(d.error || d.message || failMsg);
+    return d;
+}
+
+async function withExtensionBusy(id, fn) {
+    if (_extensionBusy.has(id)) return;
+    _extensionBusy.add(id); renderExtensions();
+    try { await fn(); }
+    catch (e) { showToast(e.message || 'Extension action failed', { warn: true, icon: WARN_ICON, key: 'extensions' }); }
+    finally { _extensionBusy.delete(id); await loadExtensions(); }
+}
+
+function findExtension(id) { return extensionsCatalog.find(e => e.id === id); }
+
+async function installExtension(id) {
+    const ext = findExtension(id);
+    if (!ext || !ext.repository) { showToast('No repository known for this extension', { warn: true, icon: WARN_ICON }); return; }
+    if (!await customConfirm(`Install ${ext.name || id} from ${ext.repository}? It will run third-party code inside Rems Dl.`, 'Install')) return;
+    await withExtensionBusy(id, async () => {
+        const d = await extensionPost('/api/extensions/install', { repo: ext.repository, id }, 'Install failed');
+        showToast(d.message || 'Extension installed', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function installExtensionFromForm() {
+    const input = document.getElementById('extensionRepo');
+    const repo = (input?.value || '').trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { showToast('Enter a repository as owner/repo', { warn: true, icon: WARN_ICON }); return; }
+    if (!await customConfirm(`Install extension from ${repo}? It will run third-party code inside Rems Dl.`, 'Install')) return;
+    await withExtensionBusy(repo, async () => {
+        const d = await extensionPost('/api/extensions/install', { repo }, 'Install failed');
+        if (input) input.value = '';
+        showToast(d.message || 'Extension installed', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function toggleExtension(id, enabled) {
+    const ext = findExtension(id);
+    if (enabled && ext && (ext.quarantined || ext.verified === false) &&
+        !await customConfirm(`${ext.name || id} has no verified integrity record. Enable it anyway? It will run third-party code inside Rems Dl.`, 'Enable')) return;
+    await withExtensionBusy(id, async () => {
+        await extensionPost('/api/extensions/toggle', { id, enabled }, enabled ? 'Enable failed' : 'Disable failed');
+        showToast(enabled ? 'Extension enabled' : 'Extension disabled', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function uninstallExtension(id) {
+    const ext = findExtension(id);
+    if (!await customConfirm(`Uninstall ${ext?.name || id}? Its files will be removed.`, 'Uninstall')) return;
+    await withExtensionBusy(id, async () => {
+        await extensionPost('/api/extensions/uninstall', { id }, 'Uninstall failed');
+        showToast('Extension uninstalled', { icon: TRASH_ICON, key: 'extensions' });
+    });
+}
+
+async function checkExtensionUpdate(id) {
+    const ext = findExtension(id);
+    if (!ext || !ext.repository) return;
+    await withExtensionBusy(id, async () => {
+        const d = await extensionPost('/api/extensions/check_update', { id, repo: ext.repository }, 'Update check failed');
+        const info = d.update_info || {};
+        showToast(info.has_update
+            ? `Update available: ${info.installed_version || '?'} → ${info.latest_version || '?'}`
+            : 'Extension is up to date', { icon: CHECK_ICON, key: 'extensions' });
+    });
 }
 
 let historyTags = [];

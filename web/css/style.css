@@ -351,10 +351,7 @@ input:focus, select:focus {
 .tag-visualizer { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; width: 100%; }
 .v-tag { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 5px 12px; border-radius: 14px; font-size: 11px; font-weight: 600; line-height: 1; color: white; text-shadow: none; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
 .v-tag svg { flex-shrink: 0; vertical-align: 0; }
-.v-tag.positive { background: linear-gradient(45deg, #2ecc71, #27ae60); border: 1px solid transparent; box-shadow: 0 0 0 1px #27ae60; }
 .v-tag.warning { background: linear-gradient(45deg, #f39c12, #f1c40f); border: 1px solid transparent; box-shadow: 0 0 0 1px #f39c12; color: #1a1a1a; text-shadow: none; opacity: 1; }
-.v-tag.main { background: linear-gradient(45deg, #e040a0, #ff6ec7); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6ec7; }
-.v-tag.sub { background: linear-gradient(45deg, #0ea5a5, #2dd4bf); border: 1px solid transparent; box-shadow: 0 0 0 1px #2dd4bf; color: #062a30; text-shadow: none; }
 .v-tag.neutral { background: #3b82c4; border: 1px solid transparent; box-shadow: 0 0 0 1px #3b82c4; }
 .v-tag.positive, .v-tag.main, .v-tag.sub { background: #3b82c4; border: 1px solid transparent; box-shadow: 0 0 0 1px #3b82c4; color: white; text-shadow: none; }
 

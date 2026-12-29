@@ -18,7 +18,7 @@ EXPECTED_COUNTS = {
     "surface-style": 3,
     "render-planning": 2,
     "history-search": 1,
-    "enter": 12,
+    "enter": 13,  # cycle29 extensions repo input
 }
 
 
