@@ -37,14 +37,70 @@ def is_highbit(path):
     return False
 
 
+_OPTION_VALUES = {
+    '-f': {'rawvideo'},
+    '-c:v': {'libjxl', 'png'},
+    '-pix_fmt': {'gray16be', 'rgb48be', 'ya16be', 'rgba64be',
+                 'gray16le', 'rgb48le', 'ya16le', 'rgba64le', 'rgba'},
+}
+_TARGET_NAMES = {'encoded16.jxl', 'verified16.png', 'restored16.png', 'display.png'}
+
+
+def _validated_options(output_options):
+    """Rebuild encoder options from allowlisted flags/values only.
+
+    Every token reaching the FFmpeg argv is either a literal flag or a
+    value checked against a fixed set / numeric range, so no caller- or
+    record-controlled string can become an extra FFmpeg argument.
+    """
+    options = list(output_options)
+    if len(options) % 2:
+        raise ValueError('Invalid 16-bit encoder options')
+    validated = []
+    for flag, value in zip(options[::2], options[1::2]):
+        if flag in _OPTION_VALUES:
+            if value not in _OPTION_VALUES[flag]:
+                raise ValueError('Invalid 16-bit encoder option value')
+            validated += [flag, value]
+        elif flag == '-distance':
+            distance = float(value)
+            if not 0 <= distance <= 15:
+                raise ValueError('Invalid 16-bit encoder distance')
+            validated += [flag, repr(distance)]
+        elif flag == '-effort':
+            effort = int(value)
+            if not 1 <= effort <= 9:
+                raise ValueError('Invalid 16-bit encoder effort')
+            validated += [flag, str(effort)]
+        else:
+            raise ValueError('Invalid 16-bit encoder option')
+    return validated
+
+
+def _validated_target(target):
+    if target == 'pipe:1':
+        return 'pipe:1'
+    path = Path(target)
+    # Absolute path with a fixed staging filename only: as a single argv
+    # element (no shell) it can never be read as an FFmpeg option or
+    # protocol, whatever directory the staging area lives in.
+    if not path.is_absolute() or path.name not in _TARGET_NAMES:
+        raise ValueError('Invalid 16-bit conversion target')
+    return str(path)
+
+
 def _command(_source, target, threads, output_options):
     ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:
+    if not ffmpeg or Path(ffmpeg).name.lower() not in ('ffmpeg', 'ffmpeg.exe'):
         raise ValueError('16-bit conversion requires FFmpeg with libjxl support; original kept')
+    threads = int(threads)
+    if not 1 <= threads <= 256:
+        raise ValueError('Invalid 16-bit encoder thread count')
     return [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
             '-protocol_whitelist', 'file,pipe', '-threads', str(threads), '-i', 'pipe:0',
             '-map', '0:v:0', '-frames:v', '1', '-threads', str(threads),
-            '-filter_threads', '1', *output_options, str(target)]
+            '-filter_threads', '1', *_validated_options(output_options),
+            _validated_target(target)]
 
 
 def _run(source, target, threads, options):
