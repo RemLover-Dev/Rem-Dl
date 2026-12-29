@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 from urllib.parse import quote, urlsplit
@@ -17,7 +18,7 @@ button{cursor:pointer}p{line-height:1.5}</style>
 <form hidden><input type="password" aria-label="Access token" autocomplete="off" required><button>Sign in</button></form>
 <p id="status" role="status">Opening Rems Dl…</p>
 <script>
-const BASE = "__REMS_BASE__";
+const BASE = __REMS_BASE__;
 const token = new URLSearchParams(location.hash.slice(1)).get('rems-token');
 if (token) history.replaceState(null, '', location.pathname);
 function showForm(message) {
@@ -45,13 +46,27 @@ else showForm('');
 
 
 def normalize_base_path(value):
-    """REMS_BASE_PATH → '' or '/remdl' (leading slash, no trailing slash)."""
+    """REMS_BASE_PATH → '' or '/remdl' (leading slash, no trailing slash).
+
+    Segments are restricted to unreserved URL characters: the value is
+    embedded in the login page's JS and used as a cookie Path, so quotes,
+    angle brackets, whitespace, ``..``/``.`` segments and empty segments
+    (``//``) are rejected loudly at startup instead of being spliced in.
+    """
     p = (value or '').strip().replace('\\', '/')
     if not p or p == '/':
         return ''
     if not p.startswith('/'):
         p = '/' + p
-    return p.rstrip('/') or ''
+    p = p.rstrip('/') or ''
+    if p:
+        for segment in p[1:].split('/'):
+            if segment in ('', '.', '..') or not all(
+                    c.isascii() and (c.isalnum() or c in '._~-') for c in segment):
+                raise ValueError(
+                    f'REMS_BASE_PATH {value!r} is invalid: use plain URL '
+                    'segments like /remdl (letters, digits, . _ ~ -)')
+    return p
 
 
 class AccessGuard:
@@ -90,7 +105,7 @@ class AccessGuard:
         self.base_path = normalize_base_path(os.environ.get('REMS_BASE_PATH'))
         # cycle 23: script-src dropped 'unsafe-inline'; the login page's one
         # inline script is allowed by exact hash instead
-        _login_js = LOGIN_PAGE.replace('__REMS_BASE__', self.base_path).split('<script>', 1)[1].split('</script>', 1)[0]
+        _login_js = LOGIN_PAGE.replace('__REMS_BASE__', json.dumps(self.base_path)).split('<script>', 1)[1].split('</script>', 1)[0]
         self._login_script_hash = "'sha256-" + base64.b64encode(hashlib.sha256(_login_js.encode()).digest()).decode() + "'"
 
     @staticmethod
@@ -117,6 +132,17 @@ class AccessGuard:
         return bool(value) and hmac.compare_digest(str(value).encode(), expected.encode())
 
     def __call__(self, environ, start_response):
+        # Base-path deployments work whether or not the reverse proxy
+        # strips the prefix: if it reaches us unstripped, strip it here so
+        # routing, /auth and the login page behave identically either way.
+        # (Cookie Path stays scoped to base_path.) Exact segment match
+        # only — /remdlfoo is not under /remdl.
+        if self.base_path:
+            _path = environ.get('PATH_INFO') or '/'
+            if _path == self.base_path:
+                environ = dict(environ, PATH_INFO='/')
+            elif _path.startswith(self.base_path + '/'):
+                environ = dict(environ, PATH_INFO=_path[len(self.base_path):])
         req = Request(environ)
 
         def respond(response):
@@ -194,8 +220,16 @@ class AccessGuard:
                     _loopback = _ip.ip_address(origin_host).is_loopback
                 except ValueError:
                     _loopback = origin_host == 'localhost'
-                _match = (origin_netloc == req.host.lower()
-                          or (not _loopback and self._host_allowed(origin_host)))
+                # Origin must be a bare http(s) origin: no userinfo, no
+                # path/query. Non-loopback hostname trust (proxy port
+                # publishing) requires https — an http Origin on another
+                # port is a different, downgraded origin, not the proxy.
+                _bare = (o.scheme in ('http', 'https') and not o.username
+                         and not o.password and o.path in ('', '/')
+                         and not o.query and not o.fragment)
+                _match = _bare and (origin_netloc == req.host.lower()
+                          or (not _loopback and o.scheme == 'https'
+                              and self._host_allowed(origin_host)))
                 if not _match:
                     print(f"[AccessGuard] blocked request: Origin header {origin!r} does not match "
                           f"Host {req.host!r}")
@@ -270,7 +304,7 @@ class AccessGuard:
             # desktop window authenticates with the token in its launch URL
             # (#rems-token=…), which the login page exchanges for the cookie.
             if req.path == '/' and req.method == 'GET':
-                page = LOGIN_PAGE.replace('__REMS_BASE__', self.base_path)
+                page = LOGIN_PAGE.replace('__REMS_BASE__', json.dumps(self.base_path))
                 return respond(Response(page, content_type='text/html; charset=utf-8'))
             return respond(Response('Unauthorized', status=401))
         return self.application(environ, secure_start)

@@ -99,3 +99,38 @@ def test_index_injects_base_path(monkeypatch, bypass_access_guard):
     with Rems_Dl.app.test_client() as client:
         html = client.get("/").data.decode()
     assert "rems-base" not in html
+
+
+@pytest.mark.parametrize("bad", [
+    '/rem"dl', "/rem'dl", '/rem<dl>', '/rem dl', '/rem//dl', '/rem/../dl',
+    '/rem/./dl', '/rem?x=1', '/rem#x', '/rem\\dl" ; alert(1);//',
+])
+def test_normalize_base_path_rejects_unsafe(bad):
+    with pytest.raises(ValueError):
+        normalize_base_path(bad)
+
+
+def test_unstripped_prefix_routes_like_stripped(monkeypatch):
+    # Proxy that does NOT strip /remdl: login + auth still work.
+    guard, client = _client(base_path="/remdl", monkeypatch=monkeypatch)
+    assert 'const BASE = "/remdl"' in client.get("/remdl/").data.decode()
+    assert 'const BASE = "/remdl"' in client.get("/remdl").data.decode()
+    response = client.post("/remdl/auth", data=json.dumps({"token": "T" * 40}),
+                           content_type="application/json")
+    assert response.status_code == 204
+    assert "Path=/remdl" in response.headers.get("Set-Cookie", "")
+    # /remdlfoo is not under the base path
+    assert client.get("/remdlfoo").status_code == 401
+
+
+def test_origin_must_be_bare_https_for_hostname_trust(monkeypatch):
+    for origin in ("http://rems.example.com:8443",          # downgraded scheme
+                   "https://user:pass@rems.example.com",    # userinfo
+                   "https://rems.example.com/path",         # not a bare origin
+                   "ftp://rems.example.com"):
+        guard, client = _client(hosts=("rems.example.com",), base_path="",
+                                monkeypatch=monkeypatch)
+        response = client.post("/auth", data=json.dumps({"token": "T" * 40}),
+                               content_type="application/json",
+                               headers={"Origin": origin, "Host": "rems.example.com"})
+        assert response.status_code == 403, origin
