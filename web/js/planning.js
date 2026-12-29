@@ -47,6 +47,7 @@ function planToggleMenu(id) {
     const menu = document.getElementById(id);
     document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); });
     if (menu) menu.classList.toggle('open');
+    if (window._syncDropdownAria) window._syncDropdownAria();
     const btn = document.getElementById("planSrcBtn");
     if (btn && menu) {
         btn.setAttribute("aria-haspopup", "true");
@@ -456,8 +457,11 @@ function openPlanEntryModal(entry) {
                 await planFetch("/api/planning/add", { json: JSON.stringify(payload) });
                 showToast("Entry added");
             }
-            await loadPlanning();
+            // close first: focus returns to the entry's Edit button while
+            // it still exists, then renderPlanning's restore carries it
+            // across the re-render (reverse order dropped focus to body)
             close();
+            await loadPlanning();
         } catch (err) {
             showToast(err.status === 409 ? "An identical entry is already in the list" : err.message, { warn: true });
         } finally {
@@ -533,13 +537,18 @@ function planSaveBulkDraft(panel) {
 }
 
 let planBulkBusy = false;
+let _planBulkFocus = null;
 function planBulkSetBusy(busy) {
     planBulkBusy = busy;
     const panel = planBulkModal && planBulkModal.panel;
     if (!panel) return;
+    // disabling the focused button drops focus to body; remember + restore
+    if (busy && panel.contains(document.activeElement)) _planBulkFocus = document.activeElement;
     panel.querySelectorAll("[data-plan-normalize], [data-plan-import], [data-plan-bulk-text], [data-plan-bulk-preview] input, [data-plan-bulk-preview] select, [data-plan-bulk-preview] button")
         .forEach(el => { el.disabled = busy; });
     panel.setAttribute("aria-busy", String(busy));
+    if (!busy && _planBulkFocus && _planBulkFocus.isConnected) _planBulkFocus.focus();
+    if (!busy) _planBulkFocus = null;
 }
 async function planNormalize() {
     if (planBulkBusy) return;

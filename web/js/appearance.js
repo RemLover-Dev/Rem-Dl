@@ -100,7 +100,10 @@ document.addEventListener('DOMContentLoaded',()=>{
   const btn=document.createElement('button');btn.type='button';btn.className='color-wheel-btn';btn.id=inp.id;btn.dataset.arg=inp.dataset.arg;btn.value=inp.value;btn.style.background=inp.value||'#888';btn.setAttribute('aria-label','Pick color');
   inp.replaceWith(btn);
   btn.addEventListener('click',()=>{
-   document.querySelector('.color-pop')?.remove();
+   // remove the old popover AND its document close listener (re-clicking
+   // the same button used to stack one listener per reopen)
+   const oldPop=document.querySelector('.color-pop');
+   if(oldPop){if(oldPop._close)document.removeEventListener('pointerdown',oldPop._close);oldPop.remove();}
    let[h,s,l]=_hexToHsl(btn.value||'#00d2d3');
    const pop=document.createElement('div');pop.className='color-pop';
    pop.innerHTML='<canvas width="180" height="180"></canvas><input type="range" min="0" max="100" aria-label="Lightness"><div class="hexrow"><span class="swatch"></span><input aria-label="Hex color code" spellcheck="false"></div>';
@@ -108,13 +111,17 @@ document.addEventListener('DOMContentLoaded',()=>{
    const r=btn.getBoundingClientRect();pop.style.left=Math.min(r.left,innerWidth-248)+'px';pop.style.top=Math.min(r.bottom+8,innerHeight-300)+'px';
    const cv=pop.querySelector('canvas'),ctx=cv.getContext('2d'),range=pop.querySelector('input[type=range]'),hex=pop.querySelector('.hexrow input'),sw=pop.querySelector('.swatch');
    range.value=l;
-   const draw=()=>{const img=ctx.createImageData(180,180);for(let y=0;y<180;y++)for(let x=0;x<180;x++){const dx=x-90,dy=y-90,d=Math.hypot(dx,dy),i=(y*180+x)*4;if(d>90){img.data[i+3]=0;continue;}const hue=(Math.atan2(dy,dx)*180/Math.PI+360)%360,c=_hslToHex(hue,d/90*100,l);img.data[i]=parseInt(c.substr(1,2),16);img.data[i+1]=parseInt(c.substr(3,2),16);img.data[i+2]=parseInt(c.substr(5,2),16);img.data[i+3]=255;}ctx.putImageData(img,0,0);ctx.beginPath();ctx.arc(90+Math.cos(h*Math.PI/180)*s/100*90,90+Math.sin(h*Math.PI/180)*s/100*90,6,0,7);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();};
+   // disc pixels depend only on lightness: cache per quantized l so a
+   // pointermove drag redraws the marker, not 32,400 pixels
+   let _discCache=null,_discL=null;
+   const draw=()=>{const ql=Math.round(l);if(!_discCache||_discL!==ql){_discL=ql;_discCache=document.createElement('canvas');_discCache.width=_discCache.height=180;const dctx=_discCache.getContext('2d'),img=dctx.createImageData(180,180);for(let y=0;y<180;y++)for(let x=0;x<180;x++){const dx=x-90,dy=y-90,d=Math.hypot(dx,dy),i=(y*180+x)*4;if(d>90){img.data[i+3]=0;continue;}const hue=(Math.atan2(dy,dx)*180/Math.PI+360)%360,c=_hslToHex(hue,d/90*100,ql);img.data[i]=parseInt(c.substr(1,2),16);img.data[i+1]=parseInt(c.substr(3,2),16);img.data[i+2]=parseInt(c.substr(5,2),16);img.data[i+3]=255;}dctx.putImageData(img,0,0);}ctx.clearRect(0,0,180,180);ctx.drawImage(_discCache,0,0);ctx.beginPath();ctx.arc(90+Math.cos(h*Math.PI/180)*s/100*90,90+Math.sin(h*Math.PI/180)*s/100*90,6,0,7);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();};
    const apply=()=>{const c=_hslToHex(h,s,l);btn.value=c;btn.style.background=c;hex.value=c.toUpperCase();sw.style.background=c;draw();updateLiveColor(btn.dataset.arg,c);};
-   cv.addEventListener('pointerdown',e=>{const pick=ev=>{const b=cv.getBoundingClientRect(),dx=ev.clientX-b.left-90,dy=ev.clientY-b.top-90,d=Math.min(90,Math.hypot(dx,dy));h=(Math.atan2(dy,dx)*180/Math.PI+360)%360;s=d/90*100;apply();};pick(e);const mv=ev=>pick(ev);addEventListener('pointermove',mv);addEventListener('pointerup',()=>removeEventListener('pointermove',mv),{once:true});});
+   cv.addEventListener('pointerdown',e=>{const pick=ev=>{const b=cv.getBoundingClientRect(),dx=ev.clientX-b.left-90,dy=ev.clientY-b.top-90,d=Math.min(90,Math.hypot(dx,dy));h=(Math.atan2(dy,dx)*180/Math.PI+360)%360;s=d/90*100;apply();};pick(e);const mv=ev=>pick(ev);addEventListener('pointermove',mv);const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};addEventListener('pointerup',up);addEventListener('pointercancel',up);});
    range.addEventListener('input',()=>{l=+range.value;apply();});
    hex.addEventListener('change',()=>{let v=hex.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v)){[h,s,l]=_hexToHsl(v);range.value=l;apply();}else hex.value=btn.value.toUpperCase();});
    draw();hex.value=(btn.value||'').toUpperCase();sw.style.background=btn.value;
-   setTimeout(()=>document.addEventListener('pointerdown',function close(e){if(!pop.contains(e.target)&&e.target!==btn){pop.remove();document.removeEventListener('pointerdown',close);}}),0);
+   pop._close=e=>{if(!pop.contains(e.target)&&e.target!==btn){pop.remove();document.removeEventListener('pointerdown',pop._close);}};
+   setTimeout(()=>document.addEventListener('pointerdown',pop._close),0);
   });
  });
 });

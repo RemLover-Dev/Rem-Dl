@@ -35,10 +35,33 @@ function _promiseChain() {
 }
 // Effects are persisted by /api/ui_config in database/ui_config.json.
 function lightweightUI() { return uiConfig.performance_mode !== 'full'; }
+// explicit behavior:'smooth' overrides the CSS reduced-motion guard, so
+// keyboard/programmatic scrolls must ask here (wheel handler already did)
+function scrollBehavior() {
+    return lightweightUI() || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth';
+}
+// enhanced-select label/aria sync WITHOUT dispatching change (setSelectValue
+// dispatches; programmatic applies/rollbacks must not re-enter save handlers)
+function syncEnhancedSelect(sel) {
+    const wrap = sel && sel.closest ? sel.closest('.custom-select') : null;
+    if (!wrap) return;
+    const label = wrap.querySelector('.cs-label');
+    const opt = sel.options[sel.selectedIndex];
+    if (label && opt) label.textContent = opt.textContent;
+    wrap.querySelectorAll('.cs-item').forEach((it, i) => {
+        it.classList.toggle('active', i === sel.selectedIndex);
+        it.setAttribute('aria-selected', String(i === sel.selectedIndex));
+    });
+    const trigger = wrap.querySelector('.cs-trigger');
+    if (trigger && label) {
+        const purpose = wrap.dataset.purpose || '';
+        trigger.setAttribute('aria-label', purpose ? `${purpose}: ${label.textContent}` : label.textContent);
+    }
+}
 function applyPerformanceMode() {
     document.documentElement.dataset.effects = lightweightUI() ? 'lite' : 'full';
     const select = document.getElementById('performanceMode');
-    if (select) select.value = lightweightUI() ? 'lite' : 'full';
+    if (select) { select.value = lightweightUI() ? 'lite' : 'full'; syncEnhancedSelect(select); }
 }
 // one serialized lane for partial ui_config patches — whole-object POSTs
 // re-sent stale keys and clobbered newer saves from other lanes
@@ -50,20 +73,31 @@ function saveUiConfigPatch(patch) {
     });
 }
 let performanceModeRevision = 0;
+let _performanceSaved = uiConfig.performance_mode;
 const _queuePerformanceModeSave = _promiseChain();
 async function savePerformanceMode() {
     const mode = document.getElementById('performanceMode').value === 'full' ? 'full' : 'lite';
-    performanceModeRevision++;
+    const seq = ++performanceModeRevision;
     uiConfig.performance_mode = mode;
     applyPerformanceMode();
     // Serialize rapid changes, and save just this preference to durable config.
     const save = _queuePerformanceModeSave(async () => {
         const response = await fetch('/api/ui_config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({performance_mode: mode}) });
         if (!response.ok) throw new Error('Save failed');
+        _performanceSaved = mode;
     });
     try {
         await save;
-    } catch (error) { showToast('Could not save performance mode. Please try again.', {warn:true}); }
+    } catch (error) {
+        // only the latest flip rolls back, to the last saved mode — a
+        // failed save must not leave the UI running an unsaved mode that
+        // silently reverts on reload (mirrors _saveAppearance)
+        if (seq === performanceModeRevision) {
+            uiConfig.performance_mode = _performanceSaved;
+            applyPerformanceMode();
+            showToast('Could not save performance mode. Please try again.', {warn:true});
+        }
+    }
     try { trimViewerCaches(); } catch (error) { console.warn('Viewer cache cleanup failed', error); }
 }
 applyPerformanceMode();
@@ -341,7 +375,7 @@ function renderCategorizedTags(tagsInput, clickable, img) {
             const ctxAttr = ` data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml((img && img.site) || "")}"`;
             const selAttr = ` data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml((img && img.site) || "")}"`;
             if (clickable) {
-                html += `<span class="g-tag-pill ${cls}" data-action="search-tag"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
+                html += `<span class="g-tag-pill ${cls}" aria-pressed="false" data-action="search-tag"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             } else {
                 html += `<span class="g-tag-pill ${cls}"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             }
@@ -350,7 +384,7 @@ function renderCategorizedTags(tagsInput, clickable, img) {
     // pixel dims trail the tag pills (-1 sentinel rows hide; click filters)
     const dw = Number(img && img.width), dh = Number(img && img.height);
     if (dw > 0 && dh > 0) {
-        html += `<span class="g-tag-pill tag-dims" data-sel-dims="${dw}x${dh}" data-action="search-dims" data-ctx="dims-ctx" data-arg="${dw}" data-arg2="${dh}" >${dw}&times;${dh}</span>`;
+        html += `<span class="g-tag-pill tag-dims" aria-pressed="false" data-sel-dims="${dw}x${dh}" data-action="search-dims" data-ctx="dims-ctx" data-arg="${dw}" data-arg2="${dh}" >${dw}&times;${dh}</span>`;
     }
     return html;
 }
@@ -381,6 +415,8 @@ async function loadUIConfig() {
             }
         }
         uiConfig = loaded;
+        if (modeRevision === performanceModeRevision)
+            _performanceSaved = uiConfig.performance_mode === 'full' ? 'full' : 'lite';
         applyPerformanceMode();
         applySurfaceStyle(uiConfig.surface_style);
         const fk = document.getElementById("fullscreenKey");
@@ -470,7 +506,8 @@ function updateLiveColor(key, hexVal, saveToConfig = true) {
     let colorInput = document.getElementById(`color_${key}`);
     if (colorInput) { colorInput.value = hexVal; colorInput.style.background = hexVal; }
 
-    if (saveToConfig) uiConfig.colors[currentActiveTheme][key] = hexVal;
+    if (saveToConfig && uiConfig.colors && uiConfig.colors[currentActiveTheme])
+        uiConfig.colors[currentActiveTheme][key] = hexVal;
 }
 
 function renderWallpaperGrid() {
@@ -2199,6 +2236,7 @@ function enhanceSelect(select) {
     // purpose onto the trigger, or the name is only the selected value
     const purpose = (select.id && document.querySelector(`label[for="${select.id}"]`)?.textContent.trim().replace(/:$/, ''))
         || select.getAttribute('aria-label') || '';
+    wrap.dataset.purpose = purpose;
     const syncTriggerName = () => trigger.setAttribute('aria-label',
         purpose ? `${purpose}: ${label.textContent}` : label.textContent);
     trigger.appendChild(label);
@@ -2232,8 +2270,9 @@ function enhanceSelect(select) {
                 select.value = opt.value;
                 label.textContent = opt.textContent;
                 syncTriggerName();
-                menu.querySelectorAll('.cs-item').forEach(i => i.classList.remove('active'));
+                menu.querySelectorAll('.cs-item').forEach(i => { i.classList.remove('active'); i.setAttribute('aria-selected', 'false'); });
                 item.classList.add('active');
+                item.setAttribute('aria-selected', 'true');
                 wrap.classList.remove('open');
                 trigger.setAttribute('aria-expanded', 'false');
                 select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -2359,13 +2398,7 @@ function enhanceSelect(select) {
 function setSelectValue(sel, value) {
     if (!sel) return;
     sel.value = value;
-    const wrap = sel.closest('.custom-select');
-    if (wrap) {
-        const label = wrap.querySelector('.cs-label');
-        const opt = sel.options[sel.selectedIndex];
-        if (label && opt) label.textContent = opt.textContent;
-        wrap.querySelectorAll('.cs-item').forEach((it, i) => it.classList.toggle('active', i === sel.selectedIndex));
-    }
+    syncEnhancedSelect(sel);
     sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
@@ -3466,7 +3499,7 @@ function notifTagRow(m, titleClean) {
         .filter(t => !titleBits.has(cleanTagDisplay(t).toLowerCase()));
     if (!tags.length) return "";
     const pills = tags.map(t =>
-        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" data-action="search-tag" data-arg="${escapeHtml(t)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
+        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" aria-pressed="false" data-action="search-tag" data-arg="${escapeHtml(t)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
     ).join(' ');
     return `<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 60px; overflow: hidden;">${pills}</div>`;
 }
@@ -4216,6 +4249,8 @@ function selectHistorySort(el, value) {
     if (btn) btn.textContent = el.textContent.trim();
     const menu = document.getElementById("histSortDropdown");
     if (menu) menu.classList.remove("open");
+    if (window._syncDropdownAria) window._syncDropdownAria();
+    if (btn) btn.focus();
     renderHistory();
 }
 function populateHistSourceDropdown() {
@@ -6129,9 +6164,9 @@ function renderGallery() {
         const isBlurTarget = ratingBlurred(rating);
         const nsfwClass = isBlurTarget ? ' is-nsfw' : '';
         const favCls = img.favourite ? ' is-fav' : '';
-        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
+        const selBox = `<input type="checkbox" class="gallery-card-select" aria-label="Select ${escapeHtml(img.filename || 'image')}" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
 
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
@@ -6547,7 +6582,7 @@ document.addEventListener('keydown', function(e) {
     else if (e.key === 'PageUp') delta = -page;
     if (delta === null) return;
     e.preventDefault();
-    grid.scrollBy({ top: delta, behavior: 'smooth' });
+    grid.scrollBy({ top: delta, behavior: scrollBehavior() });
 });
 
 // gallery pagination: ←/→ (and a/d) turn pages when nothing else owns the keys
@@ -8412,7 +8447,8 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
                 if (item) item.focus();
             }
     }
-    function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); }
+    function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); const pb = document.getElementById('planSrcBtn'); if (pb) { const pm = document.getElementById('planSrcDropdown'); pb.setAttribute('aria-haspopup', 'true'); pb.setAttribute('aria-controls', 'planSrcDropdown'); pb.setAttribute('aria-expanded', pm && pm.classList.contains('open') ? 'true' : 'false'); } }
+    window._syncDropdownAria = _syncDropdownAria;
     _syncDropdownAria();
     function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); _syncDropdownAria(); }
     function onSourceChange() {
@@ -8432,14 +8468,15 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         if (btn) btn.textContent = getMultiLabel('typeDropdown', 'All Types');
         loadGallery(1);
     }
-    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); loadGallery(1); }
+    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); _syncDropdownAria(); btn.focus(); loadGallery(1); }
     document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); _syncDropdownAria(); } });
     document.addEventListener('keydown', function(e) {
         if (e.key !== 'Escape') return;
         const open = document.querySelector('.gallery-dropdown-menu.open');
         if (!open) return;
         open.classList.remove('open'); _syncDropdownAria();
-        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]')
+            || (open.id === 'planSrcDropdown' ? document.getElementById('planSrcBtn') : null);
         if (btn) btn.focus();
         e.stopPropagation();
     });
@@ -8657,7 +8694,7 @@ document.addEventListener("keydown", function (e) {
         const step = e.key.startsWith("Arrow") ? 64 : Math.max(100, scroller.clientHeight * 0.85);
         const direction = (e.key === "ArrowDown" || e.key === "PageDown") ? 1 : -1;
         e.preventDefault();
-        scroller.scrollBy({ top: direction * step, behavior: "smooth" });
+        scroller.scrollBy({ top: direction * step, behavior: scrollBehavior() });
     });
 })();
 

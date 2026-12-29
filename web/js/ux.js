@@ -361,8 +361,12 @@
     function labelAll(root) {
         root.querySelectorAll?.('button, input, select, textarea').forEach(labelControl);
         if (root.matches?.('button, input, select, textarea')) labelControl(root);
-        // cycle26: mouse-only [data-action] divs/spans get keyboard access
-        root.querySelectorAll?.('[data-action]').forEach(el => {
+        // cycle26: mouse-only [data-action] divs/spans get keyboard access;
+        // cycle41: include the added root itself — gallery cards/dd-items
+        // arrive as direct children, querySelectorAll only saw descendants
+        const actionEls = [...(root.querySelectorAll?.('[data-action]') || [])];
+        if (root.matches?.('[data-action]')) actionEls.unshift(root);
+        actionEls.forEach(el => {
             if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
             if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
             const cb = el.classList.contains('dd-item')
