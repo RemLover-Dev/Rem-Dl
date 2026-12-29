@@ -18,7 +18,11 @@
                 }
                 // a group with no matches (or a collapsed group being filtered)
                 // must not leave its heading floating over nothing
-                group.classList.toggle('collapsed', q ? visible === 0 : false);
+                if (q && group.dataset.preFilterCollapsed === undefined)
+                    group.dataset.preFilterCollapsed = group.classList.contains('collapsed') ? '1' : '';
+                group.classList.toggle('collapsed',
+                    q ? visible === 0 : group.dataset.preFilterCollapsed === '1');
+                if (!q) delete group.dataset.preFilterCollapsed;
                 const title = group.previousElementSibling;
                 if (title) title.style.display = q && visible === 0 ? 'none' : '';
             }
@@ -51,15 +55,18 @@
             setDirty(true);
         }
     }
-    document.getElementById('Options').addEventListener('input', edited);
-    document.getElementById('Options').addEventListener('change', edited);
+    const optionsEl = document.getElementById('Options');
+    if (optionsEl) {
+        optionsEl.addEventListener('input', edited);
+        optionsEl.addEventListener('change', edited);
+    }
     window.addEventListener('beforeunload', event => {
         if (dirty) { event.preventDefault(); event.returnValue = ''; }
     });
     window.RemUX = {
         settingsRevision: () => revision,
         settingsSaved: started => setDirty(revision !== started),
-        settingsFailed: () => { dirty = true; document.getElementById('settingsDirtyMark').hidden = false; },
+        settingsFailed: () => { dirty = true; const m = document.getElementById('settingsDirtyMark'); if (m) m.hidden = false; if (status) status.textContent = 'Unsaved changes'; },
         hasUnsavedChanges: () => dirty
     };
 
@@ -67,7 +74,7 @@
         if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('.custom-confirm-overlay')) return;
         const viewer = document.getElementById('galleryViewer');
         if (viewer && viewer.style.display === 'flex') return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && document.getElementById('Options').style.display !== 'none') { event.preventDefault(); saveAllSettings(); }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && (document.getElementById('Options') || {}).style?.display !== 'none') { event.preventDefault(); saveAllSettings(); }
         else if (!event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
             if (event.key === '/') { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }
         }
@@ -79,11 +86,13 @@
     const signIn = document.getElementById('connectionSignIn');
     let everConnected = socket.connected, lastAuthCheck = 0, checking = false, connectionEpoch = 0;
     function showConnection(text, auth = false) {
-        banner.hidden = false; message.textContent = text; retry.hidden = auth; signIn.hidden = !auth;
+        if (!banner) return;
+        banner.hidden = false; if (message) message.textContent = text;
+        if (retry) retry.hidden = auth; if (signIn) signIn.hidden = !auth;
     }
     socket.on('connect', () => {
         connectionEpoch++;
-        banner.hidden = true;
+        if (banner) banner.hidden = true;
         if (everConnected) { showToast('Connection restored'); socket.emit('get_queue'); }
         everConnected = true;
     });
@@ -102,8 +111,8 @@
         } catch (_) { /* The connection message already explains network failure. */ }
         finally { checking = false; }
     });
-    retry.onclick = () => { lastAuthCheck = 0; socket.disconnect(); socket.connect(); };
-    signIn.onclick = async () => {
+    if (retry) retry.onclick = () => { lastAuthCheck = 0; socket.disconnect(); socket.connect(); };
+    if (signIn) signIn.onclick = async () => {
         if (dirty && !await customConfirm('Sign in again? Unsaved settings on this page will be lost.', 'Sign in')) return;
         dirty = false; window.location.assign(withBase('/'));
     };

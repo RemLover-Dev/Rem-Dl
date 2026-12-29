@@ -12,14 +12,17 @@ function applySurfaceStyle(style) {
 
 function changeSurfaceStyle(style) {
     uiConfig.surface_style = applySurfaceStyle(style);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({surface_style: uiConfig.surface_style}) });
+    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({surface_style: uiConfig.surface_style}) })
+        .catch(() => { if (typeof showToast === "function") showToast("Could not save surface style"); });
 }
 
 function changeThemeMode(mode) {
+    if (!["dark", "light", "system"].includes(mode)) mode = "dark";
     uiConfig.theme_mode = mode;
     let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
     applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
+    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) })
+        .catch(() => { if (typeof showToast === "function") showToast("Could not save theme"); });
 }
 
 function applyRenderTheme(themeStr) {
@@ -41,7 +44,7 @@ function applyRenderTheme(themeStr) {
 
     let activeTabBtn = document.querySelector(".tab-btn.active");
     if (activeTabBtn) {
-        let tabMatch = activeTabBtn.getAttribute("onclick").match(/'([^']+)'/);
+        let tabMatch = (activeTabBtn.getAttribute("onclick") || "").match(/'([^']+)'/);
         if (tabMatch) updateBackground(tabMatch[1]);
     }
     if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});

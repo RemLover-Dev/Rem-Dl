@@ -102,3 +102,23 @@ def test_plan_confirm_settles_on_cancel():
     body = src.split("function planConfirm", 1)[1].split("\nfunction ", 1)[0]
     assert body.count("resolve(false)") >= 3  # Escape, Cancel, overlay
     assert "resolve(true)" in body
+
+
+def test_appearance_and_ux_hardening():
+    # Cycle 4: theme/surface saves failed silently (unhandled fetch
+    # rejection), an unknown theme mode was persisted verbatim, the nav
+    # filter destroyed the user's collapsed groups on clear, and ux.js
+    # crashed if optional elements were absent.
+    app = (ROOT / "web" / "js" / "appearance.js").read_text(encoding="utf-8")
+    assert '["dark", "light", "system"].includes(mode)' in app
+    assert app.count(".catch(") >= 2
+    ux = (ROOT / "web" / "js" / "ux.js").read_text(encoding="utf-8")
+    assert "preFilterCollapsed" in ux
+    assert "const optionsEl" in ux
+    assert "if (!banner) return;" in ux
+
+
+def test_ci_matrix_covers_supported_pythons():
+    yml = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "matrix:" in yml and "'3.10'" in yml and "'3.12'" in yml
+    assert "fail-fast: false" in yml

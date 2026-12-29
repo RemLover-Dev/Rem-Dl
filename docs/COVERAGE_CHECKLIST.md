@@ -9,7 +9,7 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `.github/workflows/build.yml`
 - [ ] `.github/workflows/codeql.yml`
 - [ ] `.github/workflows/pylint.yml`
-- [ ] `.github/workflows/tests.yml`
+- [x] `.github/workflows/tests.yml` (cycle 4, 2026-12-29)
 - [ ] `.gitignore`
 - [ ] `.pylintrc`
 - [ ] `.specify/feature.json`
@@ -19,7 +19,7 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `README.md`
 - [ ] `README_fa.md`
 - [ ] `Rems_Dl.py`
-- [ ] `Rems_Dl.spec`
+- [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [ ] `core/__init__.py`
 - [ ] `core/atomic_io.py`
 - [ ] `core/database.py`
@@ -206,15 +206,15 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `web/icons/star.svg`
 - [ ] `web/icons/trash.svg`
 - [ ] `web/icons/warning.svg`
-- [ ] `web/index.html`
-- [ ] `web/js/appearance.js`
+- [x] `web/index.html` (cycle 2/3, 2026-12-29)
+- [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
 - [ ] `web/js/contextmenu.js`
 - [ ] `web/js/gpu-lanczos.js`
 - [ ] `web/js/jxl.js`
-- [ ] `web/js/planning.js`
+- [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
 - [ ] `web/js/script.js`
 - [ ] `web/js/selection.js`
-- [ ] `web/js/ux.js`
+- [x] `web/js/ux.js` (cycle 4, 2026-12-29)
 - [ ] `web/js/viewer.js`
 - [ ] `web/vendor/fonts.css`
 - [ ] `web/vendor/fonts/AppSymbols.woff2`
