@@ -56,6 +56,7 @@ local tag database you can search without hitting the sites again.
 | ![Viewer toolbar and tags](docs/screenshots/viewer-tags.png) | ![Gallery selection and context menu](docs/screenshots/gallery-selection.png) |
 | ![Download queue](docs/screenshots/downloader.png) | ![Settings](docs/screenshots/settings.png) |
 | ![Home tab](docs/screenshots/main.png) | ![Customize tab](docs/screenshots/customize.png) |
+| ![Download history](docs/screenshots/history.png) | |
 
 ## Features
 

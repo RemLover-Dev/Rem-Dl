@@ -172,3 +172,20 @@ def test_cycle8_shipped_assets_match_references():
     for svg in (ROOT / "web" / "icons").glob("*.svg"):
         text = svg.read_text(encoding="utf-8", errors="strict")
         assert "<svg" in text and "<script" not in text.lower(), svg.name
+
+
+def test_cycle9_readme_screenshots_and_icons():
+    # Cycle 9 (UI_CONVENTIONS/screenshots/icon/frontend tests):
+    # history.png shipped but was referenced by neither README (orphan
+    # 600K asset); every screenshot must be referenced and exist, and
+    # the app icons must be real PNG/ICO, not renamed/corrupt files.
+    shots = {p.name for p in (ROOT / "docs" / "screenshots").glob("*.png")}
+    assert shots
+    for readme in ("README.md", "README_fa.md"):
+        text = (ROOT / readme).read_text(encoding="utf-8")
+        refs = set(re.findall(r"docs/screenshots/([\w.-]+\.png)", text))
+        assert refs == shots, f"{readme}: unreferenced {shots-refs}, missing {refs-shots}"
+    png = (ROOT / "icon" / "icon.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    ico = (ROOT / "icon" / "icon.ico").read_bytes()
+    assert ico[:4] == b"\x00\x00\x01\x00" and int.from_bytes(ico[4:6], "little") >= 1

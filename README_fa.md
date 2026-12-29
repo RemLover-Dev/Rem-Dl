@@ -30,6 +30,7 @@
 | ![نوار ابزار و تگ‌های نمایشگر](docs/screenshots/viewer-tags.png) | ![انتخاب چندگانه و منوی راست‌کلیک](docs/screenshots/gallery-selection.png) |
 | ![صف دانلود](docs/screenshots/downloader.png) | ![تنظیمات](docs/screenshots/settings.png) |
 | ![تب اصلی](docs/screenshots/main.png) | ![شخصی‌سازی](docs/screenshots/customize.png) |
+| ![تاریخچهٔ دانلود](docs/screenshots/history.png) | |
 
 ---
 

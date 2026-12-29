@@ -72,20 +72,20 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `database/tag_excludes.json`
 - [ ] `docs/COVERAGE_CHECKLIST.md`
 - [ ] `docs/RELEASE_NOTES.md`
-- [ ] `docs/UI_CONVENTIONS.md`
-- [ ] `docs/screenshots/customize.png`
-- [ ] `docs/screenshots/downloader.png`
-- [ ] `docs/screenshots/gallery-selection.png`
-- [ ] `docs/screenshots/gallery.png`
-- [ ] `docs/screenshots/history.png`
-- [ ] `docs/screenshots/main.png`
-- [ ] `docs/screenshots/settings.png`
-- [ ] `docs/screenshots/viewer-tags.png`
-- [ ] `docs/screenshots/viewer.png`
+- [x] `docs/UI_CONVENTIONS.md` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/customize.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/downloader.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/gallery-selection.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/gallery.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/history.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/main.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/settings.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/viewer-tags.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/viewer.png` (cycle 9, 2026-12-29)
 - [ ] `hooks/hook-rule34Py.py`
 - [ ] `hooks/rthook-metadata.py`
-- [ ] `icon/icon.ico`
-- [ ] `icon/icon.png`
+- [x] `icon/icon.ico` (cycle 9, 2026-12-29)
+- [x] `icon/icon.png` (cycle 9, 2026-12-29)
 - [ ] `install-desktop.sh`
 - [ ] `installer/setup.iss`
 - [ ] `pytest.ini`
@@ -129,8 +129,8 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `test/download/test_tag_recat.py`
 - [ ] `test/download/test_tag_suggestions.py`
 - [ ] `test/download/test_tags_dedupe.py`
-- [ ] `test/frontend/js_escape_helpers.cjs`
-- [ ] `test/frontend/test_js_helpers.py`
+- [x] `test/frontend/js_escape_helpers.cjs` (cycle 9, 2026-12-29)
+- [x] `test/frontend/test_js_helpers.py` (cycle 9, 2026-12-29)
 - [ ] `test/gallery/test_display_decode_threads.py`
 - [ ] `test/gallery/test_display_thumb_extraction.py`
 - [ ] `test/gallery/test_gallery_delete_identity.py`
