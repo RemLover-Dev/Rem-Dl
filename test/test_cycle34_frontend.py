@@ -46,3 +46,19 @@ def test_date_picker_keyboard_and_focus():
     assert "re-render must not strand focus" in SCRIPT
     assert "'hp-day', 'hp-month', 'hp-year', 'hp-view', 'open-history-picker'" in UX
     assert "arrows walk the date grid" in UX
+
+
+def test_cycle34_hunt_followups():
+    # planning: close/backdrop save via captured panel, modal-identity
+    # guards, preview curation in draft, row-delete focus
+    assert "planSaveBulkDraft(panel)" in PLANNING
+    assert PLANNING.count("planBulkModal !== myModal") == 2
+    assert "preview curation (site/tags/note/deleted edits) is draft too" in PLANNING
+    # queue: escape/focusout close, bump button, labels
+    assert "queueList-" in SCRIPT
+    assert "Start this one now" in SCRIPT
+    # dd-item single tab stop + arrow nav
+    assert "one tab stop per item" in UX
+    # autosuggest Tab/IME/hover/empty-list
+    assert "IME candidate Enter is not a pick" in SCRIPT
+    assert "all rows filtered as excluded" in SCRIPT

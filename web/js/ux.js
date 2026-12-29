@@ -94,6 +94,11 @@
     const ACTIONS = {
         'dropdown-check': ['click', (el, event) => {
             toggleDropdownCheck(el, event);
+            el.closest('.gallery-dropdown-menu')?.querySelectorAll('.dd-item').forEach(item => {
+                const cb = item.querySelector('input[type="checkbox"]');
+                if (cb && item.getAttribute('role') === 'checkbox')
+                    item.setAttribute('aria-checked', String(cb.checked));
+            });
             if (el.dataset.then === 'renderHistory') renderHistory();
             else if (el.dataset.then === 'planOnSourceChange') planOnSourceChange();
         }],
@@ -216,6 +221,17 @@
         if (act === 'nekosapi-toggle' && (event.key === 'Delete' || event.key === 'Backspace')) {
             event.preventDefault(); nekosapiTagToggle(el, 1); return;
         }
+        if (el.classList.contains('dd-item')
+                && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+            const items = [...el.closest('.gallery-dropdown-menu')
+                .querySelectorAll('.dd-item')];
+            const i = items.indexOf(el);
+            const next = event.key === 'Home' ? items[0]
+                : event.key === 'End' ? items[items.length - 1]
+                : items[i + (event.key === 'ArrowDown' ? 1 : -1)];
+            if (next) { event.preventDefault(); next.focus(); }
+            return;
+        }
         if ((act === 'hp-day' || act === 'hp-month' || act === 'hp-year')
                 && event.key.startsWith('Arrow')) {
             const cells = [...el.parentElement.querySelectorAll(`[data-action="${act}"]`)];
@@ -323,7 +339,17 @@
         root.querySelectorAll?.('[data-action]').forEach(el => {
             if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
             if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
-            if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+            const cb = el.classList.contains('dd-item')
+                ? el.querySelector('input[type="checkbox"]') : null;
+            if (cb) {
+                // one tab stop per item: the div is the checkbox, the
+                // native input is decoration (was 2 stops + button>checkbox)
+                if (!el.hasAttribute('role')) el.setAttribute('role', 'checkbox');
+                if (!el.hasAttribute('aria-checked'))
+                    el.setAttribute('aria-checked', String(cb.checked));
+                cb.tabIndex = -1;
+                cb.setAttribute('aria-hidden', 'true');
+            } else if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
             labelControl(el);
         });
     }

@@ -1784,10 +1784,16 @@ function initAutosuggest(cfg) {
                             div.className = "autosuggest-item";
                             if (cfg.itemColor) div.style.color = cfg.itemColor(item) || '';
                             div.textContent = cleanTagDisplay(finalTag);
-                            div.onclick = function() { _nextSuggestSeq(input); cfg.pick(finalTag, input, dropdown); };
+                            div.onclick = function() { _nextSuggestSeq(input); activeIndex = -1; cfg.pick(finalTag, input, dropdown); };
+            div.onmouseenter = function() {
+                const items = dropdown.getElementsByClassName("autosuggest-item");
+                activeIndex = [...items].indexOf(div); setActive(items);
+            };
                             dropdown.appendChild(div);
                         });
-                        dropdown.style.display = "block";
+                        // all rows filtered as excluded = no list, not an empty box
+                        if (dropdown.children.length) dropdown.style.display = "block";
+                        else close();
                     } else {
                         close();
                     }
@@ -1798,6 +1804,9 @@ function initAutosuggest(cfg) {
         });
 
         input.addEventListener("keydown", function(e) {
+            if (e.isComposing) return; // IME candidate Enter is not a pick
+            if (e.key === "Tab") { close(); return; }
+            if (e.key === "Escape" && dropdown.style.display !== "block") { close(); return; }
             if (dropdown.style.display === "block") {
                 let items = dropdown.getElementsByClassName("autosuggest-item");
                 if (e.key === "ArrowDown") {
@@ -2363,9 +2372,14 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                             var _chipFn = { 'gelbooruTag': 'addGelbooruTag', 'watcherTag': 'addWatcherTag', 'tagExcludeInput': 'addTagExclude', 'gsbooruTag': 'addGsbooruTag', 'konaTag': 'addKonaTag', 'nekosiaTag': 'addNekosiaTag', 'safeTag': 'addSafeTag', 'sankakuTag': 'addSankakuTag', 'yandeTag': 'addYandeTag' }[inputId];
                             if (_chipFn && typeof window[_chipFn] === 'function') window[_chipFn]();
                         };
+                        div.onmouseenter = function() {
+                            const items = dropdown.getElementsByClassName("autosuggest-item");
+                            activeIndex = [...items].indexOf(div); updateSuggestActive(items);
+                        };
                         dropdown.appendChild(div);
                     });
-                    dropdown.style.display = "block";
+                    if (dropdown.children.length) dropdown.style.display = "block";
+                    else dropdown.style.display = "none";
                 } else {
                     dropdown.style.display = "none";
                 }
@@ -2376,6 +2390,11 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
     });
 
     input.addEventListener("keydown", function(e) {
+        if (e.isComposing) return;
+        if (e.key === "Tab" || (e.key === "Escape" && dropdown.style.display !== "block")) {
+            clearTimeout(suggestTimer); _nextSuggestSeq(input); activeIndex = -1;
+            dropdown.style.display = "none"; return;
+        }
         if (dropdown.style.display === "block") {
             let items = dropdown.getElementsByClassName("autosuggest-item");
             if (e.key === "ArrowDown") {
@@ -2625,7 +2644,7 @@ function renderQueueChip(data) {
     queuedCounts = Object.fromEntries(Object.keys(bySite).map(s => [s, bySite[s].length]));
     const actBySite = {};
     actives.forEach(a => (actBySite[a.site] = actBySite[a.site] || []).push(a));
-    if (openQueueSite && !bySite[openQueueSite]) openQueueSite = null;
+    if (openQueueSite && !bySite[openQueueSite] && !actBySite[openQueueSite]) openQueueSite = null;
     // rebuild destroys the focused chip/pos/x on every queue update —
     // remember identity and hand focus to its replacement below
     const ae = document.activeElement;
@@ -2656,6 +2675,7 @@ function renderQueueChip(data) {
         const x = document.createElement("button");
         x.className = "queue-x";
         x.title = "Stop this download";
+        x.setAttribute("aria-label", "Stop " + siteLabel(site) + " download");
         x.textContent = "✕";
         x.onclick = e => { e.stopPropagation(); stoppedWorker[site] = true; socket.emit("stop_worker", { worker: site }); };
         return x;
@@ -2684,9 +2704,24 @@ function renderQueueChip(data) {
         chip.setAttribute("aria-label", `${siteLabel(site)} download queue`);
         chip.onclick = toggleQueueList;
         chip.onkeydown = e => {
+            if (e.key === "Escape" && openQueueSite === site) {
+                e.preventDefault(); e.stopPropagation();
+                list.style.display = "none";
+                chip.setAttribute("aria-expanded", "false");
+                openQueueSite = null;
+                chip.focus();
+                return;
+            }
             if (e.target !== chip || (e.key !== "Enter" && e.key !== " ")) return;
             e.preventDefault(); toggleQueueList(e);
         };
+        chip.addEventListener("focusout", e => {
+            if (openQueueSite === site && !chip.contains(e.relatedTarget)) {
+                list.style.display = "none";
+                chip.setAttribute("aria-expanded", "false");
+                openQueueSite = null;
+            }
+        });
         const text = document.createElement("span");
         if (acts.length) {
             text.textContent = `▶ ${siteLabel(site)}: ${displayTagList(acts[0].tag, site)}`;
@@ -2696,6 +2731,8 @@ function renderQueueChip(data) {
         }
         const list = document.createElement("div");
         list.className = "queue-list";
+        list.id = "queueList-" + site;
+        chip.setAttribute("aria-controls", list.id);
         list.style.display = openQueueSite === site ? "block" : "none";
         // keep row clicks/dblclicks from toggling the pill open/closed
         list.onclick = e => e.stopPropagation();
@@ -2722,6 +2759,7 @@ function renderQueueChip(data) {
             pos.max = String(items.length);
             pos.value = String(n + 1);
             pos.title = "Priority position (press Enter to move)";
+            pos.setAttribute("aria-label", `Position for ${displayTagList(j.tag, j.site)}, currently ${n + 1} of ${items.length}`);
             pos.onclick = e => e.stopPropagation();
             pos.ondblclick = e => e.stopPropagation();
             let posCommitted = false;
@@ -2732,7 +2770,10 @@ function renderQueueChip(data) {
                 posCommitted = true; socket.emit("queue_move", { site: j.site, from: n, to: Math.min(Math.max(v, 1), items.length) - 1 });
             };
             pos.onchange = commitPos;
-            pos.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); } };
+            pos.onkeydown = e => {
+                if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); }
+                else if (e.key === "Escape") { e.preventDefault(); pos.value = String(n + 1); pos.blur(); }
+            };
 
             const label = document.createElement("span");
             label.className = "queue-label";
@@ -2742,10 +2783,17 @@ function renderQueueChip(data) {
             const x = document.createElement("button");
             x.className = "queue-x";
             x.title = "Cancel this request";
+            x.setAttribute("aria-label", "Cancel " + displayTagList(j.tag, j.site));
             x.textContent = "✕";
             x.onclick = e => { e.stopPropagation(); socket.emit("queue_cancel", { site: j.site, index: n }); };
 
-            row.append(pos, label, x);
+            const bump = document.createElement("button");
+            bump.className = "queue-x";
+            bump.title = "Start this one now (holds the running job)";
+            bump.textContent = "▶";
+            bump.setAttribute("aria-label", "Start " + displayTagList(j.tag, j.site) + " now");
+            bump.onclick = e => { e.stopPropagation(); socket.emit("queue_bump", { site: j.site, index: n }); };
+            row.append(pos, label, bump, x);
 
             // double-click anywhere on the row (not on its controls) → hold the
             // running job of this worker and start this one now
@@ -4174,7 +4222,10 @@ function openHistoryPicker(btn) {
         btn, el, onDoc: null, onKey: null, onResize: null,
     };
     hp.onDoc = (e) => { if (!el.contains(e.target) && !btn.contains(e.target)) historyPickerClose(); };
-    hp.onKey = (e) => { if (e.key === "Escape") historyPickerClose(); };
+    hp.onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); historyPickerClose(); }
+        else if (e.key === "Enter" && e.target.matches?.("[data-action^='hp-live']")) { e.preventDefault(); hpApply(); }
+    };
     hp.onResize = place;
     document.addEventListener("mousedown", hp.onDoc, true);
     document.addEventListener("keydown", hp.onKey, true);
@@ -8058,6 +8109,9 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         if (key === _lastSourceFilterKey) return;
         _lastSourceFilterKey = key;
         const seq = ++_siteFilterSeq;
+        const focusedVal = container.contains(document.activeElement)
+            ? (document.activeElement.querySelector?.('input[type="checkbox"]')?.value
+               ?? document.activeElement.value) : undefined;
         try {
             let resp = await fetch(`/api/gallery/sources?${params}`);
             if (!resp.ok) throw new Error("sources " + resp.status);
@@ -8075,7 +8129,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             sorted.forEach(([site, count]) => {
                 const div = document.createElement("div");
                 div.className = "dd-item";
-                div.onclick = function(e) { toggleDropdownCheck(this, e); };
+                div.dataset.action = "dropdown-check";
                 const isChecked = !allSelectedBefore && selList.includes(site);
                 div.innerHTML = `<span>${escapeHtml(siteLabel(site))} (${Number(count) || 0})</span><input type="checkbox" value="${escapeHtml(site)}" ${isChecked ? 'checked' : ''}>`;
                 container.appendChild(div);
@@ -8100,6 +8154,11 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateSourceDropdown();
         container.scrollTop = prevScroll;
+            if (focusedVal !== undefined) {
+                const item = [...container.querySelectorAll('.dd-item')]
+                    .find(d => d.querySelector('input[type="checkbox"]')?.value === focusedVal);
+                if (item) item.focus();
+            }
     }
     function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); }
     function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); _syncDropdownAria(); }
