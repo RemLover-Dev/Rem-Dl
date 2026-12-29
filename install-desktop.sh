@@ -18,8 +18,13 @@ if [ ! -f "$BIN_PATH" ]; then
     fi
 fi
 
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-ICONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+# XDG spec: a relative XDG_DATA_HOME is invalid and must be ignored.
+case "${XDG_DATA_HOME:-}" in
+    /*) DATA_HOME="$XDG_DATA_HOME" ;;
+    *) DATA_HOME="$HOME/.local/share" ;;
+esac
+APPS_DIR="$DATA_HOME/applications"
+ICONS_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
 
 mkdir -p "$APPS_DIR"
 mkdir -p "$ICONS_DIR"
@@ -35,7 +40,7 @@ DESKTOP_FILE="$APPS_DIR/Rems_Dl.desktop"
 
 # Desktop-entry Exec quoting: wrap paths in double quotes and escape
 # " \ ` $ so install dirs containing spaces (e.g. "Rems Dl") still launch.
-_esc() { printf '%s' "$1" | sed 's/["\\`$]/\\&/g'; }
+_esc() { printf '%s' "$1" | sed 's/%/%%/g; s/["\\`$]/\\&/g'; }
 case "$BIN_PATH" in
     "python3 "*) EXEC_LINE="python3 \"$(_esc "${BIN_PATH#python3 }")\"" ;;
     *) EXEC_LINE="\"$(_esc "$BIN_PATH")\"" ;;

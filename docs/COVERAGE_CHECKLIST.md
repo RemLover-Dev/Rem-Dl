@@ -4,18 +4,18 @@ Every tracked file, reviewed across marathon cycles. Check off with cycle + date
 
 Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, missing this file + tests.yml).
 
-- [ ] `.dockerignore`
-- [ ] `.env.example`
+- [x] `.dockerignore` (cycle 10, 2026-12-29)
+- [x] `.env.example` (cycle 10, 2026-12-29)
 - [ ] `.github/workflows/build.yml`
 - [ ] `.github/workflows/codeql.yml`
 - [ ] `.github/workflows/pylint.yml`
 - [x] `.github/workflows/tests.yml` (cycle 4, 2026-12-29)
-- [ ] `.gitignore`
-- [ ] `.pylintrc`
-- [ ] `.specify/feature.json`
+- [x] `.gitignore` (cycle 10, 2026-12-29)
+- [x] `.pylintrc` (cycle 10, 2026-12-29)
+- [x] `.specify/feature.json` (cycle 10, 2026-12-29)
 - [ ] `CHANGELOG.md`
 - [ ] `Dockerfile`
-- [ ] `LICENSE`
+- [x] `LICENSE` (cycle 10, 2026-12-29)
 - [ ] `README.md`
 - [ ] `README_fa.md`
 - [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
@@ -82,15 +82,15 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `docs/screenshots/settings.png` (cycle 9, 2026-12-29)
 - [x] `docs/screenshots/viewer-tags.png` (cycle 9, 2026-12-29)
 - [x] `docs/screenshots/viewer.png` (cycle 9, 2026-12-29)
-- [ ] `hooks/hook-rule34Py.py`
-- [ ] `hooks/rthook-metadata.py`
+- [x] `hooks/hook-rule34Py.py` (cycle 10, 2026-12-29)
+- [x] `hooks/rthook-metadata.py` (cycle 10, 2026-12-29)
 - [x] `icon/icon.ico` (cycle 9, 2026-12-29)
 - [x] `icon/icon.png` (cycle 9, 2026-12-29)
-- [ ] `install-desktop.sh`
+- [x] `install-desktop.sh` (cycle 10, 2026-12-29)
 - [ ] `installer/setup.iss`
-- [ ] `pytest.ini`
-- [ ] `requirements.docker.txt`
-- [ ] `requirements.txt`
+- [x] `pytest.ini` (cycle 10, 2026-12-29)
+- [x] `requirements.docker.txt` (cycle 10, 2026-12-29)
+- [x] `requirements.txt` (cycle 10, 2026-12-29)
 - [ ] `test/app/test_app_config.py`
 - [ ] `test/app/test_database.py`
 - [ ] `test/app/test_extensions.py`
