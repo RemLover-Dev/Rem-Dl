@@ -2,11 +2,14 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
+Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, missing this file + tests.yml).
+
 - [ ] `.dockerignore`
 - [ ] `.env.example`
 - [ ] `.github/workflows/build.yml`
 - [ ] `.github/workflows/codeql.yml`
 - [ ] `.github/workflows/pylint.yml`
+- [ ] `.github/workflows/tests.yml`
 - [ ] `.gitignore`
 - [ ] `.pylintrc`
 - [ ] `.specify/feature.json`
@@ -67,6 +70,7 @@ Every tracked file, reviewed across marathon cycles. Check off with cycle + date
 - [ ] `core/watchers/zerochan.py`
 - [ ] `core/web_security.py`
 - [ ] `database/tag_excludes.json`
+- [ ] `docs/COVERAGE_CHECKLIST.md`
 - [ ] `docs/RELEASE_NOTES.md`
 - [ ] `docs/UI_CONVENTIONS.md`
 - [ ] `docs/screenshots/customize.png`

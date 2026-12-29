@@ -334,7 +334,7 @@ async function loadUIConfig() {
         if (zs) zs.value = uiConfig.viewer_zoom_pct !== undefined ? uiConfig.viewer_zoom_pct : 15;
         await syncBlurSettings();
 
-        let radio = document.querySelector(`input[name="themeMode"][value="${uiConfig.theme_mode}"]`);
+        let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
         if (radio) radio.checked = true;
 
         let resolvedTheme = uiConfig.theme_mode;
@@ -5572,7 +5572,7 @@ function setGallerySelected(id, on) {
         if (!gallerySelected.has(id)) return;
         gallerySelected.delete(id);
     }
-    const card = document.querySelector(`.gallery-card[data-id="${id}"]`);
+    const card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(id))}"]`);
     if (card) {
         card.classList.toggle("selected", on);
         const box = card.querySelector(".gallery-card-select");

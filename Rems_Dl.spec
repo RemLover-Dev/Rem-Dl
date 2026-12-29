@@ -41,7 +41,6 @@ hidden_imports = [
     'gallery_dl',
     'rule34Py',
     'twscrape',
-    'loguru',
     'webview',
     'core',
     'core.database',

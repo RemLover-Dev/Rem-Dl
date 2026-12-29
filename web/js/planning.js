@@ -67,7 +67,7 @@ function planModal(inner, escHandler) {
 function planConfirm(message, okLabel) {
     return new Promise(resolve => {
         let handlers;
-        const { close } = planModal(
+        const { ov, panel, close } = planModal(
             `<div style="font-size:14px;">${escapeHtml(message)}</div>
              <div style="display:flex; justify-content:flex-end; gap:10px;">
                  <button class="action-btn" data-close>Cancel</button>
@@ -76,6 +76,10 @@ function planConfirm(message, okLabel) {
             e => { if (e.key === "Escape") { handlers.close(); resolve(false); } });
         handlers = { close };
         document.getElementById("planConfirmOk").addEventListener("click", () => { close(); resolve(true); });
+        // Cancel / overlay click close the modal via planModal, but the
+        // promise must still settle or every awaited caller hangs forever.
+        panel.querySelector("[data-close]")?.addEventListener("click", () => resolve(false));
+        ov.addEventListener("click", e => { if (e.target === ov) resolve(false); });
     });
 }
 
@@ -120,7 +124,7 @@ function renderPlanSourceDropdown() {
     menu.innerHTML =
         `<div class="dd-item" onclick="toggleDropdownCheck(this, event); planOnSourceChange()"><span>All sources</span><input type="checkbox" value="" ${all ? "checked" : ""}></div>` +
         planningSites.map(s =>
-            `<div class="dd-item" onclick="toggleDropdownCheck(this, event); planOnSourceChange()"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" data-plan-src="${s}" value="${escapeHtml(s)}" ${planSelSites.has(s) ? "checked" : ""}></div>`
+            `<div class="dd-item" onclick="toggleDropdownCheck(this, event); planOnSourceChange()"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" data-plan-src="${escapeHtml(s)}" value="${escapeHtml(s)}" ${planSelSites.has(s) ? "checked" : ""}></div>`
         ).join("");
     const btn = document.getElementById("planSrcBtn");
     if (btn) {
