@@ -200,16 +200,46 @@ def _resume_scenario(monkeypatch, tmp_path, second_headers, second_body, file_si
 
 
 def test_resume_with_wrong_offset_restarts_instead_of_appending(monkeypatch, tmp_path):
+    # A 206 slice that does not start at the held offset is unusable —
+    # neither appended nor written as the whole file. The .part is
+    # discarded and the next attempt restarts from byte 0, so this
+    # scenario needs a third (full) response; _resume_scenario's two
+    # responses would leave the retry with nothing.
+    monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
+    monkeypatch.setattr("core.shared.check_duplicate", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
     full = bytes(range(256)) * 200
-    ok, filepath, expected, _logs = _resume_scenario(
-        monkeypatch, tmp_path,
-        {"Content-Length": str(len(full)),
-         "Content-Range": f"bytes 0-{len(full) - 1}/{len(full)}"},
-        full,  # 206 starts at 0, not at the held half — must not append
-        file_size=len(full))
+    half = len(full) // 2
+    filename = f"payload-{hashlib.md5(full).hexdigest()}.jpg"
+    dl = BaseDownloader("test_worker", "Test:Site", 10,
+                        {"anti_ban_pause": 0, "download_retries": 3})
+    setattr(dl, "log", lambda m: None)
+    session = MockSession([
+        MockResponse(200, {"Content-Length": str(len(full))},
+                     MockContent([full[:half]], fail_after=True)),
+        MockResponse(206, {"Content-Length": str(len(full) - 100),
+                           "Content-Range": f"bytes 100-{len(full) - 1}/{len(full)}"},
+                     MockContent([full[100:]])),  # slice, wrong offset
+        MockResponse(200, {"Content-Length": str(len(full))},
+                     MockContent([full])),
+    ])
+    setattr(dl, "session", session)
+    folder = os.path.join(dl.site_root, "Safe_Tag")
+    os.makedirs(folder, exist_ok=True)
+    filepath = os.path.join(folder, filename)
+    ok = asyncio.run(dl._async_download_file(
+        url="http://example.com/img.jpg", filepath=filepath,
+        filename=filename, tags_list=["rem"], artists=["artist"],
+        file_size=len(full)))
+    with shared._PUBLISH_HOLD_LOCK:
+        shared._PENDING_PUBLISH.clear()
     assert ok is True
+    assert len(session.calls) == 3
+    assert "Range" not in session.calls[2]  # restarted from byte 0
     with open(filepath, "rb") as f:
-        assert f.read() == expected
+        assert f.read() == full
 
 
 def test_resume_without_content_length_uses_range_total(monkeypatch, tmp_path):
@@ -223,3 +253,62 @@ def test_resume_without_content_length_uses_range_total(monkeypatch, tmp_path):
     with open(filepath, "rb") as f:
         assert f.read() == expected
     assert not any("[FAILED]" in m for m in logs)
+
+
+def test_download_expectation_rejects_unusable_206():
+    import pytest
+    exp = shared._download_expectation
+    # whole-file reply: Range ignored by server is fine
+    assert exp(500, 200, {"Content-Length": "1000"}, 1000) == (False, 1000)
+    # exact resume, agreeing totals
+    assert exp(500, 206, {"Content-Length": "500",
+                           "Content-Range": "bytes 500-999/1000"}, 1000) == (True, 1000)
+    # unknown total, enqueue size is the expectation
+    assert exp(500, 206, {"Content-Length": "500",
+                           "Content-Range": "bytes 500-999/*"}, 1000) == (True, 1000)
+    for headers in (
+        {},  # 206 without Content-Range: slice of unknown offset
+        {"Content-Range": "bytes 100-999/1000"},  # wrong offset
+        {"Content-Range": "bytes 500-499/1000"},  # end before start
+        {"Content-Range": "bytes 500-999/2000"},  # total != enqueue size
+        {"Content-Length": "400",
+         "Content-Range": "bytes 500-999/1000"},  # CL != slice length
+        {"Content-Range": "bytes 500-1500/*"},  # ends past enqueue size
+    ):
+        with pytest.raises(shared._ResumeMismatch):
+            exp(500, 206, headers, 1000)
+
+
+def test_curl_segment_strips_range_and_reports_expected_total(monkeypatch, tmp_path):
+    # The curl fallback rewrites from byte 0: the aiohttp attempt's
+    # Range header must not ride along (a honoring server answers 206,
+    # which the segment cannot splice), and total_expected must come
+    # from Content-Length, not from bytes that happened to arrive.
+    import sys
+    import types
+
+    seen = {}
+
+    class FakeResp:
+        status_code = 200
+        headers = {"Content-Length": "1000"}
+
+        def iter_content(self, n):
+            yield b"x" * 400  # silently truncated stream
+
+        def close(self):
+            pass
+
+    fake = types.ModuleType("curl_cffi")
+    fake.requests = types.SimpleNamespace(
+        get=lambda url, **kw: seen.update(kw) or FakeResp())
+    monkeypatch.setitem(sys.modules, "curl_cffi", fake)
+    dl = BaseDownloader("test_worker", "Test:Site", 10,
+                        {"anti_ban_pause": 0, "download_retries": 1})
+    part = os.path.join(tmp_path, "f.jpg.part")
+    downloaded, total = dl._curl_download_segment(
+        "http://example.com/f.jpg", part,
+        {"Referer": "http://example.com/", "Range": "bytes=500-"},
+        hashlib.md5(), hashlib.sha1(), hashlib.sha256(), file_size=1000)
+    assert "Range" not in seen["headers"]
+    assert (downloaded, total) == (400, 1000)  # mismatch is caller's raise

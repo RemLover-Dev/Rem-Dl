@@ -2283,6 +2283,57 @@ def _seed_hash_state(path, digests):
                 digest.update(blk)
 
 
+class _ResumeMismatch(RuntimeError):
+    """The reply body cannot be spliced onto the held .part bytes."""
+
+
+def _download_expectation(base, status, headers, file_size=0):
+    """(resumed, total_expected) for one download reply, or raise
+    _ResumeMismatch when the body is unusable.
+
+    A 206 body is a slice, never a whole file: it may only be appended
+    when Content-Range starts exactly at the bytes held (`base`), its
+    end/total agree with Content-Length and the enqueue-time size, and
+    the slice length matches the range. Anything else — wrong offset,
+    missing/garbled Content-Range, totals that contradict each other —
+    means the file changed or the server ignored/mangled the Range;
+    writing that slice as the whole file (or appending it) silently
+    corrupts it, and only md5-named booru files have a later hash
+    check. The caller discards the .part and retries from byte 0.
+    A 200 reply is a whole file regardless of the Range sent."""
+    def _int_header(name):
+        try:
+            return int(headers.get(name, 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    clen = _int_header('Content-Length')
+    if status != 206:
+        return False, clen or file_size
+    cr = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)\s*$",
+                  headers.get("Content-Range", "") or "")
+    if not cr:
+        raise _ResumeMismatch("206 without a usable Content-Range")
+    start, end = int(cr.group(1)), int(cr.group(2))
+    total = 0 if cr.group(3) == "*" else int(cr.group(3))
+    if start != base or end < start:
+        raise _ResumeMismatch(
+            f"206 starts at {start}, held {base} bytes")
+    if total and (end >= total or (file_size and total != file_size)):
+        raise _ResumeMismatch(
+            f"Content-Range total {total} contradicts size {file_size}")
+    if clen and clen != end - start + 1:
+        raise _ResumeMismatch(
+            f"Content-Length {clen} contradicts range {start}-{end}")
+    if file_size and end + 1 > file_size:
+        raise _ResumeMismatch(
+            f"range ends at {end}, enqueue size {file_size}")
+    # expectation: the range total when known, else the enqueue size,
+    # else slice end + 1. A subrange ending before EOF then reads as
+    # incomplete and the retry resumes from the new base.
+    return True, total or file_size or (end + 1)
+
+
 class BaseDownloader:
     def __init__(self, name, site_folder, amount, net_config):
         self.name = name
@@ -2633,20 +2684,36 @@ class BaseDownloader:
         # this spec when its grace window closes — no per-file timers
         return True
 
-    def _curl_download_segment(self, url, part_path, headers, h_md5, h_sha1, h_sha256):
+    def _curl_download_segment(self, url, part_path, headers, h_md5, h_sha1, h_sha256,
+                               file_size=0):
         """curl_cffi fallback when the CDN challenge-blocks aiohttp's TLS
         fingerprint (403): browser-impersonating GET streamed to .part
-        with the same incremental hashes. Returns bytes downloaded.
-        Raises on any failure (caller retries/fails as usual)."""
+        with the same incremental hashes. Returns (downloaded,
+        total_expected). Raises on any failure (caller retries/fails
+        as usual).
+
+        This path always rewrites the .part from byte 0, so the Range
+        header the aiohttp attempt prepared must not ride along: a
+        server honoring it answers 206, which this segment cannot
+        splice. total_expected comes from Content-Length / the
+        enqueue size — never from the bytes that happened to arrive,
+        or a silently truncated stream verifies against itself."""
         from curl_cffi import requests as curl_requests
         proxy = str(self.proxy) if getattr(self, "proxy", None) else None
         downloaded = 0
+        headers = {k: v for k, v in (headers or {}).items()
+                   if k.lower() != "range"}
         r = curl_requests.get(
             url, impersonate="chrome", headers=headers, stream=True, timeout=300,
             proxy=proxy, verify=self._verify_tls())
         try:
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
+            try:
+                total_expected = int(r.headers.get("Content-Length", 0) or 0)
+            except (TypeError, ValueError):
+                total_expected = 0
+            total_expected = total_expected or file_size
             with open(part_path, "wb") as f:
                 for chunk in r.iter_content(65536):
                     if not chunk:
@@ -2660,7 +2727,7 @@ class BaseDownloader:
                     downloaded += len(chunk)
         finally:
             r.close()
-        return downloaded
+        return downloaded, total_expected
 
     async def _async_download_file(self, url, filepath, filename, tags_list, artists,
                                    file_size=0, characters=None, copyrights=None,
@@ -2719,35 +2786,23 @@ class BaseDownloader:
                             # some egress nodes: retry this attempt through
                             # browser impersonation (same hashes/size checks
                             # below apply to the substituted download).
-                            downloaded = await asyncio.to_thread(
+                            downloaded, total_expected = await asyncio.to_thread(
                                 self._curl_download_segment, url, part_path, headers,
-                                h_md5, h_sha1, h_sha256)
-                            total_expected = downloaded
+                                h_md5, h_sha1, h_sha256, file_size)
+                            if total_expected and downloaded != total_expected:
+                                raise RuntimeError(
+                                    f"Incomplete download: got {downloaded} of "
+                                    f"{total_expected} bytes")
                         else:
-                            resumed = bool(base) and getattr(resp, "status", None) == 206
                             resp.raise_for_status()
-                            range_total = 0
-                            if resumed:
-                                # Trust the resume only when Content-Range starts
-                                # exactly at the bytes held: a 206 from a wrong
-                                # offset would silently corrupt the file (only
-                                # md5-named booru files have a later hash check).
-                                cr = re.match(r"bytes (\d+)-(\d+)/(\d+|\*)",
-                                              resp.headers.get("Content-Range", "") or "")
-                                if not cr or int(cr.group(1)) != base:
-                                    resumed = False
-                                elif cr.group(3) != "*":
-                                    range_total = int(cr.group(3))
-                            if resumed:
-                                downloaded = base
-                                clen = int(resp.headers.get('Content-Length', 0) or 0)
-                                # no Content-Length on a resumed reply: the range
-                                # total (or enqueue size) is the expectation; 0 =
-                                # unknown length, and the size check below skips
-                                total_expected = (base + clen) if clen else (range_total or file_size)
-                            else:
-                                downloaded = 0
-                                total_expected = int(resp.headers.get('Content-Length', 0) or 0) or file_size
+                            # a 206 slice is only usable spliced at exactly
+                            # the held offset with agreeing totals; anything
+                            # else raises _ResumeMismatch and the retry
+                            # starts from byte 0 (see _download_expectation)
+                            resumed, total_expected = _download_expectation(
+                                base, getattr(resp, "status", None),
+                                resp.headers, file_size)
+                            downloaded = base if resumed else 0
 
                             if resumed:
                                 # seed the incremental hashes with the bytes already on disk
@@ -2850,8 +2905,10 @@ class BaseDownloader:
                     self.enqueued_count -= 1
                     break
                 # truncated streams keep the .part so the next attempt resumes;
-                # HTTP-status rejections and md5 mismatches start over
-                if isinstance(e, aiohttp.ClientResponseError) or "md5 mismatch" in str(e):
+                # HTTP-status rejections, md5 mismatches and unusable 206
+                # slices start over (the held bytes no longer match the file)
+                if (isinstance(e, (aiohttp.ClientResponseError, _ResumeMismatch))
+                        or "md5 mismatch" in str(e)):
                     if os.path.exists(part_path): os.remove(part_path)
                 if attempt < self.dl_retries - 1:
                     await asyncio.sleep(2)

@@ -956,13 +956,29 @@ class DedupStore:
             print(f"[DEDUP] source hash insert failed: {e}")
             return False
 
+    def _commit_locked(self):
+        """Commit now and reset the batch counter (caller holds the lock).
+
+        Attached source hashes use this instead of _maybe_commit_locked:
+        an attach is the only record that another site serves this image,
+        and nothing re-derives it after a crash (the duplicate file is
+        deleted), so it must not sit in the implicit transaction waiting
+        for 32 unrelated writes — or be discarded by a later rollback
+        (keep-larger swap, remove_by_filepath). Committing also flushes
+        any batched adds, shrinking that rollback blast radius."""
+        self._conn.commit()
+        self._pending_writes = 0
+
     def add_source_hash(self, image_id: int, site: str, value: str, algo: str = "md5") -> bool:
         """Public: record another site's hash for an already-stored image."""
         digest = normalize_source_hash(algo, value)
         if digest is None or image_id is None:
             return False
         with self._lock:
-            return self._add_source_hash_locked(int(image_id), site, digest, algo)
+            added = self._add_source_hash_locked(int(image_id), site, digest, algo)
+            if added:
+                self._commit_locked()
+            return added
 
     def _find_source_locked(self, digest: str) -> sqlite3.Row | None:
         """Image row for a hash whose file still exists; prunes rows whose file is gone.
@@ -1056,10 +1072,18 @@ class DedupStore:
             # hashes — the API-claimed source digest (any supported type) and
             # every format computed from the bytes this site served — so a
             # later listing from any of its sites dedupes pre-download
+            added = False
             if src:
-                self._add_source_hash_locked(image_id, site, src[1], src[0])
+                added = self._add_source_hash_locked(
+                    image_id, site, src[1], src[0]) or added
             for algo, value in extras.items():
-                self._add_source_hash_locked(image_id, site, value, algo)
+                added = self._add_source_hash_locked(
+                    image_id, site, value, algo) or added
+            if added:
+                # durable now: the candidate file is about to be deleted,
+                # so a crash before the next batched commit would lose
+                # this site's hashes for good (see _commit_locked)
+                self._commit_locked()
 
         if src:
             with self._lock:
