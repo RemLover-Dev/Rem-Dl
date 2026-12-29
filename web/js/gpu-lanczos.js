@@ -127,6 +127,7 @@ void main() {
     let srcTex = null, srcImage = null, srcW = 0, srcH = 0;
     let fboTex = null, fboW = 0, fboH = 0;
     let lastImage = null, lastDw = 0, lastDh = 0;
+    const failedImages = new WeakSet();
 
     function resetState() {
         progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
@@ -182,6 +183,9 @@ void main() {
         const tileWX = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioX))));
         const tileHY = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioY))));
         gl.disable(gl.BLEND);
+        // Viewport does not clip in WebGL; without scissor each tile's 1px
+        // mediump bleed quad overwrites the previous tile's edge.
+        gl.enable(gl.SCISSOR_TEST);
         gl.colorMask(true, true, true, true);
         gl.bindVertexArray(vao);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -200,6 +204,7 @@ void main() {
                 const center0 = (gx + 0.5) * ratioX - 0.5;
                 const anchor = Math.floor(center0);
                 gl.viewport(gx, gy, tw, th);
+                gl.scissor(gx, gy, tw, th);
                 gl.uniform2i(uH.uOrigin, gx, gy);
                 gl.uniform2i(uH.uTileSize, tw, th);
                 gl.uniform1i(uH.uAnchor, anchor);
@@ -223,6 +228,7 @@ void main() {
             for (let gx = 0; gx < dw; gx += 128) {
                 const tw = Math.min(128, dw - gx);
                 gl.viewport(gx, dh - (ry + th), tw, th);
+                gl.scissor(gx, dh - (ry + th), tw, th);
                 gl.uniform2i(uV.uOrigin, gx, dh - (ry + th));
                 gl.uniform2i(uV.uTileSize, tw, th);
                 gl.uniform1i(uV.uAnchor, anchor);
@@ -231,6 +237,7 @@ void main() {
                 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             }
         }
+        gl.disable(gl.SCISSOR_TEST);
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindVertexArray(null);
     }
@@ -396,7 +403,10 @@ void main() {
                 ctx.deleteProgram(pH);
                 ctx.deleteProgram(pV);
                 ctx.deleteFramebuffer(testFbo);
-                progH = progV = vao = fbo = uH = uV = null;
+                if (vao) ctx.deleteVertexArray(vao);
+                if (fboTex) ctx.deleteTexture(fboTex);
+                progH = progV = vao = fbo = fboTex = uH = uV = null;
+                fboW = fboH = 0;
                 gl = null;
                 supported = false;
                 return false;
@@ -404,6 +414,18 @@ void main() {
             supported = true;
             return true;
         } catch (e) {
+            if (gl) {
+                try {
+                    if (progH) gl.deleteProgram(progH);
+                    if (progV) gl.deleteProgram(progV);
+                    if (vao) gl.deleteVertexArray(vao);
+                    if (fbo) gl.deleteFramebuffer(fbo);
+                    if (fboTex) gl.deleteTexture(fboTex);
+                    if (srcTex) gl.deleteTexture(srcTex);
+                } catch (_) {}
+            }
+            resetState();
+            gl = null;
             supported = false;
             return false;
         }
@@ -438,7 +460,9 @@ void main() {
         if (sw * sh > 64 * 1024 * 1024) return null; // pixel budget: CPU fallback beats tab OOM
         if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
             Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
+        if (failedImages.has(image)) return null;
         if (lastImage === image && lastDw === dw && lastDh === dh &&
+            gl && !gl.isContextLost() &&
             srcTex && canvas && canvas.width === dw && canvas.height === dh) {
             return canvas;
         }
@@ -460,7 +484,7 @@ void main() {
                 if (uc.width !== sw || uc.height !== sh) { uc.width = uc.height = 1; return null; }
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
                 uc.width = uc.height = 1;
-                if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { release(); return null; }
+                if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { failedImages.add(image); release(); return null; }
                 srcImage = image;
                 srcW = sw;
                 srcH = sh;
@@ -472,12 +496,14 @@ void main() {
             }
             if (canvas.width !== dw || canvas.height !== dh) { release(); return null; }
             runFilter(sw, sh, dw, dh);
-            if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { release(); return null; }
+            if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { failedImages.add(image); release(); return null; }
             lastImage = image;
             lastDw = dw;
             lastDh = dh;
             return canvas;
         } catch (e) {
+            // Tainted/failed uploads must not retry at full size every paint.
+            failedImages.add(image);
             release();
             return null;
         }

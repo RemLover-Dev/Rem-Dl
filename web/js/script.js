@@ -340,11 +340,21 @@ if (window.matchMedia) {
 async function loadUIConfig() {
     try {
         const modeRevision = performanceModeRevision;
+        const appearanceRevision = {..._appearanceRevision};
         let resp = await fetch("/api/ui_config");
         if (!resp.ok) throw new Error('Could not load UI settings');
         const loaded = await resp.json();
         // A startup response must not undo a dropdown change made while loading.
         if (modeRevision !== performanceModeRevision) loaded.performance_mode = uiConfig.performance_mode;
+        // A startup GET must not undo appearance flips made while it flew;
+        // untouched keys seed the rollback baseline from the loaded value.
+        for (const key of ["theme_mode", "surface_style"]) {
+            if (appearanceRevision[key] !== _appearanceRevision[key]) loaded[key] = uiConfig[key];
+            else {
+                loaded[key] = _normalizeAppearance(key, loaded[key]);
+                _appearanceSaved[key] = loaded[key];
+            }
+        }
         uiConfig = loaded;
         applyPerformanceMode();
         applySurfaceStyle(uiConfig.surface_style);
@@ -3165,16 +3175,22 @@ function openTab(tabName, btn) {
     let contents = document.getElementsByClassName("tab-content");
     for (let i = 0; i < contents.length; i++) contents[i].style.display = "none";
     let buttons = document.getElementsByClassName("tab-btn");
-    for (let i = 0; i < buttons.length; i++) buttons[i].classList.remove("active");
+    for (let i = 0; i < buttons.length; i++) {
+        buttons[i].classList.remove("active");
+        buttons[i].removeAttribute("aria-current");
+    }
 
     // btn is optional: programmatic jumps (e.g. notifications -> Pixiv) find it
     if (!btn) btn = Array.from(buttons).find(b => b.dataset.arg === tabName);
     document.getElementById(tabName).style.display = "flex";
-    if (btn) btn.classList.add("active");
+    if (btn) { btn.classList.add("active"); btn.setAttribute("aria-current", "page"); }
     updateBackground(tabName);
     if (tabName === "Gallery") {
         const blurBtn = document.getElementById("galleryBlurBtn");
-        if (blurBtn) blurBtn.classList.toggle("active", galleryBlurNsfw);
+        if (blurBtn) {
+            blurBtn.classList.toggle("active", galleryBlurNsfw);
+            blurBtn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+        }
         // Opening and resize share one frame so they cannot launch duplicate
         // requests while the tab's flex box is becoming visible.
         settleGalleryLayout(true);
@@ -3472,13 +3488,10 @@ async function clearNotifications() {
 function toggleMenu(groupId) {
     const group = document.getElementById(groupId);
     const title = group.previousElementSibling;
-    if (group.classList.contains('collapsed')) {
-        group.classList.remove('collapsed');
-        title.classList.remove('collapsed');
-    } else {
-        group.classList.add('collapsed');
-        title.classList.add('collapsed');
-    }
+    const collapsed = group.classList.toggle('collapsed');
+    title.classList.toggle('collapsed', collapsed);
+    title.setAttribute('aria-expanded', String(!collapsed));
+    title.setAttribute('aria-controls', groupId);
 }
 
 function clearLog(tabID) {
@@ -4908,7 +4921,10 @@ function toggleGalleryBlur() {
     uiConfig.gallery_blur_nsfw = galleryBlurNsfw ? 'true' : 'false';
     persistUiConfig();
     const btn = document.getElementById("galleryBlurBtn");
-    if (btn) btn.classList.toggle("active", galleryBlurNsfw);
+    if (btn) {
+        btn.classList.toggle("active", galleryBlurNsfw);
+        btn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
     document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
     if (galleryBlurNsfw) {
         const viewer = document.getElementById("galleryViewer");
@@ -4953,7 +4969,10 @@ async function syncBlurSettings() {
     galleryBlurNsfw = gv !== 'false' && gv !== false;
     document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
     const btn = document.getElementById("galleryBlurBtn");
-    if (btn) btn.classList.toggle("active", galleryBlurNsfw);
+    if (btn) {
+        btn.classList.toggle("active", galleryBlurNsfw);
+        btn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
     document.querySelectorAll('.blur-rating-box').forEach(cb => { cb.checked = getBlurRatings().includes(cb.value); });
     applyBlurMarks();
     // gallery cards/viewer rendered before the config arrived used default
@@ -5713,7 +5732,7 @@ function resetGalleryFilters() {
     galleryDateFilter = null;
     dateBtnState(document.getElementById("galleryDateWrap"), false);
     const favBtn = document.getElementById("galleryFavBtn");
-    if (favBtn) favBtn.classList.remove("active");
+    if (favBtn) { favBtn.classList.remove("active"); favBtn.setAttribute("aria-pressed", "false"); }
 
     ['sourceDropdown', 'typeDropdown', 'ratingDropdown'].forEach(id => {
         const menu = document.getElementById(id);
@@ -5837,7 +5856,10 @@ function renderGallery() {
     const jumpFocused = document.activeElement && document.activeElement.classList
         && document.activeElement.classList.contains('gallery-page-jump');
     const blurBtn = document.getElementById("galleryBlurBtn");
-    if (blurBtn) blurBtn.classList.toggle("active", galleryBlurNsfw);
+    if (blurBtn) {
+        blurBtn.classList.toggle("active", galleryBlurNsfw);
+        blurBtn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
 
     const { images, total, page, total_pages, per_page } = galleryState;
     if (images.length === 0) {
@@ -6023,7 +6045,13 @@ function pageJumpInput(btn) {
     });
     input.addEventListener('blur', go);
 }
-function toggleFavFilter() { galleryFavFilter = !galleryFavFilter; document.getElementById("galleryFavBtn").classList.toggle("active", galleryFavFilter); loadGallery(1); }
+function toggleFavFilter() {
+    galleryFavFilter = !galleryFavFilter;
+    const btn = document.getElementById("galleryFavBtn");
+    btn.classList.toggle("active", galleryFavFilter);
+    btn.setAttribute("aria-pressed", String(galleryFavFilter));
+    loadGallery(1);
+}
 function onGalleryFavBtn() {
     if (gallerySelectMode) favouriteSelected();
     else toggleFavFilter();
@@ -7688,9 +7716,10 @@ function toggleViewerFav() {
         let rep = null, repScale = 1;
         const cachedDetail = viewerResource.url ? viewerDetailFor(viewerResource.url) : null;
         const detail = cachedDetail && cachedDetail.img === viewerStageImage ? cachedDetail : null;
-        ensureViewerSample(detail, L.zoom);
-        if (L.zoom <= VIEWER_SAMPLE_SIXTH && detail && detail.sixth) { rep = detail.sixth; repScale = VIEWER_SAMPLE_SIXTH; }
-        else if (L.zoom <= VIEWER_SAMPLE_THIRD && detail && detail.third) { rep = detail.third; repScale = VIEWER_SAMPLE_THIRD; }
+        const deviceZoom = L.zoom * dpr;
+        ensureViewerSample(detail, deviceZoom);
+        if (deviceZoom <= VIEWER_SAMPLE_SIXTH && detail && detail.sixth) { rep = detail.sixth; repScale = VIEWER_SAMPLE_SIXTH; }
+        else if (deviceZoom <= VIEWER_SAMPLE_THIRD && detail && detail.third) { rep = detail.third; repScale = VIEWER_SAMPLE_THIRD; }
         else rep = viewerStageImage;
         if (!rep) return;
         // Gwenview: smooth below ~400%, nearest above (pixel peeping)

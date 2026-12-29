@@ -334,6 +334,9 @@
         if (el.tagName === 'BUTTON' && /[A-Za-z]{2,}/.test(text)) return;
         const wrap = el.closest('label');
         const label = (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || wrap;
+        // Native label association stays live when its text changes (watcher
+        // "Watch tags:" -> "Account:"); a stamped aria-label would go stale.
+        if (label) return;
         const name = (label && label.textContent.replace(/\s+/g, ' ').trim())
             || el.getAttribute('placeholder') || el.title || text
             || humanize(el.id || el.name || el.value);
@@ -392,7 +395,8 @@
             for (const group of groups) {
                 let visible = 0;
                 for (const btn of group.querySelectorAll('.tab-btn')) {
-                    const match = !q || btn.textContent.toLowerCase().includes(q);
+                    const name = (btn.getAttribute('aria-label') || btn.textContent).toLowerCase();
+                    const match = !q || name.includes(q);
                     btn.hidden = !match;
                     if (match) visible++;
                 }
@@ -404,7 +408,11 @@
                     q ? visible === 0 : group.dataset.preFilterCollapsed === '1');
                 if (!q) delete group.dataset.preFilterCollapsed;
                 const title = group.previousElementSibling;
-                if (title) title.style.display = q && visible === 0 ? 'none' : '';
+                if (title) {
+                    title.style.display = q && visible === 0 ? 'none' : '';
+                    title.setAttribute('aria-expanded', String(!group.classList.contains('collapsed')));
+                    if (group.id) title.setAttribute('aria-controls', group.id);
+                }
             }
         });
         navFilter.addEventListener('keydown', event => {

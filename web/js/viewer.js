@@ -105,19 +105,19 @@ function releaseViewerCaches() {
 function ensureViewerSample(detail, scale) {
     if (!detail || viewerZoom === 1 || scale > VIEWER_SAMPLE_THIRD) return;
     const name = scale <= VIEWER_SAMPLE_SIXTH ? 'sixth' : 'third';
-    if (detail[name] || detail[name + 'Pending']) return;
+    if (detail[name] || detail[name + 'Pending'] || detail[name + 'Failed']) return;
     detail[name + 'Pending'] = true;
     const image = detail.img;
     buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD).then(sample => {
         detail[name + 'Pending'] = false;
-        if (!sample) return;
+        if (!sample) { detail[name + 'Failed'] = true; return; }
         if (viewerDetailCache.get(viewerResource.url) === detail && viewerStageImage === image) {
             detail[name] = sample;
             trimViewerCaches();
             paintViewer();
         } else if (sample.close) { try { sample.close(); } catch (e) {} }
         else if (sample.getContext) sample.width = sample.height = 1;
-    }).catch(() => { detail[name + 'Pending'] = false; });
+    }).catch(() => { detail[name + 'Pending'] = false; detail[name + 'Failed'] = true; });
 }
 function buildViewerSample(image, scaleFactor) {
     const w = Math.max(1, Math.round(image.naturalWidth * scaleFactor));

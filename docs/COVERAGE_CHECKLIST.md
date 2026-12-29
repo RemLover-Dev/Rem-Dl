@@ -181,6 +181,7 @@ Total: 307 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle33_frontend.py` — deep cycle 33
 - [x] `test/test_cycle34_frontend.py` — deep cycle 34
 - [x] `test/test_cycle35_frontend.py` — deep cycle 35
+- [x] `test/test_cycle36b_frontend.py` — deep cycle 36b
 - [ ] `test/test_gallery_display_guards.py`
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)

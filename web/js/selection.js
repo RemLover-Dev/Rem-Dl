@@ -28,8 +28,12 @@ function _unpinMeta() {
     _pinnedMeta = null;
 }
 
+function _setTagSelected(el, on) {
+    el.classList.toggle('tag-sel-on', on);
+    el.setAttribute('aria-pressed', String(!!on));
+}
 function tagSelClear() {
-    document.querySelectorAll('.tag-sel-on').forEach(el => el.classList.remove('tag-sel-on'));
+    document.querySelectorAll('.tag-sel-on').forEach(el => _setTagSelected(el, false));
 }
 
 function tagSelItems() {
@@ -101,9 +105,9 @@ function _bandApply() {
         // like a file-manager marquee: leaving a pill unselects it while the
         // button is still held, re-entering selects it again
         b.box.querySelectorAll('.tag-sel-on').forEach(el => {
-            if (!b.base.has(el) && !hits.has(el)) el.classList.remove('tag-sel-on');
+            if (!b.base.has(el) && !hits.has(el)) _setTagSelected(el, false);
         });
-        hits.forEach(el => el.classList.add('tag-sel-on'));
+        hits.forEach(el => _setTagSelected(el, true));
         return;
     }
     if (typeof gallerySelected === "undefined") return;
@@ -204,11 +208,12 @@ function _edgeTick() {
 function _paintAt(pt) {
     const el = document.elementFromPoint(pt.x, pt.y);
     const hit = el && el.closest && el.closest(TAG_SEL_SEL);
-    if (hit) hit.classList.toggle('tag-sel-on', _tagPainting.on);
+    if (hit) _setTagSelected(hit, _tagPainting.on);
 }
 
 function _bandMove(e) {
     const b = _band;
+    if (!b.box.isConnected) { _endDrag(); return; }
     b.pt = { x: e.clientX, y: e.clientY };
     if (!b.moved) {
         if (Math.hypot(e.clientX - b.x0, e.clientY - b.y0) < SEL_THRESHOLD) return;
@@ -243,7 +248,13 @@ document.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     _supClick = false;
     if (e.target.closest && e.target.closest('.ctx-menu')) return;
+    // Scrollbar drags and nested row buttons are not selection gestures.
+    const scroller = e.target.closest && e.target.closest('#galleryGrid, #favoritesListUI, .hist-tags, .g-meta-tags, #historyListUI');
+    if (scroller && e.target === scroller &&
+        (e.offsetX > scroller.clientWidth || e.offsetY > scroller.clientHeight)) return;
+    const interactive = e.target.closest && e.target.closest('button, input, select, textarea, a, label');
     const tag = e.target.closest && e.target.closest(TAG_SEL_SEL);
+    if (interactive && interactive !== tag) return;
     if (tag) {
         e.preventDefault(); // no text drag-select under the pills
         _pinMeta(tag);
@@ -255,12 +266,14 @@ document.addEventListener('mousedown', e => {
     const ui = e.target.closest && e.target.closest('#Gallery');
     // the whole tab is the marquee's box, so a drag can start on the toolbar's
     // empty line or under the pagination bar and still select grid cards
-    if (ui && !e.target.closest('.gallery-card, button, input, select, textarea, a, label, .gallery-select-bar, .gallery-dropdown-menu')) {
+    if (ui && !e.target.closest('.gallery-card, button, input, select, textarea, a, label, .gallery-select-bar, .gallery-dropdown-menu, #galleryViewer')) {
         e.preventDefault();
         _bandStart('image', ui, e);
         return;
     }
-    tagSelClear();
+    // Only plain click-away clears; viewer/modal/sidebar interaction must
+    // not destroy a selection before its context menu can be used.
+    if (!e.target.closest || !e.target.closest('#galleryViewer, .custom-confirm-overlay, .tab-buttons, .gallery-select-bar')) tagSelClear();
 }, true);
 
 document.addEventListener('mousemove', e => {
@@ -271,14 +284,15 @@ document.addEventListener('mousemove', e => {
         _tagArm = null;
         _tagPainting = { on: a.on };
         _supClick = true;
-        a.el.classList.toggle('tag-sel-on', a.on);
+        if (!a.el.isConnected) { _endDrag(); return; }
+        _setTagSelected(a.el, a.on);
         _edgeStart(_scrollAncestor(a.el), { x: e.clientX, y: e.clientY });
         return;
     }
     if (_tagPainting) {
         _edgePt = { x: e.clientX, y: e.clientY };
         const el = e.target.closest && e.target.closest(TAG_SEL_SEL);
-        if (el) { el.classList.toggle('tag-sel-on', _tagPainting.on); _supClick = true; }
+        if (el && el.isConnected) { _setTagSelected(el, _tagPainting.on); _supClick = true; }
         return;
     }
     if (_band) _bandMove(e);
@@ -307,7 +321,22 @@ document.addEventListener('click', e => {
 }, true);
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && document.querySelector('.tag-sel-on')) tagSelClear();
+    if ((e.ctrlKey || e.metaKey || e.shiftKey) && (e.key === 'Enter' || e.key === ' ')) {
+        const el = e.target.closest && e.target.closest(TAG_SEL_SEL);
+        if (el) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            _setTagSelected(el, !el.classList.contains('tag-sel-on'));
+            return;
+        }
+    }
+    if (e.key !== 'Escape' || !document.querySelector('.tag-sel-on')) return;
+    // Escape peels one layer: viewer/modal/menu/select-mode first.
+    const viewer = document.getElementById('galleryViewer');
+    if ((viewer && getComputedStyle(viewer).display !== 'none') ||
+        document.querySelector('.ctx-menu, .custom-confirm-overlay, .gallery-dropdown-menu.open, .custom-select.open') ||
+        (typeof gallerySelectMode !== 'undefined' && gallerySelectMode)) return;
+    tagSelClear();
 }, true);
 
 // viewer tag pills / log tags / history rows all go through this, so the
