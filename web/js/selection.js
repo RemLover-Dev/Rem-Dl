@@ -188,6 +188,9 @@ function _edgeTick() {
     const sc = _edgeScroller;
     const pt = _edgePt;
     if (!pt || (!_band && !_tagPainting)) return;
+    // mouseup missed outside the window / scroller re-rendered away:
+    // without this the rAF loop edge-scrolls forever on a detached box
+    if ((_band && !_band.box.isConnected) || (sc && !sc.isConnected)) { _endDrag(); return; }
     let dy = 0;
     const raw = sc ? sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
     // A scroller extending past the viewport would put its edge zone
@@ -233,7 +236,7 @@ function _bandMove(e) {
 
 function _bandEnd() {
     const b = _band;
-    if (b && b.el) _bandApply();   // the last move may still be waiting on rAF
+    if (b && b.el && b.box.isConnected) _bandApply();   // last move may await rAF; detached box = stale rects
     _band = null;
     if (_bandRAF) { cancelAnimationFrame(_bandRAF); _bandRAF = 0; }
     _edgeStop();

@@ -8,11 +8,19 @@ import tempfile
 from pathlib import Path
 
 
+_NO_HARDLINK = {errno.EXDEV, errno.EPERM, errno.ENOTSUP,
+                getattr(errno, 'EOPNOTSUPP', errno.ENOTSUP)}
+
+
 def install_no_clobber(staged, directory, name):
     """Publish `staged` under `name` (or a numeric variant) without replacing
-    any existing file. Hard-links when possible; otherwise copies to a temp
-    file in the target directory, fsyncs it, and links/renames it into place so
-    the final name never holds a partial file after a crash."""
+    any existing file. Hard-links when possible (atomic, no partial final
+    file). Filesystems without hard links (exFAT/FAT, some shares) fall back
+    to O_CREAT|O_EXCL + copy: still never clobbers — the old os.replace
+    fallback overwrote an existing output there — though a crash mid-copy
+    can leave a partial file under the final name."""
+    if not name or name in ('.', '..') or '/' in name or '\\' in name:
+        raise ValueError(f'Unsafe output name: {name!r}')
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     stem, extension = os.path.splitext(name)
@@ -23,27 +31,25 @@ def install_no_clobber(staged, directory, name):
             return target
         except FileExistsError:
             continue
-        except OSError:
-            # Cross-filesystem (or no hard links): stage the copy first.
-            fd, temporary = tempfile.mkstemp(prefix='.install-', suffix='.tmp', dir=directory)
+        except OSError as e:
+            if e.errno not in _NO_HARDLINK:
+                raise
+            try:
+                fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+            except FileExistsError:
+                continue
             try:
                 with os.fdopen(fd, 'wb') as stream, open(staged, 'rb') as source:
                     shutil.copyfileobj(source, stream, 1024 * 1024)
                     stream.flush()
                     os.fsync(stream.fileno())
+            except BaseException:
                 try:
-                    os.link(temporary, target)
-                    return target
-                except FileExistsError:
-                    continue
+                    os.unlink(target)
                 except OSError:
-                    os.replace(temporary, target)
-                    return target
-            finally:
-                try:
-                    os.unlink(temporary)
-                except FileNotFoundError:
                     pass
+                raise
+            return target
     raise ValueError('Too many files with this output name')
 
 
@@ -57,11 +63,18 @@ def _write(path, writer):
     # fails ENOENT and the destination keeps stale content (seen in the
     # wild as a watcher error). One retry with a fresh temp rides that out.
     for attempt in (1, 2):
-        fd, temporary = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=parent)
+        # short fixed prefix: embedding the basename made near-255-char
+        # store names fail ENAMETOOLONG on every write
+        fd, temporary = tempfile.mkstemp(prefix='.rems-', suffix='.tmp', dir=parent)
         try:
             try:
                 mode = stat.S_IMODE(os.stat(path).st_mode)
-                if os.path.basename(path) == ".env":
+                if path.endswith('.bak'):
+                    try:
+                        mode &= stat.S_IMODE(os.stat(path[:-4]).st_mode)
+                    except OSError:
+                        pass
+                if _is_env(path):
                     mode = 0o600
             except FileNotFoundError:
                 mode = 0o600
@@ -86,13 +99,23 @@ def _write(path, writer):
                     pass
 
 
+def _is_env(path):
+    # case-insensitive: on Windows '.ENV' IS '.env'; trailing dot/space
+    # are stripped by Win32 too
+    return os.path.basename(str(path)).rstrip('. ').lower() == ".env"
+
+
 def write_json(path, data, backup=True):
-    _write(path, lambda stream: json.dump(data, stream))
+    # serialise first: the ENOENT retry in _write re-invokes the writer,
+    # and a one-shot iterable in `data` would be exhausted by attempt 1
+    text = json.dumps(data)
+    _write(path, lambda stream: stream.write(text))
     if backup:
         _backup(path)
 
 
 def write_lines(path, lines):
+    lines = list(lines)  # materialise: retry must not see an empty generator
     _write(path, lambda stream: stream.writelines(lines))
     _backup(path)
 
@@ -101,9 +124,14 @@ def _backup(path):
     """Last-known-good copy beside the store, for load paths to recover a
     truncated or wrecked main file from. Cleaners rarely target '.bak'; the
     rename-race row above already covers the targeted '.tmp' pattern."""
-    if os.path.basename(path) == ".env":
+    if _is_env(path):
         return  # secrets keep a single on-disk location
     try:
-        shutil.copyfile(path, path + '.bak')
-    except OSError:
+        with open(path, 'rb') as source:
+            data = source.read()
+        # same temp+replace path as the store itself: in-place copyfile
+        # wrote THROUGH a planted .bak symlink, left a torn backup on
+        # crash, and gave it umask-default (often wider) permissions
+        _write(path + '.bak', lambda stream: stream.write(data.decode('utf-8')))
+    except (OSError, UnicodeDecodeError):
         pass  # backup is best-effort; the main write already succeeded

@@ -51,8 +51,11 @@ function viewerAnimatedByExt(url, filename) {
 }
 function sniffViewerAnimated(url, filename) {
     if (viewerAnimatedByExt(url, filename)) return Promise.resolve(true);
-    const name = (filename || String(url || '').split(/[?#]/)[0]).toLowerCase();
-    if (!/\.(png|webp)$/.test(name)) return Promise.resolve(false);
+    // test BOTH names: an extension-less filename used to shadow a
+    // .png/.webp URL and skip the sniff that unfreezes animated rasters
+    const urlPath = String(url || '').split(/[?#]/)[0].toLowerCase();
+    if (!/\.(png|webp)$/.test(String(filename || '').toLowerCase())
+            && !/\.(png|webp)$/.test(urlPath)) return Promise.resolve(false);
     const hit = _viewerAnimatedCache.get(url);
     if (hit) return hit;
     const probe = (async () => {
@@ -78,7 +81,7 @@ function sniffViewerAnimated(url, filename) {
                 bytes = new Uint8Array(Math.min(total, VIEWER_ANIM_SNIFF_CAP));
                 let o = 0;
                 for (const c of chunks) { const take = Math.min(c.length, bytes.length - o); bytes.set(c.subarray(0, take), o); o += take; if (o >= bytes.length) break; }
-            } else if (Number(resp.headers.get('content-length') || 0) <= VIEWER_ANIM_SNIFF_CAP) {
+            } else if (resp.headers.get('content-length') !== null && Number(resp.headers.get('content-length')) <= VIEWER_ANIM_SNIFF_CAP) {
                 bytes = new Uint8Array(await resp.arrayBuffer());
             } else return null;
             return viewerBytesAnimated(bytes);
@@ -161,12 +164,12 @@ function trimViewerCaches(protectUrl) {
         const record = _viewerPreloadRecords.get(url);
         let dropped = dropUrl(url);
         const disp = displayImageUrl(url);
-        if (disp && disp !== url && !pinned(disp)) dropped = dropUrl(disp) || dropped;
+        if (disp && disp !== url && disp !== protectUrl && !pinned(disp)) dropped = dropUrl(disp) || dropped;
         // a preload whose bitmap is a detail under another key retains
         // through that detail too: drop the detail side as well
         if (record && record.image) {
             for (const [key, detail] of [...viewerDetailCache]) {
-                if (detail.img === record.image && detail.img !== viewerStageImage && !pinned(key)) {
+                if (detail.img === record.image && detail.img !== viewerStageImage && key !== protectUrl && !pinned(key)) {
                     dropped = dropUrl(key) || dropped;
                 }
             }
@@ -226,7 +229,10 @@ function ensureViewerSample(detail, scale) {
     if (detail[name] || detail[name + 'Pending'] || detail[name + 'Failed']) return;
     detail[name + 'Pending'] = true;
     const image = detail.img;
-    buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD).then(sample => {
+    let building;
+    try { building = buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD); }
+    catch (e) { detail[name + 'Pending'] = false; detail[name + 'Failed'] = true; return; }
+    building.then(sample => {
         detail[name + 'Pending'] = false;
         if (!sample) { detail[name + 'Failed'] = true; return; }
         if (viewerDetailCache.get(viewerResource.url) === detail && viewerStageImage === image) {
@@ -425,8 +431,11 @@ function ensureViewerLanczosWorker() {
         return null;
     }
 }
-function clearViewerFitRaster() {
+function clearViewerFitRaster(keepKey) {
     _viewerLanczosJobId++;
+    // a stale key from a previous image skipped the settle debounce on
+    // reopen; prepare passes keepKey (it clears mid-paint, key must stay)
+    if (!keepKey) { viewerRasterKey = ''; clearTimeout(viewerRasterSettle); viewerRasterSettle = 0; }
     if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
     viewerFitRaster = null;
     if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
@@ -436,7 +445,7 @@ function viewerPrepareFitRaster(image, width, height) {
     if (viewerFitRaster && viewerFitRaster.image === image &&
         viewerFitRaster.width === width && viewerFitRaster.height === height &&
         viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
-    clearViewerFitRaster();
+    clearViewerFitRaster(true);
     const jobId = ++_viewerLanczosJobId;
     const job = { image, width, height, generation, jobId, canvas: null, failed: false };
     viewerFitRaster = job;
@@ -445,7 +454,7 @@ function viewerPrepareFitRaster(image, width, height) {
     // at 64 MP, unbounded before). Past the GPU path's pixel budget, fail
     // the job so paint falls through to the stepped browser draw instead
     // of OOMing the tab; the cached failed job stops repeat attempts.
-    if (!(sw > 0) || !(sh > 0) || sw > 32767 || sh > 32767 || sw * sh > 64 * 1024 * 1024) {
+    if (!(sw > 0) || !(sh > 0) || sw > 32767 || sh > 32767 || sw * sh > 64 * 1024 * 1024 || width * height > 32 * 1024 * 1024) {
         job.failed = true;
         console.warn('Viewer fit raster skipped: native image too large', sw, sh);
         return null;

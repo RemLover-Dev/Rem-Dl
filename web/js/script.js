@@ -4473,17 +4473,21 @@ function renderHistoryPicker() {
     let days = "";
     const isFutureDay = (d) => s.vy > now.getFullYear() || (s.vy === now.getFullYear() && (s.vm > now.getMonth() || (s.vm === now.getMonth() && d > now.getDate())));
     for (let i = 0; i < first; i++) days += "<span></span>";
+    // roving tabindex: one Tab stop for the grid (selected, else today,
+    // else first enabled) — every cell used to be a Tab stop
+    const rovingDay = (s.sel && s.sel.y === s.vy && s.sel.mo === s.vm) ? s.sel.d
+        : (s.vm === now.getMonth() && s.vy === now.getFullYear()) ? now.getDate() : 1;
     for (let d = 1; d <= n; d++) {
         const sel = s.sel && s.sel.y === s.vy && s.sel.mo === s.vm && s.sel.d === d;
         const today = d === now.getDate() && s.vm === now.getMonth() && s.vy === now.getFullYear();
         const future = isFutureDay(d);
-        days += `<span ${future ? `aria-disabled="true"` : `data-action="hp-day" data-arg="${d}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${HP_MONTHS[s.vm]} ${d}, ${s.vy}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
+        days += `<span ${future ? `aria-disabled="true"` : `data-action="hp-day" data-arg="${d}" tabindex="${d === rovingDay ? 0 : -1}" role="button" aria-pressed="${sel}" aria-label="${HP_MONTHS[s.vm]} ${d}, ${s.vy}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
     }
     const navBtn = "background: transparent; border: 1px solid var(--border-color); color: inherit; border-radius: 4px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 1;";
     const selStyle = "appearance: none; -webkit-appearance: none; min-width: 0; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 2px; font-size: 12px; width: 44px; text-align: center; flex: none;";
     let body = `<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 11px; opacity: .6; margin-bottom: 4px;">${HP_DAYS.map(x => `<span>${x}</span>`).join("")}</div><div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">${days}</div>`;
     const pickCell = (label, pickAction, pickArg, cur, future) =>
-        `<span ${future ? `aria-disabled="true"` : `data-action="${pickAction}" data-arg="${pickArg}" tabindex="0" role="button" aria-pressed="${cur}" aria-label="${label}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
+        `<span ${future ? `aria-disabled="true"` : `data-action="${pickAction}" data-arg="${pickArg}" tabindex="${cur ? 0 : -1}" role="button" aria-pressed="${cur}" aria-label="${label}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
     if (s.view === "months") {
         body = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;">` +
             HP_MONTHS.map((name, m) => pickCell(name, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
@@ -6608,7 +6612,7 @@ document.addEventListener('keydown', function(e) {
     if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
     if (isTypingTarget(e.target)) return;
     const grid = document.getElementById('galleryGrid');
     if (!grid) return;
@@ -6671,7 +6675,7 @@ document.addEventListener('keydown', function(e) {
     if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
     if (isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (_viewerKeyCooldown && _pageKeys.has(e.key)) {
@@ -6745,7 +6749,7 @@ document.addEventListener('keydown', function(e) {
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
+    if (document.querySelector('.custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
     e.preventDefault();
     gallerySelectMode = true;
     const ids = galleryState.images.map(i => String(i.id));
@@ -6771,7 +6775,7 @@ document.addEventListener('keydown', function(e) {
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
+    if (document.querySelector('.custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
     if (!gallerySelectMode || !gallerySelected.size) return;
     e.preventDefault();
     selectDelete();

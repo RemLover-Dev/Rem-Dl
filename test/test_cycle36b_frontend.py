@@ -55,7 +55,8 @@ def test_gpu_tiles_are_scissored_and_failures_do_not_retry():
 
 def test_viewer_sample_failure_and_dpr_representation():
     assert "detail[name + 'Failed']" in VIEWER
-    assert VIEWER.count("detail[name + 'Failed'] = true") == 2
+    # 3rd: cycle 44 sync-throw path in ensureViewerSample
+    assert VIEWER.count("detail[name + 'Failed'] = true") == 3
     assert "const deviceZoom = L.zoom * dpr" in SCRIPT
     assert "ensureViewerSample(detail, deviceZoom)" in SCRIPT
 

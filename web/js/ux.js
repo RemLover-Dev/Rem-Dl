@@ -249,12 +249,20 @@
             return;
         }
         if ((act === 'hp-day' || act === 'hp-month' || act === 'hp-year')
-                && event.key.startsWith('Arrow')) {
+                && (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End')) {
             const cells = [...el.parentElement.querySelectorAll(`[data-action="${act}"]`)];
             const cols = act === 'hp-day' ? 7 : act === 'hp-month' ? 3 : 4;
             const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[event.key];
-            const next = cells[cells.indexOf(el) + step];
-            if (next) { event.preventDefault(); next.focus(); }
+            const next = event.key === 'Home' ? cells[0]
+                : event.key === 'End' ? cells[cells.length - 1]
+                : cells[cells.indexOf(el) + step];
+            // always consume: at a grid boundary the key must not fall
+            // through to gallery paging/scroll behind the picker
+            event.preventDefault(); event.stopPropagation();
+            if (next) {
+                cells.forEach(c => { c.tabIndex = c === next ? 0 : -1; });
+                next.focus();
+            }
             return;
         }
         // Enter/Space activation lives in the generic handler below
@@ -513,7 +521,7 @@
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && options && getComputedStyle(options).display !== 'none') { event.preventDefault(); saveAllSettings(); }
         else if (!event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
             // '/' must not jump behind an open modal/popup/menu
-            const popupOpen = document.querySelector('.custom-confirm-overlay, .ctx-menu, .custom-select.open, .gallery-dropdown-menu.open, #jxlCompareModal:not([hidden])');
+            const popupOpen = document.querySelector('.custom-confirm-overlay, .ctx-menu, .custom-select.open, .gallery-dropdown-menu.open, .hp-picker, .color-pop, #jxlCompareModal:not([hidden])');
             if (event.key === '/' && !popupOpen) { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }
         }
     });

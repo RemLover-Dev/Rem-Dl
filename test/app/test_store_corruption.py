@@ -82,7 +82,8 @@ def test_atomic_write_survives_tmp_deletion_race(tmp_path, monkeypatch):
     write_json(target, {"x": 1})
     with open(target, encoding="utf-8") as fh:
         assert json.load(fh) == {"x": 1}
-    assert calls["n"] == 2
+    # main write retried once; the .bak copy is also temp+replace now
+    assert calls["n"] == 3
     assert not [n for n in os.listdir(tmp_path) if n.endswith(".tmp")]
 
 

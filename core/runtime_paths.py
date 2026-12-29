@@ -17,7 +17,7 @@ def source_root():
 def app_base_dir():
     override = os.environ.get('REMS_DATA_DIR', '').strip()
     if override:
-        return os.path.abspath(os.path.expanduser(override))
+        return os.path.abspath(os.path.expandvars(os.path.expanduser(override)))
     if getattr(sys, 'frozen', False):
         portable = os.path.dirname(sys.executable)
         # A signed macOS application bundle must not be modified to store data.
@@ -31,7 +31,7 @@ def app_base_dir():
 
 
 def resource_root():
-    return getattr(sys, '_MEIPASS', source_root())
+    return getattr(sys, '_MEIPASS', None) or source_root()
 
 
 def web_directory():
@@ -47,7 +47,7 @@ def webview_gui():
     # Keep explicit overrides. On Linux always name GTK (WebKitGTK): with no
     # GUI chosen, pywebview probes Qt first and prints two ModuleNotFoundError
     # tracebacks (PyQt absent) before falling back to GTK anyway.
-    gui = os.environ.get('REMS_WEBVIEW_GUI') or os.environ.get('PYWEBVIEW_GUI')
+    gui = (os.environ.get('REMS_WEBVIEW_GUI') or os.environ.get('PYWEBVIEW_GUI') or '').strip()
     if gui:
         return gui
     return 'gtk' if sys.platform.startswith('linux') else None
