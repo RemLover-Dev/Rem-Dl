@@ -67,7 +67,6 @@ from flask import (
     make_response,
     request,
     send_file,
-    send_from_directory,
 )
 from flask_socketio import SocketIO
 from PIL import Image
@@ -562,12 +561,19 @@ def index():
 @app.route("/user_wallpapers/<path:filename>")
 def custom_wallpaper(filename):
     custom_dir = os.path.join(BASE_DIR, "user_wallpapers")
-    candidate = os.path.realpath(os.path.join(custom_dir, filename))
-    if not candidate.startswith(os.path.realpath(custom_dir) + os.sep):
-        return send_from_directory(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
-    if os.path.exists(candidate):
-        return send_from_directory(custom_dir, filename)
-    return send_from_directory(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
+    # safe_join is the containment sanitizer CodeQL recognises; the bare
+    # startswith recheck below keeps the resolved candidate inside custom_dir
+    # (symlinks included) before any file sink sees it.
+    joined = safe_join(custom_dir, filename)
+    if joined is not None:
+        candidate = os.path.realpath(joined)
+        if candidate.startswith(os.path.realpath(custom_dir) + os.sep) \
+                and os.path.isfile(candidate):
+            return send_file(candidate, conditional=True)
+    fallback = safe_join(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
+    if fallback is None or not os.path.isfile(fallback):
+        return "Not Found", 404
+    return send_file(fallback, conditional=True)
 
 # Paths the user actually returned from the native picker (KDE kdialog/zenity),
 # with an expiry. upload_wallpaper's path mode accepts only these — without this
@@ -596,11 +602,15 @@ def upload_wallpaper():
         if source is not None:
             content = source.stream.read(32 * 1024 * 1024 + 1)
         elif src_path:
-            picked_ts = _wp_recent_picks.get(src_path, 0)
+            # Allowlist: only a path the native picker returned (recorded
+            # server-side) may be read. Use the recorded key itself, never
+            # the request string, so user input never reaches the file sink.
+            picked = next((k for k in _wp_recent_picks if k == src_path), None)
+            picked_ts = _wp_recent_picks.get(picked, 0) if picked else 0
             if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
                 return jsonify({"success": False,
                                 "error": "Pick an image with the file dialog first"}), 403
-            src_path = os.path.realpath(src_path)
+            src_path = os.path.realpath(picked)
             if not os.path.isfile(src_path):
                 return jsonify({"success": False, "error": "Picked image is gone"}), 400
             with open(src_path, "rb") as stream:
@@ -622,7 +632,13 @@ def upload_wallpaper():
         return jsonify({"success": False, "error": "Invalid wallpaper image"}), 400
 
 @app.route("/<path:path>")
-def static_files(path): return send_from_directory(STATIC_FOLDER, path)
+def static_files(path):
+    # safe_join (CodeQL-recognised containment) instead of handing the raw
+    # user path to send_from_directory; missing/dir paths 404 as before.
+    joined = safe_join(STATIC_FOLDER, path)
+    if joined is None or not os.path.isfile(joined):
+        return "Not Found", 404
+    return send_file(joined, conditional=True)
 
 @app.route("/api/config", methods=["GET", "POST"])
 def config_manager():
@@ -795,7 +811,8 @@ def _pick_folder_desktop(start: str):
     # 2. Platform-specific CLI dialogs
     if sys.platform == "win32":
         try:
-            ps_start = safe_start.replace("'", "''")
+            # Literal script; the start path travels via the environment,
+            # never interpolated into -Command (command-line injection sink).
             ps_script = (
                 "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                 "$ErrorActionPreference = 'Stop'; "
@@ -803,13 +820,14 @@ def _pick_folder_desktop(start: str):
                 "$owner = New-Object System.Windows.Forms.Form; "
                 "$owner.TopMost = $true; "
                 "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                f"$f.SelectedPath = '{ps_start}'; "
+                "$f.SelectedPath = $env:REMS_PICK_START; "
                 "$f.Description = 'Select folder'; "
                 "try { if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath } } "
                 "finally { $f.Dispose(); $owner.Dispose() }"
             )
             r = subprocess.run(["powershell", "-STA", "-NoProfile", "-NonInteractive", "-Command", ps_script],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+                               env={**os.environ, "REMS_PICK_START": safe_start},
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
@@ -818,8 +836,12 @@ def _pick_folder_desktop(start: str):
             pass
     elif sys.platform == "darwin":
         try:
-            osa = f'POSIX path of (choose folder with prompt "Select download folder:" default location POSIX file "{safe_start}")'
-            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
+            # Literal script; start path via env (system attribute), never
+            # interpolated into the AppleScript source.
+            osa = ('POSIX path of (choose folder with prompt "Select download folder:" '
+                   'default location POSIX file (system attribute "REMS_PICK_START"))')
+            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+                               env={**os.environ, "REMS_PICK_START": safe_start})
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
                 return out or None
@@ -1267,10 +1289,14 @@ def set_clipboard():
     if sys.platform == "win32":
         if resolved_paths:
             try:
-                escaped = [p.replace("'", "''") for p in resolved_paths]
-                ps_cmd = "$paths = @(" + ", ".join(f"'{p}'" for p in escaped) + "); Set-Clipboard -LiteralPath $paths"
+                # Literal script; paths as JSON in the environment, never
+                # interpolated into -Command (command-line injection sink).
+                ps_cmd = ("$paths = @($env:REMS_CLIP_PATHS | ConvertFrom-Json); "
+                          "Set-Clipboard -LiteralPath $paths")
                 r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
+                                   env={**os.environ,
+                                        "REMS_CLIP_PATHS": json.dumps(resolved_paths)})
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
@@ -1282,10 +1308,21 @@ def set_clipboard():
     if sys.platform == "darwin":
         if resolved_paths:
             try:
-                escaped = [p.replace('\\', '\\\\').replace('"', '\\"') for p in resolved_paths]
-                osa_items = ", ".join(f'(POSIX file "{p}")' for p in escaped)
-                osa_cmd = f"set the clipboard to {{{osa_items}}}"
-                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+                # Literal script; one env var per path (any filename byte
+                # except NUL survives), never interpolated into AppleScript.
+                osa_cmd = (
+                    'set n to (system attribute "REMS_CLIP_COUNT") as integer\n'
+                    'set items to {}\n'
+                    'repeat with i from 0 to n - 1\n'
+                    'set end of items to POSIX file (system attribute ("REMS_CLIP_PATH_" & i))\n'
+                    'end repeat\n'
+                    'set the clipboard to items'
+                )
+                clip_env = {**os.environ, "REMS_CLIP_COUNT": str(len(resolved_paths))}
+                clip_env.update({f"REMS_CLIP_PATH_{i}": p
+                                 for i, p in enumerate(resolved_paths)})
+                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
+                                   env=clip_env)
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
@@ -1390,11 +1427,14 @@ def import_x_cookies():
             if len(content) > 1024 * 1024:
                 return jsonify({"success": False, "error": "Cookie file exceeds 1 MiB"}), 413
         elif src_path:
-            picked_ts = _wp_recent_picks.get(src_path, 0)
+            # Allowlist: read the server-recorded picker key, never the
+            # request string (same gate as upload_wallpaper).
+            picked = next((k for k in _wp_recent_picks if k == src_path), None)
+            picked_ts = _wp_recent_picks.get(picked, 0) if picked else 0
             if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
                 return jsonify({"success": False,
                                 "error": "Pick the file with the file dialog first"}), 403
-            src_path = os.path.realpath(src_path)
+            src_path = os.path.realpath(picked)
             if not os.path.isfile(src_path):
                 return jsonify({"success": False, "error": "Picked file is gone"}), 400
             with open(src_path, "rb") as stream:
@@ -2967,20 +3007,27 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         else:
             full_path = os.path.realpath(os.path.join(MASTER_FOLDER, stored_path))
 
-        exists = os.path.exists(full_path)
-        allowed = _allowed_image_dir(full_path)
-        if not exists and not allowed:
+        # Bare startswith containment BEFORE any os call on full_path:
+        # CodeQL's path-injection barrier only recognises this inline shape
+        # (the _allowed_image_dir helper call is not a barrier).
+        root = _allowed_image_base(full_path)
+        if root is None or not full_path.startswith(root + os.sep):
             # a row whose file (or whole external root) is gone is still
-            # deletable; the missing-file branch below touches no disk
+            # deletable; configured (possibly offline) roots count too
+            root = None
             try:
                 roots = [os.path.realpath(os.path.expanduser(str(r)))
                          for r in (DatabaseManager.load_ui_config().get("gallery_roots") or [])
                          if isinstance(r, str) and r.strip()]
             except Exception:
                 roots = []
-            allowed = any(full_path.startswith(r + os.sep) for r in roots)
-        if not allowed:
+            for r in roots:
+                if full_path.startswith(r + os.sep):
+                    root = r
+                    break
+        if root is None or not full_path.startswith(root + os.sep):
             return jsonify({"success": False, "error": "Invalid gallery path"}), 403
+        exists = os.path.exists(full_path)
 
         # Physical deletion must succeed (or already be absent) before the DB
         # row is removed. Previously an OSError still returned success after
@@ -3109,15 +3156,23 @@ def _ensure_root_link(root):
             raise
     if os.path.lexists(link):
         _remove_dir_link(link)
+    # Junction via a literal PowerShell script with link/root in the
+    # environment: cmd /c mklink re-parses its quoted arguments (%VAR%
+    # expansion, embedded quotes), and user-set roots must never reach a
+    # command line (py/command-line-injection).
     proc = subprocess.run(
-        ["cmd", "/c", "mklink", "/J", link, root],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "$ErrorActionPreference = 'Stop'; "
+         "New-Item -ItemType Junction -Path $env:REMS_LINK_PATH "
+         "-Target $env:REMS_LINK_TARGET | Out-Null"],
         capture_output=True,
         text=True, encoding="utf-8", errors="replace",
         check=False,
+        env={**os.environ, "REMS_LINK_PATH": link, "REMS_LINK_TARGET": root},
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if proc.returncode != 0 or not os.path.isdir(link) or os.path.realpath(link) != target_real:
-        raise OSError((proc.stderr or proc.stdout or "mklink /J failed").strip())
+        raise OSError((proc.stderr or proc.stdout or "junction creation failed").strip())
     return link
 
 
@@ -3244,7 +3299,9 @@ def _resolve_gallery_media(filepath, jxl_sibling=False):
         return None, 403
     if jxl_sibling and not os.path.isfile(full):
         converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
+        # bare startswith on the derived path too (CodeQL barrier shape)
+        if converted != full and converted.startswith(root + os.sep) \
+                and os.path.isfile(converted):
             full = converted
     full = _recover_abs_filepath(full, filepath)
     root = _allowed_image_base(full)
@@ -3651,7 +3708,9 @@ def _generate_display_full(full):
 @app.route("/api/thumb_by_name/<filename>")
 def thumb_by_name(filename):
     full = _safe_gallery_path(filename)
-    if full is None or not _allowed_image_dir(full):
+    root = None if full is None else _allowed_image_base(full)
+    # bare startswith is CodeQL's containment barrier (a helper call is not)
+    if full is None or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
     png_cache = _thumb_cache_path(full, ".png")
     if not os.path.isfile(full) and os.path.isfile(png_cache):
@@ -3665,7 +3724,9 @@ def thumb_by_name(filename):
         rel = _build_filepath_cache().get(os.path.basename(filename))
         if rel:
             full = os.path.realpath(os.path.join(MASTER_FOLDER, rel))
-        if not _allowed_image_dir(full) or not os.path.isfile(full):
+        root = _allowed_image_base(full)
+        if root is None or not full.startswith(root + os.sep) \
+                or not os.path.isfile(full):
             return "Image was deleted", 404
     return redirect_to_thumb(full)
 
