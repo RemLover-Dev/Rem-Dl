@@ -4,7 +4,7 @@
 #define MyAppName "Rems Dl"
 #define MyAppVersion "6.0.0"
 #define MyAppPublisher "RemLover-Dev"
-#define MyAppURL "https://github.com/RemLover-Dev/Rems-Dl"
+#define MyAppURL "https://github.com/RemLover-Dev/Rem-Dl"
 #define MyAppExeName "Rems_Dl.exe"
 #define MyAppAppUserModelID "RemLoverDev.RemsDl.App.1.0"
 

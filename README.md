@@ -108,7 +108,7 @@ local tag database you can search without hitting the sites again.
 - **Headless / Docker mode** — long-running server that persists across browser tab closures; requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding
 - **URL subpath support** — `REMS_BASE_PATH` for reverse-proxy deployments
 - **Local-first** — backend binds to `127.0.0.1` by default, settings stored locally, no telemetry, and SSRF-hardened notification thumbnails
-- **Light by default** — lightweight effects mode out of the box, WebSocket transport with polling fallback, cached static assets, and compressed wallpapers (~9 MB total instead of ~86 MB)
+- **Light by default** — lightweight effects mode out of the box, WebSocket transport with polling fallback, cached static assets, and compressed wallpapers
 
 ### Gallery search syntax
 
@@ -370,7 +370,7 @@ Rems Dl/
 │   └── benchmarks/         # Local performance benchmarks
 ├── web/
 │   ├── index.html          # Main UI (tabs, forms, archives, settings)
-│   ├── css/                # Stylesheets (style.css, jxl.css)
+│   ├── css/                # Stylesheets (style.css, shell.css, jxl.css)
 │   ├── js/                 # Frontend scripts (script.js, ux.js, jxl.js, ...)
 │   ├── icons/              # SVG icons and favicons
 │   ├── vendor/             # Offline web fonts and vendored assets
@@ -391,11 +391,11 @@ Rems Dl/
 pip install -r requirements.txt
 pip install pyinstaller
 pyinstaller Rems_Dl.spec
-xcopy database dist\Rems_Dl\database\*.json
+mkdir dist\Rems_Dl\database 2>nul & xcopy database\*_tag_names.json dist\Rems_Dl\database\ 2>nul
 ```
 The ready-to-run build lands in `dist/Rems_Dl/Rems_Dl.exe` (onedir), with `icon/icon.ico` baked in as the executable icon. Zip the `dist/Rems_Dl` folder and share it -- no Python needed on the target PC.
 
-> The spec bundles `web/` (UI + favicon) and `icon/`. The `database/*.json` tag DBs (~170 MB) are copied next to the exe by the `xcopy` step so offline autocomplete works. Your `Rems Dl/` downloads and `.env` are created next to the exe on first run. Zerochan prefers a separately installed gallery-dl when Zerochan credentials are set in Settings (it runs logged in, without patching the installed copy) and otherwise falls back to the app's built-in `curl_cffi` engine, so source runs, Docker and frozen builds behave the same.
+> The spec bundles `web/` (UI + favicon) and `icon/`. The `database/*_tag_names.json` tag DBs are generated locally (git-ignored, absent on a fresh clone); the optional `xcopy` step copies any you have built next to the exe so offline autocomplete works immediately — without them the app rebuilds them at runtime. Your `Rems Dl/` downloads and `.env` are created next to the exe on first run. Zerochan prefers a separately installed gallery-dl when Zerochan credentials are set in Settings (it runs logged in, without patching the installed copy) and otherwise falls back to the app's built-in `curl_cffi` engine, so source runs, Docker and frozen builds behave the same.
 
 ### Linux binary (via WSL)
 PyInstaller is not cross-platform -- a Linux binary must be built **on Linux**. From Windows, use WSL:
@@ -406,7 +406,7 @@ pip install -r requirements.txt
 pip install pyinstaller
 sudo apt install python3-gi gir1.2-webkit2-4.1   # for the pywebview desktop window (optional)
 pyinstaller Rems_Dl.spec --noconfirm
-cp database/*.json dist/Rems_Dl/database/
+mkdir -p dist/Rems_Dl/database && cp database/*_tag_names.json dist/Rems_Dl/database/ 2>/dev/null || true  # optional, generated locally
 ```
 The Linux build lands in `dist/Rems_Dl/Rems_Dl` (no `.exe` extension). Notes:
 - Build **inside WSL**, never on Windows, when the target is Linux.

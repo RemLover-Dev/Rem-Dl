@@ -149,7 +149,7 @@ Rems Dl/
 │   ├── icon.ico            # آیکون ویندوز (exe و نصب‌کننده)
 │   └── icon.png            # آیکون لینوکس (لانچر دسکتاپ، 512×512)
 ├── database/               # دیتابیس تگ‌ها و داده کاربر
-│   ├── dan_tag_names.json      # دیتابیس آفلاین تگ‌های Danbooru
+│   ├── dan_tag_names.json      # دیتابیس آفلاین تگ‌های Danbooru (محلی ساخته می‌شود، git-ignored)
 │   ├── safe_tag_names.json     # دیتابیس آفلاین تگ‌های Safebooru
 │   ├── yande_tag_names.json    # دیتابیس آفلاین تگ‌های Yande.re
 │   ├── kona_tag_names.json     # دیتابیس آفلاین تگ‌های Konachan (بیش از 82 هزار تگ)
@@ -165,7 +165,7 @@ Rems Dl/
 ├── CHANGELOG.md
 └── web/
     ├── index.html          # HTML اصلی (تب‌ها، فرم‌ها، بایگانی، تنظیمات)
-    ├── css/                # استایل‌ها (style.css و jxl.css)
+    ├── css/                # استایل‌ها (style.css، shell.css و jxl.css)
     ├── js/                 # اسکریپت‌های فرانت‌اند (script.js، ux.js، jxl.js و ...)
     ├── icons/              # آیکون‌های SVG و فاوآیکون‌ها
     ├── vendor/             # فونت‌های آفلاین و فایل‌های جانبی
@@ -186,7 +186,7 @@ Rems Dl/
 | **X (Twitter)** | عکس‌های اصلی از پروفایل | ترکیبی | یک‌بار با حساب خودتان وارد می‌شوید؛ نوارهای عمودی یک پست را به هم می‌چسباند |
 | **Nekos.best** | دسته‌بندی (PNG / GIF) | خیر | پشتیبانی چند فرمت |
 | **Nekos.life** | دسته‌بندی با نشانگر نوع (GIF/Static/Mixed) | بله | نکو متحرک، بغل، ناز و غیره |
-| **Yande.re** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی | بله | API موبور، فقط تصاویر، مرتب‌سازی در پوشه‌های Safe/Moderate/NSFW |
+| **Yande.re** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی | بله | API موبور، فقط تصاویر، مرتب‌سازی در پوشه‌های Safe/Questionable/NSFW |
 | **Konachan** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی، فیلتر ویدیو/GIF | بله | API موبور، مرتب‌سازی در پوشه‌های Safe/Moderate/Explicit |
 | **Sankaku** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس آفلاین | بله | با لاگین در تنظیمات محدودیت‌ها بیشتر باز می‌شود |
 | **Gsbooru** | جستجوی کامل، فیلتر امتیاز، کش تگ، تگ دسته‌بندی‌شده | بله | API سازگار با Gelbooru، پیشنهاد خودکار آفلاین سریع |
@@ -366,11 +366,11 @@ location /remdl/ {
 pip install -r requirements.txt
 pip install pyinstaller
 pyinstaller Rems_Dl.spec
-xcopy database dist\Rems_Dl\database\*.json
+mkdir dist\Rems_Dl\database 2>nul & xcopy database\*_tag_names.json dist\Rems_Dl\database\ 2>nul
 ```
 خروجی آماده در `dist/Rems_Dl/Rems_Dl.exe` قرار می‌گیرد و آیکون `icon/icon.ico` داخل فایل اجرایی حک شده است. پوشه `dist/Rems_Dl` را زیپ و منتشر کنید -- روی سیستم مقصد نیازی به پایتون نیست.
 
-> فایل spec پوشه‌های `web/` (رابط + فاوآیکون) و `icon/` را داخل بیلد می‌برد. دیتابیس‌های تگ `database/*.json` (حدود ۱۷۰ مگابایت) با دستور `xcopy` کنار exe کپی می‌شوند تا پیشنهاد خودکار آفلاین کار کند. پوشه دانلود `Rems Dl/` و فایل `.env` در اولین اجرا کنار exe ساخته می‌شوند.
+> فایل spec پوشه‌های `web/` (رابط + فاوآیکون) و `icon/` را داخل بیلد می‌برد. دیتابیس‌های تگ `database/*_tag_names.json` به‌صورت محلی ساخته می‌شوند (git-ignored و در کلون تازه وجود ندارند)؛ دستور اختیاری `xcopy` هرکدام را که ساخته باشید کنار exe کپی می‌کند تا پیشنهاد خودکار آفلاین فوراً کار کند — بدون آن‌ها برنامه در زمان اجرا دوباره می‌سازدشان. پوشه دانلود `Rems Dl/` و فایل `.env` در اولین اجرا کنار exe ساخته می‌شوند.
 
 ### باینری لینوکس (با WSL)
 PyInstaller کراس‌پلتفرم نیست -- باینری لینوکس حتماً باید **روی لینوکس** ساخته شود. از داخل ویندوز با WSL:
@@ -381,7 +381,7 @@ pip install -r requirements.txt
 pip install pyinstaller
 sudo apt install python3-gi gir1.2-webkit2-4.1   # برای پنجره دسکتاپ pywebview (اختیاری)
 pyinstaller Rems_Dl.spec --noconfirm
-cp database/*.json dist/Rems_Dl/database/
+mkdir -p dist/Rems_Dl/database && cp database/*_tag_names.json dist/Rems_Dl/database/ 2>/dev/null || true  # اختیاری، محلی ساخته می‌شود
 ```
 خروجی لینوکس در `dist/Rems_Dl/Rems_Dl` ساخته می‌شود (بدون پسوند `.exe`). نکته‌ها:
 - وقتی هدف لینوکس است، بیلد را **داخل WSL** بگیر، نه روی ویندوز.

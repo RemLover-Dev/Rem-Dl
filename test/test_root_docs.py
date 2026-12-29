@@ -76,3 +76,14 @@ def test_release_assets_match_build_workflow():
     # Docker base python must stay inside the tested CI matrix.
     docker_py = re.search(r"FROM python:([\d.]+)", _read("Dockerfile")).group(1)
     assert f"'{docker_py}'" in _read(".github/workflows/tests.yml")
+
+
+def test_repo_url_and_structure_listings_match_tree():
+    # setup.iss pointed support/update links at a non-existent repo name
+    # (Rems-Dl vs Rem-Dl); every root doc must name the same repository.
+    for rel in ("README.md", "README_fa.md", "installer/setup.iss"):
+        assert "RemLover-Dev/Rems-Dl" not in _read(rel), rel
+    assert "github.com/RemLover-Dev/Rem-Dl" in _read("installer/setup.iss")
+    for css in (ROOT / "web" / "css").glob("*.css"):
+        for rel in ("README.md", "README_fa.md"):
+            assert css.name in _read(rel), f"{rel} structure omits {css.name}"
