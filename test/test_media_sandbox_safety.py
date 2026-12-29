@@ -38,6 +38,14 @@ class _FakeProc:
     def kill(self):
         self.returncode = -9
 
+    # Windows kill path goes through subprocess.run(taskkill...), which
+    # uses Popen as a context manager
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
 
 def test_timeout_kills_process_group(monkeypatch):
     killed = {}
