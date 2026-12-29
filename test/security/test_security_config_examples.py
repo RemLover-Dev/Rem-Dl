@@ -53,7 +53,8 @@ def test_ignore_files_cover_secrets_and_personal_data():
         assert pattern in dockerignore, pattern
     gitignore = (ROOT / ".gitignore").read_bytes()
     assert not gitignore.startswith(b"\xef\xbb\xbf"), "BOM breaks first pattern"
-    text = gitignore.decode("utf-8")
+    # Windows checkouts may use CRLF; pattern adjacency is what matters.
+    text = gitignore.decode("utf-8").replace("\r\n", "\n")
     assert ".env.*\n!.env.example" in text
     assert "*.pem" in text and "*.key" in text
 
