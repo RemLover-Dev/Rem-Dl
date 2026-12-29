@@ -613,6 +613,7 @@ input,select,textarea{max-width:100%}
 .input-group>*,.input-group>div{min-width:0}
 .input-group input{min-width:0}
 #folderDisplay{min-width:0;overflow-wrap:anywhere}
+#galleryGrid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))!important}
 .custom-confirm-btns{flex-wrap:wrap}
 @media (max-width:640px){
  #Customize #wpGridUI{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
@@ -890,9 +891,6 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 }
 
 /* ---- gallery / viewer / log / tag-exclude rhythm ---- */
-.gallery-toolbar{align-items:center}
-.gallery-toolbar .gallery-blur-btn,.gallery-toolbar .gallery-fav-btn{
- height:var(--ctl-h,40px);border-radius:var(--ctl-r,12px);padding:0 14px}
 .date-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;
  width:var(--ctl-h,40px);height:var(--ctl-h,40px);flex:none;cursor:pointer;
  border:1px solid var(--border-color);border-radius:var(--ctl-r,12px);
@@ -915,23 +913,13 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 #Customize .settings-card{background:var(--frost)!important;border:1px solid color-mix(in srgb,#ffffff 16%,transparent)!important;box-shadow:none!important}
 
 /* gallery/viewer fixes from surface audit */
-.gallery-card.is-fav .gallery-card-heart{opacity:1;pointer-events:auto}
 .gallery-viewer-nav .icon{width:1.4em;height:1.4em}
 .gallery-viewer-top-btn.close .icon{width:1.25em;height:1.25em}
 .gallery-pagination .icon{width:1.35em;height:1.35em;vertical-align:0}
-.gallery-pagination button{height:32px;min-width:36px;display:inline-flex;align-items:center;justify-content:center}
-.gallery-pagination button:hover:not(.active){background:color-mix(in srgb,var(--title-color) 16%,transparent)}
-.gallery-pagination .gallery-page-count{margin-left:0}
-.gallery-pagination input.gallery-page-jump{height:32px;min-height:32px}
-.gallery-select-bar .action-btn{height:34px;min-height:34px}
-.gallery-dropdown-btn::after{opacity:.55;margin-left:0}
-.gallery-dropdown-btn:hover,.gallery-fav-btn:hover{background:color-mix(in srgb,var(--title-color) 14%,transparent)}
-.gallery-blur-btn.active:hover{filter:brightness(1.12)}
 .gallery-viewer-top-btn,.gallery-viewer-nav{transition:transform .15s ease,background-color .15s ease,color .15s ease,opacity .2s ease}
 .tag-sel-on{outline:2px solid currentColor;outline-offset:1px}
 .gallery-viewer-top-btn.zoom-label{gap:.35em}
 .g-expand-hint{display:inline-flex;align-items:center;gap:.3em}
-[data-theme="light"] .gallery-card{background:var(--surface-2)}
 .gv-play-btn,.gv-vol-btn{display:inline-grid;place-items:center}
 @media (max-width:720px){
  .gallery-viewer-top-btn.zoom-label{left:16px;right:auto;margin:0}
