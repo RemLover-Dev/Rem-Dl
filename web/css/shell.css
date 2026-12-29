@@ -647,3 +647,24 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .clear-log-btn { height: auto; min-height: 0; padding: 2px 10px; font-size: 11px; }
 input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
 :root[data-surface="frost"] .stop-btn { background: var(--btn-stop-bg, #c0392b); }
+
+/* cycle13: hover-only controls must be keyboard/touch reachable */
+.plan-item:focus-within .plan-toggle{display:inline-flex}
+.plan-item:focus-within .plan-added,.hist-item:focus-within .hist-actions,.plan-item:focus-within .plan-actions,.image-card-log:focus-within .img-card-btn{visibility:visible;opacity:1}
+.hist-item:focus-within .hist-time{visibility:visible;opacity:.5}
+.gallery-card:focus-within .gallery-card-select,.gallery-card:focus-within .gallery-card-heart{opacity:1;pointer-events:auto}
+.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within{height:300px;border-radius:16px}
+.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within .g-meta-tags{opacity:1}
+.custom-select .cs-trigger:focus-visible::after{opacity:1}
+.tab-group-content.collapsed{visibility:hidden}
+@media (hover:none),(pointer:coarse){
+ .plan-toggle{display:inline-flex}
+ .plan-added,.hist-time{visibility:visible;opacity:.7}
+ .hist-actions,.plan-actions,.image-card-log .img-card-btn,.gallery-card .gallery-card-select,.gallery-card-heart{visibility:visible;opacity:.85;pointer-events:auto}
+}
+@media (max-width:640px){
+ .tab-btn{min-height:44px}
+ .tab-btn::first-letter{font-size:0}
+ .tab-btn::before{content:attr(data-short);font-size:13px;font-weight:700}
+ .tab-group-content.collapsed{max-height:none;opacity:1;visibility:visible}
+}

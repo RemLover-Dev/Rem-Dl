@@ -1306,6 +1306,7 @@ const TAG_EXCLUDE_LABELS = {
 const TAG_EXCLUDE_SUGGEST = { zero: "zerochan" };
 const TAG_EXCLUDE_SPACE_SITES = ["anime_dl", "eshuushuu", "nekosapi", "zero"];
 let tagExcludeTags = [];
+let _tagExcludeSeq = 0;
 let siteTagExcludes = {};
 const siteTagExcludesReady = fetch("/api/tag-excludes")
     .then(function(r) { return r.json(); })
@@ -1373,12 +1374,16 @@ function tagExcludeValues(site) {
 
 async function loadTagExcludes() {
     const site = tagExcludeSiteId();
+    const seq = ++_tagExcludeSeq;
+    let tags;
     try {
         const r = await fetch("/api/tag-excludes?site=" + encodeURIComponent(site));
         const d = await r.json();
-        tagExcludeTags = d.tags || [];
-        siteTagExcludes[site] = tagExcludeTags.slice();
-    } catch (e) { tagExcludeTags = []; }
+        tags = d.tags || [];
+    } catch (e) { tags = []; }
+    siteTagExcludes[site] = tags.slice();
+    if (seq !== _tagExcludeSeq || tagExcludeSiteId() !== site) return;
+    tagExcludeTags = tags;
     stripExcludedChips(site, tagExcludeTags);
     renderTagExcludeChips();
 }
@@ -1403,6 +1408,7 @@ function renderTagExcludeChips() {
 
 async function saveTagExcludes(next) {
     const site = tagExcludeSiteId();
+    const seq = ++_tagExcludeSeq;
     const r = await fetch("/api/tag-excludes", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ site: site, tags: next })
@@ -1412,10 +1418,13 @@ async function saveTagExcludes(next) {
         showToast(d.error || "Failed to save excluded tags", { warn: true, icon: WARN_ICON });
         return false;
     }
-    tagExcludeTags = d.tags || [];
-    siteTagExcludes[site] = tagExcludeTags.slice();
-    stripExcludedChips(site, tagExcludeTags);
-    renderTagExcludeChips();
+    const tags = d.tags || [];
+    siteTagExcludes[site] = tags.slice();
+    if (seq === _tagExcludeSeq && tagExcludeSiteId() === site) {
+        tagExcludeTags = tags;
+        stripExcludedChips(site, tagExcludeTags);
+        renderTagExcludeChips();
+    }
     return true;
 }
 
@@ -1609,10 +1618,11 @@ function initAutosuggest(cfg) {
                 items[activeIndex].scrollIntoView({ block: "nearest" });
             }
         }
-        function close() { dropdown.style.display = "none"; }
+        function close() { input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
         input.addEventListener("input", function() {
             clearTimeout(timer);
+            input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1));
             if (cfg.clearOnInput) cfg.clearOnInput(input);
             let val = input.value.trim();
             let isNegative = val.startsWith('-');
@@ -1660,7 +1670,7 @@ function initAutosuggest(cfg) {
                         close();
                     }
                 } catch(e) {
-                    close();
+                    if (input.dataset.suggestSeq === mySeq) close();
                 }
             }, 400); // 400ms debounce
         });
@@ -5221,7 +5231,7 @@ function galleryHoverPreview(card, on) {
             card.appendChild(c);
             scheduleDraw();
             v.play().catch(() => {});
-        }).catch(() => { card._hoverCtl = null; });
+        }).catch(() => { if (card._hoverCtl === ctl) card._hoverCtl = null; });
     } else {
         if (card._hoverCtl) { card._hoverCtl.abort(); card._hoverCtl = null; }
         card.querySelectorAll('.gallery-hover-media').forEach(el => {
@@ -5239,6 +5249,7 @@ function galleryHoverPreview(card, on) {
 }
 function commitGalleryMarkup(grid, html) {
     if (grid._galleryMarkup === html) return;
+    grid.querySelectorAll('[data-hover-src]').forEach(card => galleryHoverPreview(card, false));
     grid.innerHTML = html;
     grid._galleryMarkup = html;
 }
@@ -5646,22 +5657,31 @@ async function selectCopy() {
     showToast(`Copied ${paths.length} server path${paths.length > 1 ? "s" : ""} as text`, { icon: COPY_ICON });
 }
 
+let _selectDeleting = false;
 async function selectDelete() {
+    if (_selectDeleting) return;
     const ids = [...gallerySelected.keys()];
     if (!ids.length) return;
+    _selectDeleting = true;
+    try {
     if (!await customConfirm(`Delete ${ids.length} image${ids.length > 1 ? "s" : ""}? This removes them from disk.`, "Delete")) return;
     let ok = 0, dedup = false;
-    for (const id of ids) {
-        try {
-            const r = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id }) });
-            const d = await r.json().catch(() => ({}));
-            if (r.ok) { ok++; if (d.dedup_warning) dedup = true; markDeleted(gallerySelected.get(id)); }
-        } catch (e) { console.error("Delete error", e); }
-    }
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(6, ids.length) }, async () => {
+        while (next < ids.length) {
+            const id = ids[next++];
+            try {
+                const r = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id }) });
+                const d = await r.json().catch(() => ({}));
+                if (r.ok) { ok++; if (d.dedup_warning) dedup = true; markDeleted(gallerySelected.get(id)); }
+            } catch (e) { console.error("Delete error", e); }
+        }
+    }));
     exitSelectMode();
     loadGallery();
     if (dedup) showToast(`Deleted ${ok} — duplicate-cleanup pending; Refresh will finish it`, { warn: true, icon: WARN_ICON });
     else showToast(`Deleted ${ok} of ${ids.length} image${ids.length > 1 ? "s" : ""}`, { icon: TRASH_ICON });
+    } finally { _selectDeleting = false; }
 }
 
 document.addEventListener('keydown', function(e) {
@@ -6521,18 +6541,19 @@ function showViewerImage(revealDirect) {
     updateViewerNav();
     prefetchViewerNeighbors();
 }
-let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false;
+let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false, _viewerLeaseGen = 0;
 const _thumbDeferred = new Set();  // thumbs that 503'd while viewing, retried on close
 const _thumbRetryN = new Map();   // post-close 503 races: bounded second chances
 function _viewerOpen() {
     // the server mutes background thumb/preview generation for this image:
     // the request owns the cores until close or lease expiry
     _viewerClosing = false;
+    const gen = ++_viewerLeaseGen;
     fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state: 1 }) }).then(r => r.ok ? r.json() : null).then(d => {
         // the open can resolve after a quick exit: a lease born then is orphaned —
         // the server already cleared leases, so never adopt or heartbeat it
-        if (_viewerClosing) return;
+        if (_viewerClosing || gen !== _viewerLeaseGen) return;
         if (d && d.ok && d.lease) {
             _viewerLease = d.lease;
             clearInterval(_viewerLeaseTimer);
@@ -6546,6 +6567,7 @@ function _viewerOpen() {
 }
 function _viewerClose() {
     _viewerClosing = true;
+    _viewerLeaseGen++;
     clearInterval(_viewerLeaseTimer); _viewerLeaseTimer = null;
     const lease = _viewerLease; _viewerLease = null;
     if (lease) fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },

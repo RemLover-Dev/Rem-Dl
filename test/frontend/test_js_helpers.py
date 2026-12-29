@@ -218,3 +218,30 @@ def test_cycle12_deep_audit_invariants():
     for phrase in ("git fetch origin tests", "never force-push",
                    "union-merge", "rerun the full test suite"):
         assert phrase in proto, phrase
+
+
+def test_cycle13_race_and_focus_invariants():
+    script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    # tag-excludes: stale load/save must not overwrite another site's chips
+    assert "_tagExcludeSeq" in script and "tagExcludeSiteId() !== site" in script
+    # autosuggest: seq bumped on input and close, stale catch cannot close newer
+    assert script.count("input.dataset.suggestSeq = String") >= 3
+    assert "if (input.dataset.suggestSeq === mySeq) close();" in script
+    # viewer lease generation: reopened viewer never adopts an orphan lease
+    assert "_viewerLeaseGen" in script and "gen !== _viewerLeaseGen" in script
+    # hover blob revoked before grid markup is replaced; catch guard
+    assert "querySelectorAll('[data-hover-src]').forEach(card => galleryHoverPreview(card, false))" in script
+    assert "if (card._hoverCtl === ctl) card._hoverCtl = null;" in script
+    # selectDelete: re-entry guard + bounded parallelism, not serial
+    assert "_selectDeleting" in script and "Math.min(6, ids.length)" in script
+    css = "".join((ROOT / "web" / "css" / n).read_text(encoding="utf-8")
+                  for n in ("style.css", "shell.css", "jxl.css"))
+    for sel in (".plan-item:focus-within", ".hist-item:focus-within",
+                ".gallery-card:focus-within", ".gallery-viewer-meta:focus-within",
+                "@media (hover:none)", "content:attr(data-short)"):
+        assert sel in css, sel
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    btns = re.findall(r'<button class="tab-btn[^>]*>', html)
+    assert btns and all('data-short="' in b and 'aria-label="' in b for b in btns)
+    shorts = re.findall(r'data-short="([^"]+)"', html)
+    assert len(shorts) == len(set(shorts)), "mobile rail abbreviations must be unique"

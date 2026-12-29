@@ -29,39 +29,39 @@
             </div>
             <div class="tab-group-title" onclick="toggleMenu('group-menu')">Menu <span class="chevron">▼</span></div>
             <div class="tab-group-content" id="group-menu">
-                <button class="tab-btn active" onclick="openTab('Main', this)">Home</button>
-                <button class="tab-btn" onclick="openTab('Gallery', this)">Gallery</button>
-                <button class="tab-btn" onclick="openTab('History', this)">History</button>
-                <button class="tab-btn" onclick="openTab('Planning', this)">Planning List</button>
-                <button class="tab-btn" onclick="openTab('Notifications', this)" title="Notifications"><svg width="20" height="20" viewBox="-0.5 -0.5 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.35em;"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot" style="display:none;"></span></button>
+                <button class="tab-btn active" onclick="openTab('Main', this)" data-short="Ho" aria-label="Home" title="Home">Home</button>
+                <button class="tab-btn" onclick="openTab('Gallery', this)" data-short="Ga" aria-label="Gallery" title="Gallery">Gallery</button>
+                <button class="tab-btn" onclick="openTab('History', this)" data-short="Hi" aria-label="History" title="History">History</button>
+                <button class="tab-btn" onclick="openTab('Planning', this)" data-short="Pl" aria-label="Planning List" title="Planning List">Planning List</button>
+                <button class="tab-btn" onclick="openTab('Notifications', this)" data-short="No" aria-label="Notifications" title="Notifications"><svg width="20" height="20" viewBox="-0.5 -0.5 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.35em;"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot" style="display:none;"></span></button>
             </div>
             
             <div class="tab-group-title" onclick="toggleMenu('group-downloaders')">Downloaders <span class="chevron">▼</span></div>
             <div class="tab-group-content" id="group-downloaders">
-                <button class="tab-btn" onclick="openTab('AnimeDL', this)">Anime DL</button>
-                <button class="tab-btn" onclick="openTab('Danbooru', this)">Danbooru</button>
-                <button class="tab-btn" onclick="openTab('EShuushuu', this)">E-Shuushuu</button>
-                <button class="tab-btn" onclick="openTab('Gelbooru', this)">Gelbooru</button>
-                <button class="tab-btn" onclick="openTab('Gsbooru', this)">Gsbooru</button>
-                <button class="tab-btn" onclick="openTab('Kona', this)">Konachan</button>
-                <button class="tab-btn" onclick="openTab('Neko', this)">Nekos.best</button>
-                <button class="tab-btn" onclick="openTab('NekosLife', this)">Nekos.life</button>
-                <button class="tab-btn" onclick="openTab('NekosAPI', this)">NekosAPI</button>
-                <button class="tab-btn" onclick="openTab('Nekosia', this)">Nekosia</button>
-                <button class="tab-btn" onclick="openTab('Pixiv', this)">Pixiv</button>
-                <button class="tab-btn" onclick="openTab('Rule34', this)">Rule34</button>
-                <button class="tab-btn" onclick="openTab('Safe', this)">Safebooru</button>
-                <button class="tab-btn" onclick="openTab('Sankaku', this)">Sankaku</button>
-                <button class="tab-btn" onclick="openTab('X', this)">X (Twitter)</button>
-                <button class="tab-btn" onclick="openTab('Yande', this)">Yande.re</button>
-                <button class="tab-btn" onclick="openTab('Zero', this)">Zerochan</button>
+                <button class="tab-btn" onclick="openTab('AnimeDL', this)" data-short="AD" aria-label="Anime DL" title="Anime DL">Anime DL</button>
+                <button class="tab-btn" onclick="openTab('Danbooru', this)" data-short="Da" aria-label="Danbooru" title="Danbooru">Danbooru</button>
+                <button class="tab-btn" onclick="openTab('EShuushuu', this)" data-short="ES" aria-label="E-Shuushuu" title="E-Shuushuu">E-Shuushuu</button>
+                <button class="tab-btn" onclick="openTab('Gelbooru', this)" data-short="Ge" aria-label="Gelbooru" title="Gelbooru">Gelbooru</button>
+                <button class="tab-btn" onclick="openTab('Gsbooru', this)" data-short="Gs" aria-label="Gsbooru" title="Gsbooru">Gsbooru</button>
+                <button class="tab-btn" onclick="openTab('Kona', this)" data-short="Ko" aria-label="Konachan" title="Konachan">Konachan</button>
+                <button class="tab-btn" onclick="openTab('Neko', this)" data-short="Nb" aria-label="Nekos.best" title="Nekos.best">Nekos.best</button>
+                <button class="tab-btn" onclick="openTab('NekosLife', this)" data-short="Nl" aria-label="Nekos.life" title="Nekos.life">Nekos.life</button>
+                <button class="tab-btn" onclick="openTab('NekosAPI', this)" data-short="NA" aria-label="NekosAPI" title="NekosAPI">NekosAPI</button>
+                <button class="tab-btn" onclick="openTab('Nekosia', this)" data-short="Ns" aria-label="Nekosia" title="Nekosia">Nekosia</button>
+                <button class="tab-btn" onclick="openTab('Pixiv', this)" data-short="Px" aria-label="Pixiv" title="Pixiv">Pixiv</button>
+                <button class="tab-btn" onclick="openTab('Rule34', this)" data-short="R3" aria-label="Rule34" title="Rule34">Rule34</button>
+                <button class="tab-btn" onclick="openTab('Safe', this)" data-short="Sa" aria-label="Safebooru" title="Safebooru">Safebooru</button>
+                <button class="tab-btn" onclick="openTab('Sankaku', this)" data-short="Sk" aria-label="Sankaku" title="Sankaku">Sankaku</button>
+                <button class="tab-btn" onclick="openTab('X', this)" data-short="X" aria-label="X (Twitter)" title="X (Twitter)">X (Twitter)</button>
+                <button class="tab-btn" onclick="openTab('Yande', this)" data-short="Ya" aria-label="Yande.re" title="Yande.re">Yande.re</button>
+                <button class="tab-btn" onclick="openTab('Zero', this)" data-short="Ze" aria-label="Zerochan" title="Zerochan">Zerochan</button>
             </div>
             
             <div class="tab-group-title" onclick="toggleMenu('group-settings')">Settings <span class="chevron">▼</span></div>
             <div class="tab-group-content" id="group-settings">
-                <button class="tab-btn" onclick="openTab('Customize', this)">Customize</button>
-                <button class="tab-btn" onclick="openTab('TagExcludes', this)" title="Permanent tag excludes">Tag Excludes</button>
-                <button class="tab-btn" onclick="openTab('Options', this)">Settings<span id="jxlDot" class="notif-dot" style="display:none;" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
+                <button class="tab-btn" onclick="openTab('Customize', this)" data-short="Cu" aria-label="Customize" title="Customize">Customize</button>
+                <button class="tab-btn" onclick="openTab('TagExcludes', this)" data-short="TE" aria-label="Tag Excludes" title="Permanent tag excludes">Tag Excludes</button>
+                <button class="tab-btn" onclick="openTab('Options', this)" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot" style="display:none;" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
             </div>
         </nav>
         <div class="glass-panel-content">
