@@ -10,7 +10,7 @@ def test_light_dark_islands_themed():
     assert '[data-theme="light"] select' in SHELL
 
 def test_narrow_overflow_guards():
-    assert "minmax(min(150px,100%),1fr)" in SHELL
+    assert "minmax(min(150px,100%),1fr)" not in SHELL  # JS owns gallery columns
     assert "minmax(min(230px,100%),1fr)" in SHELL
     assert ".field-row{flex-wrap:wrap}" in SHELL
     assert "max-width:min(340px,92vw)" in SHELL

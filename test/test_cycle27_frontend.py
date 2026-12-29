@@ -8,7 +8,8 @@ def test_inline_style_count_ratchet():
     assert INDEX.count('style="') <= 141
 
 def test_utility_layer_present():
-    for cls in ("u-flex1", "u-va-icon", "u-pt8", "u-w80", "u-mt0",
+    # u-va-icon retired by the .icon system
+    for cls in ("u-flex1", "u-pt8", "u-w80", "u-mt0",
                 "u-ai-start", "u-check18", "u-label-dim", "u-col-start4"):
         assert f".{cls}.{cls}.{cls}" in SHELL
         assert cls in INDEX

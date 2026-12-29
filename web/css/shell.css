@@ -613,7 +613,6 @@ input,select,textarea{max-width:100%}
 .input-group>*,.input-group>div{min-width:0}
 .input-group input{min-width:0}
 #folderDisplay{min-width:0;overflow-wrap:anywhere}
-#galleryGrid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))!important}
 .custom-confirm-btns{flex-wrap:wrap}
 @media (max-width:640px){
  #Customize #wpGridUI{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
@@ -633,8 +632,6 @@ input,select,textarea{max-width:100%}
    !important rules still win, exactly as they did over inline. */
 .u-flex1.u-flex1.u-flex1{flex:1}
 .u-flex1-mr6.u-flex1-mr6.u-flex1-mr6{flex:1;margin-right:6px}
-.u-va-icon.u-va-icon.u-va-icon{vertical-align:-0.125em}
-.u-va-icon15.u-va-icon15.u-va-icon15{vertical-align:-0.15em}
 .u-pt8.u-pt8.u-pt8{padding-top:8px}
 .u-pt9.u-pt9.u-pt9{padding-top:9px}
 .u-w80.u-w80.u-w80{width:80px}
@@ -652,7 +649,6 @@ input,select,textarea{max-width:100%}
    JS inline display writes still win over these (inline > class), and
    visibility reads that can run before any JS write use computed style */
 .u-hidden.u-hidden.u-hidden{display:none}
-.u-block.u-block.u-block{display:block}
 .u-right0.u-right0.u-right0{right:0}
 .u-w175.u-w175.u-w175{width:175px}
 .u-col-gap5-mt10.u-col-gap5-mt10.u-col-gap5-mt10{flex-direction:column;gap:5px;margin-top:10px}
@@ -783,12 +779,14 @@ textarea{border-radius:var(--ctl-r)}
 .action-btn,.gallery-dropdown-btn{padding:0 18px;font-size:13.5px;font-weight:650}
 :root[data-surface="frost"] .action-btn{
  background:linear-gradient(180deg,color-mix(in srgb,var(--title-color) 88%,#fff),var(--title-color))!important;
- border:1px solid rgba(255,255,255,.28)!important;color:#04262b!important;
- box-shadow:var(--frost-hi),0 6px 18px color-mix(in srgb,var(--title-color) 26%,transparent)!important;
+ border:1px solid color-mix(in srgb,var(--title-color) 62%,#ffffff)!important;color:#04262b!important;
+ box-shadow:var(--frost-hi),0 8px 30px color-mix(in srgb,var(--title-color) 38%,transparent)!important;
  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
 }
 :root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07)}
-:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;color:#fff!important}
+:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;color:#fff!important;
+ border:1px solid color-mix(in srgb,#e05252 65%,#ffffff)!important;
+ box-shadow:var(--frost-hi),0 8px 30px rgba(224,82,82,.42)!important}
 :root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft)!important;border:1px solid var(--frost-line)!important;backdrop-filter:none!important}
 /* sidebar nav: same pill language as controls */
 .tab-btn{height:38px;border-radius:11px;padding:0 12px}
@@ -820,4 +818,105 @@ textarea{border-radius:var(--ctl-r)}
  .tab-content>h2{font-size:21px}
  :root[data-surface="frost"] .gallery-toolbar{padding:8px}
  #Customize .theme-mode-group label{flex:1;justify-content:center;padding:0 10px}
+}
+
+/* ---- icon system (original glyphs; Streamline evaluated 2026-12-29: CC BY sets need in-app attribution, pro sets not redistributable — not adopted): every inline SVG is .icon
+   one optical size). Sized in em so it tracks its label; stroke width is
+   normalized per source grid so a 14-grid and a 48-grid icon draw the same
+   ~1.8px line at the same display size. currentColor everywhere: dark,
+   light, hover, active and disabled all come from the control's color. */
+.icon{width:1.125em;height:1.125em;display:inline-block;flex:none;
+ vertical-align:-.22em;shape-rendering:geometricPrecision;pointer-events:none}
+.icon[data-grid="14"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="14"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:1.4}
+.icon[data-grid="16"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="16"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:1.6}
+.icon[data-grid="24"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="24"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:2}
+.icon[data-grid="48"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="48"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:4}
+/* icon + label controls: one baseline, one gap, no per-button inline flex */
+button:has(>.icon),.tab-group-title:has(.icon),h3:has(>.icon){
+ display:inline-flex;align-items:center;gap:.45em}
+h3:has(>.icon){display:flex}
+button:has(>.icon){justify-content:center}
+.tab-btn:has(>.icon){justify-content:flex-start}
+.v-tag .icon{width:1em;height:1em;vertical-align:0}
+.queue-chip .icon,.queue-x .icon,.toast-dismiss .icon,.ctx-arrow .icon,
+.gallery-pagination .icon,.plan-toggle .icon{vertical-align:0}
+.queue-x,.toast-dismiss,.gv-vol-btn{display:inline-grid;place-items:center}
+.ctx-arrow{display:inline-flex;align-items:center}
+.chevron{display:inline-flex;align-items:center}
+.chevron .icon{width:14px;height:14px;vertical-align:0}
+.toast-icon{display:inline-flex;align-items:center}
+.toast-icon .icon{width:1.2em;height:1.2em;vertical-align:0}
+.gallery-viewer-top-btn .icon,.gallery-viewer-nav .icon{
+ width:1em;height:1em;vertical-align:0}
+button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
+.brand-icon{object-fit:cover;flex:none}
+
+/* ---- credentials grid: equal rows, one label column, aligned actions.
+   Tall cards (Pixiv/X) sit in the same row in the DOM, short with short,
+   so no row is stretched by one tall neighbour leaving a void beside it. */
+#Options .settings-cards-grid{align-items:stretch}
+.cred-card{gap:12px;height:100%}
+.cred-card h3{margin:0 0 2px}
+.cred-card .field-row{flex-wrap:nowrap;gap:10px}
+.cred-card label{flex:0 0 118px;min-width:0;white-space:nowrap}
+.cred-card input[type="text"],.cred-card input[type="password"]{
+ flex:1 1 auto;min-width:0;height:var(--ctl-h,40px)}
+.cred-actions{padding-left:128px;flex-wrap:wrap}
+.cred-help{font-size:11.5px;line-height:1.55;opacity:.72;margin-top:auto}
+@media (max-width:640px){
+ .cred-card label{flex-basis:96px}
+ .cred-actions{padding-left:0}
+}
+
+/* ---- gallery / viewer / log / tag-exclude rhythm ---- */
+.gallery-toolbar{align-items:center}
+.gallery-toolbar .gallery-blur-btn,.gallery-toolbar .gallery-fav-btn{
+ height:var(--ctl-h,40px);border-radius:var(--ctl-r,12px);padding:0 14px}
+.date-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;
+ width:var(--ctl-h,40px);height:var(--ctl-h,40px);flex:none;cursor:pointer;
+ border:1px solid var(--border-color);border-radius:var(--ctl-r,12px);
+ background:var(--input-bg);color:var(--text-color)}
+.date-wrap:hover{color:var(--title-color)}
+.date-wrap .icon{width:18px;height:18px;vertical-align:0}
+.clear-log-btn{min-height:32px;padding:4px 12px;border-radius:8px}
+@media (max-width:640px){
+ /* viewer buttons were 36x44 ovals: keep them round, respaced */
+ .gallery-viewer-top-btn{width:44px;height:44px}
+ .gallery-viewer-top-btn.close{right:16px}
+ .gallery-viewer-top-btn.fav{right:68px}
+ .gallery-viewer-top-btn.copy{right:120px}
+ .gallery-viewer-top-btn.trash{right:172px}
+ .gallery-viewer-top-btn.focus-mode{right:224px}
+ .gallery-viewer-nav{width:44px;height:44px}
+}
+/* Customize cards: no dark drop shadow behind them (marked in review);
+   keep only the inset top highlight so the Frost edge still reads. */
+#Customize .settings-card{background:var(--frost)!important;border:1px solid color-mix(in srgb,#ffffff 16%,transparent)!important;box-shadow:none!important}
+
+/* gallery/viewer fixes from surface audit */
+.gallery-card.is-fav .gallery-card-heart{opacity:1;pointer-events:auto}
+.gallery-viewer-nav .icon{width:1.4em;height:1.4em}
+.gallery-viewer-top-btn.close .icon{width:1.25em;height:1.25em}
+.gallery-pagination .icon{width:1.35em;height:1.35em;vertical-align:0}
+.gallery-pagination button{height:32px;min-width:36px;display:inline-flex;align-items:center;justify-content:center}
+.gallery-pagination button:hover:not(.active){background:color-mix(in srgb,var(--title-color) 16%,transparent)}
+.gallery-pagination .gallery-page-count{margin-left:0}
+.gallery-pagination input.gallery-page-jump{height:32px;min-height:32px}
+.gallery-select-bar .action-btn{height:34px;min-height:34px}
+.gallery-dropdown-btn::after{opacity:.55;margin-left:0}
+.gallery-dropdown-btn:hover,.gallery-fav-btn:hover{background:color-mix(in srgb,var(--title-color) 14%,transparent)}
+.gallery-blur-btn.active:hover{filter:brightness(1.12)}
+.gallery-viewer-top-btn,.gallery-viewer-nav{transition:transform .15s ease,background-color .15s ease,color .15s ease,opacity .2s ease}
+.tag-sel-on{outline:2px solid currentColor;outline-offset:1px}
+.gallery-viewer-top-btn.zoom-label{gap:.35em}
+.g-expand-hint{display:inline-flex;align-items:center;gap:.3em}
+[data-theme="light"] .gallery-card{background:var(--surface-2)}
+.gv-play-btn,.gv-vol-btn{display:inline-grid;place-items:center}
+@media (max-width:720px){
+ .gallery-viewer-top-btn.zoom-label{left:16px;right:auto;margin:0}
+ .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{top:20px;right:16px}
 }

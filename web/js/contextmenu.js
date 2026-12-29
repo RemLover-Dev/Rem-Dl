@@ -112,7 +112,7 @@ function _buildContextMenu(items, depth) {
             row.setAttribute('aria-haspopup', 'menu');
             row.setAttribute('aria-expanded', 'false');
         }
-        row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow" aria-hidden="true">›</span>' : '');
+        row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></span>' : '');
         if (it.disabled) {
             row.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _ctxCloseDeeper(depth); });
         } else if (it.items) {

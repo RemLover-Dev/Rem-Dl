@@ -10,7 +10,7 @@ def test_display_tranche_ratchet():
     assert INDEX.count('style="') <= 141
     assert INDEX.count("display: none") == 0
     assert INDEX.count("display:none") == 0
-    for cls in ("u-hidden", "u-block", "u-right0", "u-w175",
+    for cls in ("u-hidden", "u-right0",  # u-block retired by .icon "u-w175",
                 "u-col-gap5-mt10", "u-row-between12", "u-col-gap4",
                 "u-row-gap6-rel", "u-col-center5", "u-row-center8-ptr"):
         assert f".{cls}.{cls}.{cls}" in SHELL

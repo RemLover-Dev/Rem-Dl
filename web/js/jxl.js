@@ -203,7 +203,7 @@
                 context.save(); context.beginPath(); context.rect(0,0,w*amount,h); context.clip(); drawImage(images[0]); context.restore();
                 context.save(); context.beginPath(); context.rect(w*amount,0,w*(1-amount),h); context.clip(); drawImage(images[1]); context.restore();
                 context.strokeStyle='white'; context.lineWidth=2; context.beginPath(); context.moveTo(w*amount,0); context.lineTo(w*amount,h); context.stroke();
-                context.beginPath(); context.arc(w*amount,h/2,17,0,Math.PI*2); context.fillStyle='#3859d5'; context.fill(); context.stroke(); context.fillStyle='white'; context.font='16px sans-serif'; context.textAlign='center'; context.fillText('↔',w*amount,h/2+5);
+                context.beginPath(); context.arc(w*amount,h/2,17,0,Math.PI*2); context.fillStyle='#3859d5'; context.fill(); context.stroke(); context.strokeStyle='white'; context.lineWidth=2; context.lineCap='round'; context.lineJoin='round'; context.beginPath(); const cx=w*amount,cy=h/2; context.moveTo(cx-8,cy); context.lineTo(cx+8,cy); context.moveTo(cx-4,cy-4); context.lineTo(cx-8,cy); context.lineTo(cx-4,cy+4); context.moveTo(cx+4,cy-4); context.lineTo(cx+8,cy); context.lineTo(cx+4,cy+4); context.stroke();
             } else {
                 // Blend two independently composited checkerboard views, so alpha
                 // is not accidentally applied twice where images overlap.
