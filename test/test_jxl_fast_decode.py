@@ -1,0 +1,81 @@
+"""JXL fast decode: header dimensions, embedded-JPEG draft, merged probe.
+
+Single-threaded by design (num_threads=1 everywhere here): the speed
+comes from not decoding/probing repeatedly, not from more cores/GPU.
+"""
+import io
+
+import pytest
+
+pytestmark = pytest.mark.usefixtures("bypass_access_guard")
+
+from core import jxl_fast
+
+
+def _encode(mode, w, h, container=True, jpeg=False):
+    pillow_jxl = pytest.importorskip("pillow_jxl")
+    from PIL import Image
+    im = Image.new(mode, (w, h), (120, 40, 200, 255)[:len(mode)])
+    if jpeg:
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, format="JPEG", quality=90)
+        raw = buf.getvalue()
+    else:
+        raw = im.tobytes()
+    return pillow_jxl.Encoder(mode=mode if not jpeg else "RGB", lossless=True,
+                              use_container=container, num_threads=1)(
+        raw, w, h, jpeg_encode=jpeg)
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L", "LA"])
+@pytest.mark.parametrize("size", [(1, 1), (100, 80), (341, 256),
+                                  (512, 513), (1920, 1080), (33, 17)])
+@pytest.mark.parametrize("container", [True, False])
+def test_header_dimensions_no_decode(mode, size, container):
+    payload = _encode(mode, *size, container=container)
+    assert jxl_fast.jxl_dimensions(payload[:65536]) == size
+
+
+def test_header_dimensions_jpeg_repack():
+    payload = _encode("RGB", 800, 600, jpeg=True)
+    assert jxl_fast.jxl_dimensions(payload[:65536]) == (800, 600)
+
+
+def test_header_dimensions_garbage():
+    assert jxl_fast.jxl_dimensions(b"") is None
+    assert jxl_fast.jxl_dimensions(b"\xff\xd8\xff\xe0not jxl") is None
+    assert jxl_fast.jxl_dimensions(b"\x00" * 64) is None
+
+
+def test_embedded_jpeg_draft_decodes_small():
+    payload = _encode("RGB", 1600, 1200, jpeg=True)
+    im = jxl_fast.decode_jxl_image(payload, 256, num_threads=1)
+    assert im is not None
+    # draft IDCT scale: decoded frame is far below the 1600px original
+    assert max(im.size) <= 800
+    im.load()
+    thumb = jxl_fast.downscale(im, 256)
+    assert max(thumb.size) <= 256
+
+
+def test_native_decode_and_downscale():
+    payload = _encode("RGBA", 640, 480)
+    im = jxl_fast.decode_jxl_image(payload, 256, num_threads=1)
+    assert im.mode == "RGBA" and im.size == (640, 480)
+    assert max(jxl_fast.downscale(im, 256).size) <= 256
+
+
+def test_media_worker_entry_before_heavy_imports():
+    """--media-worker must dispatch before Flask/app imports (~0.9s/job)."""
+    src = open("Rems_Dl.py", encoding="utf-8").read()
+    assert src.index("--media-worker") < src.index("from flask import")
+    assert src.index("--media-worker") < src.index("import requests")
+
+
+def test_display_thumb_jxl_worker_first_and_merged_probe():
+    src = open("core/display_thumb.py", encoding="utf-8").read()
+    # one merged ffprobe (dims+pix_fmt), not separate spawns
+    assert src.count('"ffprobe"') == 1
+    assert "stream=width,height,pix_fmt" in src
+    # JXL display/thumb go to the fast worker before ffmpeg
+    assert 'order = ("worker", "ffmpeg") if ext == ".jxl"' in src

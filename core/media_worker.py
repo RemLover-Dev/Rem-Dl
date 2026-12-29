@@ -19,8 +19,22 @@ def _result(ok, **extra):
     return 0
 
 
-def _open_image(src):
+def _open_image(src, long_edge=None):
+    """Open without paying PIL-plugin full-frame JXL decode.
+
+    JXL: core.jxl_fast draft-decodes the embedded JPEG (JPEG-repack)
+    or single-pass decodes native files; Image.open() on a JXL
+    decodes the whole frame inside _open plus a tobytes() copy.
+    Returns None for animated reconstructed JPEGs."""
     from PIL import Image
+    if str(src).lower().endswith(".jxl"):
+        try:
+            from core import jxl_fast
+            with open(src, "rb") as fh:
+                return jxl_fast.decode_jxl_image(
+                    fh.read(), long_edge or 2560, num_threads=1)
+        except Exception:
+            pass  # fall back to the plugin path below
     try:
         # pylint: disable-next=unused-import  # import itself registers the plugin
         import pillow_jxl  # noqa: F401  registers the JXL plugin
@@ -32,22 +46,30 @@ def _open_image(src):
 def _task_display_copy(args):
     """args: {src, out, long_edge} -> writes out+'.png' or out+'.jpg'."""
     from PIL import Image, ImageOps
-    with _open_image(args["src"]) as src:
+    from core import jxl_fast
+    opened = _open_image(args["src"], args["long_edge"])
+    if opened is None:
+        return _result(False, reason="animated")
+    with opened as src:
         if getattr(src, "n_frames", 1) > 1:
             return _result(False, reason="animated")
+        if max(src.size) <= args["long_edge"] and not str(args["src"]).lower().endswith(".jxl"):
+            return _result(False, reason="already_small")
         try:
             src = ImageOps.exif_transpose(src)
         except Exception:
             pass
         alpha = "A" in src.getbands() or "transparency" in src.info
-        if alpha and src.mode != "RGBA":
-            src = src.convert("RGBA")
-        w, h = src.size
-        scale = args["long_edge"] / max(w, h)
-        if scale >= 1:
-            return _result(False, reason="already_small")
-        im = src.resize((max(1, round(w * scale)), max(1, round(h * scale))),
-                        Image.Resampling.LANCZOS)
+        if max(src.size) <= args["long_edge"]:
+            # draft-decoded embedded JPEG may already fit; still emit
+            # the copy (caller asked because the ORIGINAL is larger)
+            im = src
+        else:
+            # integer-reduce + Lanczos on the small image, convert
+            # after: no full-frame resize/convert copies
+            im = jxl_fast.downscale(src, args["long_edge"])
+        if alpha and im.mode != "RGBA":
+            im = im.convert("RGBA")
         if alpha:
             im.save(args["out"] + ".png", format="PNG", compress_level=3)
             return _result(True, ext=".png")
@@ -60,8 +82,12 @@ def _task_display_copy(args):
 def _task_thumb(args):
     """args: {src, out, thumb_px} -> writes args['out'], returns ext/mime."""
     from PIL import Image, ImageOps
+    from core import jxl_fast
     px = int(args["thumb_px"])
-    with _open_image(args["src"]) as source:
+    opened = _open_image(args["src"], px)
+    if opened is None:
+        return _result(False, reason="animated")
+    with opened as source:
         img = source
         try:
             orientation = img.getexif().get(0x0112)
@@ -73,16 +99,15 @@ def _task_thumb(args):
             except Exception:
                 pass
         alpha = "A" in img.getbands() or "transparency" in img.info
+        img.draft("RGB", (px * 2, px * 2))
+        img = jxl_fast.downscale(img, px)  # before convert: no full-frame copy
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
-            img.thumbnail((px, px), Image.Resampling.LANCZOS)
             img.save(args["out"], format="PNG")
             return _result(True, ext=".png", mime="image/png")
-        img.draft("RGB", (px * 2, px * 2))
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        img.thumbnail((px, px), Image.Resampling.LANCZOS)
         img.save(args["out"], format="JPEG", quality=82)
         return _result(True, ext=".jpg", mime="image/jpeg")
 

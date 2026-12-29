@@ -40,6 +40,7 @@ Total: 295 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/jxl/routes.py`
 - [ ] `core/jxl/service.py`
 - [ ] `core/jxl/worker.py`
+- [x] `core/jxl_fast.py` (jxl-fast cycle, 2026-12-29)
 - [ ] `core/md5_refetch.py`
 - [ ] `core/media_sandbox.py`
 - [ ] `core/media_worker.py`
@@ -169,6 +170,7 @@ Total: 295 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle24_codeql_frontend.py` (cycle 24, 2026-12-29)
 - [ ] `test/test_gallery_display_guards.py`
 - [ ] `test/test_hunt_fixes.py`
+- [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [ ] `test/test_shared_thread_claim_safety.py`
 - [ ] `test/test_worker_audit_fixes.py`

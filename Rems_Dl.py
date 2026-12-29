@@ -5,6 +5,14 @@
 # The same branch supports source installs and rebuilt frozen applications.
 import sys
 
+# Media sandbox worker (core/media_worker.py): ONE PIL job in a
+# disposable child. This check MUST stay above the heavy imports —
+# it used to sit ~240 lines down, so every thumb/display job paid
+# ~0.9s importing Flask/requests/the whole app before decoding.
+if len(sys.argv) > 1 and sys.argv[1] == "--media-worker":
+    from core.media_worker import main as _media_worker_main
+    sys.exit(_media_worker_main(sys.argv))
+
 if len(sys.argv) == 4 and sys.argv[1] == '--rems-jxl-worker':
     from core.jxl.worker import run as _run_jxl_worker
     _run_jxl_worker(sys.argv[2], sys.argv[3])
@@ -233,13 +241,6 @@ settings = SettingsManager(BASE_DIR)
 import core.database
 
 core.database._settings_instance = settings
-
-# Media sandbox worker mode (core/media_worker.py): re-invocation of this
-# same executable with --media-worker runs ONE PIL job in a disposable
-# child and exits — before any app/thread state exists here.
-if len(sys.argv) > 1 and sys.argv[1] == "--media-worker":
-    from core.media_worker import main as _media_worker_main
-    sys.exit(_media_worker_main(sys.argv))
 
 if settings.get("use_proxy"):
     os.environ["HTTP_PROXY"] = str(settings.get("proxy_url") or "")

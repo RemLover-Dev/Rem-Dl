@@ -32,7 +32,7 @@ try:
 except (ImportError, OSError):
     pillow_jxl = None
 
-from core import media_sandbox, shared
+from core import jxl_fast, media_sandbox, shared
 from core.database import DATABASE_DIR, DatabaseManager
 from core.jobs import submit_shared
 from core.preview_cache import evict as evict_preview
@@ -137,36 +137,13 @@ _JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
 
 
 def _jxl_display_image(data, long_edge):
-    """Decode JXL bytes for a viewer display copy (~70% of the JXL library is
-    JPEG-reconstructed: pulling the embedded JPEG out of the container and
-    draft-decoding it to the display edge is 0.1-0.7s instead of the 1.5-5s
-    full JXL decode). Native stream decodes through the same Decoder call
-    with the viewer's thread budget; bytes map to PIL exactly like
-    JpegXLImagePlugin._open does."""
+    """Decode JXL bytes for a viewer display copy. Delegates to
+    core.jxl_fast: embedded-JPEG draft decode for JPEG-reconstructed
+    files (no full frame), single Decoder pass for native files.
+    Thread budget unchanged (not raised)."""
     assert pillow_jxl is not None
-    jpeg, info, payload, icc_profile, jxl_boxes = pillow_jxl.Decoder(
-        num_threads=_JXL_DISPLAY_DECODE_THREADS)(data)
-    if info.mode == "F;16":          # float16 pixels -> float32, like the plugin
-        info.mode = "F"
-    if jpeg:
-        if not payload.startswith(b"\xff\xd8"):
-            raise ValueError("invalid JPEG reconstruction")
-        im = Image.open(io.BytesIO(payload))
-        if getattr(im, "is_animated", False) or getattr(im, "n_frames", 1) > 1:
-            im.close()
-            return None
-        im.draft("RGB", (long_edge * 2, long_edge * 2))
-        return im
-    if info.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "F"):
-        raise ValueError(f"unsupported JXL pixel mode {info.mode}")
-    im = Image.frombytes(info.mode, (info.width, info.height), payload)
-    for box in jxl_boxes:
-        if box.box_type == b"Exif" and len(box.data) >= 8:
-            im.info["exif"] = (box.data[4:8] in (b"II\x2a\x00", b"MM\x00\x2a")
-                               and box.data[4:] or box.data)
-    if isinstance(icc_profile, bytes) and icc_profile:
-        im.info["icc_profile"] = icc_profile
-    return im
+    return jxl_fast.decode_jxl_image(data, long_edge,
+                                     num_threads=_JXL_DISPLAY_DECODE_THREADS)
 
 
 def _open_display_source(full, long_edge):
@@ -191,27 +168,62 @@ _alpha_hint_cache = {}
 _ALPHA_HINT_MAX = 4096
 
 
+_probe_cache = {}
+
+
+def _probe_stream(contained):
+    """ONE ffprobe for (width, height, pix_fmt), memoized per stat version.
+
+    Dimensions and alpha used to spawn ffprobe separately (and the
+    display path probed alpha twice more); each spawn is ~0.33s of
+    process + libjxl init for a JXL header. Returns (dims|None, pix_fmt)."""
+    try:
+        st = os.stat(contained)
+        key = (contained, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None, ""
+    hit = _probe_cache.get(key)
+    if hit is not None:
+        return hit
+    dims, fmt = None, ""
+    try:
+        with open(contained, "rb") as fh:
+            proc = media_sandbox.run_media(
+                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                 "-select_streams", "v:0",
+                 "-show_entries", "stream=width,height,pix_fmt",
+                 "-of", "csv=p=0", "pipe:0"],
+                stdin=fh, capture_output=True, text=True, timeout=20, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        parts = (proc.stdout or "").strip().split(",")
+        if len(parts) == 3:
+            dims = (int(parts[0]), int(parts[1]))
+            fmt = parts[2].strip().lower()
+    except Exception:
+        pass
+    if len(_probe_cache) >= _ALPHA_HINT_MAX:
+        _probe_cache.clear()
+    _probe_cache[key] = (dims, fmt)
+    return dims, fmt
+
+
 def _fast_image_dimensions(full, ext):
-    """Header-only (width, height) or None. ffprobe reads JXL headers
-    without decoding pixels; PIL size is lazy for other formats. Lets
-    _make_display_copy skip the full decode when no resize is needed —
-    that decode used to run (seconds of CPU) just to be discarded."""
+    """Header-only (width, height) or None. JXL dimensions come from a
+    pure-Python SizeHeader parse (microseconds, no ffprobe spawn, no
+    decode); ffprobe is only the fallback for unparseable headers.
+    Lets _make_display_copy skip the full decode when no resize is
+    needed — that decode used to run (seconds of CPU) just to be
+    discarded."""
     contained = _contained_path(full)
     if contained is None:
         return None
     try:
         if ext == ".jxl":
             with open(contained, "rb") as fh:
-                proc = media_sandbox.run_media(
-                    ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
-                     "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                     "-of", "csv=p=0", "pipe:0"],
-                    stdin=fh, capture_output=True, text=True, timeout=15, check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            parts = (proc.stdout or "").strip().split(",")
-            if len(parts) == 2:
-                return int(parts[0]), int(parts[1])
-            return None
+                dims = jxl_fast.jxl_dimensions(fh.read(65536))
+            if dims:
+                return dims
+            return _probe_stream(contained)[0]
         with Image.open(contained) as im:
             return im.width, im.height
     except Exception:
@@ -226,12 +238,16 @@ def _display_copy_via_ffmpeg(full, cache_path):
     contained = _contained_path(full)
     if contained is None:
         return False
-    try:
-        with Image.open(contained) as probe_im:
-            if getattr(probe_im, "n_frames", 1) > 1:
-                return False  # animated: PIL path returns None (serve original)
-    except Exception:
-        pass
+    if os.path.splitext(contained)[1].lower() != ".jxl":
+        # Image.open() on a JXL decodes the whole frame in the plugin
+        # (~0.4s at 12MP) just to count frames; JXL animation is
+        # handled by the worker/in-process paths instead.
+        try:
+            with Image.open(contained) as probe_im:
+                if getattr(probe_im, "n_frames", 1) > 1:
+                    return False  # animated: PIL path returns None (serve original)
+        except Exception:
+            pass
     alpha = _thumb_alpha_hint(full)
     tmp = f"{cache_path}.{threading.get_ident()}.tmp" + (".png" if alpha else ".jpg")
     vf = (f"scale={VIEWER_DISPLAY_LONG_EDGE}:{VIEWER_DISPLAY_LONG_EDGE}"
@@ -266,43 +282,51 @@ def _display_copy_via_ffmpeg(full, cache_path):
 
 
 def _make_display_copy(full):
-    cache_path = _display_cache_path(full)
-    if os.path.exists(cache_path):
-        return cache_path
     ext = os.path.splitext(full)[1].lower()
     if ext in _cfg["ext_video"]:
         return None
+    # Dimensions first (JXL: header parse, no probe/decode): a
+    # fit-to-screen original needs no alpha probe or cache path.
     dims = _fast_image_dimensions(full, ext)
     if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
         return None  # already fit-to-screen size: serving the original is the copy
+    cache_path = _display_cache_path(full)
+    if os.path.exists(cache_path):
+        return cache_path
     contained = _contained_path(full)
     if contained is None:
         return None
     full = contained
     os.makedirs(_display_cache_dir(), exist_ok=True)
-    try:
-        if _display_copy_via_ffmpeg(full, cache_path):
-            _prune_generated_caches()
-            return cache_path
-    except Exception:
-        pass  # fall through to the sandboxed PIL worker below
-    # Sandboxed PIL worker (child process) before the in-process path:
-    # thumbnail/display decodes of untrusted files stay out of the server.
-    tmp_base = f"{cache_path}.{threading.get_ident()}.tmp"
-    res = media_sandbox.run_media_python(
-        "display_copy", {"src": full, "out": tmp_base, "long_edge": VIEWER_DISPLAY_LONG_EDGE},
-        timeout=180)
-    if res and res.get("reason") == "animated":
-        return None
-    validated = _validated_sandbox_ext(res) if res and res.get("ok") else None
-    if validated is not None:
-        try:
-            os.replace(tmp_base + validated[0], cache_path)
-        except OSError:
-            pass
-        else:
-            _prune_generated_caches()
-            return cache_path
+    # JXL: sandboxed worker FIRST — it draft-decodes the embedded JPEG
+    # (or single-pass native decode) instead of ffmpeg's full decode
+    # plus spawn. Other formats keep ffmpeg-first (bounded child).
+    # Either way the in-process path below is only the last resort.
+    order = ("worker", "ffmpeg") if ext == ".jxl" else ("ffmpeg", "worker")
+    for step in order:
+        if step == "ffmpeg":
+            try:
+                if _display_copy_via_ffmpeg(full, cache_path):
+                    _prune_generated_caches()
+                    return cache_path
+            except Exception:
+                pass
+            continue
+        tmp_base = f"{cache_path}.{threading.get_ident()}.tmp"
+        res = media_sandbox.run_media_python(
+            "display_copy", {"src": full, "out": tmp_base, "long_edge": VIEWER_DISPLAY_LONG_EDGE},
+            timeout=180)
+        if res and res.get("reason") == "animated":
+            return None
+        validated = _validated_sandbox_ext(res) if res and res.get("ok") else None
+        if validated is not None:
+            try:
+                os.replace(tmp_base + validated[0], cache_path)
+            except OSError:
+                pass
+            else:
+                _prune_generated_caches()
+                return cache_path
     try:
         with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
             if not src:
@@ -321,12 +345,12 @@ def _make_display_copy(full):
             except Exception:
                 pass
             alpha = "A" in src.getbands() or "transparency" in src.info
-            if alpha and src.mode != "RGBA":
-                src = src.convert("RGBA")
-            w, h = src.size
-            scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
-            im = src.resize((max(1, round(w * scale)), max(1, round(h * scale))),
-                            Image.Resampling.LANCZOS)
+            # Downscale FIRST (integer reduce + Lanczos on the small
+            # image), convert after: converting/resizing the full
+            # frame first was a full-frame copy + full-frame filter.
+            im = jxl_fast.downscale(src, VIEWER_DISPLAY_LONG_EDGE)
+            if alpha and im.mode != "RGBA":
+                im = im.convert("RGBA")
     except Exception:
         return None
     if not alpha and im.mode != "RGB":
@@ -598,13 +622,9 @@ def _thumb_alpha_hint(full):
                 probed = False
         if not probed:
             try:
-                with open(contained, "rb") as fh:
-                    proc = media_sandbox.run_media(
-                        ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0",
-                         "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", "pipe:0"],
-                        stdin=fh, capture_output=True, text=True, timeout=20, check=False,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                fmt = (proc.stdout or "").strip().lower()
+                # merged probe: dims+pix_fmt in one ffprobe, shared
+                # with _fast_image_dimensions' fallback
+                fmt = _probe_stream(contained)[1]
                 # pal8 carries GIF/PNG-8 transparency through the palette
                 cached = fmt.startswith(
                     ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
@@ -796,7 +816,17 @@ def _generate_thumb_bytes(full):
 
     def _pillow_thumb_local():
         try:
-            with _decode_gate(full), Image.open(full) as source:
+            if ext == ".jxl" and pillow_jxl is not None:
+                with _decode_gate(full), open(full, "rb") as fh:
+                    source = jxl_fast.decode_jxl_image(
+                        fh.read(), THUMB_PX,
+                        num_threads=_JXL_DISPLAY_DECODE_THREADS)
+                if source is None:
+                    raise RuntimeError("animated JXL")
+                ctx = source
+            else:
+                ctx = Image.open(full)
+            with _decode_gate(full), ctx as source:
                 img = source
                 try:
                     orientation = img.getexif().get(0x0112)
@@ -808,23 +838,31 @@ def _generate_thumb_bytes(full):
                     except Exception:
                         pass
                 alpha = "A" in img.getbands() or "transparency" in img.info
+                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+                # downscale before convert: no full-frame convert copy
+                img = jxl_fast.downscale(img, THUMB_PX)
                 if alpha:
                     if img.mode != "RGBA":
                         img = img.convert("RGBA")
-                    img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
                     buf = io.BytesIO()
                     img.save(buf, format="PNG")
                     return buf.getvalue(), ".png", "image/png"
-                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
-                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
                 img.save(buf, format="JPEG", quality=82)
                 return buf.getvalue(), ".jpg", "image/jpeg"
         finally:
             _trim_decode_heap()
 
+    if ext == ".jxl":
+        # Embedded-JPEG draft / single-pass native decode in the
+        # sandboxed worker; alpha is decided from the decoded image
+        # there, so no ffprobe spawn and no ffmpeg full decode.
+        try:
+            return _pillow_thumb()
+        except Exception:
+            pass  # fall through to ffmpeg/PIL below
     try:
         small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
     except OSError:

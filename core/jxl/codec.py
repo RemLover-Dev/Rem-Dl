@@ -94,7 +94,10 @@ def normalize(path):
         raise ValueError('Cannot apply EXIF orientation')
     profile = image.info.get('icc_profile')
     has_alpha = image.mode in ('RGBA', 'LA', 'PA') or 'transparency' in image.info
-    alpha = image.convert('RGBA').getchannel('A') if has_alpha else None
+    # getchannel on RGBA/LA directly; converting the full frame to
+    # RGBA just to read alpha was a wasted full-frame copy
+    alpha = (image.getchannel('A') if image.mode in ('RGBA', 'LA')
+             else image.convert('RGBA').getchannel('A')) if has_alpha else None
     if profile:
         try:
             inp = image if image.mode in ('RGB', 'L', 'CMYK') else image.convert('RGB')
@@ -109,8 +112,11 @@ def normalize(path):
         image = image.convert('RGBA' if has_alpha else 'RGB')
     if alpha is not None and image.mode not in ('RGBA', 'LA'):
         image.putalpha(alpha)
-    # A new image prevents EXIF/XMP and JPEG auto-recompression from leaking in.
-    clean = Image.frombytes(image.mode, image.size, image.tobytes())
+    # Strip metadata so EXIF/XMP and JPEG auto-recompression cannot
+    # leak in. copy()+info-clear is one full-frame copy;
+    # frombytes(tobytes()) was two.
+    clean = image.copy()
+    clean.info.clear()
     clean.info['icc_profile'] = SRGB
     return clean
 
