@@ -11,6 +11,9 @@ from workers import (
 
 API_BASE = "https://sankakuapi.com"
 
+# canonical gallery rating per sankaku post rating code
+RATING_CANON = {"s": "safe", "q": "questionable", "e": "explicit"}
+
 
 class SankakuWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
@@ -102,19 +105,18 @@ class SankakuWorker(BaseWorker):
             self.skipped_count += 1
             return False
         if not self._claim_source_md5(filepath, source_md5, tags_list, artists,
-                                      characters, copyrights, metadata_tags):
+                                      characters, copyrights, metadata_tags,
+                                      outfits, groups, hair, eyes):
             self.skipped_count += 1
             return False
         self.queued_items.add(filename)
         self.enqueued_count += 1
         # Download immediately — Sankaku signed URLs expire before queued download starts
         try:
-            if prefetched is None:
-                return await self._async_download_file(url, filepath, filename, tags_list, artists, 0,
-                                                       characters, copyrights, metadata_tags)
-            return await self._async_download_file(url, filepath, filename, tags_list, artists, 0,
-                                                   characters, copyrights, metadata_tags,
-                                                   prefetched=prefetched)
+            return await self._async_download_file(
+                url, filepath, filename, tags_list, artists, 0,
+                characters, copyrights, metadata_tags, outfits, groups,
+                hair, eyes, rating, prefetched=prefetched)
         finally:
             # no worker loop owns this item — the outcome is known right here
             self._release_source_claims((filepath,))
@@ -253,7 +255,7 @@ class SankakuWorker(BaseWorker):
                     copyrights = []
                     metadata_tags = []
 
-                if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
+                if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, rating=RATING_CANON.get(post_rating), source_md5=post.get("md5")):
                     collected_count += 1
                     had_valid = True
 

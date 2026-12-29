@@ -871,7 +871,8 @@ class ZerochanWorker(BaseDownloader):
         # page vs ".full.ID.ext" from the probe) are dropped before transfer.
         if not await asyncio.to_thread(
                 self._claim_source_md5, filepath, source_md5, tags_list, artists,
-                characters, copyrights, metadata_tags, outfits):
+                characters, copyrights, metadata_tags, outfits, groups,
+                hair, eyes):
             return False
         # Skip HEAD entirely: Zerochan + Cloudflare often blocks HEAD, and the
         # size is only used for progress stats. Record 0 and continue.
@@ -881,7 +882,7 @@ class ZerochanWorker(BaseDownloader):
         # and a dropped item must not stay in queued_items forever
         item = (url, filepath, filename, tags_list, artists, file_size,
                 characters, copyrights, metadata_tags, outfits,
-                None, None, None, None, prefetched)
+                groups, hair, eyes, rating, prefetched)
         queue = self.download_queue
         if queue is None:
             self.queued_items.discard(filename)
