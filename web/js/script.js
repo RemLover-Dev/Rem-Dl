@@ -40,6 +40,15 @@ function applyPerformanceMode() {
     const select = document.getElementById('performanceMode');
     if (select) select.value = lightweightUI() ? 'lite' : 'full';
 }
+// one serialized lane for partial ui_config patches — whole-object POSTs
+// re-sent stale keys and clobbered newer saves from other lanes
+const _queueUiConfigSave = _promiseChain();
+function saveUiConfigPatch(patch) {
+    return _queueUiConfigSave(async () => {
+        const r = await fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+        if (!r.ok) throw new Error("ui_config save failed");
+    });
+}
 let performanceModeRevision = 0;
 const _queuePerformanceModeSave = _promiseChain();
 async function savePerformanceMode() {
@@ -365,7 +374,7 @@ function saveViewerZoomStep() {
     uiConfig.viewer_zoom_pct = viewerZoomPctInput();
     const zs = document.getElementById("viewerZoomStep");
     if (zs) zs.value = uiConfig.viewer_zoom_pct;
-    fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
+    saveUiConfigPatch({viewer_zoom_pct: uiConfig.viewer_zoom_pct}).catch(() => showToast("Could not save zoom step.", {warn:true}));
 }
 function getViewerZoomStep() {
     const fromConfig = Number(uiConfig.viewer_zoom_pct);
@@ -396,7 +405,7 @@ function captureFullscreenKey(e) {
     e.target.value = k;
     e.target.placeholder = "Click to change";
     uiConfig.fullscreen_key = k;
-    fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
+    saveUiConfigPatch({fullscreen_key: k}).catch(() => showToast("Could not save fullscreen key.", {warn:true}));
     return false;
 }
 
@@ -606,10 +615,12 @@ function preloadWallpapers() {
 }
 
 async function saveColors() {
-    await fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
     let status = document.getElementById("colorSaveStatus");
+    try { await saveUiConfigPatch({colors: uiConfig.colors}); }
+    catch (_) { status.textContent = "Colors save failed!"; setTimeout(()=> status.textContent = "", 3000); return false; }
     status.textContent = "Colors Saved!";
     setTimeout(()=> status.textContent = "", 2000);
+    return true;
 }
 
 async function resetColors() {
@@ -619,17 +630,19 @@ async function resetColors() {
         "light": { "title": "#004d4d", "text": "#1a1a2e", "accent": "#a0008a", "tab_text": "#1a1a2e", "tab_hover_bg": "rgba(0, 0, 0, 0.05)", "tab_active_bg": "rgba(0, 122, 122, 0.12)", "btn_start_bg": "#004d4d", "btn_start_text": "#ffffff", "btn_stop_bg": "#a0008a", "btn_stop_text": "#ffffff" }
     };
     applyRenderTheme(currentActiveTheme);
-    await saveColors();
+    if (!await saveColors()) return;
     let status = document.getElementById("colorSaveStatus");
     status.textContent = "Colors Reset!";
     setTimeout(() => { status.textContent = ""; }, 2000);
 }
 
 async function saveWallpapersUI() {
-    await fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
     let status = document.getElementById("wpSaveStatusUI");
+    try { await saveUiConfigPatch({wallpapers: uiConfig.wallpapers}); }
+    catch (_) { status.textContent = "Wallpapers save failed!"; setTimeout(()=> status.textContent = "", 3000); return false; }
     status.textContent = "Wallpapers Saved!";
     setTimeout(()=> status.textContent = "", 2000);
+    return true;
 }
 
 async function resetWallpapersUI() {
@@ -638,7 +651,7 @@ async function resetWallpapersUI() {
         "Main": {"dark": "Rem_main_d.png", "light": "Rem_main_l.png"}, "Gallery": {"dark": "Rem_Gallery_d.jpg", "light": "Rem_Gallery_l.jpg"}, "History": {"dark": "Rem_history_d.png", "light": "Rem_history_l.png"}, "AnimeDL": {"dark": "Rem_AnimeDl_d.jpg", "light": "Rem_AnimeDl_l.jpg"}, "Danbooru": {"dark": "Rem_danbooru_d.jpg", "light": "Rem_danbooru_l.jpg"}, "EShuushuu": {"dark": "Rem_EShuushuu_d.jpg", "light": "Rem_EShuushuu_l.jpg"}, "Gelbooru": {"dark": "Rem_gelbooru_d.png", "light": "Rem_gelbooru_l.png"}, "Gsbooru": {"dark": "Rem_Gsbooru_d.jpg", "light": "Rem_Gsbooru_l.jpg"}, "Kona": {"dark": "Rem_Kona_d.jpg", "light": "Rem_Kona_l.jpg"}, "Neko": {"dark": "Rem_neko_d.png", "light": "Rem_neko_l.png"}, "NekosLife": {"dark": "Rem_nekolife_d.png", "light": "Rem_nekolife_l.png"}, "NekosAPI": {"dark": "Rem_NekosAPI_d.jpg", "light": "Rem_NekosAPI_l.jpg"}, "Nekosia": {"dark": "Rem_Nekosia_d.jpg", "light": "Rem_Nekosia_l.jpg"}, "Pixiv": {"dark": "Rem_Pixiv_d.jpg", "light": "Rem_Pixiv_l.jpg"}, "Rule34": {"dark": "Rem_rule34_d.png", "light": "Rem_rule34_l.png"}, "Safe": {"dark": "Rem_safe_d.png", "light": "Rem_safe_l.png"}, "Sankaku": {"dark": "Rem_Sankaku_d.jpg", "light": "Rem_Sankaku_l.jpg"}, "Yande": {"dark": "Rem_yande_d.png", "light": "Rem_yande_l.png"}, "Zero": {"dark": "Rem_zero_d.png", "light": "Rem_zero_l.png"}, "Options": {"dark": "Rem_option_d.png", "light": "Rem_option_l.png"}, "Customize": {"dark": "Rem_custom_d.png", "light": "Rem_custom_l.png"}
     };
     renderWallpaperGrid();
-    await saveWallpapersUI();
+    if (!await saveWallpapersUI()) return;
     updateBackground("Customize");
     let status = document.getElementById("wpSaveStatusUI");
     status.textContent = "Wallpapers Reset!";
@@ -4229,6 +4242,7 @@ function dateBtnState(btn, active) {
 }
 
 async function loadTagsData(includeImageHistory = false) {
+    const favSeqAtIssue = _favoriteSeq;
     try {
         // ponytail: independent reads — never serialize round trips
         let [hist, favs] = await Promise.all([
@@ -4242,7 +4256,7 @@ async function loadTagsData(includeImageHistory = false) {
         const h = JSON.stringify(hist) !== JSON.stringify(historyTags);
         const f = JSON.stringify(favs) !== JSON.stringify(favoriteTags);
         if (h) historyTags = hist;
-        if (f) favoriteTags = favs;
+        if (f && favSeqAtIssue === _favoriteSeq) favoriteTags = favs; // toggle during GET owns favs
         if (h || f) renderHistory();
         if (f) renderFavorites();
         const histTab = document.getElementById("History");
@@ -4332,6 +4346,7 @@ function renderFavorites() {
 }
 
 let _favoriteSeq = 0;
+const _queueFavoriteSave = _promiseChain();
 async function toggleFavorite(site, tag) {
     const seq = ++_favoriteSeq;
     const prevFavorites = favoriteTags.slice();
@@ -4340,9 +4355,13 @@ async function toggleFavorite(site, tag) {
     renderHistory();
     renderFavorites();
     try {
-        let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
-        let data = await resp.json();
-        if (!resp.ok || !Array.isArray(data.favorites)) throw new Error("favorites save failed");
+        // serialized: concurrent add/remove POSTs could land reversed
+        let data = await _queueFavoriteSave(async () => {
+            let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
+            let d = await resp.json();
+            if (!resp.ok || !Array.isArray(d.favorites)) throw new Error("favorites save failed");
+            return d;
+        });
         if (seq !== _favoriteSeq) return; // a newer toggle owns the state
         favoriteTags = data.favorites;
         renderHistory();
@@ -4696,8 +4715,7 @@ let galleryBlurNsfw = storeGet('gallery_blur_nsfw') !== 'false';
 if (document.body) document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
 async function persistUiConfig() {
     try {
-        const response = await fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
-        if (!response.ok) throw new Error('Save failed');
+        await saveUiConfigPatch({gallery_blur_nsfw: uiConfig.gallery_blur_nsfw, blur_ratings: uiConfig.blur_ratings});
         return true;
     } catch (_) {
         showToast('Could not save display preferences. Try again.', {warn:true});
@@ -5421,6 +5439,7 @@ function _abortGalleryFetch() {
     return _galleryFetchAbort.signal;
 }
 async function loadGallery(page, remeasured, reuseBuffered = false) {
+    const prevPage = currentGalleryPage, prevPending = galleryPendingPage;
     if (!reuseBuffered) invalidateGalleryBuffer();
     const reqId = ++galleryReqId;
     if (page) currentGalleryPage = page;
@@ -5469,7 +5488,7 @@ async function loadGallery(page, remeasured, reuseBuffered = false) {
         if (!remeasured && galleryPerPage() !== perPage) return loadGallery(page, true);
         populateGallerySiteFilter();
         preloadGalleryPage(params);
-    } catch (e) { if (e && e.name !== "AbortError") console.error("loadGallery failed:", e); }
+    } catch (e) { if (e && e.name !== "AbortError" && reqId === galleryReqId) { currentGalleryPage = prevPage; galleryPendingPage = prevPending; renderGallery(); showToast("Gallery failed to load", {warn:true}); console.error("loadGallery failed:", e); } }
 }
 async function loadGalleryPage(page, callback) {
     const reqId = ++galleryReqId;
@@ -5504,7 +5523,7 @@ async function loadGalleryPage(page, callback) {
         if (galleryPendingPage && currentGalleryPage === galleryPendingPage) galleryPendingPage = 0;
         reanchorGalleryViewer(prevViewId);
         if (callback) callback();
-    } catch (e) { if (e && e.name !== "AbortError") console.error("loadGalleryPage failed:", e); }
+    } catch (e) { if (e && e.name !== "AbortError" && reqId === galleryReqId) { showToast("Gallery failed to load", {warn:true}); console.error("loadGalleryPage failed:", e); } }
 }
 function resetGalleryFilters() {
     const s = document.getElementById("gallerySearch");

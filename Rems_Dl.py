@@ -513,9 +513,19 @@ def get_session(site, net_config):
         # Generic JSON-friendly UA for all booru/autocomplete fallbacks
         session.headers.update({"User-Agent": "Mozilla/5.0 (RemGodCatcher/5.1)", "Accept": "application/json"})
     with _SESSIONS_LOCK:
+        winner = _SESSIONS.get(key)
+        if winner is not None:
+            session.close()  # lost the build race — don't leak its pool
+            return winner
         if len(_SESSIONS) > 64:
+            evicted = list(_SESSIONS.values())
             _SESSIONS.clear()  # a settings change rekeys; never let it grow
+        else:
+            evicted = []
         _SESSIONS[key] = session
+    for old in evicted:
+        try: old.close()
+        except Exception: pass
     return session
 
 
@@ -1098,9 +1108,10 @@ def _auto_jxl_hook(filepath):
     except (TypeError, ValueError):
         effort = 5
     target = os.path.abspath(filepath)
-    _auto_jxl_queue.put((target, max(1, min(9, effort))))
-    # its UI cards stay unpublished until this conversion commits
+    # hold BEFORE enqueue: the idle consumer can convert+release before a
+    # late mark lands, leaving the card held unpublished forever
     shared.mark_download_held(target)
+    _auto_jxl_queue.put((target, max(1, min(9, effort))))
 
 
 def _auto_jxl_spawn_worker(request_path, response_path):
@@ -1954,6 +1965,7 @@ def get_nekosapi_suggestions():
 
 _nekosapi_live_cache = {"tags": [], "at": 0.0}
 _nekosapi_refreshing = False
+_nekosapi_refresh_lock = threading.Lock()
 
 def _harvest_nekosapi_tags(now, disk):
     session = get_session("nekosapi", {})
@@ -1998,8 +2010,10 @@ def _refresh_nekosapi_live_tags(_net_config):
     # the harvest is 5 blocking HTTP pages — never hold the request thread
     # for that; serve yesterday's vocabulary and refresh in the background
     global _nekosapi_refreshing
-    if not _nekosapi_refreshing:
-        _nekosapi_refreshing = True
+    with _nekosapi_refresh_lock:
+        claim = not _nekosapi_refreshing
+        if claim: _nekosapi_refreshing = True
+    if claim:
 
         def _bg():
             global _nekosapi_refreshing
@@ -2008,7 +2022,11 @@ def _refresh_nekosapi_live_tags(_net_config):
             finally:
                 _nekosapi_refreshing = False
 
-        threading.Thread(target=_bg, daemon=True).start()
+        try:
+            threading.Thread(target=_bg, daemon=True).start()
+        except Exception:
+            _nekosapi_refreshing = False
+            raise
     return disk
 
 @app.route("/api/tags/nekosbest", methods=["POST"])
@@ -2417,6 +2435,7 @@ def _filepath_cache_lookup(fp_cache, img):
     return None
 
 _fp_refreshing = False
+_fp_refresh_lock = threading.Lock()
 
 def _build_filepath_cache(force=False):
     global _fp_refreshing
@@ -2427,9 +2446,11 @@ def _build_filepath_cache(force=False):
     # library inside the request blocks /api/gallery behind it every 30s
     # Downloads update paths constantly; keep serving the stale cache instead
     # of re-walking the whole tree between batches.
-    if (time.time() - _fp_cache["at"] >= _FP_CACHE_TTL and not _fp_refreshing
-            and not ACTIVE_JOBS):
-        _fp_refreshing = True
+    with _fp_refresh_lock:
+        claim = (time.time() - _fp_cache["at"] >= _FP_CACHE_TTL
+                 and not _fp_refreshing and not ACTIVE_JOBS)
+        if claim: _fp_refreshing = True
+    if claim:
         def _bg():
             global _fp_refreshing
             try:
@@ -2437,7 +2458,11 @@ def _build_filepath_cache(force=False):
                 _auto_cull_gallery(cache.get("__paths__"))
             finally:
                 _fp_refreshing = False
-        threading.Thread(target=_bg, daemon=True).start()
+        try:
+            threading.Thread(target=_bg, daemon=True).start()
+        except Exception:
+            _fp_refreshing = False
+            raise
     return data                           # fresh or stale: never block the request
 
 
@@ -3615,9 +3640,11 @@ def _viewer_lease_open():
 
 def _viewer_lease_renew(lease):
     with _open_priority_lock:
-        if lease in _viewer_leases:
+        if _viewer_leases.get(lease, 0) > time.monotonic():
             _viewer_leases[lease] = time.monotonic() + _VW_LEASE_TTL
             return True
+        _viewer_leases.pop(lease, None)  # expired heartbeat must not resurrect
+        _refresh_mute_locked()
     return False
 
 
@@ -3697,7 +3724,7 @@ def _generate_display_full(full):
                 pass  # fall through to the queued job / None below
             finally:
                 _inline_display_slot.release()
-        return fut.result() if fut is not None else None  # registry lock is released before waiting
+        return fut.result(timeout=30) if fut is not None else None  # hung decode must not wedge waiters  # registry lock is released before waiting
     except Exception:
         return None
     finally:
@@ -4656,7 +4683,10 @@ def is_headless_mode():
 
 def _close_stores():
     """Flush buffered state and fold SQLite WALs before process exit."""
-    jxl_service.close()
+    try:
+        jxl_service.close()
+    except Exception:
+        pass
     try:
         DatabaseManager.flush_learned_tags()
     except Exception:
@@ -4679,6 +4709,7 @@ def _close_stores():
 
 _CONNECTED_SIDS = set()
 _CONNECTED_LOCK = threading.Lock()
+_shutdown_claimed = False
 
 
 def _request_sid():
@@ -4714,9 +4745,12 @@ def handle_disconnect():
     print("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
 
     def shutdown_server():
+        global _shutdown_claimed
         with _CONNECTED_LOCK:
-            if _CONNECTED_SIDS:
+            if _CONNECTED_SIDS or _shutdown_claimed:
                 return  # a tab reconnected after the timer was armed
+            _shutdown_claimed = True  # claim before closing: a tab joining
+            # during _close_stores must not cancel a kill already firing
         print(">>> No active tabs. Killing Rems Dl Server... <<<")
         _close_stores()
         os._exit(0)
@@ -4735,8 +4769,10 @@ def handle_disconnect():
 def _flush_before_sigterm(signum, _frame):
     # SIGTERM (systemctl stop, kill): flush history/learned tags and close
     # the SQLite stores so their WALs are checkpointed.
-    _close_stores()
-    os._exit(128 + signum)
+    try:
+        _close_stores()
+    finally:
+        os._exit(128 + signum)  # never swallow SIGTERM
 
 try:
     signal.signal(signal.SIGTERM, _flush_before_sigterm)

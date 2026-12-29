@@ -399,6 +399,7 @@ document.addEventListener('contextmenu', e => {
 }, true);
 
 async function favouriteTagsBulk(pairs) {
+    if (typeof _favoriteSeq !== "undefined") _favoriteSeq++; // pending toggle must not overwrite bulk
     let done = 0;
     for (const { tag, site } of pairs) {
         if (!site || (typeof isFavorite === "function" && isFavorite(site, tag))) continue;
