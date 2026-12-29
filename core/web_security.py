@@ -245,7 +245,8 @@ class AccessGuard:
             if (req.content_length or 0) > 4096:
                 return respond(Response('Request too large', status=413))
             # Bound reads even if a non-browser client omits Content-Length.
-            import json
+            # (module-level json: a local import here shadows it for the
+            # whole __call__, crashing the unauthenticated login page below)
             try:
                 data = json.loads(req.stream.read(4097))
                 candidate = data.get('token') if isinstance(data, dict) else None

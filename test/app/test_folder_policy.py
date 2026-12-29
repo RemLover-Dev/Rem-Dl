@@ -270,8 +270,10 @@ def test_symlink_merge_target_is_refused(scene, tmp_path):
     # external target untouched, source files still under the old tree
     assert (outside / "keep.jpg").read_bytes() == b"keep"
     assert not (outside / "Safe").exists()
+    # parent danbooru->Danbooru rename is safe and still happens; the
+    # refused merge leaves soo_ou itself unrenamed under the new parent
     assert os.path.isfile(os.path.join(
-        root, "danbooru/soo_ou/safe/images/5377943.jpg"))
+        root, "Danbooru/soo_ou/safe/images/5377943.jpg"))
 
 
 def test_skipped_folder_defers_marker(scene, tmp_path):
