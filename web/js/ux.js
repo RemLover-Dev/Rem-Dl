@@ -113,16 +113,25 @@
         'surface-style': ['change', el => changeSurfaceStyle(el.value)],
         'render-planning': ['input change', () => renderPlanning()],
         'history-search': ['input', el => historySearchInput(el.value)],
-        'call': ['click change keydown blur', (el, event) => {
-            const fn = CALL_ACTIONS[el.dataset.arg];
+        'call': ['click change', (el, event) => {
+            // Per-arg event: buttons fire click only (keydown+click double-fired
+            // toggles); selects/file/number inputs fire change only.
+            const changeOnly = ['updateNekoDropdown','updateNekosLifeFormat','xCookieFileChosen','onWatcherSourceChange','updatePixivMode','saveViewerZoomStep'];
+            if (event.type !== (changeOnly.includes(el.dataset.arg) ? 'change' : 'click')) return;
+            const fn = Object.hasOwn(CALL_ACTIONS, el.dataset.arg) ? CALL_ACTIONS[el.dataset.arg] : null;
             if (typeof fn === 'function') fn(el, event);
+        }],
+        'fullscreen-key': ['click keydown blur', (el, event) => {
+            if (event.type === 'click') startFullscreenKeyCapture();
+            else if (event.type === 'keydown') captureFullscreenKey(event);
+            else cancelFullscreenKeyCapture();
         }],
         'search-tag': ['click', el => searchGalleryTag(el.dataset.arg)],
         'search-dims': ['click', el => searchGalleryDims(Number(el.dataset.arg), Number(el.dataset.arg2))],
         'pick-wp': ['click', el => pickWpBox(el.dataset.arg, el.dataset.arg2)],
         'upload-wp': ['change', el => uploadWpBox(el.dataset.arg, el.dataset.arg2, el)],
         'open-full': ['click', el => openFullImage(el.dataset.arg, el.dataset.arg2, el)],
-        'chip-remove': ['click', el => { const fn = CHIP_REMOVERS[el.dataset.arg]; if (typeof fn === 'function') fn(el.dataset.arg2); }],
+        'chip-remove': ['click', el => { const fn = Object.hasOwn(CHIP_REMOVERS, el.dataset.arg) ? CHIP_REMOVERS[el.dataset.arg] : null; if (typeof fn === 'function') fn(el.dataset.arg2); }],
         'nekosapi-toggle': ['click', el => nekosapiTagToggle(el, 0)],
         'watcher-edit': ['click', el => editGelWatcher(el.dataset.arg)],
         'watcher-toggle': ['click', el => toggleGelWatcher(el.dataset.arg, el.dataset.arg2 === 'true')],
@@ -158,7 +167,7 @@
         'enter': ['keydown', (el, event) => {
             if (event.key !== 'Enter') return;
             if (el.dataset.prevent) event.preventDefault();
-            const fn = ENTER_ACTIONS[el.dataset.arg];
+            const fn = Object.hasOwn(ENTER_ACTIONS, el.dataset.arg) ? ENTER_ACTIONS[el.dataset.arg] : null;
             if (typeof fn === 'function') fn(); // '__proto__' etc. are not entries
         }],
     };
@@ -175,13 +184,13 @@
             const el = event.target.closest?.('[data-action]');
             if (stopEl && stopEl !== el) { event.stopPropagation(); return; }
             if (stopEl) event.stopPropagation();
-            const entry = el && ACTIONS[el.dataset.action];
+            const entry = el && Object.hasOwn(ACTIONS, el.dataset.action) ? ACTIONS[el.dataset.action] : null;
             if (Array.isArray(entry) && entry[0].split(' ').includes(type)) entry[1](el, event);
         }, type === 'blur');
     }
     document.addEventListener('contextmenu', event => {
         const el = event.target.closest?.('[data-ctx]');
-        const fn = el && CTX_ACTIONS[el.dataset.ctx];
+        const fn = el && Object.hasOwn(CTX_ACTIONS, el.dataset.ctx) ? CTX_ACTIONS[el.dataset.ctx] : null;
         if (typeof fn === 'function') fn(el, event);
     });
     // Hover previews (was onmouseenter/onmouseleave): mouseover/out with a

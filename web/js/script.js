@@ -3,7 +3,7 @@ var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
 // sees it, so the browser must prefix every same-origin URL itself. The server
 // injects window.REMS_BASE into the page; empty means root deployment.
-const BASE = window.REMS_BASE || "";
+const BASE = document.querySelector('meta[name="rems-base"]')?.content || window.REMS_BASE || "";
 const withBase = p => BASE && typeof p === "string" && p.startsWith("/") && p !== BASE && !p.startsWith(BASE + "/") ? BASE + p : p;
 const stripBase = u => BASE && typeof u === "string" && (u === BASE || u.startsWith(BASE + "/")) ? u.slice(BASE.length) : u;
 // one hook covers every fetch() call in script.js, planning.js, ux.js, jxl.js
@@ -1236,7 +1236,7 @@ function renderGelWatcherList() {
         return `<div style="border:1px solid var(--border-color); border-radius:8px; padding:8px 10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <div style="flex:1; min-width:200px;">
                 <div style="font-size:13px; font-weight:bold;">${escapeHtml(w.tags.map(t => t.startsWith("-") ? "-" + cleanTagDisplay(t.slice(1)) : cleanTagDisplay(t)).join(" "))}${state}</div>
-                <div style="font-size:11px; opacity:0.7;">${escapeHtml(site)} · ${escapeHtml(ratings)} · checked ${last} · every ${w.interval_minutes} min</div>
+                <div style="font-size:11px; opacity:0.7;">${escapeHtml(site)} · ${escapeHtml(ratings)} · checked ${last} · every ${escapeHtml(String(w.interval_minutes))} min</div>
                 ${err}${pending}
             </div>
             <button class="action-btn" data-action="watcher-edit" data-arg="${escapeHtml(w.watcher_id)}">Edit</button>

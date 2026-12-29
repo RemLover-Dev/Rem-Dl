@@ -540,8 +540,10 @@ def index():
     if access_guard.base_path:
         # nginx strips the subpath prefix before forwarding, so every URL the
         # browser uses must carry it — the frontend reads this global.
-        page_html = page_html.replace('<head>', '<head>\n    <script>window.REMS_BASE=' +
-                            json.dumps(access_guard.base_path) + ';</script>', 1)
+        # meta, not inline script: CSP script-src has no 'unsafe-inline'
+        import html as _html
+        page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-base" content="' +
+                            _html.escape(access_guard.base_path, quote=True) + '">', 1)
     page_html = page_html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '" data-surface="' + surface + '">', 1)
     label = "Full effects" if mode == "full" else "Lightweight (recommended)"
     option = '<option value="' + mode + '">'

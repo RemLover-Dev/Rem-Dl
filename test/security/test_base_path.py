@@ -93,9 +93,9 @@ def test_index_injects_base_path(monkeypatch, bypass_access_guard):
     Rems_Dl.app.config["TESTING"] = True
     with Rems_Dl.app.test_client() as client:
         html = client.get("/").data.decode()
-    assert 'window.REMS_BASE="/remdl"' in html
+    assert 'name="rems-base" content="/remdl"' in html  # meta: CSP blocks inline script
 
     monkeypatch.setattr(Rems_Dl.access_guard, "base_path", "")
     with Rems_Dl.app.test_client() as client:
         html = client.get("/").data.decode()
-    assert "window.REMS_BASE" not in html
+    assert "rems-base" not in html
