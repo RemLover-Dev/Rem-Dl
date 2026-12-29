@@ -886,6 +886,8 @@ class ZerochanWorker(BaseDownloader):
         queue = self.download_queue
         if queue is None:
             self.queued_items.discard(filename)
+            # Abort after claiming: release (same leak as base enqueue).
+            self._release_source_claims((filepath,))
             return False
         while not self.stop_event.is_set():
             try:
@@ -895,6 +897,7 @@ class ZerochanWorker(BaseDownloader):
             except asyncio.TimeoutError:
                 continue
         self.queued_items.discard(filename)
+        self._release_source_claims((filepath,))
         return False
 
     # --- downloader (overrides aiohttp streaming) ---

@@ -46,6 +46,7 @@ _CONVERT_ETA = {}
 
 
 _publish_reaper_started = False
+_publish_reaper_lock = threading.Lock()
 
 def _start_publish_reaper():
     """One background scanner replaces the old per-file Timer chains (a held
@@ -54,51 +55,84 @@ def _start_publish_reaper():
     the site worker's event loop shuts down between batches, so this must not
     live inside it."""
     global _publish_reaper_started
-    if _publish_reaper_started:
-        return
-    _publish_reaper_started = True
+    with _publish_reaper_lock:
+        if _publish_reaper_started:
+            return
+        _publish_reaper_started = True
 
     def _reap():
-        while True:
-            with _PUBLISH_HOLD_LOCK:
-                has_items = bool(_PENDING_PUBLISH)
-                if not has_items:
-                    _PUBLISH_WAKE.clear()
-            if not has_items:
-                _PUBLISH_WAKE.wait()
-                continue
-            _PUBLISH_WAKE.wait(timeout=0.5)
-            _PUBLISH_WAKE.clear()
-            now = time.time()
-            with _PUBLISH_HOLD_LOCK:
-                items = list(_PENDING_PUBLISH.items())
-            due = []
-            for fp, cur in items:
-                held = cur.get("held")
-                if held:
-                    if now - held < PUBLISH_HOLD_MAX_S:
-                        continue
-                    if not os.path.exists(fp) and cur.get("holds", 0) < 10:
-                        # hold expired while the converter still owns the
-                        # file (source unlinked, jxl not installed yet):
-                        # re-arm instead of popping — a pop here would make
-                        # the later release find no spec and orphan the
-                        # converted file. Bounded: 10 windows ≈ 30 min.
-                        with _PUBLISH_HOLD_LOCK:
-                            if _PENDING_PUBLISH.get(fp) is not cur:
-                                continue
-                            cur["holds"] = cur.get("holds", 0) + 1
-                            cur["held"] = now
-                        continue
-                elif now - cur.get("grace_at", now) < PUBLISH_GRACE_S:
-                    continue  # dedup-swap grace window still open
-                due.append(fp)
-            # _pop_pending_publish takes the same lock — keep it OUT of the
-            # with-block above or the non-reentrant lock wedges
-            for fp in due:
-                _pop_and_publish(fp)
+        global _publish_reaper_started
+        try:
+            _reap_loop()
+        except Exception as e:
+            # Never die silently with the started flag stuck True: that
+            # wedged every later publish for the life of the process.
+            print(f"[PUBLISH] reaper stopped: {e}")
+        finally:
+            with _publish_reaper_lock:
+                _publish_reaper_started = False
 
-    threading.Thread(target=_reap, name="rems-publish-reaper", daemon=True).start()
+    def _reap_loop():
+        while True:
+            try:
+                _reap_once()
+            except Exception as e:
+                # Guard the scan itself too (bad spec shape, callback, ...):
+                # log and keep reaping instead of dying with the flag stuck.
+                print(f"[PUBLISH] reaper scan failed: {e}")
+                _PUBLISH_WAKE.wait(timeout=0.5)
+
+    def _reap_once():
+        with _PUBLISH_HOLD_LOCK:
+            has_items = bool(_PENDING_PUBLISH)
+            if not has_items:
+                _PUBLISH_WAKE.clear()
+        if not has_items:
+            _PUBLISH_WAKE.wait()
+            return
+        _PUBLISH_WAKE.wait(timeout=0.5)
+        _PUBLISH_WAKE.clear()
+        now = time.time()
+        with _PUBLISH_HOLD_LOCK:
+            items = list(_PENDING_PUBLISH.items())
+        due = []
+        for fp, cur in items:
+            held = cur.get("held")
+            if held:
+                if now - held < PUBLISH_HOLD_MAX_S:
+                    continue
+                if not os.path.exists(fp) and cur.get("holds", 0) < 10:
+                    # hold expired while the converter still owns the
+                    # file (source unlinked, jxl not installed yet):
+                    # re-arm instead of popping — a pop here would make
+                    # the later release find no spec and orphan the
+                    # converted file. Bounded: 10 windows ≈ 30 min.
+                    with _PUBLISH_HOLD_LOCK:
+                        if _PENDING_PUBLISH.get(fp) is not cur:
+                            continue
+                        cur["holds"] = cur.get("holds", 0) + 1
+                        cur["held"] = now
+                    continue
+            elif now - cur.get("grace_at", now) < PUBLISH_GRACE_S:
+                continue  # dedup-swap grace window still open
+            due.append(fp)
+        # _pop_pending_publish takes the same lock — keep it OUT of the
+        # with-block above or the non-reentrant lock wedges
+        for fp in due:
+            try:
+                _pop_and_publish(fp)
+            except Exception as e:
+                # One malformed spec / raising callback must not kill
+                # the sole reaper or block the other due specs.
+                print(f"[PUBLISH] publish failed for {fp}: {e}")
+
+    try:
+        threading.Thread(target=_reap, name="rems-publish-reaper",
+                         daemon=True).start()
+    except Exception:
+        with _publish_reaper_lock:
+            _publish_reaper_started = False
+        raise
 
 def _pop_and_publish(filepath: str, converted_abs=None) -> bool:
     """Pop one held/graced spec and publish it, counting the in-flight span —
@@ -878,6 +912,7 @@ def dims_log_token(filepath):
     return f" |DIMS| {dims[0]} {dims[1]}" if dims else ""
 
 _dims_backfill_started = False
+_dims_backfill_lock = threading.Lock()
 
 def _sync_resident_dims(fixed):
     """Copy freshly probed dimensions into the resident entries — the gallery
@@ -902,23 +937,42 @@ def start_dims_backfill(workers=2):
     whose download predates the probe). File probes run gently in a small
     thread pool so background indexing never starves UI or disk I/O."""
     global _dims_backfill_started
-    if _dims_backfill_started:
-        return
-    _dims_backfill_started = True
+    with _dims_backfill_lock:
+        if _dims_backfill_started:
+            return
+        _dims_backfill_started = True
 
     def _backfill():
+        global _dims_backfill_started
+        try:
+            _backfill_loop()
+        except Exception as e:
+            print(f"[DIMS] backfill stopped: {e}")
+        finally:
+            # Reset so a later start_dims_backfill() can retry — a
+            # transient store error used to wedge this for the process.
+            with _dims_backfill_lock:
+                _dims_backfill_started = False
+
+    def _backfill_loop():
         from concurrent.futures import ThreadPoolExecutor
         try:
             _store().reset_dim_sentinels()
         except Exception:
             pass
+        failures = 0
         with ThreadPoolExecutor(max_workers=workers,
                                 thread_name_prefix="rems-dims") as pool:
             while True:
                 try:
                     batch = _store().entries_missing_dims(500)
-                except Exception:
-                    batch = []
+                except Exception as e:
+                    failures += 1
+                    if failures >= 5:
+                        print(f"[DIMS] backfill giving up: {e}")
+                        return
+                    time.sleep(min(5.0, 0.1 * 2 ** failures))
+                    continue
                 if not batch:
                     return
                 # map submits the whole batch at once and yields results in
@@ -937,12 +991,28 @@ def start_dims_backfill(workers=2):
                     # -1 marks "probed, no dimensions" (video/corrupt) so the
                     # selector stops re-picking it
                     _store().set_dims_bulk(updates)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # Swallowing this re-selected the same 500 rows
+                    # forever, re-probing in a hot loop. Back off and
+                    # give up after bounded retries; the flag reset in
+                    # _backfill lets a later start try again.
+                    failures += 1
+                    if failures >= 5:
+                        print(f"[DIMS] backfill giving up: {e}")
+                        return
+                    time.sleep(min(5.0, 0.1 * 2 ** failures))
+                    continue
+                failures = 0
                 _sync_resident_dims(fixed)
                 time.sleep(0.02)
 
-    threading.Thread(target=_backfill, name="rems-dims-backfill", daemon=True).start()
+    try:
+        threading.Thread(target=_backfill, name="rems-dims-backfill",
+                         daemon=True).start()
+    except Exception:
+        with _dims_backfill_lock:
+            _dims_backfill_started = False
+        raise
 
 def entry_tags(img):
     """Tags for one gallery entry.
@@ -2390,17 +2460,25 @@ class BaseDownloader:
     def _release_source_claims(self, filepaths=None):
         """Drop in-flight source-md5 claims (after a download's outcome is known,
         and for orphaned queue items at run end). Idempotent per filepath."""
+        fps = list(self._src_claims if filepaths is None else filepaths)
         try:
             from core.dedup_store import get_store
             store = get_store()
         except Exception:
-            if filepaths is None:
-                self._src_claims.clear()
+            # Store unreachable: still drop the local record for the
+            # requested paths, or a later release-all retries stale
+            # claims this run no longer owns.
+            for fp in fps:
+                self._src_claims.discard(fp)
             return
-        fps = list(self._src_claims if filepaths is None else filepaths)
         for fp in fps:
-            store.release_source_md5(fp)
-            self._src_claims.discard(fp)
+            try:
+                store.release_source_md5(fp)
+            except Exception as e:
+                # One failing release must not abort releasing the rest.
+                print(f"[DEDUP] claim release failed for {fp}: {e}")
+            finally:
+                self._src_claims.discard(fp)
 
     async def enqueue_download(self, url, filepath, filename, tags_list, artists=None,
                                characters=None, copyrights=None, metadata_tags=None,
@@ -2444,6 +2522,9 @@ class BaseDownloader:
         queue = self.download_queue
         if queue is None:
             self.queued_items.discard(filename)
+            # Abort after claiming: release, or the source-md5 stays
+            # reserved until run end and blocks other workers/sites.
+            self._release_source_claims((filepath,))
             return False
         # Apply backpressure to API producers instead of retaining thousands
         # of tag-heavy jobs. A full queue must remain responsive to Stop.
@@ -2455,6 +2536,7 @@ class BaseDownloader:
             except asyncio.TimeoutError:
                 continue
         self.queued_items.discard(filename)
+        self._release_source_claims((filepath,))
         return False
 
     async def _finish_download(self, filepath, filename, url, source_md5,

@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 284 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -22,13 +22,13 @@ Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [ ] `core/__init__.py`
 - [ ] `core/atomic_io.py`
-- [ ] `core/database.py`
-- [ ] `core/dedup_store.py`
-- [ ] `core/display_thumb.py`
+- [x] `core/database.py` (deep-read, 2026-12-29)
+- [x] `core/dedup_store.py` (deep-read, 2026-12-29)
+- [x] `core/display_thumb.py` (deep-read, 2026-12-29)
 - [ ] `core/extension_downloader.py`
 - [ ] `core/extensions.py`
 - [ ] `core/folder_policy.py`
-- [ ] `core/gallery_store.py`
+- [x] `core/gallery_store.py` (deep-read, 2026-12-29)
 - [ ] `core/jobs.py`
 - [ ] `core/jxl/__init__.py`
 - [ ] `core/jxl/codec.py`
@@ -49,7 +49,7 @@ Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/preview_cache.py`
 - [ ] `core/privacy.py`
 - [ ] `core/runtime_paths.py`
-- [ ] `core/shared.py`
+- [x] `core/shared.py` (deep-read, 2026-12-29)
 - [ ] `core/tag_excludes.py`
 - [ ] `core/ui_config.py`
 - [ ] `core/watchers/__init__.py`
@@ -157,6 +157,7 @@ Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/security/test_web_security.py`
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
+- [ ] `test/test_shared_thread_claim_safety.py`
 - [ ] `test/test_worker_audit_fixes.py`
 - [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
 - [ ] `test/watchers/test_danbooru_watcher.py`
@@ -212,13 +213,13 @@ Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 15 deep line-by-line, 2026-12-29)
-- [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line + cycle 16 queue, 2026-12-29)
-- [x] `web/js/jxl.js` (cycle 15 deep line-by-line + cycle 16 queue, 2026-12-29)
-- [x] `web/js/planning.js` (cycle 15 deep line-by-line + cycle 16 queue, 2026-12-29)
-- [x] `web/js/script.js` (cycle 12 deep line-by-line + cycle 16 queue, 2026-12-29)
-- [x] `web/js/selection.js` (cycle 15 deep line-by-line + cycle 16 queue, 2026-12-29)
+- [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/jxl.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/planning.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/script.js` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/js/selection.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 15 deep line-by-line, 2026-12-29)
-- [x] `web/js/viewer.js` (cycle 15 deep line-by-line + cycle 16 queue, 2026-12-29)
+- [x] `web/js/viewer.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/vendor/fonts.css` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)
