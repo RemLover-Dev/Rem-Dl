@@ -5301,6 +5301,8 @@ if __name__ == "__main__":
 
     try:
         port = int(os.environ.get("PORT", 0)) or _pick_loopback_port()
+        if not 1 <= port <= 65535:
+            port = _pick_loopback_port()  # out-of-range PORT must not brick startup
     except (TypeError, ValueError):
         port = _pick_loopback_port()  # malformed PORT must not brick startup
     host = os.environ.get("REMS_HOST", "127.0.0.1") if is_headless else "127.0.0.1"

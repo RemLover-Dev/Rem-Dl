@@ -122,3 +122,19 @@ def test_ci_matrix_covers_supported_pythons():
     yml = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     assert "matrix:" in yml and "'3.10'" in yml and "'3.12'" in yml
     assert "fail-fast: false" in yml
+    # Rem's patch: Windows is a primary target, CI must run there too
+    assert "windows-latest" in yml and "matrix.os" in yml
+
+
+def test_cycle5_contextmenu_selection_viewer_entry():
+    ctx = (ROOT / "web" / "js" / "contextmenu.js").read_text(encoding="utf-8")
+    # favourite must use the server value, never flip locally on failure
+    assert "img.favourite = !img.favourite" not in ctx
+    assert ctx.count("img.favourite = d.favourite") >= 3
+    assert "Favourited ${done}" in ctx
+    sel = (ROOT / "web" / "js" / "selection.js").read_text(encoding="utf-8")
+    assert "new Map(galleryState.images.map" in sel  # no O(cards x library) find
+    viewer = (ROOT / "web" / "js" / "viewer.js").read_text(encoding="utf-8")
+    assert "clearViewerFitRaster();" in viewer.split("function releaseViewerCaches")[1][:400]
+    entry = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
+    assert "1 <= port <= 65535" in entry

@@ -15,13 +15,16 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        # Windows is a primary target (pywebview/WebView2, .spec) but CI
+        # only ran Ubuntu -- path/encoding breaks shipped silently.
+        os: [ubuntu-latest, windows-latest]
         # README promises 3.10+ and the Docker image is 3.10, but CI only
         # ever ran 3.12 -- a 3.10-only break shipped silently.
         python-version: ['3.10', '3.12']
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

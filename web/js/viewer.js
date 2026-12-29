@@ -80,6 +80,10 @@ function trimViewerCaches() {
 }
 
 function releaseViewerCaches() {
+    // also drop the fit raster + stage ref: callers that only release
+    // caches (not full close) otherwise kept a full-size canvas alive
+    clearViewerFitRaster();
+    viewerStageImage = null;
     for (const detail of viewerDetailCache.values()) {
         for (const sample of [detail.third, detail.sixth]) {
             if (sample && sample.close) { try { sample.close(); } catch (e) {} }
@@ -289,13 +293,14 @@ function ensureViewerLanczosWorker() {
     const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
         'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
         'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
-    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+    let url;
     try {
+        url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
         _viewerLanczosWorker = new Worker(url);
         _viewerLanczosWorkerUrl = url;
         return _viewerLanczosWorker;
     } catch (error) {
-        URL.revokeObjectURL(url);
+        if (url) URL.revokeObjectURL(url);
         _viewerLanczosWorkerBlocked = true;
         return null;
     }

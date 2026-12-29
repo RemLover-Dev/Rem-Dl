@@ -18,7 +18,7 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `LICENSE`
 - [ ] `README.md`
 - [ ] `README_fa.md`
-- [ ] `Rems_Dl.py`
+- [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
 - [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [ ] `core/__init__.py`
 - [ ] `core/atomic_io.py`
@@ -208,14 +208,14 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `web/icons/warning.svg`
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
-- [ ] `web/js/contextmenu.js`
+- [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
 - [ ] `web/js/gpu-lanczos.js`
 - [ ] `web/js/jxl.js`
 - [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
 - [ ] `web/js/script.js`
-- [ ] `web/js/selection.js`
+- [x] `web/js/selection.js` (cycle 5, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 4, 2026-12-29)
-- [ ] `web/js/viewer.js`
+- [x] `web/js/viewer.js` (cycle 5, 2026-12-29)
 - [ ] `web/vendor/fonts.css`
 - [ ] `web/vendor/fonts/AppSymbols.woff2`
 - [ ] `web/vendor/fonts/Inter-latin-1.woff2`

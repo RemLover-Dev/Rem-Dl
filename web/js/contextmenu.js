@@ -58,7 +58,9 @@ function _buildContextMenu(items, depth) {
         const row = document.createElement('div');
         row.className = 'ctx-item' + (it.disabled ? ' disabled' : '') + (it.items ? ' has-sub' : '');
         row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow">›</span>' : '');
-        if (!it.disabled && it.items) {
+        if (it.disabled) {
+            row.addEventListener('mouseenter', () => _ctxCloseDeeper(depth));
+        } else if (it.items) {
             row.addEventListener('mouseenter', () => {
                 _ctxCloseDeeper(depth);
                 const sub = _buildContextMenu(it.items, depth + 1);
@@ -127,7 +129,8 @@ async function copyTextToClipboard(text, okMsg) {
         holder.style.opacity = '0';
         document.body.appendChild(holder);
         holder.select();
-        const ok = document.execCommand('copy');
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
         holder.remove();
         if (!ok) { showToast("Copy failed - browser refused clipboard access", { warn: true, icon: WARN_ICON }); return; }
     }
@@ -165,11 +168,16 @@ async function toggleImageFavourite(img, historyMode) {
     try {
         if (historyMode || !img.id) {
             const r = await fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: img.filename, filepath: img.filepath }) });
-            const d = await r.json();
-            if (d && d.success) img.favourite = d.favourite;
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d && d.success) img.favourite = d.favourite;
+            else showToast("Favourite failed: " + ((d && d.error) || r.status), { warn: true, icon: WARN_ICON });
         } else {
-            await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
-            img.favourite = !img.favourite;
+            const r = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
+            const d = await r.json().catch(() => ({}));
+            // server returns the new value; flipping locally on a 404/500
+            // desynced the UI from disk until the next reload
+            if (r.ok && d && d.success) img.favourite = d.favourite;
+            else showToast("Favourite failed: " + ((d && d.error) || r.status), { warn: true, icon: WARN_ICON });
         }
     } catch (err) { console.error("favourite save failed:", err); }
     if (historyMode) { if (typeof renderImageHistory === "function") renderImageHistory(); }
@@ -228,13 +236,15 @@ function multiImageContextMenu(e, imgs, openImg) {
 
 async function favouriteImagesBulk(imgs) {
     const todo = imgs.filter(img => img.id && !img.favourite);
+    let done = 0;
     for (const img of todo) {
         try {
-            await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
-            img.favourite = true;
+            const r = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d && d.success) { img.favourite = d.favourite; done++; }
         } catch (err) { console.error("favourite save failed:", err); }
     }
-    showToast(`Favourited ${todo.length} image${todo.length === 1 ? "" : "s"}`);
+    showToast(`Favourited ${done} image${done === 1 ? "" : "s"}`, done < todo.length ? { warn: true, icon: WARN_ICON } : undefined);
     loadGallery();
 }
 
@@ -284,18 +294,19 @@ document.addEventListener('contextmenu', e => {
 }, true);
 
 async function favouriteTagsBulk(pairs) {
+    let done = 0;
     for (const { tag, site } of pairs) {
         if (!site || (typeof isFavorite === "function" && isFavorite(site, tag))) continue;
         try {
             const r = await fetch("/api/favorites", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ site, tag, action: "add" }) });
-            const d = await r.json();
-            if (d && d.favorites) favoriteTags = d.favorites;
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d && d.favorites) { favoriteTags = d.favorites; done++; }
         } catch (err) { console.error("favorites save failed:", err); }
     }
     renderHistory();
     renderFavorites();
     tagSelClear();
-    showToast(`Favourited ${pairs.length} tag${pairs.length === 1 ? "" : "s"}`);
+    showToast(`Favourited ${done} tag${done === 1 ? "" : "s"}`);
 }
 
 function tagContextMenu(e, tag, site) {

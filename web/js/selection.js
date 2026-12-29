@@ -133,10 +133,13 @@ function _bandApply() {
         if (box) box.checked = false;
         changed = true;
     });
+    // one id->image map per frame; find() per hit card was O(cards x library)
+    let byId = null;
     hitCards.forEach(card => {
         const id = card.dataset.id;
         if (gallerySelected.has(id)) return;
-        const img = galleryState.images.find(i => i.id === id);
+        if (!byId) byId = new Map(galleryState.images.map(i => [String(i.id), i]));
+        const img = byId.get(String(id));
         if (!img) return;
         gallerySelected.set(id, img.filepath || "");
         card.classList.add('selected');
@@ -229,7 +232,7 @@ function _bandEnd() {
     if (!b) return;
     if (b.el) b.el.remove();
     else if (b.mode === 'tag') tagSelClear();
-    else if (b.mode === 'image' && gallerySelectMode) clearSelection();
+    else if (b.mode === 'image' && typeof gallerySelectMode !== "undefined" && gallerySelectMode) clearSelection();
 }
 
 document.addEventListener('mousedown', e => {
