@@ -106,7 +106,15 @@ def _run_backfill(monkeypatch, store):
     sleeps = []
     monkeypatch.setattr(shared, "_store", lambda: store)
     monkeypatch.setattr(shared, "probe_image_dims", lambda fp: (10, 10))
-    monkeypatch.setattr(shared.time, "sleep", sleeps.append)
+    _real_sleep = time.sleep
+    def _fake_sleep(seconds):
+        # shared.time is the stdlib module: _wait_for's 0.02 polls also land
+        # here and busy-spin; only record backfill backoffs, really sleep polls
+        if seconds >= 0.1:
+            sleeps.append(seconds)
+        else:
+            _real_sleep(seconds)
+    monkeypatch.setattr(shared.time, "sleep", _fake_sleep)
     monkeypatch.setattr(shared, "_dims_backfill_started", False)
     shared.start_dims_backfill()
     assert _wait_for(lambda: shared._dims_backfill_started is False)

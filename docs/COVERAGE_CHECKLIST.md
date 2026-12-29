@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 284 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 285 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -18,8 +18,8 @@ Total: 284 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `LICENSE` (cycle 10, 2026-12-29)
 - [x] `README.md` (cycle 11, 2026-12-29)
 - [x] `README_fa.md` (cycle 11, 2026-12-29)
-- [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
-- [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
+- [x] `Rems_Dl.py` (cycle 17 deep line-by-line, 2026-12-29)
+- [x] `Rems_Dl.spec` (cycle 17 deep, 2026-12-29)
 - [ ] `core/__init__.py`
 - [ ] `core/atomic_io.py`
 - [x] `core/database.py` (deep-read, 2026-12-29)
@@ -155,6 +155,7 @@ Total: 284 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/security/test_malformed_and_config_guards.py`
 - [ ] `test/security/test_security_config_examples.py`
 - [ ] `test/security/test_web_security.py`
+- [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [ ] `test/test_shared_thread_claim_safety.py`
@@ -210,7 +211,7 @@ Total: 284 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/icons/star.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/trash.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
-- [x] `web/index.html` (cycle 2/3, 2026-12-29)
+- [x] `web/index.html` (cycle 17 deep line-by-line, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
 - [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)

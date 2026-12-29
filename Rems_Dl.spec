@@ -54,6 +54,20 @@ hidden_imports = [
     'core.extensions',
     'core.extension_downloader',
     'workers',
+    'core.atomic_io', 'core.display_thumb', 'core.folder_policy',
+    'core.gallery_store', 'core.jobs', 'core.media_sandbox',
+    'core.media_worker', 'core.planning_import', 'core.privacy',
+    'core.runtime_paths', 'core.tag_excludes', 'core.ui_config',
+    'core.web_security', 'core.jxl', 'core.jxl.cpu', 'core.jxl.progress',
+    'core.jxl.resources', 'core.jxl.routes', 'core.jxl.service',
+    'core.jxl.worker', 'core.watchers.gelbooru', 'core.watchers.moe',
+    'core.watchers.net',
+    'workers.anime_dl', 'workers.danbooru', 'workers.eshuushuu',
+    'workers.gelbooru', 'workers.gsbooru', 'workers.konachan',
+    'workers.nekos_best', 'workers.nekos_life', 'workers.nekosapi',
+    'workers.nekosia', 'workers.pixiv', 'workers.rule34',
+    'workers.safebooru', 'workers.sankaku', 'workers.x_twitter',
+    'workers.yande', 'workers.zerochan',
 ]
 
 if sys.platform == 'win32':
@@ -97,7 +111,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -113,7 +127,7 @@ coll = COLLECT(
     a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='Rems_Dl',
 )

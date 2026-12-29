@@ -683,7 +683,7 @@ def _forget_fp_cache_path(full):
 def folder_manager():
     global MASTER_FOLDER
     if request.method == "POST":
-        folder = (request.json or {}).get("folder", "")
+        folder = (_json_dict() or {}).get("folder", "")
         if not folder:
             return jsonify({"error": "empty"}), 400
         # Validate and constrain user-controlled folder path: must be an
@@ -922,7 +922,7 @@ def browse_file():
     JSON body {"kind": "images"|"cookies"} selects the file filter."""
     if not _local_desktop_request():
         return jsonify({"error": "The file picker runs on the server machine — paste the path instead"}), 501
-    kind = (request.get_json(silent=True) or {}).get("kind", "images")
+    kind = (_json_dict() or {}).get("kind", "images")
     if kind not in _PICK_FILTERS:
         return jsonify({"error": "unknown kind"}), 400
     if not (sys.platform.startswith("linux") and
@@ -1316,7 +1316,7 @@ def _mask_api_settings(data):
 @app.route("/api/api-settings", methods=["GET", "POST"])
 def api_settings_manager():
     if request.method == "POST":
-        data = request.json or {}
+        data = _json_dict() or {}
         if not isinstance(data, dict):
             return jsonify({"error": "invalid payload"}), 400
         # mask round-trips through the settings inputs (GET populates them,
@@ -1382,7 +1382,7 @@ def import_x_cookies():
         print("X cookie import error:", e)
         return jsonify({"success": False, "error": "could not stage the cookie file"}), 400
 
-_PIXIV_OAUTH = {"verifier": ""}  # pending PKCE verifier, set by /api/pixiv/oauth/start
+_PIXIV_OAUTH = {"verifier": "", "at": 0.0}  # pending PKCE verifier, set by /api/pixiv/oauth/start
 
 
 @app.route("/api/pixiv/oauth/start", methods=["POST"])
@@ -1395,7 +1395,7 @@ def pixiv_oauth_start():
     verifier = _base64.urlsafe_b64encode(_secrets.token_bytes(64)).rstrip(b"=").decode()
     challenge = _base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    _PIXIV_OAUTH["verifier"] = verifier
+    _PIXIV_OAUTH.update(verifier=verifier, at=time.time())
     oauth_url = ("https://app-api.pixiv.net/web/v1/login?client=pixiv-android"
            f"&code_challenge_method=S256&code_challenge={challenge}")
     return jsonify({"success": True, "url": oauth_url})
@@ -1499,12 +1499,14 @@ def pixiv_exchange_cookie():
             else:
                 code = raw
             verifier = _PIXIV_OAUTH["verifier"]
-            if not verifier:
+            _verifier_at = _PIXIV_OAUTH.get("at", 0.0)
+            if not verifier or (_verifier_at and time.time() - _verifier_at > 600):
                 return jsonify({"success": False, "error": "No login URL started — click 'Get login URL' in Settings → Pixiv first (your code must "
                     "match its code_challenge)."}), 400
             session = _pixiv_session()
 
         refresh_token, err = _pixiv_token_post(session, code, verifier)
+        _PIXIV_OAUTH.update(verifier="", at=0.0)  # one-time: consume after exchange
         if err:
             return jsonify({"success": False, "error": err}), 400
         if not refresh_token:
@@ -1521,7 +1523,7 @@ def pixiv_exchange_cookie():
 
 @app.route("/api/tags/zerochan", methods=["POST"])
 def get_zerochan_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").strip()
     if len(query) < 2: return jsonify(_merge_learned_and_online("zero", query, []))
     cleaned = []
@@ -1552,7 +1554,7 @@ def get_zerochan_suggestions():
 
 @app.route("/api/tags/safe", methods=["POST"])
 def get_safe_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
     if len(query) < 2: return jsonify(_merge_learned_and_online("safe", query, []))
     names = []
@@ -1598,7 +1600,7 @@ def get_safe_suggestions():
 
 @app.route("/api/tags/rule34", methods=["POST"])
 def get_rule34_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").strip()
     if len(query) < 2: return jsonify(_merge_learned_and_online("rule34", query, []))
     try:
@@ -1623,7 +1625,7 @@ def get_rule34_suggestions():
 def get_zerochan_subtags():
     """Sub-tag boxes (outfits etc.) from a Zerochan tag page carousel."""
     from workers.zerochan import parse_zerochan_subtags
-    data = request.json or {}
+    data = _json_dict() or {}
     tag = (data.get("tag", "") or "").strip().lstrip("-")
     if not tag:
         return jsonify([])
@@ -1640,7 +1642,7 @@ def get_zerochan_subtags():
 def get_anime_dl_subtags():
     """Child tags via api.anime-pictures.net: resolve tag id, then /children."""
     from curl_cffi import requests as curl_requests
-    data = request.json or {}
+    data = _json_dict() or {}
     tag = (data.get("tag", "") or "").strip().lower()
     if not tag:
         return jsonify([])
@@ -1672,7 +1674,7 @@ def get_anime_dl_subtags():
 
 @app.route("/api/tags/yande", methods=["POST"])
 def get_yande_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
     if len(query) < 2: return jsonify(_merge_learned_and_online("yande", query, []))
     names = []
@@ -1692,7 +1694,7 @@ def get_yande_suggestions():
 
 @app.route("/api/tags/kona", methods=["POST"])
 def get_kona_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
     if len(query) < 2: return jsonify(_merge_learned_and_online("kona", query, []))
     live = []
@@ -1707,7 +1709,7 @@ def get_kona_suggestions():
 @app.route("/api/tags/dan/subtags", methods=["POST"])
 def get_dan_subtags():
     """Related + wiki-linked tags from danbooru's related_tag endpoint."""
-    data = request.json or {}
+    data = _json_dict() or {}
     tag = (data.get("tag", "") or "").strip().lstrip("-")
     if not tag:
         return jsonify([])
@@ -1738,7 +1740,7 @@ def get_dan_subtags():
 
 @app.route("/api/tags/dan", methods=["POST"])
 def get_dan_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify(_merge_learned_and_online("dan", query, []))
     names = []
@@ -1763,7 +1765,7 @@ def get_dan_suggestions():
 
 @app.route("/api/tags/sankaku", methods=["POST"])
 def get_sankaku_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify(_merge_learned_and_online("sankaku", query, []))
     names = []
@@ -1791,7 +1793,7 @@ def get_sankaku_suggestions():
 
 @app.route("/api/tags/gelbooru", methods=["POST"])
 def get_gelbooru_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
     if len(query) < 2: return jsonify(_merge_learned_and_online("gelbooru", query, []))
     names = []
@@ -1815,7 +1817,7 @@ def get_gelbooru_suggestions():
 
 @app.route("/api/tags/anime_dl", methods=["POST"])
 def get_anime_dl_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").strip()
     if len(query) < 1: return jsonify(_merge_learned_and_online("anime_dl", query, []))
     names = []
@@ -1847,7 +1849,7 @@ def get_anime_dl_suggestions():
 
 @app.route("/api/tags/eshuushuu", methods=["POST"])
 def get_eshuushuu_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify([])
     try:
@@ -1879,7 +1881,7 @@ def get_eshuushuu_suggestions():
 
 @app.route("/api/tags/nekosapi", methods=["POST"])
 def get_nekosapi_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower()
     live = _refresh_nekosapi_live_tags(data.get("net_config", {}))
     # no query = the tag dropdown wants the whole vocabulary (~50 tags)
@@ -1949,7 +1951,7 @@ def _refresh_nekosapi_live_tags(_net_config):
 
 @app.route("/api/tags/nekosbest", methods=["POST"])
 def get_nekosbest_endpoints():
-    data = request.json or {}
+    data = _json_dict() or {}
     return jsonify(_refresh_nekosbest_endpoints(data.get("net_config", {})))
 
 _nekosbest_eps_cache = {"eps": {}, "at": 0.0}
@@ -1995,7 +1997,7 @@ _nekosia_tags_cache = {"tags": [], "at": 0}
 
 @app.route("/api/tags/nekosia", methods=["POST"])
 def get_nekosia_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify([])
     # ponytail: /tags has no search param — fetch all once/hour, filter here
@@ -2013,7 +2015,7 @@ def get_nekosia_suggestions():
 
 @app.route("/api/tags/gsbooru", methods=["POST"])
 def get_gsbooru_suggestions():
-    data = request.json or {}
+    data = _json_dict() or {}
     query = (data.get("query", "") or "").lower().strip()
     if len(query) < 2: return jsonify(_merge_learned_and_online("gsbooru", query, []))
     names = []
@@ -2043,7 +2045,7 @@ def clear_tag_history():
 
 @app.route("/api/history/remove", methods=["POST"])
 def remove_tag_history():
-    data = request.json or {}
+    data = _json_dict() or {}
     if not data.get("site") or not data.get("tag"):
         return jsonify({"error": "site and tag required"}), 400
     DatabaseManager.remove_tag_history(data["site"], data["tag"], data.get("rating"))
@@ -2058,7 +2060,7 @@ def get_planning_list():
 
 @app.route("/api/planning/add", methods=["POST"])
 def add_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     site = str(data.get("site") or "").strip().lower()
     tags = str(data.get("tags") or "").strip()
     if not site:
@@ -2067,6 +2069,8 @@ def add_planning_entry():
         return jsonify({"error": "tags required"}), 400
     if site not in SITE_ALIASES:
         return jsonify({"error": f"unknown site '{site}'"}), 400
+    if len(tags) > 500 or len(str(data.get("note") or "")) > 500:
+        return jsonify({"error": "tags/note too long (max 500)"}), 400
     entry = DatabaseManager.add_planning_entry(
         site, tags, str(data.get("rating") or "").strip(), str(data.get("note") or ""))
     if entry is None:
@@ -2075,7 +2079,7 @@ def add_planning_entry():
 
 @app.route("/api/planning/update", methods=["POST"])
 def update_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     entry_id = data.get("id")
     if not entry_id:
         return jsonify({"error": "id required"}), 400
@@ -2097,7 +2101,7 @@ def update_planning_entry():
 
 @app.route("/api/planning/remove", methods=["POST"])
 def remove_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     if not data.get("id"):
         return jsonify({"error": "id required"}), 400
     if not DatabaseManager.remove_planning_entry(data["id"]):
@@ -2106,7 +2110,7 @@ def remove_planning_entry():
 
 @app.route("/api/planning/clear", methods=["POST"])
 def clear_planning_entries():
-    mode = ((request.json or {}).get("mode") or "all")
+    mode = ((_json_dict() or {}).get("mode") or "all")
     if mode not in ("all", "completed", "duplicates"):
         return jsonify({"error": "mode must be 'all', 'completed' or 'duplicates'"}), 400
     removed = DatabaseManager.clear_planning_list(mode)
@@ -2114,7 +2118,7 @@ def clear_planning_entries():
 
 @app.route("/api/planning/normalize", methods=["POST"])
 def normalize_planning_text():
-    text = (request.json or {}).get("text")
+    text = (_json_dict() or {}).get("text")
     if text is None or not str(text).strip():
         return jsonify({"error": "text required"}), 400
     rows = normalize_bulk_text(str(text), existing=DatabaseManager.load_planning_list())
@@ -2122,14 +2126,14 @@ def normalize_planning_text():
 
 @app.route("/api/planning/import", methods=["POST"])
 def import_planning_rows():
-    data = request.json or {}
+    data = _json_dict() or {}
     rows = data.get("rows") or []
     if not isinstance(rows, list) or not rows:
         return jsonify({"error": "rows required"}), 400
     added = skipped = 0
     # when the sort is by row index, the app displays newest entries first,
     # so the paste order becomes the display order
-    for row in reversed(rows):
+    for row in reversed(rows[:10000]):
         if not isinstance(row, dict):
             skipped += 1
             continue
@@ -2236,7 +2240,7 @@ def clear_image_history():
 
 @app.route("/api/image_history/remove", methods=["POST"])
 def remove_image_history():
-    data = request.json or {}
+    data = _json_dict() or {}
     history_id = data.get("history_id")
     filepath = data.get("filepath")
     filename = data.get("filename")
@@ -2261,7 +2265,7 @@ def remove_image_history():
 @app.route("/api/favorites", methods=["GET", "POST"])
 def manage_favorites():
     if request.method == "POST":
-        data = request.json or {}
+        data = _json_dict() or {}
         favs = DatabaseManager.toggle_favorite(data.get("site"), data.get("tag"))
         return jsonify({"success": True, "favorites": favs})
     return jsonify(DatabaseManager.load_favorites())
@@ -2714,7 +2718,7 @@ def get_gallery():
 
 @app.route("/api/gallery/favourite", methods=["POST"])
 def toggle_gallery_fav():
-    data = request.json or {}
+    data = _json_dict() or {}
     img_id = data.get("id")
     with shared._GALLERY_LOCK:
         gallery = shared.load_gallery()
@@ -2730,7 +2734,8 @@ def toggle_gallery_fav():
 def toggle_gallery_fav_batch():
     # N targeted row updates instead of N full gallery rewrites — with large
     # selections the old full save per toggle was the crawl
-    ids = set((request.json or {}).get("ids") or [])
+    raw_ids = (_json_dict() or {}).get("ids")
+    ids = {i for i in raw_ids[:10000] if isinstance(i, (str, int))} if isinstance(raw_ids, list) else set()
     if not ids:
         return jsonify({"success": True, "flipped": 0})
     with shared._GALLERY_LOCK:
@@ -2837,7 +2842,7 @@ def uninstall_extension():
 def check_extension_update():
     try:
         from core.extension_downloader import check_for_updates
-        data = request.json or {}
+        data = _json_dict() or {}
         ext_id = (data.get("id") or "").strip()
         repo = (data.get("repo") or "").strip()
         if not ext_id or not repo:
@@ -2851,7 +2856,7 @@ def check_extension_update():
 
 @app.route("/api/gallery/favourite_by_name", methods=["POST"])
 def toggle_gallery_fav_by_name():
-    data = request.json or {}
+    data = _json_dict() or {}
     fn = str(data.get("filename") or "")
     filepath = data.get("filepath")
     wanted_path = shared.gallery_path_key(filepath, master_root=MASTER_FOLDER) if filepath else None
@@ -3187,7 +3192,7 @@ def gallery_roots_manage():
         offline = [r for r in _configured_gallery_roots() if r not in roots]
         return jsonify(master=os.path.realpath(MASTER_FOLDER), roots=roots,
                        offline=offline)
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict() or {}
     try:
         saved = list(DatabaseManager.load_ui_config().get("gallery_roots") or [])
     except Exception:
@@ -3316,6 +3321,8 @@ def gallery_preview(filepath):
             return "Image was deleted", 404
         if not os.path.isfile(full):
             return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_VIDEO:
+        return "Forbidden", 403
     try:
         dst = preview_ready_for(full, PREVIEW_CACHE_DIR)
     except Exception:
@@ -3353,6 +3360,8 @@ def gallery_viewing():
                 return jsonify(ok=True, lease=None), 410
             return jsonify(ok=True, lease=str(lease))
         return jsonify(ok=True, lease=_viewer_lease_open())
+    if state != "0":
+        return jsonify(ok=True, lease=None)
     if lease:
         _viewer_lease_close(str(lease))
     # the app has one shared viewer surface: any close is authoritative, so
@@ -3386,6 +3395,8 @@ def gallery_display(filepath):
         return "Forbidden", 403
     if not os.path.isfile(full):
         return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
+        return "Forbidden", 403
     _open_priority_enter(full)  # from the first byte of handling: probes,
     try:                        # path/stat work and generation all prethroat thumbs
         cache_path = _display_cache_path(full)
@@ -3637,6 +3648,8 @@ def gallery_thumb(filepath):
     root = _allowed_image_base(full)
     if root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
+    if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
+        return "Forbidden", 403
     hit = _thumb_want_fast(full)  # no decode on the serving path
     if hit and os.path.exists(hit[0]):
         return _send_thumb(hit[0], hit[1])
@@ -3685,7 +3698,7 @@ def warm_thumbs():
     """Viewer-close call: the cards whose thumbs 503'd under the viewer mute
     start generating the moment the mute lifts, instead of waiting on the
     client's retry ladder."""
-    data = request.get_json(silent=True) or {}
+    data = _json_dict() or {}
     fps = data.get("filepaths") or []
     if not isinstance(fps, list):
         return jsonify({"queued": 0})
@@ -3699,6 +3712,8 @@ def warm_thumbs():
         if full is None or root is None or not full.startswith(root + os.sep):
             continue
         if not os.path.isfile(full):
+            continue
+        if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
             continue
         if _thumb_want_fast(full):
             continue  # already cached — the retry refetch answers instantly
@@ -4220,7 +4235,7 @@ def _test_emit_startup_rescan():  # pragma: no cover — headless E2E only
     if not os.environ.get("REMS_E2E_SIGNALS"):
         from flask import abort
         abort(404)
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict() or {}
     payload.setdefault("success", True)
     payload.setdefault("startup", True)
     socketio.emit("gallery_rescan_done", payload)
@@ -4302,9 +4317,9 @@ def pixiv_notifications_get():
 
 @app.route("/api/pixiv/notifications/read", methods=["POST"])
 def pixiv_notifications_read():
-    data = request.json or {}
+    data = _json_dict() or {}
     ids = data.get("ids")
-    unread = pixiv_notify.mark_read(ids if ids else None)
+    unread = pixiv_notify.mark_read(ids if isinstance(ids, list) else None)
     return jsonify({"unread": unread})
 
 
@@ -4355,19 +4370,19 @@ def notifications_get():
 
 @app.route("/api/notifications/read", methods=["POST"])
 def notifications_read():
-    data = request.json or {}
+    data = _json_dict() or {}
     source = data.get("source") or ""
     if not source:
         return jsonify({"error": "source required"}), 400
     keys = data.get("keys") or data.get("ids")
-    unread = notifications.mark_read(source, keys if keys else None)
+    unread = notifications.mark_read(source, keys if isinstance(keys, list) else None)
     return jsonify({"unread": unread,
                     "unread_by_source": notifications.unread_by_source()})
 
 
 @app.route("/api/notifications/clear", methods=["POST"])
 def notifications_clear():
-    data = request.json or {}
+    data = _json_dict() or {}
     source = data.get("source") or ""
     if not source:
         return jsonify({"error": "source required"}), 400
@@ -4411,7 +4426,7 @@ def watchers_delete(wid):
 
 @app.route("/api/watchers/check_now", methods=["POST"])
 def watchers_check_now():
-    data = request.json or {}
+    data = _json_dict() or {}
     return jsonify({"started": watchers.check_now(data.get("source"))})
 
 
@@ -4427,7 +4442,9 @@ def tag_excludes_list():
 
 @app.route("/api/tag-excludes", methods=["POST"])
 def tag_excludes_save():
-    data = request.json or {}
+    data = _json_dict() or {}
+    if not isinstance(data.get("tags"), list) or not all(isinstance(t, str) for t in data["tags"]):
+        return jsonify({"error": "tags must be a list of strings"}), 400
     tags, err = tag_excludes.save(data.get("site"), data.get("tags"))
     if err:
         return jsonify({"error": err}), 400
