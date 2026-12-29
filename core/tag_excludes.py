@@ -36,9 +36,21 @@ def _cap(site):
 
 
 def _clean(site, tags):
+    # a bare string is ONE tag, never char-split; non-list/non-str
+    # values from a corrupt file are ignored instead of crashing search
+    if isinstance(tags, str):
+        tags = [tags]
+    elif not isinstance(tags, (list, tuple)):
+        tags = []
     out = []
-    for tag in tags or []:
-        raw = str(tag).strip().lstrip("-")
+    for tag in tags:
+        if not isinstance(tag, str):
+            continue
+        raw = tag.strip().lstrip("-")
+        # comma injects a positive term on comma sites; colon is metatag
+        # syntax (rating:safe) — neither is a plain tag
+        if "," in raw or ":" in raw:
+            continue
         if site == "zero":
             tag = " ".join(raw.split())
         elif site in _SPACE_TAGS:
@@ -71,6 +83,9 @@ def save(site, tags):
     site = _site(site)
     if site not in SITES:
         return None, f"unknown site '{site}'"
+    if isinstance(tags, (list, tuple)) and any(
+            isinstance(t, str) and ("," in t or ":" in t) for t in tags):
+        return None, "excluded tags cannot contain ',' or ':'"
     tags = _clean(site, tags)
     cap = _cap(site)
     if len(tags) > cap:

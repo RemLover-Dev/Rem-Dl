@@ -10,6 +10,7 @@ notification and read state. The legacy single-source
 pixiv_notifications.json is folded in once on first access.
 """
 
+import copy
 import os
 import re
 import threading
@@ -69,10 +70,21 @@ def _load():
         raw = DatabaseManager.load_json(NOTIF_FILE)
         if not isinstance(raw, dict):
             raw = {}
-        raw.setdefault("items", [])
-        raw.setdefault("seen", [])
+        # normalize corrupt schema instead of raising on every poll:
+        # malformed entries are quarantined (dropped), never brick the store
+        items = raw.get("items")
+        raw["items"] = [i for i in items if isinstance(i, dict)] \
+            if isinstance(items, list) else []
+        for i in raw["items"]:
+            if not isinstance(i.get("metadata"), dict):
+                i["metadata"] = {}
+        seen = raw.get("seen")
+        raw["seen"] = [k for k in seen if isinstance(k, str)] \
+            if isinstance(seen, list) else []
         lc = raw.get("last_check")
-        raw["last_check"] = lc if isinstance(lc, dict) else {}
+        raw["last_check"] = {k: v for k, v in lc.items()
+                             if isinstance(v, (int, float))} \
+            if isinstance(lc, dict) else {}
         if not _migration_done:
             _migration_done = True
             _migrate_legacy_pixiv(raw)
@@ -144,17 +156,23 @@ def ingest(source, entries):
         if fresh:
             # newest-first store; bound size (ponytail: after MAX_ITEMS
             # newer works an old key can re-notify — harmless)
-            raw["items"] = (fresh + raw["items"])[:MAX_ITEMS]
+            combined = fresh + raw["items"]
+            evicted = [i["key"] for i in combined[MAX_ITEMS:] if i.get("key")]
+            raw["items"] = combined[:MAX_ITEMS]
+            if evicted:  # remembered, so eviction cannot re-notify
+                raw["seen"] = (evicted + raw["seen"])[:MAX_SEEN]
             _save(raw)
-        return fresh
+        return copy.deepcopy(fresh)
 
 
 def items(source=None):
     with _lock:
         raw = _load()
+        # copies: callers must not mutate the live cache
         if source is None:
-            return list(raw["items"])
-        return [i for i in raw["items"] if i.get("source") == source]
+            return copy.deepcopy(raw["items"])
+        return copy.deepcopy([i for i in raw["items"]
+                              if i.get("source") == source])
 
 
 def seen_keys(source=None):
@@ -174,7 +192,7 @@ def known(source):
                if i.get("source") == source}
         prefix = source + ":"
         for k in raw["seen"]:
-            if k.startswith(prefix):
+            if k.startswith(prefix) and k.count(":") >= 2:
                 ids.add(k.split(":", 2)[2])
         return ids
 
@@ -205,7 +223,7 @@ def summary(source=None):
                 s = i.get("source") or "?"
                 by[s] = by.get(s, 0) + 1
             if source is None or i.get("source") == source:
-                out.append(i)
+                out.append(copy.deepcopy(i))
         return out, unread_count, by
 
 
@@ -246,7 +264,9 @@ def _is_downloaded(item, text, digest):
         if h == digest or h in text:
             return True
     for pid in (str(item.get("external_id") or ""), str(md.get("post_id") or "")):
-        if pid and _mentions(text, pid.lower()):
+        # short numeric ids match unrelated path segments (years, sizes);
+        # hash matching above still identifies those posts
+        if len(pid) >= 4 and _mentions(text, pid.lower()):
             return True
     return False
 

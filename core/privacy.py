@@ -20,7 +20,14 @@ def redact(message):
                 text = text.replace(variant, '[redacted]')
     # userinfo in any URL scheme (http/https/socks5/socks5h/...): proxy
     # URLs carry credentials and must never reach a log line intact
-    text = re.sub(r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@', r'\1[redacted]@', text)
+    # greedy to last @ before path: passwords may contain @
+    text = re.sub(r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/]*@', r'\1[redacted]@', text)
     text = re.sub(r'(?i)([?&](?:api_key|password|password_hash|access_token|refresh_token|token)=)[^&\s]+', r'\1[redacted]', text)
     text = re.sub(r'(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+', r'\1[redacted]', text)
+    # header credentials: Authorization: Basic ..., Cookie/Set-Cookie
+    text = re.sub(r'(?i)(Authorization\s*:\s*(?:Basic|Bearer|Token)\s+)\S+', r'\1[redacted]', text)
+    text = re.sub(r'(?i)((?:Set-)?Cookie\s*:\s*)[^\r\n]+', r'\1[redacted]', text)
+    # JSON/form credential fields: "password": "...", password=...
+    text = re.sub(r'(?i)("(?:password|passwd|api_key|access_token|refresh_token|token|secret|cookie)"\s*:\s*")[^"]*(")', r'\1[redacted]\2', text)
+    text = re.sub(r'(?i)\b(password|passwd|api_key|access_token|refresh_token|secret)=[^\s&"\']+', r'\1=[redacted]', text)
     return text
