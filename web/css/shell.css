@@ -566,7 +566,7 @@ select {
 }
 #Customize .color-picker-wrapper { padding: 8px 12px; }
 #Customize #wpGridUI {
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
     max-height: none !important; overflow: visible !important;
 }
 #Customize .wp-box { height: 46px; }
@@ -670,8 +670,8 @@ input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
 .queue-list{background:var(--surface-2);border:1px solid var(--line);width:min(236px,calc(100vw - 88px));min-width:0}
 .custom-select .cs-trigger{background:var(--surface-2);color:var(--text-color)}
 .cs-menu{background:var(--surface-2);max-width:min(340px,92vw)}
-.cs-item{color:var(--text-color)}
-.cs-item:hover{background:color-mix(in srgb,var(--title-color) 16%,transparent)}
+.custom-select .cs-item{color:var(--text-color)}
+.custom-select .cs-item:hover,.custom-select .cs-item.active{background:color-mix(in srgb,var(--title-color) 16%,transparent);color:var(--text-color)}
 .gallery-root-item{color:var(--text-color)}
 .toast-item{background:var(--surface-2);color:var(--text-color);border:1px solid var(--line)}
 .gallery-tab{background:transparent}
@@ -701,3 +701,31 @@ input,select,textarea{max-width:100%}
  .gallery-video-ctrls .gv-vol-slider{display:none}
  .gallery-video-ctrls .gv-progress-wrap{min-width:32px}
 }
+
+/* cycle27: utility layer replacing repeated static inline styles in
+   index.html (442 -> 261 style= attrs; display ones stay inline, JS
+   reads them as state). Triple-class selectors preserve the cascade
+   precedence the inline styles had over component/media rules;
+   !important rules still win, exactly as they did over inline. */
+.u-flex1.u-flex1.u-flex1{flex:1}
+.u-flex1-mr6.u-flex1-mr6.u-flex1-mr6{flex:1;margin-right:6px}
+.u-va-icon.u-va-icon.u-va-icon{vertical-align:-0.125em}
+.u-va-icon15.u-va-icon15.u-va-icon15{vertical-align:-0.15em}
+.u-pt8.u-pt8.u-pt8{padding-top:8px}
+.u-pt9.u-pt9.u-pt9{padding-top:9px}
+.u-w80.u-w80.u-w80{width:80px}
+.u-w100.u-w100.u-w100{width:100%}
+.u-mt0.u-mt0.u-mt0{margin-top:0}
+.u-mt8.u-mt8.u-mt8{margin-top:8px}
+.u-mt10.u-mt10.u-mt10{margin-top:10px}
+.u-mr6.u-mr6.u-mr6{margin-right:6px}
+.u-mr15.u-mr15.u-mr15{margin-right:15px}
+.u-ai-start.u-ai-start.u-ai-start{align-items:flex-start}
+.u-check18.u-check18.u-check18{width:18px;height:18px;cursor:pointer}
+.u-label-dim.u-label-dim.u-label-dim{min-width:unset;font-size:12px;opacity:0.8}
+.u-dim11.u-dim11.u-dim11{font-size:11px;opacity:0.8}
+.u-col-start4.u-col-start4.u-col-start4{flex-direction:column;align-items:flex-start;gap:4px}
+
+/* cycle27: disabled affordance + placeholder contrast both themes */
+.action-btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
+::placeholder{color:var(--muted);opacity:1}

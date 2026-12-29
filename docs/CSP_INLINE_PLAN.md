@@ -61,3 +61,15 @@ Index inline handlers: 126 -> 53.
    entry). Verified in a real browser (desktop + mobile screenshots,
    Gallery/Options/Planning/History, no CSP console errors, blur
    filter intact).
+
+## Style tranche 1 (cycle 27)
+
+181 repeated non-`display` inline styles in index.html moved to a
+utility layer at the end of shell.css (triple-class selectors preserve
+inline precedence; `!important` still wins as before). index.html
+`style=` count: 442 -> 261, ratchet-pinned by
+test/test_cycle27_frontend.py. Remaining: 155 `display` styles (JS
+reads inline display as state — needs class-based state rework:
+tabs/autosuggest/dual-progress first), ~80 singleton patterns, 177
+`style=` in JS template strings, and the login page `<style>` element
+(hash or externalize). Only then can `style-src 'unsafe-inline'` drop.

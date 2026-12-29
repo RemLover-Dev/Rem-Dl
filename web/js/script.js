@@ -223,9 +223,6 @@ function classifyRating(pLow, siteLower) {
     return null;
 }
 
-function escJs(s) {
-    return escapeHtml(String(s == null ? "" : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
-}
 // ponytail: focusing any limit box selects its value — one handler, every worker
 let _selBox = null, _selAt = 0;
 document.addEventListener("focusin", e => { if (e.target && e.target.matches('input[type="number"]')) { _selBox = e.target; _selAt = Date.now(); try { e.target.select(); } catch (_) {} } });
@@ -3111,7 +3108,7 @@ function pixivNotifCard(n, idx) {
     const artist = escapeHtml(n.artist_name || "Unknown artist");
     const artistId = String(n.artist_id || "").replace(/[^0-9]/g, "");
     const date = String(n.create_date || "").replace("T", " ").slice(0, 16);
-    const thumb = n.thumb ? `/api/pixiv/notif_thumb?url=${encodeURIComponent(n.thumb)}` : "";
+    const thumb = n.thumb ? withBase(`/api/pixiv/notif_thumb?url=${encodeURIComponent(n.thumb)}`) : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
                 <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
@@ -3148,7 +3145,7 @@ function booruNotifCard(n, idx, key) {
     const title = escapeHtml(titleClean || "New matching " + src.name + " post");
     const rating = GEL_RATING_LABEL[n.rating] || (n.rating ? escapeHtml(n.rating) : "any rating");
     const date = n.created_at ? new Date(n.created_at * 1000).toLocaleString() : "";
-    const thumb = n.thumb ? (src.thumbRoute ? src.thumbRoute + "?url=" + encodeURIComponent(n.thumb) : escapeHtml(n.thumb)) : "";
+    const thumb = n.thumb ? (src.thumbRoute ? withBase(src.thumbRoute + "?url=" + encodeURIComponent(n.thumb)) : escapeHtml(n.thumb)) : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
                 <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
@@ -4377,7 +4374,7 @@ function renderImageHistory() {
         scroller.addEventListener("scroll", () => {
             if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 400) {
                 if (imageHistoryVisible >= imgHistFiltered.length) {
-                    if (imgHistHasMore()) fetchImgHistPage(imageHistory.length).then(() => { appendHistoryRows(IMG_HIST_PAGE); });
+                    if (imgHistHasMore()) fetchImgHistPage(imageHistory.length).then(() => { imgHistFiltered = filteredImageHistory(); appendHistoryRows(IMG_HIST_PAGE); });
                     return;
                 }
                 appendHistoryRows(30);
@@ -6570,7 +6567,7 @@ function showViewerImage(revealDirect) {
     queueViewerBlur(getGalleryImageRating(img), revealDirect);
     teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
     const safeFp = (img.filepath || '').replace(/\\/g, '/');
-    const fullSrc = safeFp ? `/api/gallery/file/${safeFp.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : '';
+    const fullSrc = safeFp ? withBase(`/api/gallery/file/${safeFp.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`) : '';
     const ext = ((img.filename || '').split('.').pop() || '').toLowerCase();
     const isVideo = ['mp4','webm','mov','avi','mkv'].includes(ext);
     viewerImg.className = '';
@@ -7775,11 +7772,12 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         // ponytail: Enter in any tag box starts its worker — but only inputs
         // WITHOUT their own add-tag-on-Enter handler (those carry
         // data-action="enter", so mapping them here would do both)
+        // cycle27: zero/dan/anime_dl tag boxes add a chip on Enter via
+        // autosuggest — mapping them here also started the download.
         const ENTER_TO_WORKER = {
-            zeroTag: 'zero', danTag: 'dan',
-            animeDlTag: 'anime_dl', pixivTag: 'pixiv',
+            pixivTag: 'pixiv',
             eshuushuuUser: 'eshuushuu',
-            nekosapiTag: 'nekosapi', xTag: 'x'
+            xTag: 'x'
         };
         document.addEventListener("keydown", function(e) {
             if (e.key !== "Enter") return;

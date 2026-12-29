@@ -1,7 +1,7 @@
 """Run the Node escape-helper harness against web/script.js.
 
-The helpers (escapeHtml/escJs/cleanTagDisplay) are the XSS barrier for
-remote-site tag text rendered into inline handlers; pin them in CI by
+The helpers (escapeHtml/cleanTagDisplay) are the XSS barrier for
+remote-site tag text rendered into markup; pin them in CI by
 running the .cjs harness whenever node is available (GH runners have it).
 """
 import re

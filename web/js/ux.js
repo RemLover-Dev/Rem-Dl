@@ -116,8 +116,11 @@
         'call': ['click change', (el, event) => {
             // Per-arg event: buttons fire click only (keydown+click double-fired
             // toggles); selects/file/number inputs fire change only.
-            const changeOnly = ['updateNekoDropdown','updateNekosLifeFormat','xCookieFileChosen','onWatcherSourceChange','updatePixivMode','saveViewerZoomStep'];
-            if (event.type !== (changeOnly.includes(el.dataset.arg) ? 'change' : 'click')) return;
+            // cycle27: derive from element type — the old name list omitted
+            // savePerformanceMode/loadTagExcludes/toggleGifExclusion, whose
+            // enhanced selects only dispatch change, so they were dead.
+            const changeOnly = el.tagName === 'SELECT' || (el.tagName === 'INPUT' && ['file','number'].includes(el.type));
+            if (event.type !== (changeOnly ? 'change' : 'click')) return;
             const fn = Object.hasOwn(CALL_ACTIONS, el.dataset.arg) ? CALL_ACTIONS[el.dataset.arg] : null;
             if (typeof fn === 'function') fn(el, event);
         }],
@@ -254,11 +257,19 @@
         event.preventDefault(); el.click();
     });
     labelAll(document);
+    // cycle27: label only added subtrees — a full-DOM scan per mutation
+    // frame walked thousands of cards/pills during download floods.
     let labelQueued = false;
-    new MutationObserver(() => {
-        if (labelQueued) return;
+    const pendingRoots = new Set();
+    new MutationObserver(mutations => {
+        for (const m of mutations) for (const n of m.addedNodes) if (n.nodeType === 1) pendingRoots.add(n);
+        if (labelQueued || !pendingRoots.size) return;
         labelQueued = true;
-        requestAnimationFrame(() => { labelQueued = false; labelAll(document); });
+        requestAnimationFrame(() => {
+            labelQueued = false;
+            const roots = [...pendingRoots]; pendingRoots.clear();
+            roots.forEach(r => { if (r.isConnected) labelAll(r); });
+        });
     }).observe(document.body, {childList: true, subtree: true});
 
     // Sidebar filter: 17 downloaders is a lot of scrolling to reach one.
