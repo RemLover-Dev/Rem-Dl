@@ -187,6 +187,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle36b_frontend.py` — deep cycle 36b
 - [x] `test/test_cycle37_frontend.py` — deep cycle 37 (style/shell line-by-line re-audit)
 - [x] `test/test_cycle38_frontend.py` — cycle 38 (tag-pill roving tabindex, narrow video bar)
+- [x] `test/test_cycle40_screenshots.py`
 - [ ] `test/test_extensions_quarantine.py`
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

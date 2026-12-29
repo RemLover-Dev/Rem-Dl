@@ -90,3 +90,31 @@ function applyRenderTheme(themeStr) {
     if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
     else setTimeout(preloadWallpapers, 3000);
 }
+
+// Themed RGB wheel picker replacing native (always-white) color dialog:
+// hue/saturation disc + lightness slider + hex code input.
+function _hslToHex(h,s,l){s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));return '#'+[f(0),f(8),f(4)].map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');}
+function _hexToHsl(hex){const m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return[0,100,50];let[r,g,b]=[0,2,4].map(i=>parseInt(m[1].substr(i,2),16)/255);const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0;const d=mx-mn;if(d){if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360;}const l=(mx+mn)/2,s=d?d/(1-Math.abs(2*l-1)):0;return[h,s*100,l*100];}
+document.addEventListener('DOMContentLoaded',()=>{
+ document.querySelectorAll('input[type="color"].color-circle').forEach(inp=>{
+  const btn=document.createElement('button');btn.type='button';btn.className='color-wheel-btn';btn.id=inp.id;btn.dataset.arg=inp.dataset.arg;btn.value=inp.value;btn.style.background=inp.value||'#888';btn.setAttribute('aria-label','Pick color');
+  inp.replaceWith(btn);
+  btn.addEventListener('click',()=>{
+   document.querySelector('.color-pop')?.remove();
+   let[h,s,l]=_hexToHsl(btn.value||'#00d2d3');
+   const pop=document.createElement('div');pop.className='color-pop';
+   pop.innerHTML='<canvas width="180" height="180"></canvas><input type="range" min="0" max="100" aria-label="Lightness"><div class="hexrow"><span class="swatch"></span><input aria-label="Hex color code" spellcheck="false"></div>';
+   document.body.appendChild(pop);
+   const r=btn.getBoundingClientRect();pop.style.left=Math.min(r.left,innerWidth-248)+'px';pop.style.top=Math.min(r.bottom+8,innerHeight-300)+'px';
+   const cv=pop.querySelector('canvas'),ctx=cv.getContext('2d'),range=pop.querySelector('input[type=range]'),hex=pop.querySelector('.hexrow input'),sw=pop.querySelector('.swatch');
+   range.value=l;
+   const draw=()=>{const img=ctx.createImageData(180,180);for(let y=0;y<180;y++)for(let x=0;x<180;x++){const dx=x-90,dy=y-90,d=Math.hypot(dx,dy),i=(y*180+x)*4;if(d>90){img.data[i+3]=0;continue;}const hue=(Math.atan2(dy,dx)*180/Math.PI+360)%360,c=_hslToHex(hue,d/90*100,l);img.data[i]=parseInt(c.substr(1,2),16);img.data[i+1]=parseInt(c.substr(3,2),16);img.data[i+2]=parseInt(c.substr(5,2),16);img.data[i+3]=255;}ctx.putImageData(img,0,0);ctx.beginPath();ctx.arc(90+Math.cos(h*Math.PI/180)*s/100*90,90+Math.sin(h*Math.PI/180)*s/100*90,6,0,7);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();};
+   const apply=()=>{const c=_hslToHex(h,s,l);btn.value=c;btn.style.background=c;hex.value=c.toUpperCase();sw.style.background=c;draw();updateLiveColor(btn.dataset.arg,c);};
+   cv.addEventListener('pointerdown',e=>{const pick=ev=>{const b=cv.getBoundingClientRect(),dx=ev.clientX-b.left-90,dy=ev.clientY-b.top-90,d=Math.min(90,Math.hypot(dx,dy));h=(Math.atan2(dy,dx)*180/Math.PI+360)%360;s=d/90*100;apply();};pick(e);const mv=ev=>pick(ev);addEventListener('pointermove',mv);addEventListener('pointerup',()=>removeEventListener('pointermove',mv),{once:true});});
+   range.addEventListener('input',()=>{l=+range.value;apply();});
+   hex.addEventListener('change',()=>{let v=hex.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v)){[h,s,l]=_hexToHsl(v);range.value=l;apply();}else hex.value=btn.value.toUpperCase();});
+   draw();hex.value=(btn.value||'').toUpperCase();sw.style.background=btn.value;
+   setTimeout(()=>document.addEventListener('pointerdown',function close(e){if(!pop.contains(e.target)&&e.target!==btn){pop.remove();document.removeEventListener('pointerdown',close);}}),0);
+  });
+ });
+});

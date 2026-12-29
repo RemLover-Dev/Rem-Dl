@@ -1,0 +1,11 @@
+from pathlib import Path
+R=Path(__file__).resolve().parents[1]
+css=(R/'web/css/shell.css').read_text(); js=(R/'web/js/script.js').read_text(); app=(R/'web/js/appearance.js').read_text()
+def test_all():
+ assert '.autosuggest-dropdown{padding:0!important' in css
+ assert '.nav-dl-icon{color:#22c55e' in css
+ assert '.field-row input[type="checkbox"]' in css and 'flex:none!important' in css
+ assert '#ff9ff3' in css
+ assert 'blur(30px) brightness(.52) saturate(.82)' in css
+ assert 'color-wheel-btn' in app and 'Hex color code' in app
+ assert "addDanTagName(_typed)" in js
