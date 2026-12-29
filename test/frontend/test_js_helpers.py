@@ -336,3 +336,23 @@ def test_cycle16_queue_invariants():
     # jxl: refresh requested mid-fetch is queued, not dropped stale
     assert "refreshQueued = true" in js["jxl.js"]
     assert "if (refreshQueued) { refreshQueued = false; refresh(); }" in js["jxl.js"]
+
+
+def test_blur_ratings_config_invariants():
+    # User bug: blur dead on thumbnails and viewer. getBlurRatings only
+    # understood a space-joined string, so an array/comma/empty saved value
+    # matched no rating and blur silently did nothing while toggled on.
+    js = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "css" / "style.css").read_text(encoding="utf-8")
+    assert "Array.isArray(v)" in js
+    assert "split(/[\\s,]+/)" in js
+    assert "known.length ? known : ['questionable', 'explicit']" in js
+    assert "gv !== 'false' && gv !== false" in js
+    # loaded config re-applies to already-rendered gallery cards + viewer,
+    # not only log cards
+    sync = js.split("async function syncBlurSettings", 1)[1].split("\n}", 1)[0]
+    assert "renderGallery()" in sync and "refreshViewerBlur()" in sync
+    # viewer video blurs like canvas/img
+    assert ".gallery-video-wrap video" in css
+    # hold-frame paint path commits pending blur instead of leaking it
+    assert "{ commitViewerBlur(); return; }" in js

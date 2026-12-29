@@ -1210,11 +1210,13 @@ body.blur-nsfw .image-card-log.is-nsfw .img-card-left:hover .gallery-hover-media
 /* Viewer blur follows the same body switch + rating mark as the cards.
    Clicking the image clears viewer-unblurred for that image only. */
 body.blur-nsfw .gallery-viewer.is-nsfw:not(.viewer-unblurred) #galleryViewerCanvas,
-body.blur-nsfw .gallery-viewer.is-nsfw:not(.viewer-unblurred) #galleryViewerImg {
+body.blur-nsfw .gallery-viewer.is-nsfw:not(.viewer-unblurred) #galleryViewerImg,
+body.blur-nsfw .gallery-viewer.is-nsfw:not(.viewer-unblurred) .gallery-video-wrap video {
     filter: blur(14px);
 }
 body.blur-nsfw .gallery-viewer.is-nsfw.viewer-unblurred #galleryViewerCanvas,
-body.blur-nsfw .gallery-viewer.is-nsfw.viewer-unblurred #galleryViewerImg {
+body.blur-nsfw .gallery-viewer.is-nsfw.viewer-unblurred #galleryViewerImg,
+body.blur-nsfw .gallery-viewer.is-nsfw.viewer-unblurred .gallery-video-wrap video {
     filter: none;
 }
 

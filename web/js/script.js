@@ -4466,12 +4466,22 @@ function toggleGalleryBlur() {
     if (galleryBlurNsfw) {
         const viewer = document.getElementById("galleryViewer");
         if (viewer) viewer.classList.remove("viewer-unblurred");
+        // cards rendered before the config loaded may carry stale marks;
+        // re-render so the toggle always has visible effect
+        if (typeof galleryState !== "undefined" && galleryState.images && galleryState.images.length) renderGallery();
+        if (typeof refreshViewerBlur === "function") refreshViewerBlur();
     }
 }
 // which ratings get blurred — picked in Settings; default = old explicit+questionable behavior
 function getBlurRatings() {
     const v = uiConfig.blur_ratings !== undefined ? uiConfig.blur_ratings : storeGet('blur_ratings');
-    return (v === null || v === undefined ? 'questionable explicit' : String(v)).split(/\s+/).filter(Boolean);
+    // accept every shape a config may carry (array, comma- or space-joined,
+    // mixed case); an empty/invalid value must not silently kill blur while
+    // the toggle is on — fall back to the default pair instead
+    const parts = (Array.isArray(v) ? v.join(' ') : String(v == null ? '' : v))
+        .toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const known = parts.filter(p => ['safe', 'sensitive', 'questionable', 'explicit'].includes(p));
+    return known.length ? known : ['questionable', 'explicit'];
 }
 function ratingBlurred(canon) {
     return ['safe', 'sensitive', 'questionable', 'explicit'].includes(canon) && getBlurRatings().includes(canon);
@@ -4493,12 +4503,16 @@ async function saveBlurRatings() {
 // re-apply everything once the server config has loaded
 async function syncBlurSettings() {
     const gv = uiConfig.gallery_blur_nsfw !== undefined ? uiConfig.gallery_blur_nsfw : storeGet('gallery_blur_nsfw');
-    galleryBlurNsfw = gv !== 'false';
+    galleryBlurNsfw = gv !== 'false' && gv !== false;
     document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
     const btn = document.getElementById("galleryBlurBtn");
     if (btn) btn.classList.toggle("active", galleryBlurNsfw);
     document.querySelectorAll('.blur-rating-box').forEach(cb => { cb.checked = getBlurRatings().includes(cb.value); });
     applyBlurMarks();
+    // gallery cards/viewer rendered before the config arrived used default
+    // marks; re-apply the loaded ratings to them too, not just log cards
+    if (typeof galleryState !== "undefined" && galleryState.images && galleryState.images.length) renderGallery();
+    if (typeof refreshViewerBlur === "function") refreshViewerBlur();
 }
 document.querySelectorAll('.blur-rating-box').forEach(cb => { cb.checked = getBlurRatings().includes(cb.value); });
 
@@ -7135,8 +7149,10 @@ function toggleViewerFav() {
                     }
                     // At fit, hold the previous frame while the filter runs so
                     // an aliased browser resize never flashes. Zoomed views
-                    // fall through: holding would freeze the gesture.
-                    if (viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) return;
+                    // fall through: holding would freeze the gesture. Commit
+                    // the pending blur first: the held frame must not stay
+                    // unblurred under the new image's rating.
+                    if (viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) { commitViewerBlur(); return; }
                 } else {
                     viewerRasterKey = key;
                     clearTimeout(viewerRasterSettle);
