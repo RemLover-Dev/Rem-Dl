@@ -571,7 +571,7 @@ input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
 .plan-item:focus-within .plan-added,.hist-item:focus-within .hist-actions,.plan-item:focus-within .plan-actions,.image-card-log:focus-within .img-card-btn{visibility:visible;opacity:1}
 .hist-item:focus-within .hist-time{visibility:visible;opacity:.5}
 .gallery-card:focus-within .gallery-card-select,.gallery-card:focus-within .gallery-card-heart{opacity:1;pointer-events:auto}
-.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within{height:300px;border-radius:16px}
+.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within{max-width:min(80%,1180px);max-height:min(46vh,520px);border-radius:16px}
 .gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within .g-meta-tags{opacity:1}
 .custom-select .cs-trigger:focus-visible::after{opacity:1}
 .tab-group-content.collapsed{visibility:hidden}

@@ -1021,11 +1021,10 @@ body.blur-nsfw .image-card-log.is-nsfw .img-card-left:hover .gallery-hover-media
 
 .gallery-viewer img,
 .gallery-viewer video {
-    /* Leave room around the image, as native viewers do. The raster path
-       paints into the viewer canvas; this sizes the video and the (hidden)
-       <img> fallback element. */
-    max-width: 95vw;
-    max-height: 90vh;
+    /* Fill the viewport like the raster canvas path; the old 95vw/90vh
+       cap made video/animated/fallback images visibly smaller. */
+    max-width: 100vw;
+    max-height: 100vh;
     min-width: 0;
     min-height: 0;
     flex-shrink: 1;
@@ -1255,12 +1254,14 @@ body { transition: color 0.3s ease; }
 .gallery-viewer-top-btn.zoom-label.show { display: flex; }
 
 /* ===== SMART HOVER META PANEL ===== */
-.gallery-viewer-meta { position: absolute; bottom: 30px; left: 0; right: 0; width: fit-content; max-width: 80%; margin: 0 auto; transform: none; background: rgba(15, 18, 25, 0.92); /* no backdrop-filter: WebKitGTK re-rasterizes the blur surface on the hover height change and everything painted into it blinks */ border: 1px solid transparent; border-radius: 24px; padding: 10px 20px; display: flex; flex-direction: column; z-index: 10010; color: white; box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.15); overflow: hidden; height: 44px; }
-.gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { height: 300px; border-radius: 16px; background: rgba(15, 18, 25, 0.98); box-shadow: 0 10px 40px rgba(0, 210, 211, 0.2), 0 0 0 1px var(--title-color); transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+.gallery-viewer-meta { position: absolute; bottom: 30px; left: 0; right: 0; width: fit-content; max-width: min(560px, 92vw); margin: 0 auto; transform: none; background: rgba(15, 18, 25, 0.92); /* no backdrop-filter: WebKitGTK re-rasterizes the blur surface on the hover height change and everything painted into it blinks */ border: 1px solid transparent; border-radius: 24px; padding: 10px 20px; display: flex; flex-direction: column; z-index: 10010; color: white; box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.15); overflow: hidden; height: auto; max-height: 44px; }
+/* expanded panel is only as tall as its tags (capped, tags scroll): a fixed
+   300-520px slab covered a third of the image with empty space */
+.gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(80%, 1180px); max-height: min(46vh, 520px); border-radius: 16px; background: rgba(15, 18, 25, 0.98); box-shadow: 0 10px 40px rgba(0, 210, 211, 0.2), 0 0 0 1px var(--title-color); transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
 .g-meta-header { display: flex; justify-content: space-between; align-items: center; gap: 20px; height: 24px; flex-shrink: 0; line-height: 1; }
 .g-meta-title { font-weight: 600; font-size: 13px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; max-width: 480px; display: flex; align-items: center; }
 .g-meta-badges { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
-.g-meta-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; padding: 15px 4px 4px; border-top: 1px dashed rgba(255,255,255,0.15); overflow-y: auto; height: calc(100% - 40px); opacity: 0; align-content: flex-start; /* no fade: WebKitGTK blinks the fade while the panel's backdrop-filter layer re-rasterizes during the height expansion; the panel's own animation is the entrance */ will-change: opacity; transform: translateZ(0); backface-visibility: hidden; }
+.g-meta-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; padding: 15px 4px 4px; border-top: 1px dashed rgba(255,255,255,0.15); overflow-y: auto; max-height: calc(min(46vh, 520px) - 84px); opacity: 0; align-content: flex-start; /* no fade: WebKitGTK blinks the fade while the panel's backdrop-filter layer re-rasterizes during the height expansion; the panel's own animation is the entrance */ will-change: opacity; transform: translateZ(0); backface-visibility: hidden; }
 .gallery-viewer-meta:hover .g-meta-tags, .gallery-viewer-meta.menu-pin .g-meta-tags, .gallery-viewer-meta.band-pin .g-meta-tags { opacity: 1; }
 .g-meta-tags::-webkit-scrollbar { width: 4px; }
 .g-meta-tags::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 4px; }
@@ -1365,7 +1366,7 @@ datalist, option {
     .gallery-viewer-top-btn.copy { right: 120px; font-size: 16px; }
     .gallery-viewer-top-btn.trash { right: 170px; font-size: 16px; }
     .gallery-viewer-top-btn.focus-mode { right: 220px; font-size: 16px; }
-    .gallery-viewer-meta { max-width: 95%; }
+    .gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: 95%; }
 }
 @media (max-width: 1024px) and (min-width: 769px) {
     .settings-cards-grid { grid-template-columns: 1fr; }
@@ -1374,16 +1375,14 @@ datalist, option {
     .settings-cards-grid { grid-template-columns: 1fr 1fr; }
     #galleryGrid { padding: 8px 6px; }
     .gallery-toolbar input#gallerySearch { min-width: 240px; flex: 1; max-width: 480px; }
-    .gallery-viewer-meta { max-width: 75%; }
-    .gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { height: 380px; }
+    .gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(75%, 1280px); }
     .g-meta-title { max-width: 720px; font-size: 14px; }
 }
 @media (min-width: 2560px) {
     #galleryGrid { padding: 10px 8px; }
     .gallery-toolbar input#gallerySearch { min-width: 300px; flex: 1; max-width: 600px; font-size: 14px; padding: 8px 14px; }
     .gallery-dropdown-btn, .gallery-fav-btn { font-size: 14px; padding: 8px 14px; }
-    .gallery-viewer-meta { max-width: 70%; }
-    .gallery-viewer-meta:hover { height: 450px; }
+    .gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(70%, 1400px); }
     .g-meta-title { max-width: 950px; font-size: 15px; }
     .g-tag-pill { font-size: 12px; padding: 5px 12px; }
 }
@@ -1391,8 +1390,7 @@ datalist, option {
     #galleryGrid { padding: 14px 10px; }
     .gallery-toolbar input#gallerySearch { min-width: 380px; max-width: 750px; font-size: 15px; padding: 10px 16px; }
     .gallery-dropdown-btn, .gallery-fav-btn { font-size: 15px; padding: 10px 16px; }
-    .gallery-viewer-meta { max-width: 65%; }
-    .gallery-viewer-meta:hover { height: 520px; }
+    .gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(65%, 1600px); }
     .g-meta-title { max-width: 1200px; font-size: 16px; }
     .g-tag-pill { font-size: 13px; padding: 6px 14px; }
 }
@@ -1473,7 +1471,7 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 /* 3. The hover rule on the capsule replaced the transition list and dropped
       opacity, so a fade started while hovering was instant. Keep both. */
 .gallery-viewer-meta:hover {
-    transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
 }
 
 /* 5. Don't fade the focus button's own scale/shadow with `all` */
@@ -1505,7 +1503,7 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 
 .gallery-viewer.focus .gallery-viewer-meta,
 .gallery-viewer.focus .gallery-viewer-meta:hover {
-    height: 44px !important;
+    max-height: 44px !important;
     transition: none !important;
 }
 
@@ -1593,10 +1591,10 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 /* Restore the tag capsule's expand (up) + collapse (down) animation in normal
    view — the focus-mode transition overrides above apply even outside focus. */
 .gallery-viewer:not(.focus) .gallery-viewer-meta {
-    transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease;
+    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease;
 }
 .gallery-viewer:not(.focus) .gallery-viewer-meta:hover {
-    transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
 }
 
 /* the zoom pill is display-flex forced by the generic top-btn rule above —

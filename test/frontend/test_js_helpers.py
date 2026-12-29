@@ -357,3 +357,28 @@ def test_blur_ratings_config_invariants():
     assert ".gallery-video-wrap video" in css
     # hold-frame paint path commits pending blur instead of leaking it
     assert "{ commitViewerBlur(); return; }" in js
+
+
+def test_viewer_meta_panel_is_content_sized():
+    # User bug: 3058x2449 in a 1920x1080 viewer looked small because the
+    # expanded meta panel was a fixed 380px slab (300-520px by monitor)
+    # covering the image's bottom third with empty space, and the collapsed
+    # capsule inherited the expanded width. Panel must size to its tags.
+    css = "".join((ROOT / "web" / "css" / n).read_text(encoding="utf-8")
+                  for n in ("style.css", "shell.css"))
+    for fixed in ("height: 300px", "height: 380px", "height: 450px",
+                  "height: 520px", "height:300px"):
+        assert fixed not in css, fixed
+    assert "max-height: min(46vh, 520px)" in css
+    assert "max-width: min(560px, 92vw)" in css  # collapsed capsule cap
+    js = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    # width ratchet must not pin the collapsed capsule at expanded width
+    assert "Math.min(prevW, 560," in js
+    # fit stays uniform-scale to the full viewport (ratio letterboxes sides)
+    assert "availableWidth / viewerNaturalWidth" in js
+    assert "availableHeight / viewerNaturalHeight" in js
+    # no 1x upscale cap: smaller images fill the viewport, not native size
+    assert "Math.min(1, availableWidth" not in js
+    assert "viewerFitScale = Math.min(1," not in js
+    # video/animated/fallback path fills the viewport like the canvas path
+    assert "max-width: 95vw" not in css and "max-height: 90vh" not in css

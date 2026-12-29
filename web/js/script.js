@@ -6900,10 +6900,11 @@ function loadViewerRaster(url, filename) {
         const availableWidth = fitViewer?.clientWidth || window.innerWidth;
         const availableHeight = fitViewer?.clientHeight || window.innerHeight;
 
-        // Gwenview fit-to-window: uniform scale; small images are shown at
-        // 100% instead of being enlarged past their native size
+        // Fit-to-window: uniform scale filling the viewport on one axis.
+        // No 1x cap: capping at native/display-copy pixels left smaller
+        // images floating small in a big window (user report).
         viewerFitScale = viewerNaturalWidth && viewerNaturalHeight
-            ? Math.min(1, availableWidth / viewerNaturalWidth, availableHeight / viewerNaturalHeight)
+            ? Math.min(availableWidth / viewerNaturalWidth, availableHeight / viewerNaturalHeight)
             : 1;
 
         viewerFitWidth = viewerNaturalWidth * viewerFitScale;
@@ -7171,7 +7172,7 @@ function renderViewerMeta(entry, filepath) {
         // a shorter title cannot snap the panel narrower mid-browse
         const prevW = mp.getBoundingClientRect().width;
         mp.innerHTML = viewerMetaHtml(Object.assign({}, entry, { site: site }), true);
-        if (prevW) mp.style.minWidth = Math.min(prevW, window.innerWidth * 0.9) + "px";
+        if (prevW) mp.style.minWidth = Math.min(prevW, 560, window.innerWidth * 0.92) + "px"; // cap at collapsed-capsule width: ratcheting an expanded panel's width would keep the capsule huge
         if (fav) fav.innerHTML = heartIcon(!!entry.favourite);
     };
     const ext = ((filepath || "").split('.').pop() || "").toLowerCase();
@@ -8068,9 +8069,9 @@ function toggleViewerFav() {
         }
         _viewerFit.w = availableWidth;
         _viewerFit.h = availableHeight;
-        // Gwenview fit-to-window: uniform scale; small images are shown at
-        // 100% instead of being enlarged past their native size
-        viewerFitScale = Math.min(1,
+        // Fit-to-window, no 1x cap (see revealViewer): always fill the
+        // viewport on one axis instead of floating at native size.
+        viewerFitScale = Math.min(
             availableWidth / viewerNaturalWidth,
             availableHeight / viewerNaturalHeight);
         viewerFitWidth = viewerNaturalWidth * viewerFitScale;
