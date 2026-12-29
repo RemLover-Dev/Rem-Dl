@@ -3208,7 +3208,12 @@ def _recover_abs_filepath(full, filepath):
     if os.path.isfile(full) or filepath.startswith("/"):
         return full
     cand = os.path.realpath(os.sep + filepath)
-    if cand != full and os.path.isfile(cand) and _allowed_image_dir(cand):
+    # Bare startswith containment BEFORE any os call on cand: CodeQL's
+    # path-injection barrier only recognises this inline shape (a helper
+    # call is not a barrier), and it keeps the probe inside allowed roots.
+    root = _allowed_image_base(cand)
+    if cand != full and root is not None and cand.startswith(root + os.sep) \
+            and os.path.isfile(cand):
         return cand
     return full
 
