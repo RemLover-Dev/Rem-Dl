@@ -61,9 +61,15 @@ def test_validate_public_url_blocks_private_and_metadata():
             validate_public_url(url)
 
 
-def test_validate_public_url_fails_closed_on_unresolvable_host():
+def test_validate_public_url_fails_closed_on_unresolvable_host(monkeypatch):
     # direct (resolve=True): DNS failure blocks; behind a proxy names
-    # resolve remotely, so resolve=False must not gate on local DNS
+    # resolve remotely, so resolve=False must not gate on local DNS.
+    # Stub DNS: live resolvers (wildcard/fake-IP) may answer .invalid,
+    # which made this depend on the runner's resolver, not the guard.
+    import socket
+    def _gaierror(*args, **kwargs):
+        raise socket.gaierror("stubbed DNS failure")
+    monkeypatch.setattr(socket, "getaddrinfo", _gaierror)
     with pytest.raises(ValueError):
         validate_public_url("https://nonexistent.invalid.example/x.jpg")
     validate_public_url("https://nonexistent.invalid.example/x.jpg", resolve=False)

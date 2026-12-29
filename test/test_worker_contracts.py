@@ -200,7 +200,7 @@ class _SankakuSession:
     def __init__(self, payload):
         self._payload = payload
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, headers=None):
         return _SankakuResp(self._payload)
 
 
