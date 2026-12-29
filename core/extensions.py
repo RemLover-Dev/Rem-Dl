@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 from typing import Any
 
 from core.database import DATABASE_DIR, DatabaseManager, _app_base_dir
@@ -21,9 +22,13 @@ INTEGRITY_FILE = ".rems-integrity.json"
 
 
 def extension_fingerprint(folder):
-    """{relpath: sha256} over the extension's code files (.py + manifest).
+    """{relpath: sha256} over every file in the extension except the
+    integrity sidecar itself and __pycache__.
+
     Recorded at install time; verified before exec so a tampered install
-    cannot silently become different code on the next start."""
+    cannot silently become different code on the next start. Covering all
+    files (not just .py) means .pyc/.so/.pyd/JS/data tampering is caught
+    too — a native module beside plugin.py is just as executable."""
     # bare startswith+sep is CodeQL's containment barrier: refuse to walk
     # anything outside the extensions dir before any path is built from it
     folder = os.path.realpath(folder)
@@ -33,7 +38,7 @@ def extension_fingerprint(folder):
     for parent, dirs, files in os.walk(folder):
         dirs[:] = [d for d in dirs if d != "__pycache__" and not os.path.islink(os.path.join(parent, d))]
         for name in files:
-            if not (name.endswith(".py") or name == "manifest.json"):
+            if name == INTEGRITY_FILE:
                 continue
             full = os.path.join(parent, name)
             rel = os.path.relpath(full, folder)
@@ -44,6 +49,10 @@ def extension_fingerprint(folder):
                     for chunk in iter(lambda: stream.read(1 << 20), b""):
                         h.update(chunk)
             except OSError:
+                # An unreadable file must not silently drop out of the
+                # fingerprint: record a sentinel so verification fails
+                # closed instead of matching a fingerprint without it.
+                out[rel] = "unreadable"
                 continue
             out[rel] = h.hexdigest()
     return out
@@ -71,6 +80,9 @@ class ExtensionManager:
         self.socketio = socketio
         self.active_plugins: dict[str, Any] = {}
         self.plugin_modules: dict[str, Any] = {}
+        # Serializes load/unload/enable/disable/uninstall so concurrent
+        # lifecycle calls cannot double-run setup() or race teardown.
+        self._lock = threading.RLock()
         os.makedirs(EXTENSIONS_DIR, exist_ok=True)
 
     def _load_config(self) -> dict[str, Any]:
@@ -83,11 +95,42 @@ class ExtensionManager:
     def _save_config(self, data: dict[str, Any]) -> None:
         DatabaseManager.save_json(EXTENSIONS_CONFIG_FILE, data)
 
-    def is_enabled(self, ext_id: str) -> bool:
+    def _config_entry(self, ext_id: str) -> dict[str, Any]:
         cfg = self._load_config()
-        ext_cfg = cfg.get("extensions", {}).get(ext_id, {})
-        # default to True if installed and not explicitly disabled
-        return ext_cfg.get("enabled", True)
+        entry = cfg.get("extensions", {}).get(ext_id, {})
+        return entry if isinstance(entry, dict) else {}
+
+    def is_enabled(self, ext_id: str) -> bool:
+        # Default True only for verified installs; discover_installed()
+        # ANDs this with integrity status, so a sidecar-less (manually
+        # copied / unverified) folder is quarantined disabled by default.
+        return self._config_entry(ext_id).get("enabled", True)
+
+    def _allow_unverified(self, ext_id: str) -> bool:
+        """Explicit opt-in to run an extension with no integrity sidecar.
+
+        Set when the user explicitly enables such an extension, or via
+        REM_DL_ALLOW_UNVERIFIED_EXTENSIONS=1 for local development.
+        Never overrides an integrity *mismatch* (tampered install)."""
+        if os.environ.get("REM_DL_ALLOW_UNVERIFIED_EXTENSIONS", "").strip().lower() in (
+                "1", "true", "yes", "on"):
+            return True
+        return bool(self._config_entry(ext_id).get("allow_unverified"))
+
+    @staticmethod
+    def _integrity_status(folder: str) -> str:
+        """'ok' | 'missing' | 'mismatch' for an installed extension folder."""
+        sidecar = os.path.join(folder, INTEGRITY_FILE)
+        if not os.path.isfile(sidecar):
+            return "missing"
+        try:
+            with open(sidecar, encoding="utf-8") as stream:
+                recorded = json.load(stream)
+        except Exception:
+            return "mismatch"
+        if not isinstance(recorded, dict) or recorded != extension_fingerprint(folder):
+            return "mismatch"
+        return "ok"
 
     def set_enabled(self, ext_id: str, enabled: bool) -> None:
         cfg = self._load_config()
@@ -120,7 +163,15 @@ class ExtensionManager:
                 if ext_id != entry or os.path.islink(manifest_path):
                     continue
                 manifest["installed"] = True
-                manifest["enabled"] = self.is_enabled(ext_id)
+                integrity = self._integrity_status(entry_path)
+                manifest["integrity"] = integrity
+                manifest["verified"] = integrity == "ok"
+                # Quarantine: unverified (sidecar-less) extensions are
+                # disabled unless explicitly opted in; a mismatched
+                # (tampered) install is never enabled.
+                manifest["quarantined"] = integrity == "mismatch" or (
+                    integrity == "missing" and not self._allow_unverified(ext_id))
+                manifest["enabled"] = self.is_enabled(ext_id) and not manifest["quarantined"]
                 manifest["is_active"] = ext_id in self.active_plugins
                 manifest["folder"] = entry_path
                 installed.append(manifest)
@@ -173,6 +224,10 @@ class ExtensionManager:
 
     def load_extension(self, ext_id: str) -> bool:
         """Dynamically load and initialize an extension by ID."""
+        with self._lock:
+            return self._load_extension_locked(ext_id)
+
+    def _load_extension_locked(self, ext_id: str) -> bool:
         if ext_id in self.active_plugins:
             return True
 
@@ -183,7 +238,10 @@ class ExtensionManager:
 
         manifest = installed[ext_id]
         entry_point = manifest.get("entry_point", "plugin.py")
-        if not isinstance(entry_point, str):
+        if not isinstance(entry_point, str) or not entry_point.endswith(".py"):
+            # Only plain Python entry points: a .pyc/.so/.pyd entry would
+            # execute code the fingerprint/review never saw as source.
+            logger.error(f"Extension '{_log_safe(ext_id)}' entry point must be a .py file")
             return False
         folder = os.path.realpath(manifest["folder"])
         plugin_file = os.path.realpath(os.path.join(folder, entry_point))
@@ -195,16 +253,16 @@ class ExtensionManager:
             logger.error(f"Extension '{_log_safe(ext_id)}' entry point missing: {_log_safe(plugin_file)}")
             return False
 
-        sidecar = os.path.join(folder, INTEGRITY_FILE)
-        if os.path.isfile(sidecar):
-            try:
-                with open(sidecar, encoding="utf-8") as stream:
-                    recorded = json.load(stream)
-            except Exception:
-                recorded = None
-            if not isinstance(recorded, dict) or recorded != extension_fingerprint(folder):
-                logger.error(f"Extension '{_log_safe(ext_id)}' failed integrity verification — refusing to load")
-                return False
+        integrity = self._integrity_status(folder)
+        if integrity == "mismatch":
+            logger.error(f"Extension '{_log_safe(ext_id)}' failed integrity verification — refusing to load")
+            return False
+        if integrity == "missing" and not self._allow_unverified(ext_id):
+            # Quarantine: a manually copied folder with no install-time
+            # fingerprint must not auto-execute. Explicit enable (or the
+            # dev env opt-in) is required first.
+            logger.error(f"Extension '{_log_safe(ext_id)}' has no integrity record — quarantined, refusing to load")
+            return False
 
         try:
             module_name = f"rems_ext_{ext_id.replace('-', '_')}"
@@ -225,12 +283,25 @@ class ExtensionManager:
             }
 
             plugin_instance = None
-            if hasattr(module, "setup"):
-                plugin_instance = module.setup(self.app, self.socketio, context)
-            elif hasattr(module, "Plugin"):
-                plugin_instance = module.Plugin(self.app, self.socketio, context)
-                if hasattr(plugin_instance, "setup"):
-                    plugin_instance.setup()
+            try:
+                if hasattr(module, "setup"):
+                    plugin_instance = module.setup(self.app, self.socketio, context)
+                elif hasattr(module, "Plugin"):
+                    plugin_instance = module.Plugin(self.app, self.socketio, context)
+                    if hasattr(plugin_instance, "setup"):
+                        plugin_instance.setup()
+            except Exception:
+                # Partial setup must not leak: best-effort teardown of
+                # whatever was constructed before re-raising.
+                for obj in (plugin_instance, module):
+                    for hook in ("teardown", "cleanup"):
+                        try:
+                            if obj is not None and hasattr(obj, hook):
+                                getattr(obj, hook)()
+                                break
+                        except Exception:
+                            pass
+                raise
 
             self.plugin_modules[ext_id] = module
             self.active_plugins[ext_id] = plugin_instance or module
@@ -242,6 +313,10 @@ class ExtensionManager:
 
     def unload_extension(self, ext_id: str) -> bool:
         """Call teardown on plugin instance and remove from active plugins."""
+        with self._lock:
+            return self._unload_extension_locked(ext_id)
+
+    def _unload_extension_locked(self, ext_id: str) -> bool:
         if ext_id not in self.active_plugins:
             return True
 
@@ -274,14 +349,33 @@ class ExtensionManager:
         return results
 
     def enable_extension(self, ext_id: str) -> bool:
-        self.set_enabled(ext_id, True)
-        return self.load_extension(ext_id)
+        """Explicit user enable. For a sidecar-less extension this is the
+        opt-in that lifts quarantine (recorded as allow_unverified);
+        a mismatched/tampered install is refused regardless. The
+        enabled flag is persisted only after setup succeeds."""
+        with self._lock:
+            installed = {item["id"]: item for item in self.discover_installed()}
+            if ext_id in installed and installed[ext_id].get("integrity") == "missing":
+                cfg = self._load_config()
+                entry = cfg.setdefault("extensions", {}).setdefault(ext_id, {})
+                entry["allow_unverified"] = True
+                self._save_config(cfg)
+            if not self.load_extension(ext_id):
+                self.set_enabled(ext_id, False)
+                return False
+            self.set_enabled(ext_id, True)
+            return True
 
     def disable_extension(self, ext_id: str) -> bool:
-        self.set_enabled(ext_id, False)
-        return self.unload_extension(ext_id)
+        with self._lock:
+            self.set_enabled(ext_id, False)
+            return self.unload_extension(ext_id)
 
     def uninstall_extension(self, ext_id: str) -> bool:
+        with self._lock:
+            return self._uninstall_extension_locked(ext_id)
+
+    def _uninstall_extension_locked(self, ext_id: str) -> bool:
         self.unload_extension(ext_id)
         self.set_enabled(ext_id, False)
 

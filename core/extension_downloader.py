@@ -15,6 +15,7 @@ import requests
 from core.extensions import (
     EXTENSIONS_DIR,
     INTEGRITY_FILE,
+    OFFICIAL_CATALOG,
     extension_fingerprint,
     get_extension_manager,
 )
@@ -61,8 +62,10 @@ def _github_get(url, **kwargs):
     hosts = {"github.com", "api.github.com", "codeload.github.com",
              "objects.githubusercontent.com", "release-assets.githubusercontent.com",
              "github-releases.githubusercontent.com"}
-    from core.database import get_settings
-    kwargs.setdefault("verify", get_settings().get("verify_tls", True))
+    # Code downloads never honor verify_tls=False: an unverified TLS
+    # connection to a release archive is unauthenticated code execution,
+    # whatever the general download setting says.
+    kwargs["verify"] = True
     timeout = kwargs.pop("timeout", 30)
     for _ in range(6):
         parsed = urlsplit(url)
@@ -207,11 +210,20 @@ def _install_source(local_path, ext_id):
         if not isinstance(manifest, dict) or manifest.get("id") != ext_id:
             raise SecurityError("Manifest ID must match the extension ID")
         entry = manifest.get("entry_point", "plugin.py")
-        if not isinstance(entry, str):
-            raise SecurityError("Invalid extension entry point")
+        if not isinstance(entry, str) or not entry.endswith(".py"):
+            raise SecurityError("Extension entry point must be a .py file")
         plugin = os.path.realpath(os.path.join(stage, entry))
         if not plugin.startswith(os.path.realpath(stage) + os.sep) or not os.path.isfile(plugin):
             raise SecurityError("Entry point must be a file inside the extension")
+        # Fingerprint + sidecar in staging, before the swap: a crash
+        # after os.replace must never leave enabled code with no
+        # integrity record (which the loader would now quarantine, and
+        # previously would have executed unverified).
+        sidecar_path = os.path.join(stage, INTEGRITY_FILE)
+        with open(sidecar_path, "w", encoding="utf-8") as stream:
+            json.dump(extension_fingerprint(stage), stream)
+            stream.flush()
+            os.fsync(stream.fileno())
         # Validate first. A malformed archive must never remove a working install.
         previous_enabled = manager.is_enabled(ext_id)
         previous_active = ext_id in manager.active_plugins
@@ -221,10 +233,6 @@ def _install_source(local_path, ext_id):
             os.replace(target, backup)
         try:
             os.replace(stage, target)
-            # Record code fingerprints before first exec; the loader
-            # verifies them on every subsequent load.
-            with open(os.path.join(target, INTEGRITY_FILE), "w", encoding="utf-8") as stream:
-                json.dump(extension_fingerprint(target), stream)
             if not manager.enable_extension(ext_id):
                 raise RuntimeError("Extension setup failed")
         except Exception:
@@ -259,12 +267,28 @@ def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
         return False, "Extension installation failed."
 
 
+def _check_catalog_binding(repo: str, ext_id: str) -> None:
+    """Bind catalog IDs to their catalog repositories (and vice versa).
+
+    Without this, any repository could install over an official
+    extension's ID (or claim the official repo under another ID) and
+    inherit its enabled/trusted slot."""
+    for item in OFFICIAL_CATALOG:
+        if ext_id == item["id"] and repo.lower() != item["repository"].lower():
+            raise SecurityError(
+                f"Extension '{ext_id}' must come from {item['repository']}")
+        if repo.lower() == item["repository"].lower() and ext_id != item["id"]:
+            raise SecurityError(
+                f"Repository {item['repository']} is catalog extension '{item['id']}'")
+
+
 def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str]:
     try:
-        info = fetch_release_info(repo)
         ext_id = _clean_ext_id(ext_id or repo.split("/")[-1].lower())
         if not ext_id:
             raise SecurityError("Invalid extension ID")
+        _check_catalog_binding(repo, ext_id)
+        info = fetch_release_info(repo)
         with tempfile.TemporaryDirectory() as work:
             archive = os.path.join(work, "extension.zip")
             with _github_get(info["download_url"], headers={"User-Agent": "RemsDl-ExtensionDownloader/1.0"},
