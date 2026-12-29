@@ -724,3 +724,100 @@ input,select,textarea{max-width:100%}
  .gallery-video-ctrls button{width:44px;height:44px}
  .gv-progress-wrap{padding:16px 0}
 }
+
+/* ============================================================
+   Frost tranche (visible unification): ONE material everywhere.
+   Clearer dark tint + soft blur on large surfaces only; controls
+   share the tint without their own backdrop-filter (dozens of
+   per-control blurs were the compositor cost). One control
+   height/radius, one card radius, sidebar/cards/toolbar/popovers
+   all read as the same sheet of frosted glass.
+   ============================================================ */
+:root{
+ --frost:rgba(13,17,27,.48); --frost-soft:rgba(13,17,27,.34);
+ --frost-line:rgba(255,255,255,.14); --frost-hi:inset 0 1px 0 rgba(255,255,255,.10);
+ --ctl-h:40px; --ctl-r:12px; --card-r:18px;
+}
+[data-theme="light"]{--frost:rgba(255,255,255,.52);--frost-soft:rgba(255,255,255,.38);--frost-line:rgba(255,255,255,.65);--frost-hi:inset 0 1px 0 rgba(255,255,255,.7)}
+:root[data-surface="frost"] .wp-bg{filter:blur(10px) brightness(.66) saturate(1.3)}
+:root[data-surface="frost"] .glass-panel-content{background:linear-gradient(180deg,rgba(5,8,14,.06),rgba(5,8,14,.22))}
+/* large surfaces: the only backdrop-blur layers */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .gallery-toolbar,
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu,
+:root[data-surface="frost"] .cs-menu,
+:root[data-surface="frost"] .queue-list,
+:root[data-surface="frost"] .toast-item{
+ background:linear-gradient(150deg,rgba(255,255,255,.07),var(--frost) 55%)!important;
+ border:1px solid var(--frost-line)!important;
+ box-shadow:var(--frost-hi),0 12px 36px rgba(0,0,0,.28)!important;
+ backdrop-filter:blur(16px) saturate(150%)!important;
+ -webkit-backdrop-filter:blur(16px) saturate(150%)!important;
+}
+:root[data-surface="frost"] .tab-buttons{border-left:none!important;border-top:none!important;border-bottom:none!important;border-radius:0}
+:root[data-surface="frost"] .settings-card,:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,:root[data-surface="frost"] .image-card-log{border-radius:var(--card-r)!important}
+:root[data-surface="frost"] .gallery-toolbar{border-radius:16px;padding:10px 12px;margin-bottom:12px}
+:root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,
+:root[data-surface="frost"] .cs-menu,:root[data-surface="frost"] .queue-list{border-radius:14px}
+/* controls: same tint, no private blur, one size/shape */
+:root[data-surface="frost"] input[type="text"],:root[data-surface="frost"] input[type="email"],
+:root[data-surface="frost"] input[type="number"],:root[data-surface="frost"] input[type="password"],
+:root[data-surface="frost"] input[type="search"],:root[data-surface="frost"] select,
+:root[data-surface="frost"] textarea,:root[data-surface="frost"] .nav-filter input,
+:root[data-surface="frost"] .gallery-toolbar input,:root[data-surface="frost"] .gallery-toolbar select,
+:root[data-surface="frost"] .gallery-dropdown-btn,:root[data-surface="frost"] .custom-select .cs-trigger{
+ background:var(--frost-soft)!important;border:1px solid var(--frost-line)!important;
+ box-shadow:var(--frost-hi)!important;color:var(--text-color)!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+input[type="text"],input[type="email"],input[type="number"],input[type="password"],
+input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
+.action-btn,.gallery-dropdown-btn{height:var(--ctl-h);min-height:var(--ctl-h);border-radius:var(--ctl-r)}
+textarea{border-radius:var(--ctl-r)}
+.action-btn,.gallery-dropdown-btn{padding:0 18px;font-size:13.5px;font-weight:650}
+:root[data-surface="frost"] .action-btn{
+ background:linear-gradient(180deg,color-mix(in srgb,var(--title-color) 88%,#fff),var(--title-color))!important;
+ border:1px solid rgba(255,255,255,.28)!important;color:#04262b!important;
+ box-shadow:var(--frost-hi),0 6px 18px color-mix(in srgb,var(--title-color) 26%,transparent)!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07)}
+:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;color:#fff!important}
+:root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft)!important;border:1px solid var(--frost-line)!important;backdrop-filter:none!important}
+/* sidebar nav: same pill language as controls */
+.tab-btn{height:38px;border-radius:11px;padding:0 12px}
+:root[data-surface="frost"] .tab-btn:hover{background:rgba(255,255,255,.09)}
+:root[data-surface="frost"] .tab-btn.active{
+ background:color-mix(in srgb,var(--title-color) 20%,transparent)!important;
+ border:1px solid color-mix(in srgb,var(--title-color) 42%,transparent);
+ box-shadow:var(--frost-hi);color:var(--title-color)}
+.brand-icon{border-radius:11px;box-shadow:var(--frost-hi),0 6px 16px rgba(0,0,0,.3)}
+/* headings + rhythm, every tab */
+.tab-content>h2{font-size:24px;letter-spacing:-.02em;margin:2px 0 18px}
+.settings-card h3{font-size:15.5px;margin-bottom:6px}
+/* Customize: segmented choices instead of giant radio ovals */
+#Customize .theme-mode-group label{height:var(--ctl-h);border-radius:var(--ctl-r);padding:0 18px;
+ background:var(--frost-soft);border:1px solid var(--frost-line);box-shadow:var(--frost-hi)}
+#Customize .theme-mode-group input[type="radio"]{appearance:none;-webkit-appearance:none;width:16px;height:16px;flex:none;
+ border-radius:50%;border:2px solid var(--muted);background:transparent;margin:0;cursor:pointer}
+#Customize .theme-mode-group input[type="radio"]:checked{border-color:var(--title-color);
+ background:radial-gradient(circle,var(--title-color) 0 5px,transparent 6px)}
+#Customize .color-picker-wrapper,#Customize .wp-box{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
+#Customize .wp-box{height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 8px;line-height:1.25}
+#Customize .wp-box.light-mode{background:rgba(255,255,255,.78)}
+.extension-row{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
+/* gallery cards join the material; toolbar controls stop being black pills */
+.gallery-card{border-radius:16px;border:1px solid var(--frost-line);box-shadow:0 10px 28px rgba(0,0,0,.3)}
+.gallery-toolbar{gap:8px}
+@media (max-width:640px){
+ .tab-content{padding:14px 12px!important}
+ .tab-content>h2{font-size:21px}
+ :root[data-surface="frost"] .gallery-toolbar{padding:8px}
+ #Customize .theme-mode-group label{flex:1;justify-content:center;padding:0 10px}
+}
