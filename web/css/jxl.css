@@ -12,7 +12,7 @@
 .jxl-result span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; white-space: pre-line; }
 .jxl-modal { position: fixed; inset: 0; z-index: 20000; background: #0b101af2; padding: 18px; display: flex; align-items: center; justify-content: center; }
 .jxl-modal[hidden] { display: none; }
-.jxl-comparison { display: flex; flex-direction: column; gap: 10px; width: min(1400px, 100%); height: min(920px, 100%); background: var(--bg-color, #19202d); color: var(--text-color, #eee); padding: 16px; border-radius: 12px; box-sizing: border-box; }
+.jxl-comparison { display: flex; flex-direction: column; gap: 10px; width: min(1400px, 100%); height: min(920px, 100%); overflow-y: auto; background: var(--bg, #19202d); color: var(--text-color, #eee); padding: 16px; border-radius: 12px; box-sizing: border-box; }
 .jxl-comparison header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .jxl-comparison header h3 { margin: 0 auto 0 0; font-size: 16px; }
 .jxl-comparison header label { display: flex; align-items: center; gap: 5px; font-size: 12px; }

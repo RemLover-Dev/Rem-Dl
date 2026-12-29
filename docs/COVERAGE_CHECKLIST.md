@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 282 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 283 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -70,7 +70,8 @@ Total: 282 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/watchers/zerochan.py`
 - [ ] `core/web_security.py`
 - [ ] `database/tag_excludes.json`
-- [x] `docs/COVERAGE_CHECKLIST.md` (cycle 11, 2026-12-29)
+- [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
+- [x] `docs/MARATHON_PROTOCOL.md` (cycle 12, 2026-12-29)
 - [x] `docs/RELEASE_NOTES.md` (cycle 11, 2026-12-29)
 - [x] `docs/UI_CONVENTIONS.md` (cycle 9, 2026-12-29)
 - [x] `docs/screenshots/customize.png` (cycle 9, 2026-12-29)
@@ -187,9 +188,9 @@ Total: 282 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `tools/benchmarks/benchmark_search.py`
 - [ ] `tools/benchmarks/benchmark_thumbnail_cache.py`
 - [ ] `tools/check_environment.py`
-- [x] `web/css/jxl.css` (cycles 2-8, 2026-12-29)
-- [x] `web/css/shell.css` (cycles 2-8, 2026-12-29)
-- [x] `web/css/style.css` (cycles 2-8, 2026-12-29)
+- [x] `web/css/jxl.css` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/css/shell.css` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/css/style.css` (cycle 12 deep line-by-line, 2026-12-29)
 - [x] `web/icons/18-Plus--Streamline-Unicons.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/Floppy-Disk--Streamline-Core.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/arrow-right.svg` (cycles 2-8, 2026-12-29)
@@ -214,7 +215,7 @@ Total: 282 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)
 - [x] `web/js/jxl.js` (cycle 6, 2026-12-29)
 - [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
-- [x] `web/js/script.js` (cycles 2-8, 2026-12-29)
+- [x] `web/js/script.js` (cycle 12 deep line-by-line, 2026-12-29)
 - [x] `web/js/selection.js` (cycle 5, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 4, 2026-12-29)
 - [x] `web/js/viewer.js` (cycle 5, 2026-12-29)

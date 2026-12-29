@@ -4,8 +4,8 @@ var workerRunning = {};
 // sees it, so the browser must prefix every same-origin URL itself. The server
 // injects window.REMS_BASE into the page; empty means root deployment.
 const BASE = window.REMS_BASE || "";
-const withBase = p => BASE && typeof p === "string" && p.startsWith("/") ? BASE + p : p;
-const stripBase = u => BASE && typeof u === "string" && u.startsWith(BASE) ? u.slice(BASE.length) : u;
+const withBase = p => BASE && typeof p === "string" && p.startsWith("/") && p !== BASE && !p.startsWith(BASE + "/") ? BASE + p : p;
+const stripBase = u => BASE && typeof u === "string" && (u === BASE || u.startsWith(BASE + "/")) ? u.slice(BASE.length) : u;
 // one hook covers every fetch() call in script.js, planning.js, ux.js, jxl.js
 if (BASE) {
     const _origFetch = window.fetch.bind(window);
@@ -208,9 +208,9 @@ function classifyRating(pLow, siteLower) {
     if (pLow.includes('nsfw') || pLow.includes('explicit') || pLow.includes('rating:e')) return NSFW;
     if (pLow.includes('/r18g/')) return NSFW;
     if (pLow.includes('/r18/')) return QUES;
-    if (pLow.includes('/sensitive') || pLow.includes('rating:sensitive')) return SENS;
-    if (pLow.includes('moderate') || pLow.includes('questionable') || pLow.includes('rating:q')) return QUES;
-    if (pLow.includes('safe') || pLow.includes('general') || pLow.includes('rating:s') || pLow.includes('rating:g') || pLow.includes('safebooru')) return SAFE;
+    if (pLow.includes('/sensitive') || pLow.includes('rating:sensitive') || /(^|[^a-z])sexually_suggestive([^a-z]|$)/.test(pLow)) return SENS;
+    if (/(^|[^a-z])(moderate|questionable)([^a-z]|$)/.test(pLow) || pLow.includes('rating:q')) return QUES;
+    if (/(^|[^a-z])(safe|general)([^a-z]|$)/.test(pLow) || pLow.includes('rating:s') || pLow.includes('rating:g') || pLow.includes('safebooru')) return SAFE;
     return null;
 }
 
@@ -424,8 +424,8 @@ function renderWallpaperGrid() {
         <div style="display: flex; flex-direction: column; gap: 5px;">
         <span style="color: var(--text-color); font-size: 13px; font-weight: bold;">${escapeHtml(siteLabel(tab))}</span>
         <div style="display: flex; gap: 10px;">
-        <div class="wp-box dark-mode" onclick="pickWpBox('${escJs(tab)}', 'dark')">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" onchange="uploadWpBox('${escJs(tab)}', 'dark', this)"></div>
-        <div class="wp-box light-mode" onclick="pickWpBox('${escJs(tab)}', 'light')">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" onchange="uploadWpBox('${escJs(tab)}', 'light', this)"></div>
+        <div class="wp-box dark-mode" onclick="pickWpBox('${escJs(tab)}', 'dark')">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="uploadWpBox('${escJs(tab)}', 'dark', this)"></div>
+        <div class="wp-box light-mode" onclick="pickWpBox('${escJs(tab)}', 'light')">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="uploadWpBox('${escJs(tab)}', 'light', this)"></div>
         </div>
         </div>
         `;
@@ -2422,10 +2422,12 @@ function renderQueueChip(data) {
             pos.title = "Priority position (press Enter to move)";
             pos.onclick = e => e.stopPropagation();
             pos.ondblclick = e => e.stopPropagation();
+            let posCommitted = false;
             const commitPos = () => {
+                if (posCommitted) return;
                 const v = parseInt(pos.value, 10);
                 if (Number.isNaN(v) || v === n + 1) { pos.value = String(n + 1); return; }
-                socket.emit("queue_move", { site: j.site, from: n, to: Math.min(Math.max(v, 1), items.length) - 1 });
+                posCommitted = true; socket.emit("queue_move", { site: j.site, from: n, to: Math.min(Math.max(v, 1), items.length) - 1 });
             };
             pos.onchange = commitPos;
             pos.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); } };
@@ -2692,14 +2694,14 @@ function updatePixivMode() {
         setVisible(rankingDropdown, true);
         // ranking API has no rating param
         setVisible(ratingDropdown, false);
-        ratingDropdown.value = "";
+        setSelectValue(ratingDropdown, "");
         tagInput.placeholder = "Ranking mode ignores value field";
         tagInput.style.display = "none";
     } else {
         setVisible(rankingDropdown, false);
         // search mode has no rating filter
         setVisible(ratingDropdown, mode !== "search");
-        if (mode === "search") ratingDropdown.value = "";
+        if (mode === "search") setSelectValue(ratingDropdown, "");
         tagInput.style.display = "inline-block";
         if (mode === "search") tagInput.placeholder = "tag name (e.g. blue_hair)";
         else tagInput.placeholder = "user ID";
@@ -2999,7 +3001,7 @@ function pixivNotifCard(n, idx) {
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
                 <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
                 <div>${artistId ? `<span onclick="pixivGotoArtist('${escJs(artistId)}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
-                <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + date : ""}</div>
+                <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + escapeHtml(date) : ""}</div>
             </div>`, "Open this artist in the Pixiv downloader");
 }
 
@@ -3245,7 +3247,8 @@ function buildWorkerPayload(workerName, allowEmpty) {
     // (allowEmpty = settings-only START with a waiting queue: the chips were
     // cleared at enqueue, only limit/rating/... travel with this payload)
     const TAG_REQUIRED = ['zero', 'safe', 'gelbooru', 'gsbooru', 'yande', 'dan', 'kona', 'rule34', 'sankaku', 'anime_dl', 'nekosapi', 'nekosia', 'x'];
-    if (!allowEmpty && TAG_REQUIRED.includes(workerName) && !(payload.tag || '').trim()) {
+    const _bareTag = (payload.tag || '').replace(/(^|\s)(video|-ai_generated|-ai-created)(?=\s|$)/g, ' ').trim();
+    if (!allowEmpty && TAG_REQUIRED.includes(workerName) && !_bareTag) {
         showToast("Enter a tag first");
         logToConsole(workerName, "Error: tag is empty - nothing to search");
         return null;
@@ -3271,6 +3274,7 @@ function clearSubmittedTags(workerName) {
     if (workerName === 'kona') { konaChips.tags = []; konaChips.subTags.clear(); konaChips.render(); document.getElementById('konaTag').value = ''; }
     if (workerName === 'nekosia') { nekosiaChips.tags = []; nekosiaChips.subTags.clear(); nekosiaChips.render(); document.getElementById('nekosiaTag').value = ''; }
     if (workerName === 'safe') { safeChips.tags = []; safeChips.subTags.clear(); safeChips.render(); document.getElementById('safeTag').value = ''; }
+    if (workerName === 'rule34') { currentRule34Tags = []; renderRule34Tags(); document.getElementById('rule34TagInput').value = ''; }
     if (workerName === 'sankaku') { sankakuChips.tags = []; sankakuChips.subTags.clear(); sankakuChips.render(); document.getElementById('sankakuTag').value = ''; }
     if (workerName === 'yande') { yandeChips.tags = []; yandeChips.subTags.clear(); yandeChips.render(); document.getElementById('yandeTag').value = ''; }
     // plain-text boxes (no tag-chip state): empty the field that was queued
@@ -3741,8 +3745,7 @@ function renderHistoryPicker() {
 function hpNav(dir) {
     const s = hp, now = new Date();
     // never navigate into the future — no future month/year is pickable
-    if (dir > 0 && (s.vm > now.getMonth() || s.vy > now.getFullYear())) return;
-    if (dir > 0 && s.vy === now.getFullYear() && s.vm === now.getMonth()) return;
+    if (dir > 0 && (s.vy > now.getFullYear() || (s.vy === now.getFullYear() && s.vm >= now.getMonth()))) return;
     s.vm += dir;
     if (s.vm < 0) { s.vm = 11; s.vy--; }
     if (s.vm > 11) { s.vm = 0; s.vy++; }
@@ -3865,9 +3868,10 @@ async function loadTagsData(includeImageHistory = false) {
     try {
         // ponytail: independent reads — never serialize round trips
         let [hist, favs] = await Promise.all([
-            fetch("/api/history").then(r => r.json()),
-            fetch("/api/favorites").then(r => r.json())
+            fetch("/api/history").then(r => { if (!r.ok) throw new Error("history " + r.status); return r.json(); }),
+            fetch("/api/favorites").then(r => { if (!r.ok) throw new Error("favorites " + r.status); return r.json(); })
         ]);
+        if (!Array.isArray(hist) || !Array.isArray(favs)) throw new Error("bad tags payload");
         // refetch on tab open is only for staleness (favs toggled elsewhere) —
         // rebuild only the sections whose data actually changed, or the archive
         // replays its slide-in animation every time and looks like it reloaded
@@ -3964,6 +3968,7 @@ function renderFavorites() {
 }
 
 async function toggleFavorite(site, tag) {
+    const prevFavorites = favoriteTags;
     let action = isFavorite(site, tag) ? "remove" : "add";
     if (action === "add") { favoriteTags.push({ site, tag }); } else { favoriteTags = favoriteTags.filter(x => !(x.site === site && x.tag === tag)); }
     renderHistory();
@@ -3971,10 +3976,11 @@ async function toggleFavorite(site, tag) {
     try {
         let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
         let data = await resp.json();
+        if (!resp.ok || !Array.isArray(data.favorites)) throw new Error("favorites save failed");
         favoriteTags = data.favorites;
         renderHistory();
         renderFavorites();
-    } catch(e) { console.error("favorites save failed:", e); }
+    } catch(e) { favoriteTags = prevFavorites; renderHistory(); renderFavorites(); console.error("favorites save failed:", e); }
 }
 
 async function removeFromHistory(site, tag, rating) { await fetch("/api/history/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, rating: rating || "" }) }); await loadTagsData(); }
@@ -4615,6 +4621,7 @@ function updateRatingDropdown() {
         if (!cb) return;
         const show = common.has(cb.value);
         el.style.display = show ? '' : 'none';
+        if (!show) cb.checked = false;
     });
     snapAloneMenu('ratingDropdown', 'All Ratings');
 }
@@ -4636,6 +4643,7 @@ function updateSourceDropdown() {
         const ratings = SOURCE_RATINGS[cb.value.toLowerCase()];
         const show = ratings && selectedRatings.some(r => ratings.includes(r));
         el.style.display = show ? '' : 'none';
+        if (!show) cb.checked = false;
     });
     snapAloneMenu('sourceDropdown', 'All Sources');
 }
@@ -4909,7 +4917,6 @@ document.addEventListener('error', e => {
     card.dataset.thumbRetry = n;
     setTimeout(() => {
         if (card.classList.contains('thumb-muted')) return;
-        card.dataset.thumbRetry = 0;
         if (_viewerLease) { card.classList.add('thumb-muted'); return; }
         // restore a hiding onerror: the inline one was consumed on the first
         // failure, so without this a failed retry paints the ?-glyph
@@ -5736,6 +5743,7 @@ document.addEventListener('keydown', function(e) {
     if (viewer && viewer.style.display === 'flex') return;
     if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
     if (isTypingTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (_viewerKeyCooldown && _pageKeys.has(e.key)) return;
     let page = null;
     const k = e.key.toLowerCase();
@@ -5809,7 +5817,7 @@ document.addEventListener('keydown', function(e) {
     gallerySelectMode = true;
     const ids = galleryState.images.map(i => i.id);
     const allSelected = ids.length > 0 && ids.every(id => gallerySelected.has(id));
-    if (allSelected) gallerySelected.clear();
+    if (allSelected) ids.forEach(id => gallerySelected.delete(id));
     else {
         ids.forEach(id => {
             if (gallerySelected.has(id)) return;
@@ -7336,7 +7344,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
     let _siteFilterSeq = 0;
     let _lastSourceFilterKey = null;
     async function populateGallerySiteFilter(force) {
-        const seq = ++_siteFilterSeq;
+        if (force) _lastSourceFilterKey = null;
         const container = document.getElementById("sourceDropdown");
         if (!container) return;
         // rebuild wipes innerHTML, which would snap an open, scrolled menu to the top
@@ -7350,9 +7358,12 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         let key = params.toString();
         if (key === _lastSourceFilterKey) return;
         _lastSourceFilterKey = key;
+        const seq = ++_siteFilterSeq;
         try {
             let resp = await fetch(`/api/gallery/sources?${params}`);
+            if (!resp.ok) throw new Error("sources " + resp.status);
             const counts = await resp.json();
+            if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error("bad sources payload");
             if (seq !== _siteFilterSeq) return;
             // wipe only after the seq check — a stale or failed call used to
             // destroy a menu a newer call had already rebuilt
@@ -7385,7 +7396,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
                     if (allItems) itemCbs.forEach(c => c.checked = false);
                 }
             }
-        } catch (e) { _lastSourceFilterKey = null; console.error("site filter load failed:", e); }
+        } catch (e) { if (seq === _siteFilterSeq) _lastSourceFilterKey = null; console.error("site filter load failed:", e); }
         const btn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateSourceDropdown();

@@ -189,3 +189,32 @@ def test_cycle9_readme_screenshots_and_icons():
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     ico = (ROOT / "icon" / "icon.ico").read_bytes()
     assert ico[:4] == b"\x00\x00\x01\x00" and int.from_bytes(ico[4:6], "little") >= 1
+
+
+def test_cycle12_deep_audit_invariants():
+    # Cycle 12 deep line-by-line re-audit of script.js + CSS. Pin the
+    # regressions that a skim missed so they cannot silently return.
+    script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    # wallpaper file input inside clickable box must not re-trigger pickWpBox
+    assert script.count('onclick="event.stopPropagation()" onchange="uploadWpBox') == 2
+    # withBase idempotent (no /base/base), stripBase boundary-safe
+    assert 'p.startsWith(BASE + "/")' in script
+    # thumbnail retry counter is never reset by its own timer (bounded)
+    # only the viewer-close revive may reset it, never the retry timer itself
+    assert script.count("card.dataset.thumbRetry = 0") == 1
+    # hidden dropdown items are unchecked, not just hidden
+    assert script.count("if (!show) cb.checked = false;") == 2
+    # rule34 tags cleared after submit like every other chip worker
+    assert "workerName === 'rule34') { currentRule34Tags = []" in script
+    # gallery paging ignores modified keys (Ctrl+A must not page back)
+    assert "if (e.ctrlKey || e.metaKey || e.altKey) return;" in script
+    css = "".join((ROOT / "web" / "css" / n).read_text(encoding="utf-8")
+                  for n in ("style.css", "shell.css", "jxl.css"))
+    for undefined in ("var(--secondary-text)", "var(--card-bg)", "var(--bg-color"):
+        assert undefined not in css, undefined
+    assert "object-fit: fill" not in css
+    # stale-push protocol documented in-repo for both marathon sides
+    proto = (ROOT / "docs" / "MARATHON_PROTOCOL.md").read_text(encoding="utf-8")
+    for phrase in ("git fetch origin tests", "never force-push",
+                   "union-merge", "rerun the full test suite"):
+        assert phrase in proto, phrase
