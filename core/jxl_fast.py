@@ -119,7 +119,7 @@ def jxl_dimensions(data):
         return None
 
 
-def decode_jxl_image(data, long_edge, num_threads=1):
+def decode_jxl_image(data, long_edge, num_threads=1, max_pixels=None):
     """Decode JXL bytes to a PIL image no larger than ~2x long_edge.
 
     JPEG-reconstructed files draft-decode the embedded JPEG (no full
@@ -145,6 +145,8 @@ def decode_jxl_image(data, long_edge, num_threads=1):
         return im
     if info.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "F"):
         raise ValueError(f"unsupported JXL pixel mode {info.mode}")
+    if max_pixels is not None and info.width * info.height > max_pixels:
+        raise ValueError("JXL exceeds the in-process pixel cap")
     im = Image.frombytes(info.mode, (info.width, info.height), payload)
     for box in jxl_boxes:
         if box.box_type == b"Exif" and len(box.data) >= 8:

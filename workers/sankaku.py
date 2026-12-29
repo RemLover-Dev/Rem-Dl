@@ -77,9 +77,12 @@ class SankakuWorker(BaseWorker):
                 except Exception as e:
                     self.log(f"Login error at {login_url.split('/')[2]}: {e}")
 
-        if access_token:
-            session.headers["Authorization"] = f"Bearer {access_token}"
-        else:
+        # Auth rides only the API requests below, never the session: the
+        # same session downloads API-supplied CDN URLs, and a session-level
+        # Bearer would leak to whatever host the API names.
+        self._auth_headers = (
+            {"Authorization": f"Bearer {access_token}"} if access_token else {})
+        if not access_token:
             self.log("No auth token - API may reject requests")
 
         return session
@@ -157,7 +160,8 @@ class SankakuWorker(BaseWorker):
                 if tags_param:
                     params["tags"] = tags_param
 
-                async with self._session.get(f"{API_BASE}/posts", params=params) as resp:
+                async with self._session.get(f"{API_BASE}/posts", params=params,
+                                             headers=getattr(self, "_auth_headers", {})) as resp:
                     if resp.status in [403, 429]:
                         # one transient rate-limit hit should not kill a long
                         # run — pause once, refetch the same page
@@ -186,7 +190,7 @@ class SankakuWorker(BaseWorker):
 
                 if not posts:
                     if page == 1:
-                        self.log(f"ZERO images found for '{self.api_tag}'. Auth: {'yes' if self._session.headers.get('Authorization') else 'none'}")
+                        self.log(f"ZERO images found for '{self.api_tag}'. Auth: {'yes' if getattr(self, "_auth_headers", None) else 'none'}")
                     break
 
             except Exception as e:

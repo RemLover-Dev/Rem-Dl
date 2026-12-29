@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -289,6 +290,19 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
         return payload
     token = object()
     with _PUBLISH_HOLD_LOCK:
+        prev = _CONVERT_STATE.get(site)
+        if prev:
+            # A newer finish window must not drop the previous window's
+            # pending worker_finished: merge its files and counters into
+            # this window so the surviving thread emits one combined
+            # payload once every held file publishes. The previous
+            # thread sees the token change and stands down.
+            mine = mine | prev.get("files", set())
+            merged = dict(payload)
+            for key in ("downloaded", "failed", "duplicates", "skipped", "jobs"):
+                merged[key] = merged.get(key, 0) + prev["payload"].get(key, 0)
+            merged["stopped"] = bool(merged.get("stopped") or prev["payload"].get("stopped"))
+            payload = merged
         _CONVERT_STATE[site] = {"total": len(mine), "payload": dict(payload),
                                 "token": token, "files": mine}
     # the immediate caller's worker_finished carries converting=True — the
@@ -556,15 +570,19 @@ def _ssrf_blocked_ip(ip):
             or ip.is_unspecified or ip.is_private)
 
 
-def validate_public_url(url):
+def validate_public_url(url, resolve=True):
     """SSRF guard for server-side fetches of user-supplied URLs.
 
     Raises ValueError for non-http(s) schemes, credential-bearing URLs,
     and any host that is or resolves to a non-global address (loopback,
     private, link-local incl. cloud metadata 169.254.169.254, reserved,
-    multicast). DNS failure fails OPEN (returns None): behind a proxy the
-    name may only resolve remotely, and the connect will fail later
-    anyway — blocking on resolver hiccups would break legitimate fetches.
+    multicast). With resolve=True (direct connection) DNS failure fails
+    CLOSED: the connect would fail anyway, and failing open let a
+    rebinding name through on a resolver hiccup. Callers behind a proxy
+    pass resolve=False — names resolve remotely there, so local DNS
+    answers must not gate the fetch — but scheme, embedded credentials,
+    metadata hostnames and literal private/metadata IPs are still
+    blocked, proxy or not.
     """
     import socket
     from urllib.parse import urlsplit
@@ -587,10 +605,12 @@ def validate_public_url(url):
         if _ssrf_blocked_ip(literal):
             raise ValueError(f"Blocked non-public address: {host}")
         return None
+    if not resolve:
+        return None  # proxy resolves remotely; literal checks above still ran
     try:
         infos = socket.getaddrinfo(host, None)
     except (OSError, UnicodeError):
-        return None  # unresolvable here — fail open (see docstring)
+        raise ValueError(f"Blocked unresolvable host: {host}")
     resolved = []
     for info in infos:
         try:
@@ -603,6 +623,83 @@ def validate_public_url(url):
     if resolved and all(_ssrf_blocked_ip(ip) for ip in resolved):
         raise ValueError(f"Blocked host resolving to non-public address: {host}")
     return None
+
+
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+def validated_redirect_url(current_url, location, resolve=True):
+    """Absolute, SSRF-validated target for a redirect Location header.
+
+    A public URL redirecting to 169.254.169.254 / 127.0.0.1 was the hole
+    left by validating only the first hop: every hop gets the same guard
+    as the original URL."""
+    from urllib.parse import urljoin
+    target = urljoin(str(current_url), str(location or ""))
+    validate_public_url(target, resolve=resolve)
+    return target
+
+
+def _strip_cross_host_auth(headers, from_url, to_url):
+    """Copy of headers with Authorization dropped on a host change, so a
+    redirect cannot bounce a session Bearer token to another host."""
+    from urllib.parse import urlsplit
+    out = dict(headers or {})
+    if (urlsplit(str(from_url)).hostname or "").lower() != \
+            (urlsplit(str(to_url)).hostname or "").lower():
+        for key in [k for k in out if k.lower() == "authorization"]:
+            del out[key]
+    return out
+
+
+@contextlib.asynccontextmanager
+async def validated_session_get(session, url, headers=None, timeout=None,
+                                resolve=True, max_redirects=5):
+    """aiohttp GET that re-validates every redirect hop (aiohttp's own
+    redirect following would fetch the target unchecked)."""
+    validate_public_url(url, resolve=resolve)
+    current, hdrs = url, dict(headers or {})
+    for _ in range(max_redirects + 1):
+        resp = await session.get(current, headers=hdrs, timeout=timeout,
+                                 allow_redirects=False).__aenter__()
+        location = resp.headers.get("Location") if resp.status in _REDIRECT_STATUSES else None
+        if not location:
+            try:
+                yield resp
+            finally:
+                await resp.__aexit__(None, None, None)
+            return
+        target = validated_redirect_url(current, location, resolve=resolve)
+        hdrs = _strip_cross_host_auth(hdrs, current, target)
+        await resp.__aexit__(None, None, None)
+        current = target
+    raise RuntimeError(f"Too many redirects fetching {url}")
+
+
+def get_following_validated_redirects(get_fn, url, resolve=True,
+                                      max_redirects=5, **kwargs):
+    """Sync (requests/curl_cffi) twin of validated_session_get: manual
+    redirect following with per-hop SSRF validation and cross-host
+    Authorization stripping. get_fn is a session/module .get callable."""
+    validate_public_url(url, resolve=resolve)
+    current = url
+    kwargs = dict(kwargs)
+    kwargs["allow_redirects"] = False
+    for _ in range(max_redirects + 1):
+        resp = get_fn(current, **kwargs)
+        status = int(getattr(resp, "status_code", getattr(resp, "status", 0)) or 0)
+        location = resp.headers.get("Location") if status in _REDIRECT_STATUSES else None
+        if not location:
+            return resp
+        target = validated_redirect_url(current, location, resolve=resolve)
+        kwargs["headers"] = _strip_cross_host_auth(
+            kwargs.get("headers"), current, target)
+        try:
+            resp.close()
+        except Exception:
+            pass
+        current = target
+    raise RuntimeError(f"Too many redirects fetching {url}")
 
 
 def media_subdir(ext: str) -> str:
@@ -2703,8 +2800,9 @@ class BaseDownloader:
         downloaded = 0
         headers = {k: v for k, v in (headers or {}).items()
                    if k.lower() != "range"}
-        r = curl_requests.get(
-            url, impersonate="chrome", headers=headers, stream=True, timeout=300,
+        r = get_following_validated_redirects(
+            curl_requests.get, url, resolve=not proxy,
+            impersonate="chrome", headers=headers, stream=True, timeout=300,
             proxy=proxy, verify=self._verify_tls())
         try:
             if r.status_code != 200:
@@ -2774,13 +2872,15 @@ class BaseDownloader:
                     # total timeout lets a dead stream hang for minutes looking
                     # like the worker "stopped"
                     # SSRF guard: image URLs come from remote API responses —
-                    # never fetch literal private/metadata addresses. DNS
-                    # failures fail open inside the helper (proxies resolve).
-                    # With a proxy, names resolve remotely — local DNS
-                    # answers (incl. fake-IP ranges) must not gate the fetch.
-                    if not getattr(self, "proxy", None):
-                        validate_public_url(url)
-                    async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30)) as resp:
+                    # never fetch literal private/metadata addresses, proxy
+                    # or not (resolve=False behind a proxy: names resolve
+                    # remotely, local DNS must not gate the fetch, but
+                    # literal/metadata checks still run). Redirect hops
+                    # are re-validated inside validated_session_get.
+                    async with validated_session_get(
+                            session, url, headers=headers,
+                            timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30),
+                            resolve=not getattr(self, "proxy", None)) as resp:
                         if getattr(resp, "status", None) in (403, 429):
                             # CDN challenge-blocks aiohttp's fingerprint on
                             # some egress nodes: retry this attempt through

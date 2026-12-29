@@ -135,6 +135,32 @@ def _contained_path(full):
 
 _JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
 
+# Same ceiling as core/jxl/resources.MAX_PIXELS: no in-process decode of
+# an image above it, however the sandboxed/ffmpeg paths failed. A hostile
+# or accidental gigapixel file must crash a disposable child, not balloon
+# the server; REM_DL_ALLOW_INPROCESS_DECODE=1 is the explicit opt-in.
+MAX_INPROCESS_PIXELS = 160_000_000
+
+
+def _inprocess_opt_in():
+    return os.environ.get("REM_DL_ALLOW_INPROCESS_DECODE", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _inprocess_decode_allowed(width, height):
+    """True when an in-process PIL decode of width*height pixels is allowed:
+    within the pixel cap, or the operator explicitly opted in. Unknown or
+    non-positive dimensions are refused (fail closed)."""
+    try:
+        pixels = int(width) * int(height)
+    except (TypeError, ValueError):
+        return False
+    if pixels <= 0:
+        return False
+    if pixels <= MAX_INPROCESS_PIXELS:
+        return True
+    return _inprocess_opt_in()
+
 
 def _jxl_display_image(data, long_edge):
     """Decode JXL bytes for a viewer display copy. Delegates to
@@ -142,8 +168,9 @@ def _jxl_display_image(data, long_edge):
     files (no full frame), single Decoder pass for native files.
     Thread budget unchanged (not raised)."""
     assert pillow_jxl is not None
-    return jxl_fast.decode_jxl_image(data, long_edge,
-                                     num_threads=_JXL_DISPLAY_DECODE_THREADS)
+    return jxl_fast.decode_jxl_image(
+        data, long_edge, num_threads=_JXL_DISPLAY_DECODE_THREADS,
+        max_pixels=None if _inprocess_opt_in() else MAX_INPROCESS_PIXELS)
 
 
 def _open_display_source(full, long_edge):
@@ -327,8 +354,12 @@ def _make_display_copy(full):
             else:
                 _prune_generated_caches()
                 return cache_path
+    if dims and not _inprocess_decode_allowed(dims[0], dims[1]):
+        return None  # over the pixel cap: child paths failed, do not decode here
     try:
         with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
+            if src and not _inprocess_decode_allowed(src.size[0], src.size[1]):
+                return None
             if not src:
                 return None  # animated reconstructed JPEG: unshrinkable
             if getattr(src, "is_animated", False) or getattr(src, "n_frames", 1) > 1:
@@ -820,13 +851,16 @@ def _generate_thumb_bytes(full):
                 with _decode_gate(full), open(full, "rb") as fh:
                     source = jxl_fast.decode_jxl_image(
                         fh.read(), THUMB_PX,
-                        num_threads=_JXL_DISPLAY_DECODE_THREADS)
+                        num_threads=_JXL_DISPLAY_DECODE_THREADS,
+                        max_pixels=None if _inprocess_opt_in() else MAX_INPROCESS_PIXELS)
                 if source is None:
                     raise RuntimeError("animated JXL")
                 ctx = source
             else:
                 ctx = Image.open(full)
             with _decode_gate(full), ctx as source:
+                if not _inprocess_decode_allowed(source.size[0], source.size[1]):
+                    raise RuntimeError("image exceeds the in-process pixel cap")
                 img = source
                 try:
                     orientation = img.getexif().get(0x0112)

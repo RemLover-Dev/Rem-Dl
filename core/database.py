@@ -486,6 +486,21 @@ class DatabaseManager:
         DatabaseManager.save_json(FAV_TAGS_FILE, data)
 
     @staticmethod
+    def set_favorite(site, tag, present):
+        """Idempotent add/remove: retries and double-submits are no-ops
+        instead of toggling the favorite back off/on."""
+        with _DB_LOCK:
+            favs = DatabaseManager.load_favorites()
+            entry = {"site": site, "tag": tag}
+            if present and entry not in favs:
+                favs.append(entry)
+                DatabaseManager.save_favorites(favs)
+            elif not present and entry in favs:
+                favs.remove(entry)
+                DatabaseManager.save_favorites(favs)
+            return favs
+
+    @staticmethod
     def toggle_favorite(site, tag):
         with _DB_LOCK:
             favs = DatabaseManager.load_favorites()
@@ -726,25 +741,34 @@ class SettingsManager:
         # Everything (keys, passwords, cookies included) goes back to .env so
         # it survives an app restart via load_dotenv. .env is gitignored;
         # cleartext on disk is the accepted trade-off for a local desktop app.
-        env_keys = {
-            "RULE34_API_KEY": data.get("rule34_api_key", ""),
-            "RULE34_USER_ID": data.get("rule34_user_id", ""),
-            "GELBOORU_API_KEY": data.get("gelbooru_api_key", ""),
-            "GELBOORU_USER_ID": data.get("gelbooru_user_id", ""),
-            "KONACHAN_USERNAME": data.get("konachan_login", ""),
-            "KONACHAN_PASSWORD": data.get("konachan_password", ""),
-            "SANKA_LOGIN": data.get("sanka_login", ""),
-            "SANKA_PASSWORD": data.get("sanka_password", ""),
-            "ZEROCHAN_LOGIN": data.get("zerochan_login", ""),
-            "ZEROCHAN_PASSWORD": data.get("zerochan_password", ""),
-            "PIXIV_REFRESH_TOKEN": data.get("pixiv_refresh_token", ""),
-            "PIXIV_COOKIE": data.get("pixiv_cookie", ""),
-            "DANBOORU_LOGIN": data.get("danbooru_login", ""),
-            "DANBOORU_API_KEY": data.get("danbooru_api_key", ""),
-            "GSBOORU_API_KEY": data.get("gsbooru_api_key", ""),
-            "X_COOKIES": data.get("x_cookies", ""),
-            "X_USERNAME": data.get("x_username", "")
+        # Merge, never replace: a partial payload (one site's form, a
+        # retry, an older client) must not wipe every other credential.
+        # Only fields actually present in `data` are written; an explicit
+        # empty string still clears that one field.
+        field_map = {
+            "rule34_api_key": "RULE34_API_KEY",
+            "rule34_user_id": "RULE34_USER_ID",
+            "gelbooru_api_key": "GELBOORU_API_KEY",
+            "gelbooru_user_id": "GELBOORU_USER_ID",
+            "konachan_login": "KONACHAN_USERNAME",
+            "konachan_password": "KONACHAN_PASSWORD",
+            "sanka_login": "SANKA_LOGIN",
+            "sanka_password": "SANKA_PASSWORD",
+            "zerochan_login": "ZEROCHAN_LOGIN",
+            "zerochan_password": "ZEROCHAN_PASSWORD",
+            "pixiv_refresh_token": "PIXIV_REFRESH_TOKEN",
+            "pixiv_cookie": "PIXIV_COOKIE",
+            "danbooru_login": "DANBOORU_LOGIN",
+            "danbooru_api_key": "DANBOORU_API_KEY",
+            "gsbooru_api_key": "GSBOORU_API_KEY",
+            "x_cookies": "X_COOKIES",
+            "x_username": "X_USERNAME",
         }
+        data = data or {}
+        env_keys = {env: data[field] for field, env in field_map.items()
+                    if field in data and data[field] is not None}
+        if not env_keys:
+            return
         self._upsert_env_keys(env_keys)
         for k, v in env_keys.items():
             os.environ[k] = v

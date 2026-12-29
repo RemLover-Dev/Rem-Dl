@@ -9,6 +9,7 @@ from curl_cffi import requests as curl_requests
 from core.dedup_store import hash_bytes
 from core.shared import (
     BaseDownloader,
+    get_following_validated_redirects,
     absorb_duplicate,
     check_duplicate,
     folder_component,
@@ -116,8 +117,10 @@ class AnimeDlWorker(BaseDownloader):
                 # from iter_content, so a truncated body can't pass silently
                 loop = asyncio.get_running_loop()
                 resp = await asyncio.to_thread(
+                    get_following_validated_redirects,
                     self.curl_session.get,
                     url,
+                    resolve=not self.net_config.get("use_proxy"),
                     # stream mode: curl_cffi maps the tuple's second value to
                     # the LOW_SPEED stall bound — a dead stream can't hang 10m
                     timeout=(10, 30),

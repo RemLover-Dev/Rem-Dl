@@ -20,6 +20,8 @@ from core import media_sandbox
 from core.dedup_store import hash_bytes
 from core.shared import (
     BaseDownloader,
+    get_following_validated_redirects,
+    validate_public_url,
     absorb_duplicate,
     check_duplicate,
     folder_component,
@@ -303,8 +305,13 @@ class ZerochanWorker(BaseDownloader):
     def _blocking_get(self, url, headers=None, timeout=30, allow_redirects=True):
         session = self._ensure_curl_session()
         kwargs = {"headers": headers or {}, "timeout": timeout,
-                  "allow_redirects": allow_redirects, "verify": self._verify_flag()}
-        return session.get(url, **kwargs)
+                  "verify": self._verify_flag()}
+        if allow_redirects:
+            return get_following_validated_redirects(
+                session.get, url, resolve=not getattr(self, "proxy", None),
+                **kwargs)
+        validate_public_url(url, resolve=not getattr(self, "proxy", None))
+        return session.get(url, allow_redirects=False, **kwargs)
 
     async def _curl_get_text(self, url, headers=None, timeout=30):
         resp = await asyncio.to_thread(self._blocking_get, url, headers, timeout, True)
@@ -931,8 +938,10 @@ class ZerochanWorker(BaseDownloader):
                     # stream to .part so the bar moves while bytes arrive;
                     # curl_cffi maps the tuple's second value to the LOW_SPEED
                     # stall bound, so a dead transfer can't hang for minutes
-                    resp = session.get(
-                        url, timeout=(10, 30), allow_redirects=True, stream=True,
+                    resp = get_following_validated_redirects(
+                        session.get, url,
+                        resolve=not getattr(self, "proxy", None),
+                        timeout=(10, 30), stream=True,
                         headers={"Referer": "https://www.zerochan.net/"},
                         verify=self._verify_flag())
                     status = int(getattr(resp, "status_code", 0) or 0)

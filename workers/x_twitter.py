@@ -7,7 +7,12 @@ import aiohttp
 from PIL import Image, ImageChops
 
 from core.database import DATABASE_DIR
-from core.shared import BaseDownloader, folder_component, media_subdir
+from core.shared import (
+    BaseDownloader,
+    folder_component,
+    media_subdir,
+    validated_session_get,
+)
 
 # session store lives with the other per-install runtime state, not the cwd
 TWSCRAPE_DB = os.path.join(DATABASE_DIR, "x_accounts.db")
@@ -116,8 +121,10 @@ class XWorker(BaseDownloader):
         session = getattr(self, "_session", None) or self.session
         for _ in range(2):
             try:
-                async with session.get(
-                        url, timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_read=30)) as r:
+                async with validated_session_get(
+                        session, url,
+                        timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_read=30),
+                        resolve=not getattr(self, "proxy", None)) as r:
                     r.raise_for_status()
                     return await r.read()
             except Exception:

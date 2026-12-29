@@ -32,6 +32,7 @@ from PIL import Image
 from core.pixiv_notify import _log_token_hint  # token steps, logged once per app run
 from core.shared import (
     BaseDownloader,
+    get_following_validated_redirects,
     absorb_duplicate,
     check_duplicate,
     folder_component,
@@ -477,9 +478,15 @@ class PixivWorker(BaseDownloader):
             self.log(f"Converting ugoira {work_id} -> GIF "
                      f"({len(frames)} frames)")
 
+            # zip_src is API-supplied: SSRF-validate it and every redirect
+            # hop, and strip the session Bearer (requests drops a header
+            # set to None) — the token belongs to app-api.pixiv.net only.
             resp = await asyncio.to_thread(
-                self.api_session.get, zip_src, stream=True, timeout=120,
-                headers={"Referer": "https://www.pixiv.net/"})
+                get_following_validated_redirects, self.api_session.get,
+                zip_src, resolve=not self.api_session.proxies,
+                stream=True, timeout=120,
+                headers={"Referer": "https://www.pixiv.net/",
+                         "Authorization": None})
             try:
                 resp.raise_for_status()
 
