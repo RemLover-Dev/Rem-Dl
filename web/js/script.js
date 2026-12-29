@@ -2679,6 +2679,23 @@ socket.on("dl_progress", function (data) {
 });
 
 let openQueueSite = null; // worker whose pill list is open (survives re-renders)
+// Queue position clamp: Number() (not parseInt: "1e2"/"2.9" must not
+// truncate to 1/2), rounded, clamped to the list; null = no verdict.
+function queueClampTarget(value, length) {
+    if (String(value).trim() === '') return null; // cleared field is not "move to first"
+    const v = Number(value);
+    if (!Number.isFinite(v) || !(length >= 1)) return null;
+    return Math.min(Math.max(Math.round(v), 1), length) - 1;
+}
+// Drop target after removal, or null for a no-op / stale drag (indices
+// from a render whose list has since shrunk).
+function queueDropTarget(from, n, below, length) {
+    if (!Number.isInteger(from) || !Number.isInteger(n)) return null;
+    if (from < 0 || n < 0 || from >= length || n >= length || from === n) return null;
+    let to = below ? (from < n ? n : n + 1) : (from < n ? n - 1 : n);
+    to = Math.min(Math.max(to, 0), length - 1);
+    return to === from ? null : to;
+}
 // ponytail: a locally stopped site stays server-active while its thread winds
 // down (in-flight awaits ignore stop_event) — suppress that ghost in the pill
 // until the server's real clear arrives
@@ -2698,12 +2715,13 @@ function renderQueueChip(data) {
     const ae = document.activeElement;
     const focusKey = ae && ae.closest && ae.closest(".queue-chip-row") ? {
         site: ae.closest(".queue-chip")?.dataset.site,
-        kind: ae.classList.contains("queue-pos") ? "pos"
+        kind: ae.classList.contains("queue-pos") && ae.dataset.committed ? "chip"
+            : ae.classList.contains("queue-pos") ? "pos"
             : ae.classList.contains("queue-bump") ? "bump"
             : ae.classList.contains("queue-cancel") ? "cancel"
             : ae.classList.contains("queue-x") ? "x" : "chip",
         idx: ae.closest(".queue-item")?.dataset.siteIdx,
-        val: ae.classList.contains("queue-pos") ? ae.value : null,
+        val: ae.classList.contains("queue-pos") && !ae.dataset.committed ? ae.value : null,
         sel: ae.classList.contains("queue-pos") ? ae.selectionStart : null,
     } : null;
     // the pill lives inside the worker's own tab — clear all, rebuild per worker
@@ -2815,9 +2833,13 @@ function renderQueueChip(data) {
             let posCommitted = false;
             const commitPos = () => {
                 if (posCommitted) return;
-                const v = parseInt(pos.value, 10);
-                if (Number.isNaN(v) || v === n + 1) { pos.value = String(n + 1); return; }
-                posCommitted = true; socket.emit("queue_move", { site: j.site, from: n, to: Math.min(Math.max(v, 1), items.length) - 1 });
+                const to = queueClampTarget(pos.value, items.length);
+                // invalid, or clamped back onto itself (0 on first, 999 on
+                // last): reset the display, emit nothing
+                if (to === null || to === n) { pos.value = String(n + 1); return; }
+                posCommitted = true; pos.dataset.committed = "1";
+                pos.value = String(to + 1); // display the clamped target
+                socket.emit("queue_move", { site: j.site, from: n, to });
             };
             pos.onchange = commitPos;
             pos.onkeydown = e => {
@@ -2875,10 +2897,9 @@ function renderQueueChip(data) {
                 const d = drag;
                 const below = row.dataset.side === "below";
                 cleanDragMarkers();
-                if (!d || d.site !== j.site || d.from === n) return;
-                // convert original-list drop spot to final index after removal
-                let to = below ? (d.from < n ? n : n + 1) : (d.from < n ? n - 1 : n);
-                if (to < 0) to = 0;
+                if (!d || d.site !== j.site) return;
+                const to = queueDropTarget(d.from, n, below, items.length);
+                if (to === null) return;
                 socket.emit("queue_move", { site: d.site, from: d.from, to });
             };
             row.ondragend = cleanDragMarkers;
@@ -2898,7 +2919,7 @@ function renderQueueChip(data) {
             e.preventDefault();
             const d = drag;
             cleanDragMarkers();
-            if (d && d.site === site) socket.emit("queue_bump", { site: d.site, index: d.from });
+            if (d && d.site === site && d.from >= 0 && d.from < items.length) socket.emit("queue_bump", { site: d.site, index: d.from });
         };
         pillRow.appendChild(chip);
         const h2 = tab.querySelector("h2");
@@ -6854,6 +6875,7 @@ function clearViewerResource() {
     }
     clearViewerFitRaster();
     viewerAnimatedRaster = false;
+    viewerDisplayPinned = false;
     const r = viewerResource;
     if (r.abortController) { try { r.abortController.abort(); } catch (e) {} r.abortController = null; }
     r.generation++;
@@ -6874,18 +6896,22 @@ function preloadViewerRaster(url, lowPriority) {
         _viewerPreloadCache.delete(url); _viewerPreloadCache.set(url, hit);
         return hit;
     }
-    const record = { image: null, pending: true };
+    const record = { image: null, pending: true, cancelled: false };
     const p = new Promise(resolve => {
         const image = new Image();
-        record.cancel = () => resolve(null);
+        // cancelled flag: eviction resolves null even if load/decode
+        // completes afterwards — a cancelled entry never hands back a bitmap
+        record.cancel = () => { if (!record.cancelled) { record.cancelled = true; resolve(null); } };
         record.image = image;
         if (lowPriority) { try { image.fetchPriority = 'low'; } catch (e) {} image.decoding = 'async'; }
-        image.onload = () => resolve(image);
+        image.onload = () => { if (!record.cancelled) resolve(image); };
         image.onerror = () => resolve(null);
         image.src = url;
     }).then(async image => {
+        if (record.cancelled) { record.pending = false; return null; }
         if (image && image.decode) { try { await image.decode(); } catch (e) {} }
         record.pending = false;
+        if (record.cancelled) return null;
         if (_viewerPreloadRecords.get(url) === record) {
             if (!image) { _viewerPreloadCache.delete(url); _viewerPreloadRecords.delete(url); }
             trimViewerCaches();
@@ -6894,7 +6920,7 @@ function preloadViewerRaster(url, lowPriority) {
     });
     _viewerPreloadRecords.set(url, record);
     _viewerPreloadCache.set(url, p);
-    trimViewerCaches();
+    trimViewerCaches(url); // never evict the just-inserted pending entry
     return p;
 }
 function loadViewerRaster(url, filename) {
@@ -6905,7 +6931,8 @@ function loadViewerRaster(url, filename) {
     const generation = viewerResource.generation;
     viewerResource.url = url;
     viewerResource.filename = filename || "image";
-    viewerAnimatedRaster = /\.(gif|apng)(\?|#|$)/i.test(url) || /\.(gif|apng)$/i.test(filename || "");
+    viewerAnimatedRaster = viewerAnimatedByExt(url, filename);
+    viewerDisplayPinned = true;
     const controller = new AbortController();
     viewerResource.abortController = controller;
     // the display img (video/fallback shell) and the canvas both stay hidden
@@ -6965,6 +6992,21 @@ function loadViewerRaster(url, filename) {
         setViewerTransform(viewerPanX, viewerPanY);
     };
     const p = (async () => {
+        // animated WebP/APNG behind .webp/.png names: sniff header bytes
+        // before any reveal, or the canvas freezes them on frame 0.
+        // Generation guard: a flip during the probe retires this load.
+        const animated = viewerAnimatedRaster || await sniffViewerAnimated(url, filename);
+        if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+        viewerAnimatedRaster = animated;
+        if (animated) {
+            // original only, live <img> path; no display copy, no stage 2
+            viewerDisplayPinned = false;
+            const full = await preloadViewerRaster(url);
+            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+            if (!full) throw new Error("Image load failed");
+            await revealViewer(url, false);
+            return null;
+        }
         // stage 1: small display copy — ships and decodes fast even for
         // 100MB originals; if the server couldn't shrink it, it serves the
         // original bytes under the same URL and this is just the full load
@@ -7013,6 +7055,10 @@ function loadViewerRaster(url, filename) {
                 if (!full) throw new Error("Image load failed");
                 await revealViewer(url, true);
             }
+            // stage 2 landed (or display WAS the original): the display
+            // copy is no longer pinned and can be evicted for neighbors
+            viewerDisplayPinned = false;
+            trimViewerCaches();
         }
         return null;
     })().catch((err) => {

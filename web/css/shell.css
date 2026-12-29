@@ -1,7 +1,6 @@
 /* App shell + surface styles (frost/glass/solid). Loaded after style.css;
    overrides the legacy floating glass panel rules there. */
-/* ============================================================
-   2026 shell redesign
+/* =====================================================   2026 shell redesign
    Flat app shell (sidebar left, content right) replacing the
    floating glass panel. The per-tab wallpaper stays, but as a
    dimmed backdrop behind solid surfaces instead of the thing
@@ -121,8 +120,8 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     box-shadow: var(--shadow);
 }
 .console-wrapper {
-    background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
-    border: 1px solid var(--line) !important;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    border: 1px solid var(--line);
 }
 .console-wrapper .console-log { padding: 14px 16px; font-size: 12.5px; }
 .image-card-log {
@@ -153,8 +152,7 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     .tab-btn::first-letter { font-weight: 700; }
 }
 
-/* ============================================================
-   Surface styles: frost (default) / glass / solid.
+/* =====================================================   Surface styles: frost (default) / glass / solid.
    The wallpaper is meant to be seen now — surfaces sit on it
    with a scrim for readability instead of burying it at 22%
    opacity behind solid panels (the near-black blank look).
@@ -171,16 +169,6 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     background: linear-gradient(180deg,
         color-mix(in srgb, var(--bg) 30%, transparent),
         color-mix(in srgb, var(--bg) 45%, transparent));
-}
-
-/* ---- frost: soft, milky, strongly blurred ---- */
-:root[data-surface="frost"] .tab-buttons,
-:root[data-surface="frost"] .settings-card,
-:root[data-surface="frost"] .dual-progress-container,
-:root[data-surface="frost"] .console-wrapper,
-:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log,
-:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container {
-    background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
 
 /* ---- glass: clearer, more transparent, classic ---- */
@@ -215,50 +203,8 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 
-/* ---- frost, properly: milky translucent everywhere, not just sidebar.
-   Reference look: bright diffused backdrop, soft white haze, controls
-   sitting in the same material instead of solid blocks on top. ---- */
-/* controls in the same material */
-:root[data-surface="frost"] input[type="text"],
-:root[data-surface="frost"] input[type="email"],
-:root[data-surface="frost"] input[type="number"],
-:root[data-surface="frost"] input[type="password"],
-:root[data-surface="frost"] input[type="search"],
-:root[data-surface="frost"] select,
-:root[data-surface="frost"] textarea,
-:root[data-surface="frost"] .nav-filter input {
-    background: color-mix(in srgb, #ffffff 10%, transparent);
-    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
-}
-:root[data-surface="frost"] .action-btn {
-    background: color-mix(in srgb, var(--title-color) 82%, transparent);
-    border: 1px solid color-mix(in srgb, #ffffff 26%, transparent);
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent),
-                0 6px 20px color-mix(in srgb, var(--title-color) 28%, transparent);
-}
-:root[data-surface="frost"] .tab-btn:hover {
-    background: color-mix(in srgb, #ffffff 12%, transparent);
-}
-:root[data-surface="frost"] .tab-btn.active {
-    background: color-mix(in srgb, var(--title-color) 22%, transparent);
-    border: 1px solid color-mix(in srgb, var(--title-color) 35%, transparent);
-}
 :root[data-surface="frost"] .progress-bar-bg {
-    background: color-mix(in srgb, #ffffff 14%, transparent);
-}
-[data-theme="light"]:root[data-surface="frost"] .tab-buttons,
-[data-theme="light"]:root[data-surface="frost"] .settings-card,
-[data-theme="light"]:root[data-surface="frost"] .console-wrapper,
-[data-theme="light"]:root[data-surface="frost"] .dual-progress-container,
-[data-theme="light"]:root[data-surface="frost"] .image-card-log {
-    background: linear-gradient(135deg,
-        color-mix(in srgb, #ffffff 62%, transparent),
-        color-mix(in srgb, #ffffff 38%, transparent));
-    border-color: color-mix(in srgb, #ffffff 65%, transparent);
+    background: color-mix(in srgb, var(--text-color) 14%, transparent);
 }
 
 /* ---- one button system: same height, radius, padding, type ---- */
@@ -328,8 +274,7 @@ label:has(> input[type="radio"]) {
 #Customize .wp-box:hover { transform: none; border-color: var(--title-color);
     background: color-mix(in srgb, var(--title-color) 12%, transparent); }
 
-/* ============================================================
-   Modern UI pass: every surface/control follows the same
+/* =====================================================   Modern UI pass: every surface/control follows the same
    system — no legacy teal headings, solid boxes, or
    mismatched controls left behind in Settings/Customize.
    ============================================================ */
@@ -346,15 +291,11 @@ p { line-height: 1.55; }
 .console-wrapper { padding: 0 !important; overflow: hidden; }
 .image-card-log { padding: 14px 16px; }
 
-/* frost/glass reach every card-like box, not a whitelist */
-:root[data-surface="frost"] .settings-card,
-:root[data-surface="glass"] .settings-card { border-radius: 16px; }
-
 /* checkboxes: modern, aligned, accent when checked */
 input[type="checkbox"] {
     width: 18px; height: 18px; border-radius: 6px;
-    border: 1.5px solid color-mix(in srgb, #ffffff 30%, transparent);
-    box-shadow: none; background: color-mix(in srgb, #ffffff 8%, transparent);
+    border: 1.5px solid color-mix(in srgb, var(--text-color) 30%, transparent);
+    box-shadow: none; background: color-mix(in srgb, var(--text-color) 8%, transparent);
     vertical-align: middle; margin-right: 7px; cursor: pointer;
 }
 input[type="checkbox"]:checked {
@@ -380,18 +321,15 @@ select {
 .clear-log-btn {
     background: color-mix(in srgb, #ffffff 10%, transparent) !important;
     border: 1px solid color-mix(in srgb, #ffffff 18%, transparent) !important;
-    color: var(--text-color) !important; backdrop-filter: blur(10px);
+    color: var(--text-color) !important;
 }
 .clear-log-btn:hover { background: color-mix(in srgb, #ffffff 18%, transparent) !important; }
 
 /* dropdowns */
 .gallery-dropdown-menu, .autosuggest-dropdown {
     border-radius: 14px !important; padding: 6px;
-    backdrop-filter: blur(24px) saturate(170%);
-    -webkit-backdrop-filter: blur(24px) saturate(170%);
 }
 .dd-item { border-radius: 9px; padding: 8px 10px; }
-.dd-item:hover { background: color-mix(in srgb, #ffffff 12%, transparent); }
 
 /* gallery */
 .gallery-toolbar { gap: 10px; flex-wrap: wrap; }
@@ -414,68 +352,18 @@ select {
 .settings-cards-grid { gap: 18px; align-items: start; }
 @media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr !important; } }
 
-/* ---- frost tuned to reference: clear, subtle, dark-tinted.
-   Mostly transparent with a soft blur and a faint haze —
-   clearer than glass, not milky. ---- */
-:root[data-surface="frost"] .tab-buttons,
-:root[data-surface="frost"] .settings-card,
-:root[data-surface="frost"] .dual-progress-container,
-:root[data-surface="frost"] .console-wrapper,
-:root[data-surface="frost"] .image-card-log,
-:root[data-surface="frost"] .autosuggest-dropdown,
-:root[data-surface="frost"] .gallery-dropdown-menu {
-    background: linear-gradient(135deg,
-        color-mix(in srgb, #ffffff 7%, transparent),
-        color-mix(in srgb, var(--bg) 48%, transparent) 60%,
-        color-mix(in srgb, #ffffff 4%, transparent));
-    border: 1px solid color-mix(in srgb, #ffffff 13%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 12%, transparent),
-                0 10px 34px rgba(0, 0, 0, 0.26);
-}
-:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
-:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
-:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper,
-:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container,
-:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log {
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
-}
-:root[data-surface="frost"] .glass-panel-content {
-    background: linear-gradient(180deg,
-        color-mix(in srgb, var(--bg) 8%, transparent),
-        color-mix(in srgb, var(--bg) 18%, transparent));
-}
-
-/* lite mode blanket-kills backdrop-filter with !important in style.css;
-   frost/glass surfaces must win or there is no frost at all */
-:root[data-surface="frost"] .tab-buttons,
-:root[data-surface="frost"] .settings-card,
-:root[data-surface="frost"] .dual-progress-container,
-:root[data-surface="frost"] .console-wrapper,
-:root[data-surface="frost"] .image-card-log,
-:root[data-surface="frost"] .autosuggest-dropdown,
-:root[data-surface="frost"] .gallery-dropdown-menu {
-    backdrop-filter: blur(18px) saturate(145%) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
-}
-:root[data-surface="glass"] .tab-buttons,
-:root[data-surface="glass"] .settings-card,
-:root[data-surface="glass"] .dual-progress-container,
-:root[data-surface="glass"] .console-wrapper,
-:root[data-surface="glass"] .image-card-log {
+:root[data-surface="glass"][data-effects="full"] .tab-buttons,
+:root[data-surface="glass"][data-effects="full"] .settings-card,
+:root[data-surface="glass"][data-effects="full"] .dual-progress-container,
+:root[data-surface="glass"][data-effects="full"] .console-wrapper,
+:root[data-surface="glass"][data-effects="full"] .image-card-log {
     backdrop-filter: blur(12px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
 }
 
-/* frost also softens the wallpaper itself, like the reference app:
-   whole background blurred + slightly darkened, cards clearer on top */
-:root[data-surface="frost"] .wp-bg {
-    filter: blur(14px) brightness(0.72) saturate(1.25);
-    transform: scale(1.06);
-}
+/* glass wallpaper softening (frost's lives in the tranche below) */
 :root[data-surface="glass"] .wp-bg {
     filter: blur(4px) brightness(0.85) saturate(1.15);
-    transform: scale(1.03);
 }
 :root[data-surface="solid"] .wp-bg { filter: brightness(0.55); transform: none; }
 
@@ -564,7 +452,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 /* cycle 12 deep-audit fixes: compact controls keep their size, stop stays red */
 .clear-log-btn { height: auto; min-height: 0; padding: 2px 10px; font-size: 11px; }
 input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
-:root[data-surface="frost"] .stop-btn { background: var(--btn-stop-bg, #c0392b); }
 
 /* cycle13: hover-only controls must be keyboard/touch reachable */
 .plan-item:focus-within .plan-toggle{display:inline-flex}
@@ -727,8 +614,7 @@ input,select,textarea{max-width:100%}
  .gv-progress-wrap{padding:16px 0}
 }
 
-/* ============================================================
-   Frost tranche (visible unification): ONE material everywhere.
+/* =====================================================   Frost tranche (visible unification): ONE material everywhere.
    Clearer dark tint + soft blur on large surfaces only; controls
    share the tint without their own backdrop-filter (dozens of
    per-control blurs were the compositor cost). One control
@@ -738,9 +624,10 @@ input,select,textarea{max-width:100%}
 :root{
  --frost:rgba(13,17,27,.48); --frost-soft:rgba(13,17,27,.34);
  --frost-line:rgba(255,255,255,.14); --frost-hi:inset 0 1px 1px rgba(255,255,255,.10);
+ --frost-shadow:0 12px 36px rgba(0,0,0,.28);
  --ctl-h:40px; --ctl-r:12px; --card-r:18px;
 }
-[data-theme="light"]{--frost:rgba(255,255,255,.52);--frost-soft:rgba(255,255,255,.38);--frost-line:rgba(255,255,255,.65);--frost-hi:inset 0 1px 1px rgba(255,255,255,.7)}
+[data-theme="light"]{--frost:rgba(255,255,255,.52);--frost-soft:rgba(255,255,255,.38);--frost-line:rgba(15,23,42,.16);--frost-hi:inset 0 1px 1px rgba(255,255,255,.7);--frost-shadow:0 12px 36px rgba(15,23,42,.16)}
 /* Smooth frost, no waves: ONE blur, at the wallpaper layer only.
    The wavy/contour look came from stacking: wallpaper scaled 1.06x +
    blur(10px) saturate(1.3), then every large surface backdrop-blurring
@@ -758,6 +645,9 @@ input,select,textarea{max-width:100%}
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
  opacity:.028;pointer-events:none}
 :root[data-surface="frost"] .glass-panel-content{background:rgba(5,8,14,.14)}
+[data-theme="light"]:root[data-surface="frost"] .glass-panel-content{background:color-mix(in srgb,var(--bg) 22%,transparent)}
+/* light gallery on frost sits on the app bg, not a white slab (dark stays #000) */
+[data-theme="light"]:root[data-surface="frost"] .gallery-tab{background:var(--bg)}
 /* large surfaces: flat tint over the already-blurred wallpaper */
 :root[data-surface="frost"] .tab-buttons,
 :root[data-surface="frost"] .settings-card,
@@ -768,7 +658,7 @@ input,select,textarea{max-width:100%}
  background:var(--frost)!important;
  background-clip:padding-box!important;
  border:1px solid var(--frost-line)!important;
- box-shadow:var(--frost-hi),0 12px 36px rgba(0,0,0,.28)!important;
+ box-shadow:var(--frost-hi),var(--frost-shadow)!important;
  backdrop-filter:none!important;
  -webkit-backdrop-filter:none!important;
 }
@@ -778,11 +668,13 @@ input,select,textarea{max-width:100%}
 :root[data-surface="frost"] .gallery-dropdown-menu,
 :root[data-surface="frost"] .cs-menu,
 :root[data-surface="frost"] .queue-list,
+:root[data-surface="frost"] .ctx-menu,
+:root[data-surface="frost"] .gallery-select-bar,
 :root[data-surface="frost"] .toast-item{
  background:var(--frost)!important;
  background-clip:padding-box!important;
  border:1px solid var(--frost-line)!important;
- box-shadow:var(--frost-hi),0 12px 36px rgba(0,0,0,.28)!important;
+ box-shadow:var(--frost-hi),var(--frost-shadow)!important;
  backdrop-filter:blur(14px) saturate(120%)!important;
  -webkit-backdrop-filter:blur(14px) saturate(120%)!important;
 }
@@ -792,6 +684,8 @@ input,select,textarea{max-width:100%}
 :root:not([data-effects="full"])[data-surface="frost"] .gallery-dropdown-menu,
 :root:not([data-effects="full"])[data-surface="frost"] .cs-menu,
 :root:not([data-effects="full"])[data-surface="frost"] .queue-list,
+:root:not([data-effects="full"])[data-surface="frost"] .ctx-menu,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-select-bar,
 :root:not([data-effects="full"])[data-surface="frost"] .toast-item{
  background:color-mix(in srgb,var(--surface) 88%,transparent)!important;
  backdrop-filter:none!important;
@@ -802,14 +696,21 @@ input,select,textarea{max-width:100%}
 :root[data-surface="frost"] .console-wrapper,:root[data-surface="frost"] .image-card-log{border-radius:var(--card-r)!important}
 :root[data-surface="frost"] .gallery-toolbar{border-radius:16px;padding:10px 12px;margin-bottom:12px}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,
-:root[data-surface="frost"] .cs-menu,:root[data-surface="frost"] .queue-list{border-radius:14px}
+:root[data-surface="frost"] .cs-menu,:root[data-surface="frost"] .queue-list,
+:root[data-surface="frost"] .ctx-menu{border-radius:14px}
+/* confirm box joins frost but carries no backdrop of its own (overlay blurs) */
+:root[data-surface="frost"] .custom-confirm-box{background:var(--frost);border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+:root:not([data-effects="full"])[data-surface="frost"] .custom-confirm-box{
+ background:color-mix(in srgb,var(--surface) 92%,transparent)}
 /* controls: same tint, no private blur, one size/shape */
 :root[data-surface="frost"] input[type="text"],:root[data-surface="frost"] input[type="email"],
 :root[data-surface="frost"] input[type="number"],:root[data-surface="frost"] input[type="password"],
 :root[data-surface="frost"] input[type="search"],:root[data-surface="frost"] select,
 :root[data-surface="frost"] textarea,:root[data-surface="frost"] .nav-filter input,
 :root[data-surface="frost"] .gallery-toolbar input,:root[data-surface="frost"] .gallery-toolbar select,
-:root[data-surface="frost"] .gallery-dropdown-btn,:root[data-surface="frost"] .custom-select .cs-trigger{
+:root[data-surface="frost"] .gallery-dropdown-btn,:root[data-surface="frost"] .custom-select .cs-trigger,
+:root[data-surface="frost"] .date-wrap{
  background-color:var(--frost-soft)!important;background-clip:padding-box!important;
  border:1px solid var(--frost-line)!important;
  box-shadow:var(--frost-hi)!important;color:var(--text-color)!important;
@@ -818,6 +719,14 @@ input,select,textarea{max-width:100%}
 input[type="text"],input[type="email"],input[type="number"],input[type="password"],
 input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
 .action-btn,.gallery-dropdown-btn{height:var(--ctl-h);min-height:var(--ctl-h);border-radius:var(--ctl-r)}
+/* frost select chevron: background-color (not the shorthand) keeps the
+   chevron image; re-declare it so light gallery-toolbar shorthand
+   backgrounds cannot reset it away either */
+:root[data-surface="frost"] select{
+ background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),
+                  linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+ background-position:calc(100% - 18px) 55%,calc(100% - 12px) 55%;
+ background-size:6px 6px;background-repeat:no-repeat}
 textarea{border-radius:var(--ctl-r)}
 .action-btn,.gallery-dropdown-btn{padding:0 18px;font-size:13.5px;font-weight:650}
 :root[data-surface="frost"] .action-btn{
@@ -836,7 +745,7 @@ textarea{border-radius:var(--ctl-r)}
 :root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft)!important;border:1px solid var(--frost-line)!important;backdrop-filter:none!important}
 /* sidebar nav: same pill language as controls */
 .tab-btn{height:38px;border-radius:11px;padding:0 12px}
-:root[data-surface="frost"] .tab-btn:hover{background:rgba(255,255,255,.09)}
+:root[data-surface="frost"] .tab-btn:hover{background:color-mix(in srgb,var(--text-color) 9%,transparent)}
 :root[data-surface="frost"] .tab-btn.active{
  background:color-mix(in srgb,var(--title-color) 20%,transparent)!important;
  border:1px solid color-mix(in srgb,var(--title-color) 42%,transparent);
@@ -952,7 +861,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 }
 /* Customize cards: no dark drop shadow behind them (marked in review);
    keep only the inset top highlight so the Frost edge still reads. */
-#Customize .settings-card{background:var(--frost)!important;border:1px solid color-mix(in srgb,#ffffff 16%,transparent)!important;box-shadow:none!important}
+:root[data-surface="frost"] #Customize .settings-card{background:var(--frost)!important;border:1px solid var(--frost-line)!important;box-shadow:none!important}
 
 /* gallery/viewer fixes from surface audit */
 .gallery-viewer-nav .icon{width:1.4em;height:1.4em}
@@ -1025,3 +934,13 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 .color-pop .hexrow{display:flex;gap:8px;align-items:center;margin-top:10px}
 .color-pop .hexrow input{flex:1;min-width:0;height:36px;text-transform:uppercase}
 .color-pop .swatch{width:36px;height:36px;border-radius:10px;border:1px solid var(--line,#888);flex:none}
+/* cycle40: queue chip never blows out its row; list caps to viewport;
+   narrow queue rows wrap instead of clipping the label/controls */
+.queue-chip{max-width:min(100%,420px)}
+.queue-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.queue-list{max-height:min(260px,60dvh)}
+@media (max-width:640px){
+ .queue-item{flex-wrap:wrap}
+ .queue-label{flex:1 1 110px}
+ .queue-chip{max-width:100%}
+}

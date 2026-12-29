@@ -10,6 +10,92 @@ let viewerStageImage = null;
 // them on frame 0 — so they render via the live <img> fallback path instead
 let viewerAnimatedRaster = false;
 
+// Animated WebP/APNG often hide behind .webp/.png names: extension alone
+// misses them and the canvas painter freezes frame 0. Sniff the header
+// bytes (PNG acTL before IDAT; WebP VP8X animation flag / ANIM chunk)
+// before reveal. Only png/webp candidates pay the probe; gif/apng are
+// animated by extension, everything else is not sniffed.
+let viewerDisplayPinned = false; // display copy pinned only until stage 2 lands
+const VIEWER_ANIM_SNIFF_CAP = 64 * 1024;
+const _viewerAnimatedCache = new Map(); // url -> Promise<boolean>
+function viewerBytesAnimated(b) {
+    if (!b || b.length < 16) return false;
+    const tag = (o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    if (b[0] === 0x89 && tag(1) === 'PNG\r') { // APNG: acTL chunk before IDAT
+        let o = 8;
+        while (o + 8 <= b.length) {
+            const len = (b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]) >>> 0;
+            const type = tag(o + 4);
+            if (type === 'acTL') return true;
+            if (type === 'IDAT' || type === 'IEND') return false;
+            if (len > b.length) return false; // truncated by the cap: no verdict
+            o += 12 + len;
+        }
+        return false;
+    }
+    if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+        let o = 12;
+        while (o + 8 <= b.length) {
+            const type = tag(o);
+            const len = (b[o + 4] | b[o + 5] << 8 | b[o + 6] << 16 | b[o + 7] << 24) >>> 0;
+            if (type === 'ANIM' || type === 'ANMF') return true;
+            if (type === 'VP8X' && o + 8 < b.length && (b[o + 8] & 0x02)) return true;
+            if (len > b.length) return false;
+            o += 8 + len + (len & 1);
+        }
+    }
+    return false;
+}
+function viewerAnimatedByExt(url, filename) {
+    return /\.(gif|apng)(\?|#|$)/i.test(url || '') || /\.(gif|apng)$/i.test(filename || '');
+}
+function sniffViewerAnimated(url, filename) {
+    if (viewerAnimatedByExt(url, filename)) return Promise.resolve(true);
+    const name = (filename || String(url || '').split(/[?#]/)[0]).toLowerCase();
+    if (!/\.(png|webp)$/.test(name)) return Promise.resolve(false);
+    const hit = _viewerAnimatedCache.get(url);
+    if (hit) return hit;
+    const probe = (async () => {
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : 0;
+        try {
+            const resp = await fetch(url, {
+                headers: { Range: 'bytes=0-' + (VIEWER_ANIM_SNIFF_CAP - 1) },
+                signal: ctl ? ctl.signal : undefined,
+            });
+            if (!resp.ok && resp.status !== 206) return null; // no verdict: do not cache
+            let bytes;
+            if (resp.body && resp.body.getReader) {
+                // stream cap: a server ignoring Range must not ship the file
+                const reader = resp.body.getReader();
+                const chunks = []; let total = 0;
+                while (total < VIEWER_ANIM_SNIFF_CAP) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    chunks.push(value); total += value.length;
+                }
+                try { await reader.cancel(); } catch (e) {}
+                bytes = new Uint8Array(Math.min(total, VIEWER_ANIM_SNIFF_CAP));
+                let o = 0;
+                for (const c of chunks) { const take = Math.min(c.length, bytes.length - o); bytes.set(c.subarray(0, take), o); o += take; if (o >= bytes.length) break; }
+            } else if (Number(resp.headers.get('content-length') || 0) <= VIEWER_ANIM_SNIFF_CAP) {
+                bytes = new Uint8Array(await resp.arrayBuffer());
+            } else return null;
+            return viewerBytesAnimated(bytes);
+        } catch (e) { return null; }
+        finally { if (timer) clearTimeout(timer); }
+    })().then(v => {
+        if (v === null) { // failed probe: fall back to extension, retry next open
+            if (_viewerAnimatedCache.get(url) === probe) _viewerAnimatedCache.delete(url);
+            return false;
+        }
+        return v;
+    });
+    _viewerAnimatedCache.set(url, probe);
+    while (_viewerAnimatedCache.size > 128) _viewerAnimatedCache.delete(_viewerAnimatedCache.keys().next().value);
+    return probe;
+}
+
 // Gwenview-style multiresolution raster (lib/documentview/rasterimageitem):
 // the original plus 1/3 and 1/6 samples; paint picks the coarsest sample
 // still above the zoom threshold so a huge bitmap is never resampled whole.
@@ -24,10 +110,15 @@ function viewerDetailFor(url) {
 function viewerRasterBytes(image) {
     return image ? (image.naturalWidth || image.width || 0) * (image.naturalHeight || image.height || 0) * 4 : 0;
 }
-function viewerRetainedBytes() {
+function viewerReusableBytes(pinned) {
+    // Budget counts only reusable cache: the pinned current/display image
+    // is on screen, so its size must not evict every neighbor.
     const images = new Set();
-    for (const record of _viewerPreloadRecords.values()) if (!record.pending && record.image) images.add(record.image);
-    for (const detail of viewerDetailCache.values()) {
+    for (const [url, record] of _viewerPreloadRecords) {
+        if (!record.pending && record.image && record.image !== viewerStageImage && !pinned(url)) images.add(record.image);
+    }
+    for (const [url, detail] of viewerDetailCache) {
+        if (pinned(url) || detail.img === viewerStageImage) continue;
         if (detail.img) images.add(detail.img);
         if (detail.third) images.add(detail.third);
         if (detail.sixth) images.add(detail.sixth);
@@ -36,45 +127,71 @@ function viewerRetainedBytes() {
     for (const image of images) bytes += viewerRasterBytes(image);
     return bytes;
 }
-function trimViewerCaches() {
+function trimViewerCaches(protectUrl) {
     const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
     const lite = typeof lightweightUI === 'function' && lightweightUI();
     const budget = (lite ? (lowMemory ? 24 : 32) : (lowMemory ? 48 : 64)) * 1024 * 1024;
     const maxDetails = lite ? 2 : 3;
-    const maxPreloads = lite ? 3 : 5;
-    const pinned = url => url === viewerResource.url || url === displayImageUrl(viewerResource.url);
-    const dropDetail = () => {
-        for (const [url, detail] of viewerDetailCache) {
-            if (detail.img === viewerStageImage || pinned(url)) continue;
+    const maxPreloads = lite ? 4 : 5; // lite: current display+original + both neighbors
+    const pinned = url => !!url && (url === viewerResource.url ||
+        (viewerDisplayPinned && url === displayImageUrl(viewerResource.url)));
+    // Unified drop: a detail and its preload retain the same bitmap, so
+    // dropping only one side frees nothing. Drop both, plus the display
+    // copy of the same image.
+    const dropUrl = (url) => {
+        const detail = viewerDetailCache.get(url);
+        if (detail) {
             viewerDetailCache.delete(url);
             for (const sample of [detail.third, detail.sixth]) {
                 if (sample && sample.close) { try { sample.close(); } catch (e) {} }
                 else if (sample && sample.getContext) sample.width = sample.height = 1;
             }
-            return true;
+        }
+        const record = _viewerPreloadRecords.get(url);
+        _viewerPreloadCache.delete(url);
+        _viewerPreloadRecords.delete(url);
+        if (record && record.image && record.image !== viewerStageImage) {
+            record.image.onload = record.image.onerror = null;
+            record.image.src = '';
+            if (record.pending && record.cancel) record.cancel();
+        }
+        return !!(detail || record);
+    };
+    const dropEntry = (url) => {
+        const record = _viewerPreloadRecords.get(url);
+        let dropped = dropUrl(url);
+        const disp = displayImageUrl(url);
+        if (disp && disp !== url && !pinned(disp)) dropped = dropUrl(disp) || dropped;
+        // a preload whose bitmap is a detail under another key retains
+        // through that detail too: drop the detail side as well
+        if (record && record.image) {
+            for (const [key, detail] of [...viewerDetailCache]) {
+                if (detail.img === record.image && detail.img !== viewerStageImage && !pinned(key)) {
+                    dropped = dropUrl(key) || dropped;
+                }
+            }
+        }
+        return dropped;
+    };
+    const dropDetail = () => {
+        for (const [url, detail] of viewerDetailCache) {
+            if (detail.img === viewerStageImage || pinned(url) || url === protectUrl) continue;
+            return dropEntry(url);
         }
         return false;
     };
     const dropPreload = () => {
         for (const [url] of _viewerPreloadCache) {
             const record = _viewerPreloadRecords.get(url);
-            if (pinned(url) || (record && record.image === viewerStageImage)) continue;
-            _viewerPreloadCache.delete(url);
-            _viewerPreloadRecords.delete(url);
-            if (record && record.image) {
-                record.image.onload = record.image.onerror = null;
-                record.image.src = '';
-                if (record.pending && record.cancel) record.cancel();
-            }
-            return true;
+            // never evict the entry a caller just inserted and is awaiting
+            if (pinned(url) || url === protectUrl || (record && record.image === viewerStageImage)) continue;
+            return dropEntry(url);
         }
         return false;
     };
     while (viewerDetailCache.size > maxDetails && dropDetail()) {}
     while (_viewerPreloadCache.size > maxPreloads && dropPreload()) {}
-    // The active image is always usable, even when that image alone exceeds
-    // the reusable-cache budget. This is not a cap on total browser memory.
-    while (viewerRetainedBytes() > budget) {
+    while (viewerReusableBytes(pinned) > budget) {
         if (!dropDetail() && !dropPreload()) break;
     }
 }
@@ -84,6 +201,7 @@ function releaseViewerCaches() {
     // caches (not full close) otherwise kept a full-size canvas alive
     clearViewerFitRaster();
     viewerStageImage = null;
+    viewerDisplayPinned = false;
     for (const detail of viewerDetailCache.values()) {
         for (const sample of [detail.third, detail.sixth]) {
             if (sample && sample.close) { try { sample.close(); } catch (e) {} }
