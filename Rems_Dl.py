@@ -1346,8 +1346,8 @@ def _mask_api_settings(data):
 @app.route("/api/api-settings", methods=["GET", "POST"])
 def api_settings_manager():
     if request.method == "POST":
-        data = _json_dict() or {}
-        if not isinstance(data, dict):
+        data = _json_dict()
+        if data is None:  # malformed/non-dict JSON: never report false success
             return jsonify({"error": "invalid payload"}), 400
         # mask round-trips through the settings inputs (GET populates them,
         # save re-POSTs everything): a sentinel means "keep what is stored"
@@ -2285,23 +2285,34 @@ def remove_image_history():
         return jsonify({"success": False, "error": "history_id or filepath required"}), 400
     return jsonify({"success": bool(removed), "removed": removed})
 
+_FAVORITES_LOCK = threading.Lock()
+
+
 @app.route("/api/favorites", methods=["GET", "POST"])
 def manage_favorites():
     if request.method == "POST":
-        data = _json_dict() or {}
+        data = _json_dict()
+        if data is None:
+            return jsonify({"success": False, "error": "invalid payload"}), 400
         site, tag, action = data.get("site"), data.get("tag"), data.get("action")
-        if action in ("add", "remove"):
-            # Idempotent: retry/double-submit must not toggle back off.
-            setter = getattr(DatabaseManager, "set_favorite", None)
-            if setter is not None:
-                favs = setter(site, tag, action == "add")
+        if not isinstance(site, str) or not site.strip() or not isinstance(tag, str) or not tag.strip():
+            return jsonify({"success": False, "error": "site and tag required"}), 400
+        site, tag = site.strip(), tag.strip()
+        # serialize load-check-toggle: concurrent POSTs must not both
+        # observe the same state and double-toggle
+        with _FAVORITES_LOCK:
+            if action in ("add", "remove"):
+                # Idempotent: retry/double-submit must not toggle back off.
+                setter = getattr(DatabaseManager, "set_favorite", None)
+                if setter is not None:
+                    favs = setter(site, tag, action == "add")
+                else:
+                    favs = DatabaseManager.load_favorites()
+                    present = {"site": site, "tag": tag} in favs
+                    if present != (action == "add"):
+                        favs = DatabaseManager.toggle_favorite(site, tag)
             else:
-                favs = DatabaseManager.load_favorites()
-                present = {"site": site, "tag": tag} in favs
-                if present != (action == "add"):
-                    favs = DatabaseManager.toggle_favorite(site, tag)
-        else:
-            favs = DatabaseManager.toggle_favorite(site, tag)
+                favs = DatabaseManager.toggle_favorite(site, tag)
         return jsonify({"success": True, "favorites": favs})
     return jsonify(DatabaseManager.load_favorites())
 
@@ -4618,9 +4629,9 @@ def handle_connect():
     global shutdown_timer
     with _CONNECTED_LOCK:
         _CONNECTED_SIDS.add(_request_sid())
-    if shutdown_timer:
-        shutdown_timer.cancel()
-        shutdown_timer = None
+        if shutdown_timer:
+            shutdown_timer.cancel()
+            shutdown_timer = None
     print("Browser Tab Connected!")
     _emit_queue_state()
 
@@ -4639,16 +4650,23 @@ def handle_disconnect():
     print("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
 
     def shutdown_server():
+        with _CONNECTED_LOCK:
+            if _CONNECTED_SIDS:
+                return  # a tab reconnected after the timer was armed
         print(">>> No active tabs. Killing Rems Dl Server... <<<")
         _close_stores()
         os._exit(0)
 
-    # cancel the previous timer: without this a quick reconnect+disconnect
-    # leaves two timers, and the stale one kills a live tab
-    if shutdown_timer:
-        shutdown_timer.cancel()
-    shutdown_timer = threading.Timer(3.0, shutdown_server)
-    shutdown_timer.start()
+    # cancel the previous timer under the same lock connect() uses:
+    # without this a quick reconnect+disconnect leaves two timers, and
+    # the stale one kills a live tab
+    with _CONNECTED_LOCK:
+        if _CONNECTED_SIDS:
+            return
+        if shutdown_timer:
+            shutdown_timer.cancel()
+        shutdown_timer = threading.Timer(3.0, shutdown_server)
+        shutdown_timer.start()
 
 def _flush_before_sigterm(signum, _frame):
     # SIGTERM (systemctl stop, kill): flush history/learned tags and close
@@ -4865,9 +4883,13 @@ def handle_get_queue():
     # registration on page load — pull again once listeners exist
     _emit_queue_state()
 
+def _socket_dict(data):
+    return data if isinstance(data, dict) else {}
+
+
 @socketio.on("start_worker")
 def handle_start_worker(data):
-    data = data or {}
+    data = _socket_dict(data)
     _drop_excluded_tags(data)
     site = data.get("worker")
     has_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
@@ -4918,7 +4940,7 @@ def handle_start_worker(data):
 
 @socketio.on("queue_add")
 def handle_queue_add(data):
-    data = data or {}
+    data = _socket_dict(data)
     site = data.get("worker")
     if not site or not any(data.get(k) for k in ("tag", "category", "user_id")):
         return
@@ -4938,7 +4960,10 @@ def handle_queue_add(data):
 
 @socketio.on("stop_worker")
 def handle_stop_worker(data):
+    data = _socket_dict(data)
     name = data.get("worker")
+    if not isinstance(name, str) or not name:
+        return
     shared.log_msg(name, ">>> STOP SIGNAL RECEIVED! Terminating connections... <<<")
     if name in shared.STOP_EVENTS:
         # copy: a worker appending its stop event mid-iteration crashes the loop
@@ -4954,6 +4979,7 @@ def handle_stop_worker(data):
 
 @socketio.on("queue_move")
 def handle_queue_move(data):
+    data = _socket_dict(data)
     # ponytail: index-based ops, single-client trust — no per-entry ids
     site = data.get("site")
     with QUEUE_LOCK:
@@ -4967,6 +4993,7 @@ def handle_queue_move(data):
 
 @socketio.on("queue_cancel")
 def handle_queue_cancel(data):
+    data = _socket_dict(data)
     site = data.get("site")
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.get(site) or []
@@ -4979,6 +5006,7 @@ def handle_queue_cancel(data):
 
 @socketio.on("queue_bump")
 def handle_queue_bump(data):
+    data = _socket_dict(data)
     # double-click / drop-on-running: hold this site's running job (back to
     # the front of its queue), start the picked one immediately
     site = data.get("site")

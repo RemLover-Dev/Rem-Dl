@@ -3415,6 +3415,9 @@ function startWorker(workerName) {
             socket.emit("start_worker", { worker: workerName });
         }
     } else {
+        // a tag typed but never committed with Enter must still run
+        const addFn = window[PENDING_TAG_ADD[workerName]];
+        if (addFn) addFn();
         const payload = buildWorkerPayload(workerName);
         if (!payload) return false;
         socket.emit("start_worker", payload);
@@ -3461,9 +3464,12 @@ function stopWorker(workerName) {
     }
 }
 
+let _apiSettingsLoaded = false;
 async function loadApiSettings() {
     let resp = await fetch("/api/api-settings");
+    if (!resp.ok) throw new Error("api-settings load " + resp.status);
     let settings = await resp.json();
+    _apiSettingsLoaded = true;
     document.getElementById("r34Key").value = settings.rule34_api_key || "";
     document.getElementById("r34Uid").value = settings.rule34_user_id || "";
     document.getElementById("danLogin").value = settings.danbooru_login || "";
@@ -3484,6 +3490,8 @@ async function loadApiSettings() {
 }
 
 async function saveApiSettings() {
+    // never save blanks over stored credentials when the load failed
+    if (!_apiSettingsLoaded) return "API settings not loaded - reload before saving.";
     let payload = {
         rule34_api_key: document.getElementById("r34Key").value.trim(),
         rule34_user_id: document.getElementById("r34Uid").value.trim(),
@@ -4086,8 +4094,10 @@ function renderFavorites() {
     ).join("");
 }
 
+let _favoriteSeq = 0;
 async function toggleFavorite(site, tag) {
-    const prevFavorites = favoriteTags;
+    const seq = ++_favoriteSeq;
+    const prevFavorites = favoriteTags.slice();
     let action = isFavorite(site, tag) ? "remove" : "add";
     if (action === "add") { favoriteTags.push({ site, tag }); } else { favoriteTags = favoriteTags.filter(x => !(x.site === site && x.tag === tag)); }
     renderHistory();
@@ -4096,10 +4106,11 @@ async function toggleFavorite(site, tag) {
         let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
         let data = await resp.json();
         if (!resp.ok || !Array.isArray(data.favorites)) throw new Error("favorites save failed");
+        if (seq !== _favoriteSeq) return; // a newer toggle owns the state
         favoriteTags = data.favorites;
         renderHistory();
         renderFavorites();
-    } catch(e) { favoriteTags = prevFavorites; renderHistory(); renderFavorites(); console.error("favorites save failed:", e); }
+    } catch(e) { if (seq === _favoriteSeq) { favoriteTags = prevFavorites; renderHistory(); renderFavorites(); } console.error("favorites save failed:", e); }
 }
 
 async function removeFromHistory(site, tag, rating) { await fetch("/api/history/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, rating: rating || "" }) }); await loadTagsData(); }
