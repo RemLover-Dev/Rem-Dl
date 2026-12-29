@@ -1651,6 +1651,49 @@ function _nextSuggestSeq(input) {
     input.dataset.suggestSeq = n;
     return n;
 }
+// Shared by both autosuggest engines (initAutosuggest + setupAutosuggest):
+// the engines keep their own fetch/pick deltas, but query parsing, keyboard
+// navigation, active-row rendering, row construction and label dedupe must
+// not drift apart again.
+function suggestQueryParts(value) {
+    const val = String(value || "").trim();
+    const isNegative = val.startsWith("-");
+    return { val, isNegative, queryVal: isNegative ? val.substring(1) : val };
+}
+function suggestNavIndex(event, activeIndex, itemCount) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return null;
+    event.preventDefault();
+    if (!itemCount) return -1;
+    if (event.key === "ArrowDown") return activeIndex + 1 >= itemCount ? 0 : activeIndex + 1;
+    if (event.key === "ArrowUp") return activeIndex - 1 < 0 ? itemCount - 1 : activeIndex - 1;
+    return event.key === "Home" ? 0 : itemCount - 1;
+}
+function setSuggestActive(input, items, activeIndex) {
+    for (let i = 0; i < items.length; i++) items[i].classList.remove("active");
+    if (activeIndex > -1 && items[activeIndex]) {
+        items[activeIndex].classList.add("active");
+        items[activeIndex].scrollIntoView({ block: "nearest" });
+    }
+    suggestActiveDescendant(input, [...items], activeIndex);
+}
+function makeSuggestItem(dropdown, text, onPick, onHover, color) {
+    const div = document.createElement("div");
+    div.className = "autosuggest-item";
+    if (color) div.style.color = color;
+    div.textContent = text;
+    div.onclick = onPick;
+    div.onmouseenter = function() { onHover(div); };
+    dropdown.appendChild(div);
+    return div;
+}
+function suggestLabelSeen(seen, label) {
+    // distinct site tags can render identically (zani_(x) vs zani_(x)_) —
+    // one row per label, first occurrence wins
+    const key = String(label || "").trim().toLowerCase();
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return false;
+}
 async function showZeroSubtags(dropdown, input) {
     if (!currentZerochanTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentZerochanTags[currentZerochanTags.length - 1].replace(/^-/, '');
@@ -1671,7 +1714,8 @@ async function showZeroSubtags(dropdown, input) {
     if (stale()) return;
     await siteTagExcludesReady;
     if (stale()) return;
-    const items = (zeroSubtagCache[key] || []).filter(s => s && s.name && !currentZerochanTags.includes(s.name) && !tagIsPermanentlyExcluded("zero", s.name));
+    const seenSubtagLabels = new Set();
+    const items = (zeroSubtagCache[key] || []).filter(s => s && s.name && !currentZerochanTags.includes(s.name) && !tagIsPermanentlyExcluded("zero", s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -1737,23 +1781,14 @@ function initAutosuggest(cfg) {
         setupComboboxAria(input, dropdown);
         input.removeAttribute("onkeydown");
 
-        function setActive(items) {
-            for (let i = 0; i < items.length; i++) items[i].classList.remove("active");
-            if (activeIndex > -1 && items[activeIndex]) {
-                items[activeIndex].classList.add("active");
-                items[activeIndex].scrollIntoView({ block: "nearest" });
-            }
-            suggestActiveDescendant(input, [...items], activeIndex);
-        }
+        function setActive(items) { setSuggestActive(input, items, activeIndex); }
         function close() { clearTimeout(timer); timer = null; activeIndex = -1; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
         input.addEventListener("input", function() {
             clearTimeout(timer);
             input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1));
             if (cfg.clearOnInput) cfg.clearOnInput(input);
-            let val = input.value.trim();
-            let isNegative = val.startsWith('-');
-            let queryVal = isNegative ? val.substring(1) : val;
+            let { val, isNegative, queryVal } = suggestQueryParts(input.value);
             if (!queryVal) {
                 if (cfg.showSubtags) { activeIndex = -1; cfg.showSubtags(dropdown, input); return; }
                 close();
@@ -1783,6 +1818,7 @@ function initAutosuggest(cfg) {
                         activeIndex = -1;
                         dropdown.innerHTML = "";
                         let excludeSite = excludeSiteAtFetch;
+                        const seenLabels = new Set();
                         data.forEach((item) => {
                             let name = cfg.itemName
                                 ? cfg.itemName(item)
@@ -1790,16 +1826,18 @@ function initAutosuggest(cfg) {
                             if (!name) return;
                             if (excludeSite && tagIsPermanentlyExcluded(excludeSite, name)) return;
                             let finalTag = isNegative ? '-' + name : name;
-                            let div = document.createElement("div");
-                            div.className = "autosuggest-item";
-                            if (cfg.itemColor) div.style.color = cfg.itemColor(item) || '';
-                            div.textContent = cleanTagDisplay(finalTag);
-                            div.onclick = function() { _nextSuggestSeq(input); activeIndex = -1; cfg.pick(finalTag, input, dropdown); };
-            div.onmouseenter = function() {
-                const items = dropdown.getElementsByClassName("autosuggest-item");
-                activeIndex = [...items].indexOf(div); setActive(items);
-            };
-                            dropdown.appendChild(div);
+                            const label = cleanTagDisplay(finalTag);
+                            // eshuushuu rows carry a type (color) — same title
+                            // in two types is two rows, exact dupes collapse
+                            const typeKey = item && typeof item === "object" && item.type != null ? "|" + item.type : "";
+                            if (suggestLabelSeen(seenLabels, label + typeKey)) return;
+                            makeSuggestItem(dropdown, label,
+                                function() { _nextSuggestSeq(input); activeIndex = -1; cfg.pick(finalTag, input, dropdown); },
+                                function(div) {
+                                    const items = dropdown.getElementsByClassName("autosuggest-item");
+                                    activeIndex = [...items].indexOf(div); setActive(items);
+                                },
+                                cfg.itemColor ? cfg.itemColor(item) || '' : '');
                         });
                         // all rows filtered as excluded = no list, not an empty box
                         if (dropdown.children.length) dropdown.style.display = "block";
@@ -1819,20 +1857,10 @@ function initAutosuggest(cfg) {
             if (e.key === "Escape" && dropdown.style.display !== "block") { close(); return; }
             if (dropdown.style.display === "block") {
                 let items = dropdown.getElementsByClassName("autosuggest-item");
-                if (e.key === "ArrowDown") {
-                    activeIndex++;
-                    if (activeIndex >= items.length) activeIndex = 0;
+                const navIndex = suggestNavIndex(e, activeIndex, items.length);
+                if (navIndex !== null) {
+                    activeIndex = navIndex;
                     setActive(items);
-                    e.preventDefault();
-                } else if (e.key === "ArrowUp") {
-                    activeIndex--;
-                    if (activeIndex < 0) activeIndex = items.length - 1;
-                    setActive(items);
-                    e.preventDefault();
-                } else if (e.key === "Home" || e.key === "End") {
-                    activeIndex = e.key === "Home" ? 0 : items.length - 1;
-                    setActive(items);
-                    e.preventDefault();
                 } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (activeIndex > -1 && items[activeIndex]) {
@@ -1938,7 +1966,8 @@ async function showAnimeDlSubtags(dropdown, input) {
     if (stale()) return;
     await siteTagExcludesReady;
     if (stale()) return;
-    const items = (animeDlSubtagCache[key] || []).filter(s => s && s.name && !currentAnimeDlTags.includes(s.name) && !tagIsPermanentlyExcluded("anime_dl", s.name));
+    const seenSubtagLabels = new Set();
+    const items = (animeDlSubtagCache[key] || []).filter(s => s && s.name && !currentAnimeDlTags.includes(s.name) && !tagIsPermanentlyExcluded("anime_dl", s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -2011,7 +2040,8 @@ async function showDanSubtags(dropdown, input) {
     if (stale()) return;
     await siteTagExcludesReady;
     if (stale()) return;
-    const items = (danSubtagCache[key] || []).filter(s => s && (s.tag || s.name) && !currentDanTags.includes(s.tag || s.name) && !tagIsPermanentlyExcluded("dan", s.tag || s.name));
+    const seenSubtagLabels = new Set();
+    const items = (danSubtagCache[key] || []).filter(s => s && (s.tag || s.name) && !currentDanTags.includes(s.tag || s.name) && !tagIsPermanentlyExcluded("dan", s.tag || s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.tag || s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -2315,10 +2345,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
         // never overwrite rows fetched for newer text (stale "1gir" rows)
         let mySeq = (parseInt(input.dataset.suggestSeq || "0", 10) + 1);
         input.dataset.suggestSeq = String(mySeq);
-        let val = input.value.trim();
-
-        let isNegative = val.startsWith('-');
-        let queryVal = isNegative ? val.substring(1) : val;
+        let { val, isNegative, queryVal } = suggestQueryParts(input.value);
 
         if (queryVal.length < 2) {
             dropdown.style.display = "none";
@@ -2353,21 +2380,13 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 if (data && data.length > 0) {
                     activeIndex = -1;
                     dropdown.innerHTML = "";
-                    // ponytail: distinct site tags can render identically
-                    // (zani_(wuthering_waves) vs zani_(wuthering_waves)_) —
-                    // one row per label, first occurrence wins
                     let seenLabels = new Set();
                     data.forEach((item) => {
                         let label = displayFn ? displayFn(item) : String(item);
-                        let labelKey = label.trim().toLowerCase();
-                        if (seenLabels.has(labelKey)) return;
-                        seenLabels.add(labelKey);
+                        if (suggestLabelSeen(seenLabels, label)) return;
                         let finalTag = isNegative ? '-' + item : item;
-                        let div = document.createElement("div");
-                        div.className = "autosuggest-item";
                         // ponytail: pretty display only — finalTag (underscores intact) is what gets sent
-                        div.textContent = (isNegative ? '-' : '') + label;
-                        div.onclick = function() {
+                        makeSuggestItem(dropdown, (isNegative ? '-' : '') + label, function() {
                             _nextSuggestSeq(input);
                             if (displayFn) {
                                 // ponytail: pretty in the box, raw (underscores) stashed for the request
@@ -2381,12 +2400,10 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                             // ponytail: chip tabs add on pick — other tabs keep fill-then-confirm
                             var _chipFn = { 'gelbooruTag': 'addGelbooruTag', 'watcherTag': 'addWatcherTag', 'tagExcludeInput': 'addTagExclude', 'gsbooruTag': 'addGsbooruTag', 'konaTag': 'addKonaTag', 'nekosiaTag': 'addNekosiaTag', 'safeTag': 'addSafeTag', 'sankakuTag': 'addSankakuTag', 'yandeTag': 'addYandeTag' }[inputId];
                             if (_chipFn && typeof window[_chipFn] === 'function') window[_chipFn]();
-                        };
-                        div.onmouseenter = function() {
+                        }, function(div) {
                             const items = dropdown.getElementsByClassName("autosuggest-item");
                             activeIndex = [...items].indexOf(div); updateSuggestActive(items);
-                        };
-                        dropdown.appendChild(div);
+                        });
                     });
                     if (dropdown.children.length) dropdown.style.display = "block";
                     else dropdown.style.display = "none";
@@ -2407,20 +2424,10 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
         }
         if (dropdown.style.display === "block") {
             let items = dropdown.getElementsByClassName("autosuggest-item");
-            if (e.key === "ArrowDown") {
-                activeIndex++;
-                if (activeIndex >= items.length) activeIndex = 0;
+            const navIndex = suggestNavIndex(e, activeIndex, items.length);
+            if (navIndex !== null) {
+                activeIndex = navIndex;
                 updateSuggestActive(items);
-                e.preventDefault();
-            } else if (e.key === "ArrowUp") {
-                activeIndex--;
-                if (activeIndex < 0) activeIndex = items.length - 1;
-                updateSuggestActive(items);
-                e.preventDefault();
-            } else if (e.key === "Home" || e.key === "End") {
-                activeIndex = e.key === "Home" ? 0 : items.length - 1;
-                updateSuggestActive(items);
-                e.preventDefault();
             } else if (e.key === "Enter") {
                 e.preventDefault();
                 if (activeIndex > -1 && items[activeIndex]) {
@@ -2442,16 +2449,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
         }
     });
 
-    function updateSuggestActive(items) {
-        for (let i = 0; i < items.length; i++) {
-            items[i].classList.remove("active");
-        }
-        if (activeIndex > -1 && items[activeIndex]) {
-            items[activeIndex].classList.add("active");
-            items[activeIndex].scrollIntoView({ block: "nearest" });
-        }
-        suggestActiveDescendant(input, [...items], activeIndex);
-    }
+    function updateSuggestActive(items) { setSuggestActive(input, items, activeIndex); }
 }
 
 // ponytail: a box showing spaces needs its picked pretty prefix swapped back
@@ -3668,43 +3666,97 @@ function clearSubmittedTags(workerName) {
     if (workerName === 'x') document.getElementById('xTag').value = '';
 }
 
+// START/Add-to-queue are ack-gated: Socket.IO buffers emits while offline
+// and would replay a stale START on reconnect, and clearing staged tags
+// before the server accepts loses them on any rejection/disconnect.
+const _pendingWorkerSubmits = new Set();
+function _submittedFormStamp(workerName) {
+    const payload = buildWorkerPayload(workerName, true) || {};
+    const btn = document.getElementById("runBtn_" + workerName);
+    const tab = btn ? btn.closest(".tab-content") : null;
+    const texts = tab ? [...tab.querySelectorAll('input[type="text"], textarea')].map(el => el.value) : [];
+    return JSON.stringify([payload.tag || "", payload.category || "", payload.user_id || "", texts]);
+}
+function emitWorkerJob(event, payload, workerName, opts) {
+    opts = opts || {};
+    // per-worker, not per-event: START and Add-to-queue carry the same
+    // staged tags, so letting both fly duplicates the job
+    const pendingKey = workerName;
+    if (_pendingWorkerSubmits.has(pendingKey)) return false;
+    if (!socket.connected) {
+        showToast("Not connected — your tags were kept", { warn: true, icon: WARN_ICON });
+        logToConsole(workerName, "Error: not connected - nothing was sent, tags kept");
+        return false;
+    }
+    _pendingWorkerSubmits.add(pendingKey);
+    const stamp = opts.clearTags ? _submittedFormStamp(workerName) : null;
+    let settled = false;
+    const fail = message => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        _pendingWorkerSubmits.delete(pendingKey);
+        showToast(message, { warn: true, icon: WARN_ICON });
+        logToConsole(workerName, "Error: " + message);
+    };
+    const timer = setTimeout(
+        () => fail("No server acknowledgement — tags kept; check the queue before retrying"), 10000);
+    socket.emit(event, payload, ack => {
+        if (settled) return;
+        if (!ack || !ack.success) {
+            fail("Server did not accept the job — your tags were kept");
+            return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        _pendingWorkerSubmits.delete(pendingKey);
+        // only clear the exact form that was submitted — tags typed while
+        // the ack was in flight are not part of this job
+        if (opts.clearTags && _submittedFormStamp(workerName) === stamp) {
+            clearSubmittedTags(workerName);
+        }
+        if (opts.onAccepted) opts.onAccepted();
+    });
+    return true;
+}
+
 function startWorker(workerName) {
     delete stoppedWorker[workerName];
+    let payload;
+    let clearTags = false;
     if (queuedCounts[workerName]) {
         // jobs are already waiting — START kicks the head and stamps this
         // form's limit/rating/... onto every waiting job (settings_only: the
         // chips were cleared at enqueue, so no new job is appended)
-        const payload = buildWorkerPayload(workerName, true);
-        if (payload) {
-            payload.settings_only = true;
-            socket.emit("start_worker", payload);
-        } else {
-            socket.emit("start_worker", { worker: workerName });
-        }
+        payload = buildWorkerPayload(workerName, true);
+        if (payload) payload.settings_only = true;
+        else payload = { worker: workerName };
     } else {
         // a tag typed but never committed with Enter must still run
         const addFn = window[PENDING_TAG_ADD[workerName]];
         if (addFn) addFn();
-        const payload = buildWorkerPayload(workerName);
+        payload = buildWorkerPayload(workerName);
         if (!payload) return false;
-        socket.emit("start_worker", payload);
-        clearSubmittedTags(workerName);
+        clearTags = true;
     }
-    workerRunning[workerName] = true; renderRunBtn(workerName);
-    let key = WORKER_TO_TAB[workerName];
-    if (key) {
-        let container = document.getElementById("dualProgress_" + key);
-        let dlBar = document.getElementById("dlBar_" + key);
-        let dlText = document.getElementById("dlText_" + key);
-
-        if (container && dlBar && dlText) {
-            container.style.display = "flex";
-            dlBar.style.width = "0%";
-            dlText.textContent = "0%";
-        }
-    }
-    setTimeout(loadTagsData, 1000);
-    return true;
+    return emitWorkerJob("start_worker", payload, workerName, {
+        clearTags,
+        onAccepted: () => {
+            workerRunning[workerName] = true; renderRunBtn(workerName);
+            let key = WORKER_TO_TAB[workerName];
+            if (key) {
+                let container = document.getElementById("dualProgress_" + key);
+                let dlBar = document.getElementById("dlBar_" + key);
+                let dlText = document.getElementById("dlText_" + key);
+                if (container && dlBar && dlText) {
+                    container.style.display = "flex";
+                    dlBar.style.width = "0%";
+                    dlText.textContent = "0%";
+                }
+            }
+            setTimeout(loadTagsData, 1000);
+        },
+    });
 }
 
 const PENDING_TAG_ADD = { zero:'addZerochanTag', anime_dl:'addAnimeDlTag', dan:'addDanTag', gelbooru:'addGelbooruTag', eshuushuu:'addEshuushuuTag', gsbooru:'addGsbooruTag', kona:'addKonaTag', nekosia:'addNekosiaTag', safe:'addSafeTag', sankaku:'addSankakuTag', yande:'addYandeTag', rule34:'addRule34Tag' };
@@ -3715,9 +3767,7 @@ function addWorkerToQueue(workerName) {
     const payload = buildWorkerPayload(workerName);
     if (!payload) return false;
     delete stoppedWorker[workerName];
-    socket.emit("queue_add", payload);
-    clearSubmittedTags(workerName);
-    return true;
+    return emitWorkerJob("queue_add", payload, workerName, { clearTags: true });
 }
 
 function stopWorker(workerName) {
@@ -4578,6 +4628,20 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
         if (v && !i) histFmt = "images"; else if (v && i) histFmt = "gifs"; else if (i && !v) histFmt = "videos"; else histFmt = "all";
         if (histFmt === "videos") tag = String(tag || "").replace(/\s+video\b/i, "").trim();
     }
+    // a typed-but-uncommitted tag (and its raw stash / subtag marks) from
+    // the tab's previous state must not merge into the history job when
+    // queueHistoryEntry's pending-add runs
+    const _chipSites = ["zero", "dan", "rule34", "gelbooru", "eshuushuu", "gsbooru", "kona", "nekosia", "safe", "sankaku", "yande", "anime_dl"];
+    if (_chipSites.includes(site)) {
+        const _in = document.getElementById((siteMap[site] || {}).input || "");
+        if (_in) { _in.value = ""; delete _in.dataset.raw; }
+        const _subs = { zero: zerochanSubTags, anime_dl: animeDlSubTags, dan: danSubTags,
+            gelbooru: gelbooruChips.subTags, eshuushuu: eshuushuuChips.subTags,
+            gsbooru: gsbooruChips.subTags, kona: konaChips.subTags,
+            nekosia: nekosiaChips.subTags, safe: safeChips.subTags,
+            sankaku: sankakuChips.subTags, yande: yandeChips.subTags }[site];
+        if (_subs) _subs.clear();
+    }
     // ponytail: pill-based tabs take separate tags, not one joined string
     if (site === "zero") {
         currentZerochanTags = String(tag || "").split(",").map(t => t.trim()).filter(Boolean);
@@ -4601,6 +4665,8 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
         // e-shuushuu tags contain spaces ("fire keeper") — comma only, like zero
         eshuushuuChips.tags = String(tag || "").split(",").map(t => t.trim()).filter(Boolean);
         eshuushuuChips.render();
+        const eshuUser = document.getElementById('eshuushuuUser');
+        if (eshuUser) eshuUser.value = "";
     } else if (site === "gsbooru") {
         gsbooruChips.tags = String(tag || "").split(/\s+/).filter(Boolean);
         gsbooruChips.render();
@@ -4666,25 +4732,51 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
             }
         }
     }
+    else if (site === "nekos_life") {
+        // history tag is the category; restore it (and the format bucket
+        // that contains it) instead of queueing the tab's current pick
+        const cat = String(tag || "").trim();
+        const catSel = document.getElementById("nekosLifeCat");
+        const fmtSel = document.getElementById("nekosLifeFormat");
+        if (cat && catSel && fmtSel) {
+            const all = catSel.dataset.all ? JSON.parse(catSel.dataset.all)
+                : [...catSel.options].map(o => ({ v: o.value, g: (o.parentNode && o.parentNode.label) || "" }));
+            const found = all.find(o => o.v === cat);
+            if (found) {
+                setSelectValue(fmtSel, { "GIF Only": "gif", "Static Only": "image" }[found.g] || "both");
+                updateNekosLifeFormat();
+                setSelectValue(catSel, cat);
+            }
+        }
+    }
     let mapping = siteMap[site] || { tab: "Safe", input: "safeTag" };
     // ponytail: match the button's open-tab data-arg, not its label —
     // labels like "e-shuushuu" never contain the key "eshuushuu"
     let btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => el.dataset.arg === mapping.tab);
     if(btn) openTab(mapping.tab, btn);
     if(mapping.input && site !== "zero" && site !== "rule34" && site !== "anime_dl" && site !== "dan" && site !== "gelbooru" && site !== "eshuushuu" && site !== "gsbooru" && site !== "kona" && site !== "nekosia" && site !== "safe" && site !== "sankaku" && site !== "yande" && site !== "pixiv") { let inputEl = document.getElementById(mapping.input); if(inputEl) inputEl.value = tag; }
-    if ("hide_pools" in f) { const el = document.getElementById("sankakuHideBooks"); if (el) el.checked = !!f.hide_pools; }
-    if (f.method) setSelectValue(document.getElementById("rule34Method"), f.method);
-    if (f.sort_type) setSelectValue(document.getElementById("rule34SortType"), f.sort_type);
-    if (f.sort_order) setSelectValue(document.getElementById("rule34SortOrder"), f.sort_order);
-    const fmtSelId = { rule34: "rule34Format", gelbooru: "gelFormat", dan: "danFormat", kona: "konaFormat" }[site];
-    if (fmtSelId && histFmt) setSelectValue(document.getElementById(fmtSelId), histFmt);
-    const exChecks = { rule34: [["exGif", "-gif"], ["exComic", "-comic"], ["ex3D", "-3d"]], dan: [["danExGif", "-gif"]], kona: [["konaExGif", "-gif"]] }[site];
-    if (exChecks && Array.isArray(f.exclusions)) {
-        exChecks.forEach(([id, flag]) => { const el = document.getElementById(id); if (el) el.checked = f.exclusions.includes(flag); });
+    // filters reset to defaults when the entry carries none — a legacy
+    // no-filter entry must not inherit the tab's stale format/exclusions
+    if (site === "sankaku") { const el = document.getElementById("sankakuHideBooks"); if (el) el.checked = !!f.hide_pools; }
+    if (site === "rule34") {
+        setSelectValue(document.getElementById("rule34Method"), f.method || "and");
+        setSelectValue(document.getElementById("rule34SortType"), f.sort_type || "id");
+        setSelectValue(document.getElementById("rule34SortOrder"), f.sort_order || "desc");
     }
-    if (rating) {
-        const rsId = RATING_INPUT_BY_WORKER[site];
-        if (rsId) { const rsEl = document.getElementById(rsId); if (rsEl) setSelectValue(rsEl, rating); }
+    const fmtSelId = { rule34: "rule34Format", gelbooru: "gelFormat", dan: "danFormat", kona: "konaFormat" }[site];
+    if (fmtSelId) setSelectValue(document.getElementById(fmtSelId), histFmt || "images");
+    const exChecks = { rule34: [["exGif", "-gif"], ["exComic", "-comic"], ["ex3D", "-3d"]], dan: [["danExGif", "-gif"]], kona: [["konaExGif", "-gif"]] }[site];
+    if (exChecks) {
+        const ex = Array.isArray(f.exclusions) ? f.exclusions : [];
+        exChecks.forEach(([id, flag]) => { const el = document.getElementById(id); if (el) el.checked = ex.includes(flag); });
+    }
+    // always write the rating, even when the history entry has none:
+    // otherwise the tab's stale filter silently rides along on the queued
+    // job. Empty = All Ratings (nekosia's select defaults to Safe).
+    const rsId = RATING_INPUT_BY_WORKER[site];
+    if (rsId) {
+        const rsEl = document.getElementById(rsId);
+        if (rsEl) setSelectValue(rsEl, rating || (site === "nekosia" ? "safe" : ""));
     }
 }
 
@@ -6056,14 +6148,21 @@ function onGalleryFavBtn() {
     if (gallerySelectMode) favouriteSelected();
     else toggleFavFilter();
 }
-// edit mode: heart toggles the favourite flag on every selected image in one
-// batch request — same as pressing each card's heart; selection survives pages
+// edit mode: heart SETS favourite=true on every selected image in one
+// batch request — a mixed selection must not un-favourite the ones already
+// favourited (the old toggle contract did exactly that); selection
+// survives pages
 async function favouriteSelected() {
     const ids = [...gallerySelected.keys()];
     if (!ids.length) return;
     try {
-        await fetch("/api/gallery/favourite_batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
-    } catch (e) { console.error("favourite batch save failed:", e); }
+        const resp = await fetch("/api/gallery/favourite_batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, favourite: true }) });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) throw new Error("favourite batch " + resp.status);
+    } catch (e) {
+        console.error("favourite batch save failed:", e);
+        showToast("Could not favourite the selected images", { warn: true, icon: WARN_ICON });
+    }
     loadGallery();
 }
 async function toggleGalleryFav(id) { try { let resp = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id}) }); if (resp.ok) loadGallery(); } catch (e) { console.error("favourite save failed:", e); } }
@@ -7419,17 +7518,23 @@ function viewerNav(dir) {
 function toggleViewerFav() {
     if (viewerSingle) {
         fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) })
-        .then(r => r.json()).then(data => {
+        .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; }).then(data => {
             if (data.success) {
                 document.getElementById("galleryViewerFav").innerHTML = heartIcon(data.favourite);
                 const viewerPath = galleryPathFromUrl(viewerSingleUrl);
                 const h = typeof imageHistory !== "undefined" ? imageHistory.find(i => i.filepath === viewerPath) : null;
                 if (h) h.favourite = data.favourite;
             }
-        }).catch(e => console.error("Fav toggle error:", e));
+        }).catch(e => { console.error("Fav toggle error:", e); showToast("Could not save favourite", { warn: true, icon: WARN_ICON }); });
         return;
     }
-    const img = galleryState.images[viewerIndex]; if (!img) return; img.favourite = !img.favourite; document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite); fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) }).catch(e => console.error("Fav toggle error:", e)); }
+    const img = galleryState.images[viewerIndex]; if (!img) return;
+    // adopt the server value — an optimistic flip desyncs on 404/500
+    fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) })
+        .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; })
+        .then(data => { img.favourite = data.favourite; document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite); })
+        .catch(e => { console.error("Fav toggle error:", e); showToast("Could not save favourite", { warn: true, icon: WARN_ICON }); });
+}
     let _copyBusy = false;
     async function writeClipboardPath(path) {
         const r = await fetch("/api/clipboard?uri=1", { method: "POST", body: path });

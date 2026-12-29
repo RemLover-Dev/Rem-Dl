@@ -318,7 +318,7 @@ function historyImageContextMenu(e, filepath) {
     if (img) imageContextMenu(e, img, true);
 }
 
-function multiImageContextMenu(e, imgs, openImg) {
+function multiImageContextMenu(e, imgs, openImg, selectedIds) {
     const stems = imgs.map(img => String(img.filename || "").replace(/\.[^.]+$/, ""));
     const tagsOf = img => {
         const dict = normalizeTags(img.tags || {});
@@ -335,22 +335,32 @@ function multiImageContextMenu(e, imgs, openImg) {
             { label: "Tags", run: () => copyTextToClipboard(imgs.map((img, i) => stems[i] + ": " + tagsOf(img)).join("\n"), `Copied tags for ${n} images`) },
         ]},
         { sep: true },
-        { label: `Favourite ${n} images`, run: () => favouriteImagesBulk(imgs) },
+        { label: `Favourite ${(selectedIds && selectedIds.length) || n} images`, run: () => favouriteImagesBulk(imgs, selectedIds) },
         { label: `Delete ${n} images`, run: () => selectDelete() },
     ]);
 }
 
-async function favouriteImagesBulk(imgs) {
+async function favouriteImagesBulk(imgs, selectedIds) {
+    // one idempotent set request over ALL selected ids (selection survives
+    // pages; imgs is only the current page) — per-image toggles raced any
+    // concurrent favourite change and could flip an image back off
     const todo = imgs.filter(img => img.id && !img.favourite);
+    const targetIds = (selectedIds && selectedIds.length) ? selectedIds : todo.map(img => img.id);
     let done = 0;
-    for (const img of todo) {
+    let ok = !targetIds.length;
+    if (targetIds.length) {
         try {
-            const r = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
+            const r = await fetch("/api/gallery/favourite_batch", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ ids: targetIds, favourite: true }) });
             const d = await r.json().catch(() => ({}));
-            if (r.ok && d && d.success) { img.favourite = d.favourite; if (d.favourite) done++; }
+            if (r.ok && d && d.success) {
+                ok = true;
+                const targetSet = new Set(targetIds.map(String));
+                imgs.forEach(img => { if (targetSet.has(String(img.id))) img.favourite = d.favourite; });
+                done = typeof d.flipped === "number" ? d.flipped : targetIds.length;
+            }
         } catch (err) { console.error("favourite save failed:", err); }
     }
-    showToast(`Favourited ${done} image${done === 1 ? "" : "s"}`, done < todo.length ? { warn: true, icon: WARN_ICON } : undefined);
+    showToast(`Favourited ${done} image${done === 1 ? "" : "s"}`, ok ? undefined : { warn: true, icon: WARN_ICON });
     loadGallery();
 }
 
@@ -396,7 +406,7 @@ document.addEventListener('contextmenu', e => {
     if (imgs.length > 1) {
         const card = e.target.closest && e.target.closest('.gallery-card');
         const openImg = card ? galleryState.images.find(i => String(i.id) === String(card.dataset.id)) : null;
-        e.preventDefault(); e.stopPropagation(); multiImageContextMenu(e, imgs, openImg);
+        e.preventDefault(); e.stopPropagation(); multiImageContextMenu(e, imgs, openImg, ids);
     }
 }, true);
 

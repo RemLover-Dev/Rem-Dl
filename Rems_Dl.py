@@ -2846,21 +2846,37 @@ def toggle_gallery_fav():
 @app.route("/api/gallery/favourite_batch", methods=["POST"])
 def toggle_gallery_fav_batch():
     # N targeted row updates instead of N full gallery rewrites — with large
-    # selections the old full save per toggle was the crawl
-    raw_ids = (_json_dict() or {}).get("ids")
+    # selections the old full save per toggle was the crawl. An explicit
+    # boolean "favourite" is a set (idempotent — "Favourite selected" on a
+    # mixed selection must not un-favourite the already-favourited ones);
+    # absent, the legacy toggle contract stays for older clients.
+    data = _json_dict() or {}
+    raw_ids = data.get("ids")
+    desired = data.get("favourite")
+    if "favourite" in data and not isinstance(desired, bool):
+        return jsonify({"success": False, "error": "favourite must be a boolean"}), 400
     ids = {i for i in raw_ids[:10000] if isinstance(i, (str, int))} if isinstance(raw_ids, list) else set()
     if not ids:
-        return jsonify({"success": True, "flipped": 0})
+        result = {"success": True, "flipped": 0}
+        if desired is not None:
+            result["favourite"] = desired
+        return jsonify(result)
     with shared._GALLERY_LOCK:
         gallery = shared.load_gallery()
         store = shared._store()
         flipped = 0
         for img in gallery["images"]:
             if img.get("id") in ids:
-                img["favourite"] = not img.get("favourite", False)
-                store.set_favourite(img.get("id"), img["favourite"])
+                target = desired if desired is not None else not img.get("favourite", False)
+                if bool(img.get("favourite", False)) == target:
+                    continue  # set contract: already there, no write
+                img["favourite"] = target
+                store.set_favourite(img.get("id"), target)
                 flipped += 1
-    return jsonify({"success": True, "flipped": flipped})
+    result = {"success": True, "flipped": flipped}
+    if desired is not None:
+        result["favourite"] = desired
+    return jsonify(result)
 
 # --- Extensions & Addons Management API ---
 @app.route("/api/extensions", methods=["GET"])
@@ -5016,15 +5032,22 @@ def _socket_dict(data):
 
 @socketio.on("start_worker")
 def handle_start_worker(data):
+    # return value = Socket.IO ack: the client clears staged tags only on
+    # {"success": True}, so a rejected/offline START never loses the form
     data = _socket_dict(data)
     if not _normalize_job(data):
-        return
-    _drop_excluded_tags(data)
+        return {"success": False, "error": "invalid job"}
+    had_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
+    if had_payload and not _drop_excluded_tags(data) and not data.get("settings_only"):
+        return {"success": False, "error": "nothing to run"}
+    if not had_payload:
+        _drop_excluded_tags(data)
     site = data.get("worker")
     has_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
     # settings_only: client's START with a waiting queue carries only the
     # form's settings — stamp them, kick the head, append nothing
     settings_only = bool(data.get("settings_only"))
+    accepted = False
     with QUEUE_LOCK:
         # queue entries snapshot settings at enqueue time — at START, the
         # form's current limit/rating override every waiting job of this site
@@ -5053,30 +5076,43 @@ def handle_start_worker(data):
                         else f">>> Enqueued {entry['tag']} ({len(q) - 1} waiting) <<<")
                 job = q.pop(0)
                 ACTIVE_JOBS[site] = job
+                accepted = True
                 _start_job_thread(job)
-            elif has_payload:
+            elif has_payload and not settings_only:
+                # settings_only never starts its own payload: the client's
+                # queuedCounts was stale (queue drained since its last
+                # dl_queue), and it sent this with clearTags off — running
+                # it would leave the staged tags to be re-run as a dupe
                 entry = _queue_entry(data)
                 shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} <<<")
                 ACTIVE_JOBS[site] = data
+                accepted = True
                 _start_job_thread(data)
-        elif has_payload and not settings_only:
+        elif settings_only:
+            # already running: settings were stamped onto any waiting jobs
+            # above — that is what this START asked for
+            accepted = True
+        elif has_payload:
             q = DOWNLOAD_QUEUES.setdefault(site, [])
             q.append(data)
             entry = _queue_entry(data)
             shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} ({len(q)} waiting) <<<")
+            accepted = True
     _emit_queue_state()
+    return {"success": accepted} if accepted else {"success": False, "error": "nothing to run"}
 
 
 @socketio.on("queue_add")
 def handle_queue_add(data):
+    # ack contract as start_worker: staged tags clear only on success
     data = _socket_dict(data)
     if not _normalize_job(data):
-        return
+        return {"success": False, "error": "invalid job"}
     site = data.get("worker")
     if not site or not any(data.get(k) for k in ("tag", "category", "user_id")):
-        return
+        return {"success": False, "error": "nothing to queue"}
     if not _drop_excluded_tags(data):
-        return
+        return {"success": False, "error": "nothing to queue"}
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.setdefault(site, [])
         q.append(data)
@@ -5088,6 +5124,7 @@ def handle_queue_add(data):
         else:
             shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} <<<")
     _emit_queue_state()
+    return {"success": True}
 
 @socketio.on("stop_worker")
 def handle_stop_worker(data):
