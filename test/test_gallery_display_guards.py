@@ -14,13 +14,8 @@ import os
 
 import pytest
 
-from core import display_thumb
-from core.gallery_store import (
-    GALLERY_DB_FILE,
-    GALLERY_JSON_FILE,
-    HISTORY_JSON_FILE,
-    GalleryStore,
-)
+from core import display_thumb, gallery_store
+from core.gallery_store import GalleryStore
 
 
 # --- sandbox ext pin --------------------------------------------------------
@@ -106,8 +101,8 @@ def test_tmp_db_defaults_to_sibling_json(tmp_path):
     store = GalleryStore(db_path=str(tmp_path / "gallery.db"))
     assert store.gallery_json == str(tmp_path / "gallery.json")
     assert store.history_json == str(tmp_path / "image_history.json")
-    assert store.gallery_json != GALLERY_JSON_FILE
-    assert store.history_json != HISTORY_JSON_FILE
+    assert store.gallery_json != gallery_store.GALLERY_JSON_FILE
+    assert store.history_json != gallery_store.HISTORY_JSON_FILE
 
 
 def test_memory_db_has_no_migration_sources():
@@ -119,9 +114,9 @@ def test_memory_db_has_no_migration_sources():
 
 def test_default_db_keeps_real_json_paths():
     store = GalleryStore()
-    assert store.db_path == GALLERY_DB_FILE
-    assert store.gallery_json == GALLERY_JSON_FILE
-    assert store.history_json == HISTORY_JSON_FILE
+    assert store.db_path == gallery_store.GALLERY_DB_FILE
+    assert store.gallery_json == gallery_store.GALLERY_JSON_FILE
+    assert store.history_json == gallery_store.HISTORY_JSON_FILE
 
 
 def test_explicit_json_paths_win(tmp_path):

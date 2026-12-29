@@ -415,6 +415,43 @@ def _merge_learned_and_online(site, query, online_tags, limit=50):
 
 
 
+def _suggest_query(data, key="query", lower=False, underscore=False):
+    """One normalization for every tag-suggest handler. Non-string input
+    (int/list from a malformed client) is an empty query, not a 500."""
+    raw = data.get(key, "")
+    q = raw.strip() if isinstance(raw, str) else ""
+    if lower:
+        q = q.lower()
+    if underscore:
+        q = q.replace(" ", "_")
+    return q
+
+
+def _suggest_session(data, site):
+    net = data.get("net_config")
+    return get_session(site, net if isinstance(net, dict) else {})
+
+
+def _suggest_names(items, keys=("value", "name", "tag", "title", "label"),
+                   unescape=False):
+    """Names out of an autocomplete payload: dicts take the first present
+    key, bare strings pass through; deduped, order (popularity) kept."""
+    out = []
+    if isinstance(items, list):
+        for item in items:
+            val = None
+            if isinstance(item, str):
+                val = item
+            elif isinstance(item, dict):
+                for k in keys:
+                    if isinstance(item.get(k), str) and item[k].strip():
+                        val = item[k]
+                        break
+            if isinstance(val, str) and val.strip():
+                out.append(html.unescape(val.strip()) if unescape else val.strip())
+    return list(dict.fromkeys(out))
+
+
 _SUGGEST_HOSTS = frozenset({"safebooru.org", "konachan.com", "capi-v2.sankakucomplex.com"})
 
 
@@ -434,23 +471,11 @@ def _live_tag_suggest(session, target_url, params=None, timeout=5):
             data = resp.json()
         except Exception:
             return []
-        out = []
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, str) and item.strip():
-                    out.append(html.unescape(item.strip()))
-                elif isinstance(item, dict):
-                    for key in ("value", "name", "tag", "title", "label"):
-                        val = item.get(key)
-                        if isinstance(val, str) and val.strip():
-                            out.append(html.unescape(val.strip()))
-                            break
-                if len(out) >= 50:
-                    break
         # ponytail: autocomplete endpoints serve database junk ("1girl,") —
         # no valid booru tag ends with a comma
-        out = [t for t in out if not t.endswith(",")]
-        return list(dict.fromkeys(out))[:50]
+        out = [t for t in _suggest_names(data, unescape=True)
+               if not t.endswith(",")]
+        return out[:50]
     except Exception:
         return []
 
@@ -772,6 +797,7 @@ def _pick_folder_desktop(start: str):
         try:
             ps_start = safe_start.replace("'", "''")
             ps_script = (
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                 "$ErrorActionPreference = 'Stop'; "
                 "Add-Type -AssemblyName System.Windows.Forms; "
                 "$owner = New-Object System.Windows.Forms.Form; "
@@ -783,7 +809,7 @@ def _pick_folder_desktop(start: str):
                 "finally { $f.Dispose(); $owner.Dispose() }"
             )
             r = subprocess.run(["powershell", "-STA", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-                               capture_output=True, text=True, timeout=120, check=False,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
@@ -793,7 +819,7 @@ def _pick_folder_desktop(start: str):
     elif sys.platform == "darwin":
         try:
             osa = f'POSIX path of (choose folder with prompt "Select download folder:" default location POSIX file "{safe_start}")'
-            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=120, check=False)
+            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
                 return out or None
@@ -809,7 +835,7 @@ def _pick_folder_desktop(start: str):
             ["zenity", "--file-selection", "--directory", f"--filename={dialog_home}/"],
         ):
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+                r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
                 if r.returncode == 0:
                     out = (r.stdout or "").strip().split("\n")[0].strip()
                     return out or None
@@ -904,7 +930,7 @@ def _pick_image_file_desktop(kind="images"):
          f"--filename={dialog_home}/"],
     ):
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
             if r.returncode == 0:
                 out = (r.stdout or "").strip().split("\n")[0].strip()
                 return out or None
@@ -949,7 +975,7 @@ def _pick_jxl_image():
         for command in (['kdialog', '--getopenfilename', os.path.expanduser('~'), 'Images|*.png *.jpg *.jpeg *.webp *.jxl'],
                         ['zenity', '--file-selection', '--file-filter=Images | *.png *.jpg *.jpeg *.webp *.jxl']):
             try:
-                result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+                result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
                 if result.returncode == 0:
                     return result.stdout.strip() or None
                 if not (result.stdout or "").strip():
@@ -1159,6 +1185,10 @@ def set_clipboard():
     ?uri=1: body contains library-relative paths (single or newline-separated).
     Resolves each path to local file and sets clipboard so content survives app exit.
     """
+    if not _local_desktop_request():
+        # writes the SERVER's clipboard: a remote/headless client must not
+        # clobber (or probe) the host desktop clipboard
+        return jsonify({"error": "The clipboard runs on the server machine"}), 501
     import shutil
     from pathlib import Path
 
@@ -1240,7 +1270,7 @@ def set_clipboard():
                 escaped = [p.replace("'", "''") for p in resolved_paths]
                 ps_cmd = "$paths = @(" + ", ".join(f"'{p}'" for p in escaped) + "); Set-Clipboard -LiteralPath $paths"
                 r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                                   capture_output=True, text=True, timeout=5, check=False)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
@@ -1255,7 +1285,7 @@ def set_clipboard():
                 escaped = [p.replace('\\', '\\\\').replace('"', '\\"') for p in resolved_paths]
                 osa_items = ", ".join(f'(POSIX file "{p}")' for p in escaped)
                 osa_cmd = f"set the clipboard to {{{osa_items}}}"
-                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, timeout=5, check=False)
+                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
@@ -1322,13 +1352,21 @@ def api_settings_manager():
         # mask round-trips through the settings inputs (GET populates them,
         # save re-POSTs everything): a sentinel means "keep what is stored"
         stored = settings.load_api_settings()
+        # merge, never replace: a partial/empty POST (stale tab, failed
+        # settings load) must not wipe every stored credential, and
+        # unknown keys are mass-assignment noise. An explicitly posted
+        # empty string still clears that one field.
+        merged = dict(stored)
+        for k, v in data.items():
+            if k in stored and isinstance(v, str):
+                merged[k] = v
         for k in _SECRET_SETTING_KEYS:
-            if isinstance(data.get(k), str) and data[k].startswith(_SETTINGS_MASK):
-                data[k] = stored.get(k, "")
-        xv = str(data.get("x_cookies") or "")
+            if isinstance(merged.get(k), str) and merged[k].startswith(_SETTINGS_MASK):
+                merged[k] = stored.get(k, "")
+        xv = str(merged.get("x_cookies") or "")
         if xv.startswith(_SETTINGS_MASK):
-            data["x_cookies"] = stored.get("x_cookies", "")
-        settings.save_api_settings(data)
+            merged["x_cookies"] = stored.get("x_cookies", "")
+        settings.save_api_settings(merged)
         return jsonify({"success": True, "message": "All API keys saved successfully!"})
     return jsonify(_mask_api_settings(settings.load_api_settings()))
 
@@ -1524,11 +1562,11 @@ def pixiv_exchange_cookie():
 @app.route("/api/tags/zerochan", methods=["POST"])
 def get_zerochan_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").strip()
+    query = _suggest_query(data)
     if len(query) < 2: return jsonify(_merge_learned_and_online("zero", query, []))
     cleaned = []
     try:
-        session = get_session("zero", data.get("net_config", {}))
+        session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
         resp = session.get("https://www.zerochan.net/suggest", params={"q": query}, timeout=5)
         if resp.status_code == 200:
@@ -1539,33 +1577,25 @@ def get_zerochan_suggestions():
                     sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
             except Exception:
                 sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
-            for s in sugs:
-                if isinstance(s, dict):
-                    for key in ("value", "name", "tag", "title", "label"):
-                        val = s.get(key)
-                        if isinstance(val, str) and val.strip():
-                            cleaned.append(val.split('|')[0].strip())
-                            break
-                elif isinstance(s, str) and s.strip():
-                    cleaned.append(s.split('|')[0].strip())
-            cleaned = [c for c in dict.fromkeys(cleaned) if c]
+            cleaned = [c for c in dict.fromkeys(
+                n.split('|')[0].strip() for n in _suggest_names(sugs)) if c]
     except Exception: pass
     return jsonify(_merge_learned_and_online("zero", query, cleaned))
 
 @app.route("/api/tags/safe", methods=["POST"])
 def get_safe_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("safe", query, []))
     names = []
     try:
-        session = get_session("safe", data.get("net_config", {}))
+        session = _suggest_session(data, "safe")
         live = _live_tag_suggest(
             session, "https://safebooru.org/autocomplete.php", params={"q": query})
         if live: return jsonify(_merge_learned_and_online("safe", query, live))
     except Exception: pass
     try:
-        session = get_session("safe", data.get("net_config", {}))
+        session = _suggest_session(data, "safe")
         resp = session.get("https://safebooru.org/index.php",
                            params={"page": "dapi", "s": "tag", "q": "index",
                                    "name_pattern": query + "%", "orderby": "count",
@@ -1601,22 +1631,22 @@ def get_safe_suggestions():
 @app.route("/api/tags/rule34", methods=["POST"])
 def get_rule34_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").strip()
+    query = _suggest_query(data)
     if len(query) < 2: return jsonify(_merge_learned_and_online("rule34", query, []))
     try:
-        session = get_session("rule34", data.get("net_config", {}))
+        session = _suggest_session(data, "rule34")
         resp = session.get("https://api.rule34.xxx/autocomplete.php", params={"q": query}, timeout=3)
         if resp.status_code == 200:
-            live = [item.get("value") for item in resp.json() if isinstance(item, dict) and "value" in item]
+            live = _suggest_names(resp.json(), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     try:
-        session = get_session("rule34", data.get("net_config", {}))
+        session = _suggest_session(data, "rule34")
         resp = session.get("https://gelbooru.com/index.php",
                            params={"page": "autocomplete2", "term": query,
                                    "type": "tag_query", "limit": 20}, timeout=5)
         if resp.status_code == 200:
-            live = [item.get("value") for item in resp.json() if isinstance(item, dict) and "value" in item]
+            live = _suggest_names(resp.json(), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     return jsonify(_merge_learned_and_online("rule34", query, []))
@@ -1626,11 +1656,11 @@ def get_zerochan_subtags():
     """Sub-tag boxes (outfits etc.) from a Zerochan tag page carousel."""
     from workers.zerochan import parse_zerochan_subtags
     data = _json_dict() or {}
-    tag = (data.get("tag", "") or "").strip().lstrip("-")
+    tag = _suggest_query(data, key="tag").lstrip("-")
     if not tag:
         return jsonify([])
     try:
-        session = get_session("zero", data.get("net_config", {}))
+        session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
         resp = session.get("https://www.zerochan.net/" + urllib.parse.quote_plus(tag), timeout=10)
         if resp.status_code == 200:
@@ -1643,7 +1673,7 @@ def get_anime_dl_subtags():
     """Child tags via api.anime-pictures.net: resolve tag id, then /children."""
     from curl_cffi import requests as curl_requests
     data = _json_dict() or {}
-    tag = (data.get("tag", "") or "").strip().lower()
+    tag = _suggest_query(data, key="tag", lower=True)
     if not tag:
         return jsonify([])
     try:
@@ -1675,31 +1705,30 @@ def get_anime_dl_subtags():
 @app.route("/api/tags/yande", methods=["POST"])
 def get_yande_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("yande", query, []))
     names = []
     try:
-        session = get_session("yande", data.get("net_config", {}))
+        session = _suggest_session(data, "yande")
         resp = session.get("https://yande.re/tag.json",
                            params={"name": query + "*", "order": "count", "limit": 20},
                            timeout=5)
         if resp.status_code == 200:
             payload = resp.json()
             items = payload if isinstance(payload, list) else payload.get("tags", [])
-            names = [t.get("name") for t in items
-                     if isinstance(t, dict) and t.get("name")
-                     and str(t["name"]).lower().startswith(query)]
+            names = [n for n in _suggest_names(items, keys=("name",))
+                     if n.lower().startswith(query)]
     except Exception: pass
     return jsonify(_merge_learned_and_online("yande", query, names))
 
 @app.route("/api/tags/kona", methods=["POST"])
 def get_kona_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("kona", query, []))
     live = []
     try:
-        session = get_session("kona", data.get("net_config", {}))
+        session = _suggest_session(data, "kona")
         live = _live_tag_suggest(
             session, "https://konachan.com/tag.json",
             params={"name": query + "*", "limit": 50, "order": "count"})
@@ -1710,11 +1739,11 @@ def get_kona_suggestions():
 def get_dan_subtags():
     """Related + wiki-linked tags from danbooru's related_tag endpoint."""
     data = _json_dict() or {}
-    tag = (data.get("tag", "") or "").strip().lstrip("-")
+    tag = _suggest_query(data, key="tag").lstrip("-")
     if not tag:
         return jsonify([])
     try:
-        session = get_session("dan", data.get("net_config", {}))
+        session = _suggest_session(data, "dan")
         _login, _key = os.environ.get("DANBOORU_LOGIN", ""), os.environ.get("DANBOORU_API_KEY", "")
         auth = (_login, _key) if _login and _key else None
         resp = session.get("https://danbooru.donmai.us/related_tag.json",
@@ -1741,11 +1770,11 @@ def get_dan_subtags():
 @app.route("/api/tags/dan", methods=["POST"])
 def get_dan_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip()
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("dan", query, []))
     names = []
     try:
-        session = get_session("dan", data.get("net_config", {}))
+        session = _suggest_session(data, "dan")
         auth = None
         _login, _key = os.environ.get("DANBOORU_LOGIN", ""), os.environ.get("DANBOORU_API_KEY", "")
         if _login and _key:
@@ -1754,23 +1783,19 @@ def get_dan_suggestions():
                            params={"search[query]": query + "*", "search[type]": "tag_query"},
                            auth=auth, timeout=5)
         if resp.status_code == 200:
-            for t in resp.json():
-                if isinstance(t, dict) and t.get("value"):
-                    names.append(html.unescape(t["value"]))
-                elif isinstance(t, str) and t.strip():
-                    names.append(html.unescape(t.strip()))
-            names = list(dict.fromkeys(names))[:20]
+            names = _suggest_names(resp.json(), keys=("value",),
+                                   unescape=True)[:20]
     except Exception: pass
     return jsonify(_merge_learned_and_online("dan", query, names))
 
 @app.route("/api/tags/sankaku", methods=["POST"])
 def get_sankaku_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip()
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("sankaku", query, []))
     names = []
     try:
-        session = get_session("sankaku", data.get("net_config", {}))
+        session = _suggest_session(data, "sankaku")
         resp = session.get("https://sankakuapi.com/tags/autosuggestCreating",
                            params={"lang": "en", "tag": query, "show_meta": 1,
                                    "target": "post", "show_rating": "true"},
@@ -1778,13 +1803,12 @@ def get_sankaku_suggestions():
         if resp.status_code == 200:
             payload = resp.json()
             items = payload if isinstance(payload, list) else payload.get("tags", [])
-            names = [t.get("tagName") or t.get("name") for t in items
-                     if isinstance(t, dict) and (t.get("tagName") or t.get("name"))]
-            names = [n for n in dict.fromkeys(names) if n and not n.endswith(",")]
+            names = [n for n in _suggest_names(items, keys=("tagName", "name"))
+                     if not n.endswith(",")]
     except Exception: pass
     if not names:
         try:
-            session = get_session("sankaku", data.get("net_config", {}))
+            session = _suggest_session(data, "sankaku")
             names = _live_tag_suggest(
                 session, "https://capi-v2.sankakucomplex.com/autocomplete",
                 params={"tag": query})
@@ -1794,11 +1818,11 @@ def get_sankaku_suggestions():
 @app.route("/api/tags/gelbooru", methods=["POST"])
 def get_gelbooru_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("gelbooru", query, []))
     names = []
     try:
-        session = get_session("gelbooru", data.get("net_config", {}))
+        session = _suggest_session(data, "gelbooru")
         params = {"page": "dapi", "s": "tag", "q": "index",
                   "name_pattern": query + "%", "orderby": "count",
                   "order": "DESC", "limit": 20, "json": 1}
@@ -1818,7 +1842,7 @@ def get_gelbooru_suggestions():
 @app.route("/api/tags/anime_dl", methods=["POST"])
 def get_anime_dl_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").strip()
+    query = _suggest_query(data)
     if len(query) < 1: return jsonify(_merge_learned_and_online("anime_dl", query, []))
     names = []
     try:
@@ -1850,10 +1874,10 @@ def get_anime_dl_suggestions():
 @app.route("/api/tags/eshuushuu", methods=["POST"])
 def get_eshuushuu_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip()
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify([])
     try:
-        session = get_session("eshuushuu", data.get("net_config", {}))
+        session = _suggest_session(data, "eshuushuu")
         resp = session.get("https://e-shuushuu.net/api/v1/search",
                            params={"q": query, "limit": 25}, timeout=8)
         if resp.status_code == 200:
@@ -1882,7 +1906,7 @@ def get_eshuushuu_suggestions():
 @app.route("/api/tags/nekosapi", methods=["POST"])
 def get_nekosapi_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower()
+    query = _suggest_query(data, lower=True)
     live = _refresh_nekosapi_live_tags(data.get("net_config", {}))
     # no query = the tag dropdown wants the whole vocabulary (~50 tags)
     if len(query) < 2:
@@ -1998,12 +2022,12 @@ _nekosia_tags_cache = {"tags": [], "at": 0}
 @app.route("/api/tags/nekosia", methods=["POST"])
 def get_nekosia_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip()
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify([])
     # ponytail: /tags has no search param — fetch all once/hour, filter here
     if not _nekosia_tags_cache["tags"] or time.time() - _nekosia_tags_cache["at"] > 3600:
         try:
-            session = get_session("nekosia", data.get("net_config", {}))
+            session = _suggest_session(data, "nekosia")
             resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10)
             if resp.status_code == 200:
                 tags = resp.json().get("tags", [])
@@ -2016,11 +2040,11 @@ def get_nekosia_suggestions():
 @app.route("/api/tags/gsbooru", methods=["POST"])
 def get_gsbooru_suggestions():
     data = _json_dict() or {}
-    query = (data.get("query", "") or "").lower().strip()
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("gsbooru", query, []))
     names = []
     try:
-        session = get_session("gsbooru", data.get("net_config", {}))
+        session = _suggest_session(data, "gsbooru")
         resp = session.get(
             "https://gsbooru.org/api/tags",
             # prefix match, not substring: "*ram*" matches "frame"/"scaramouche"
@@ -2029,8 +2053,7 @@ def get_gsbooru_suggestions():
             timeout=8)
         if resp.status_code == 200:
             items = resp.json().get("tags", [])
-            names = [t.get("name") for t in items
-                     if isinstance(t, dict) and t.get("name")]
+            names = _suggest_names(items, keys=("name",))
     except Exception: pass
     return jsonify(_merge_learned_and_online("gsbooru", query, names))
 
@@ -3066,7 +3089,7 @@ def _ensure_root_link(root):
     proc = subprocess.run(
         ["cmd", "/c", "mklink", "/J", link, root],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -3178,6 +3201,30 @@ def _recover_abs_filepath(full, filepath):
     return full
 
 
+def _resolve_gallery_media(filepath, jxl_sibling=False):
+    """Shared prologue of file/preview/display/thumb: safe_join, allowed-
+    root guard, converted-.jxl sibling (downloads convert after the
+    history row was written — old card links must still resolve), then
+    absolute-path recovery, guard rechecked. Returns (full, err): err
+    403 = outside every allowed root, 404 = allowed but missing (full
+    still set — thumb serves its stale cache from it), None = exists.
+    Callers keep their own extension gate and a bare startswith recheck
+    (CodeQL's containment barrier; a helper call is not)."""
+    full = _safe_gallery_path(filepath)
+    root = None if full is None else _allowed_image_base(full)
+    if full is None or root is None or not full.startswith(root + os.sep):
+        return None, 403
+    if jxl_sibling and not os.path.isfile(full):
+        converted = os.path.splitext(full)[0] + ".jxl"
+        if converted != full and os.path.isfile(converted):
+            full = converted
+    full = _recover_abs_filepath(full, filepath)
+    root = _allowed_image_base(full)
+    if root is None or not full.startswith(root + os.sep):
+        return None, 403
+    return full, (None if os.path.isfile(full) else 404)
+
+
 @app.route("/api/gallery/roots", methods=["GET", "POST", "DELETE"])
 def gallery_roots_manage():
     if request.method == "GET":
@@ -3256,24 +3303,12 @@ def gallery_file(filepath):
     # normpath+startswith alone lets "../<prefix-sibling>" through when a
     # root's name prefixes another directory (foo vs foobar) — the guard is
     # sep-suffixed and covers master + extra gallery roots
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        # downloads convert to JXL after the history row was already written
-        # with the original extension; old card links must still resolve to
-        # the converted file (same name, .jxl suffix) — a stale original path
-        # 404ing forever makes every pre-conversion log card unviewable
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-    full = _recover_abs_filepath(full, filepath)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
-        return "Forbidden", 403
-    if not os.path.isfile(full):
+    if err == 404:
         return "Image was deleted", 404
     # Only media leaves the library — extra gallery roots can live anywhere
     # (user's HDD folders), so without this the route would serve any file
@@ -3309,18 +3344,13 @@ def gallery_preview(filepath):
     # the remux is generated OFF the request: an inline ffmpeg (up to 120s) froze
     # the first hover after launch — that hover gets an empty reply instead and
     # the warm pool has the copy ready for the next one
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        full = _recover_abs_filepath(full, filepath)
-        root = _allowed_image_base(full)
-        if root is None or not full.startswith(root + os.sep):
-            return "Image was deleted", 404
-        if not os.path.isfile(full):
-            return "Image was deleted", 404
+    if err == 404:
+        return "Image was deleted", 404
     if os.path.splitext(full)[1].lower() not in EXTENSIONS_VIDEO:
         return "Forbidden", 403
     try:
@@ -3347,7 +3377,7 @@ def gallery_viewing():
     payload = request.get_json(silent=True)
     if payload is None:
         try:
-            payload = json.loads(request.get_data(as_text=True))
+            payload = json.loads(request.get_data(as_text=True, encoding="utf-8", errors="replace"))
         except (ValueError, TypeError):
             payload = {}
     if not isinstance(payload, dict):
@@ -3377,23 +3407,12 @@ def gallery_display(filepath):
     # background. Generated inline per request — neighbor prefetches land on
     # separate request threads, so several originals decode across cores in
     # parallel. Cached on disk under display_cache (evicted with the file).
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        # same converted-sibling fallback as gallery_file: the viewer's first
-        # stage is THIS route, so a stale link must resolve or every
-        # pre-conversion card opens into a toast instead of a picture
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-    full = _recover_abs_filepath(full, filepath)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
-        return "Forbidden", 403
-    if not os.path.isfile(full):
+    if err == 404:
         return "Image was deleted", 404
     if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
         return "Forbidden", 403
@@ -3625,29 +3644,15 @@ def thumb_by_name(filename):
 
 @app.route("/api/gallery/thumb/<path:filepath>")
 def gallery_thumb(filepath):
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
     # ponytail: cached thumb still beats a broken icon when the source was
     # deleted outside the app, so the stale fallback runs before isfile
-    if not os.path.isfile(full):
-        # auto-conversion renamed the sibling: generate the converted twin's
-        # thumb instead of reporting the old path dead
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-        else:
-            full = _recover_abs_filepath(full, filepath)
-            root = _allowed_image_base(full)
-            if root is None or not full.startswith(root + os.sep):
-                return "Forbidden", 403
-            if not os.path.isfile(full):
-                return _serve_stale_thumb(full)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
-        return "Forbidden", 403
+    if err == 404:
+        return _serve_stale_thumb(full)
     if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
         return "Forbidden", 403
     hit = _thumb_want_fast(full)  # no decode on the serving path
@@ -4580,9 +4585,22 @@ def _close_stores():
         pass
 
 
+_CONNECTED_SIDS = set()
+_CONNECTED_LOCK = threading.Lock()
+
+
+def _request_sid():
+    try:
+        return request.sid
+    except Exception:
+        return None  # direct call outside a socket context (tests)
+
+
 @socketio.on("connect")
 def handle_connect():
     global shutdown_timer
+    with _CONNECTED_LOCK:
+        _CONNECTED_SIDS.add(_request_sid())
     if shutdown_timer:
         shutdown_timer.cancel()
         shutdown_timer = None
@@ -4592,6 +4610,10 @@ def handle_connect():
 @socketio.on("disconnect")
 def handle_disconnect():
     global shutdown_timer
+    with _CONNECTED_LOCK:
+        _CONNECTED_SIDS.discard(_request_sid())
+        if _CONNECTED_SIDS:
+            return  # other tabs still open — one closed tab kills nothing
     if is_headless_mode() or _BROWSER_FALLBACK:
         # Headless, server, or Docker instances must stay running across tab
         # disconnects — and browser-fallback mode may be accessed remotely,
@@ -4683,6 +4705,7 @@ def _emit_queue_state():
     socketio.emit("dl_queue", {"active": active, "queue": queued})
 
 def _start_job_thread(job):
+    job.pop("_finished", None)  # a held job resuming is unfinished again
     threading.Thread(target=_run_job, args=(job,), daemon=True).start()
 
 def _run_job(job):
@@ -4692,6 +4715,7 @@ def _run_job(job):
     except Exception as e:
         print(f"Worker error ({job.get('worker')}): {e}", flush=True)
     finally:
+        job["_finished"] = True  # bump during teardown must not requeue a done job
         # heal old images: this run may have fetched categories the earlier
         # download-time lookup failed (or the v1 cap skipped) — re-sort their tags
         try:
@@ -4947,8 +4971,13 @@ def handle_queue_bump(data):
         idx = _safe_int(data.get("index"), -1)
         if 0 <= idx < len(q):
             target = q.pop(idx)
+            # same dict enqueued twice would run the job twice
+            q[:] = [j for j in q if j is not target]
             held = ACTIVE_JOBS.get(site)
-            if held is not None:
+            if held is target:
+                q.insert(idx, target)  # bumping the held job itself: no-op
+            elif held is not None and not held.get("_finished") \
+                    and not any(j is held for j in q):
                 for evt in shared.STOP_EVENTS.get(site, []):
                     evt.set()
                 # queue: [target, held, ...] — the held job's exit handoff
@@ -4959,6 +4988,11 @@ def handle_queue_bump(data):
                 q.insert(0, target)
                 held_entry = _queue_entry(held)
                 shared.log_msg(held_entry["site"], f">>> On hold: {held_entry['tag']} (resumes after next job) <<<")
+            elif held is not None:
+                # held already queued (earlier bump) or already finished:
+                # target goes front, held is never duplicated/re-run; the
+                # running thread's exit handoff starts target
+                q.insert(0, target)
             else:
                 ACTIVE_JOBS[site] = target
                 promoted = target
