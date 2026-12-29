@@ -1,8 +1,8 @@
 import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SRC = (ROOT / "Rems_Dl.py").read_text()
-HTML = (ROOT / "web/index.html").read_text()
-SPEC = (ROOT / "Rems_Dl.spec").read_text()
+SRC = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
+HTML = (ROOT / "web/index.html").read_text(encoding="utf-8")
+SPEC = (ROOT / "Rems_Dl.spec").read_text(encoding="utf-8")
 
 def test_no_unsafe_request_json():
     assert "request.json or {}" not in SRC.replace("`request.json or {}` crashes", "")
