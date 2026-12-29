@@ -209,8 +209,8 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
-- [ ] `web/js/gpu-lanczos.js`
-- [ ] `web/js/jxl.js`
+- [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)
+- [x] `web/js/jxl.js` (cycle 6, 2026-12-29)
 - [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
 - [ ] `web/js/script.js`
 - [x] `web/js/selection.js` (cycle 5, 2026-12-29)

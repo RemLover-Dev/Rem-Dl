@@ -138,3 +138,19 @@ def test_cycle5_contextmenu_selection_viewer_entry():
     assert "clearViewerFitRaster();" in viewer.split("function releaseViewerCaches")[1][:400]
     entry = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
     assert "1 <= port <= 65535" in entry
+
+
+def test_cycle6_jxl_and_gpu_lanczos():
+    jxl = (ROOT / "web" / "js" / "jxl.js").read_text(encoding="utf-8")
+    # results list claimed "last 100" but rendered every row
+    assert ".slice(-100).reverse()" in jxl
+    # compare token must not break the URL path
+    assert jxl.count("encodeURIComponent(token)") == 3
+    # failed polls back off instead of hammering every second forever
+    assert "pollFailures" in jxl and "2 ** pollFailures" in jxl
+    # non-JSON error bodies must not mask the HTTP failure
+    assert "response.json().catch" in jxl
+    gpu = (ROOT / "web" / "js" / "gpu-lanczos.js").read_text(encoding="utf-8")
+    body = gpu.split("function ensureMid", 1)[1].split("\n    }", 1)[0]
+    # size cached only after FBO completeness is proven
+    assert body.index("FRAMEBUFFER_COMPLETE") < body.index("fboW = dw")

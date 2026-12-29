@@ -4,10 +4,10 @@
     const $ = id => document.getElementById(id);
     const active = job => ['scanning', 'running', 'cancelling'].includes(job.state);
     let requestEpoch = 0, starting = false;
-    let polling = null, fetching = false, busy = false, job = {state: 'idle'}, resultSignature = '';
+    let polling = null, fetching = false, busy = false, job = {state: 'idle'}, resultSignature = '', pollFailures = 0;
     async function api(url, body) {
         const response = await fetch(url, body === undefined ? {cache:'no-store'} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Request failed. Refresh status to retry.');
         return data;
     }
@@ -56,7 +56,7 @@
             resultSignature = signature;
             if (job.completed > 0 && typeof window.invalidateGalleryBuffer === 'function') window.invalidateGalleryBuffer();
             $('jxlResults').replaceChildren();
-            for (const row of (job.results || []).slice().reverse()) {
+            for (const row of (job.results || []).slice(-100).reverse()) {
                 const item = document.createElement('div'); item.className = 'jxl-result';
                 const text = document.createElement('span');
                 text.textContent = row.error ? `${row.source}\nFailed: ${row.error} · original kept` : `${row.output}\n${size(row.input_bytes)} → ${size(row.output_bytes)} · ${row.tag_lines ? 'embedded tags and categories verified' : 'no embedded Rems tags in source'}${row.metrics && row.metrics.exact ? ' · lossless verified' : ''}`;
@@ -73,7 +73,7 @@
     }
     function schedule() {
         clearTimeout(polling); polling = null;
-        if (active(job)) polling = setTimeout(refresh, 1000);
+        if (active(job)) polling = setTimeout(refresh, Math.min(1000 * 2 ** pollFailures, 10000));
     }
     async function refresh() {
         if (fetching) return;
@@ -82,6 +82,7 @@
         try {
             const data = await api('/api/jxl/status');
             if (epoch !== requestEpoch) return;
+            pollFailures = 0;
             render(data.job);
             if (!data.codec_available && !active(job)) {
                 $('jxlStart').disabled = true;
@@ -90,6 +91,7 @@
             schedule();
         } catch (error) {
             if (epoch === requestEpoch) {
+                pollFailures++;
                 $('jxlStatus').textContent = error.message;
                 // a single failed poll must not stop the live bar for good
                 if (active(job)) schedule();
@@ -202,7 +204,7 @@
             requestDraw();
             if(mode()==='Difference'&&!diff&&!diffLoading&&images.length===2){
                 const current=epoch;diffLoading=true;$('jxlCompareStatus').textContent='Computing RGB and alpha differences…';
-                try{const image=await load(`/api/jxl/compare/${token}/difference`);if(current!==epoch)return;diff=image;$('jxlCompareStatus').textContent='Black = identical display samples. Full 16-bit samples are verified separately during lossless conversion. Gain amplifies differences and can clip bright values.';requestDraw();}
+                try{const image=await load(`/api/jxl/compare/${encodeURIComponent(token)}/difference`);if(current!==epoch)return;diff=image;$('jxlCompareStatus').textContent='Black = identical display samples. Full 16-bit samples are verified separately during lossless conversion. Gain amplifies differences and can clip bright values.';requestDraw();}
                 catch(error){if(current===epoch)$('jxlCompareStatus').textContent=error.message;}
                 finally{if(current===epoch)diffLoading=false;}
             }
@@ -210,7 +212,7 @@
         function close(){epoch++;modal.hidden=true;images=[];diff=null;diffLoading=false;drag=null;held=null;if(frame!==null)cancelAnimationFrame(frame);frame=null;canvas.width=1;canvas.height=1;if(blendCanvas){blendCanvas.width=1;blendCanvas.height=1;blendCanvas=null;}if(previousFocus&&previousFocus.isConnected)previousFocus.focus();}
         async function open(value,focus){
             close();previousFocus=focus;modal.hidden=false;token=value;amount=.5;$('jxlMix').value=50;$('jxlCompareMode').value='Reveal';modeChanged();$('jxlCompareStatus').textContent='Loading aligned images…';$('jxlCompareClose').focus();const current=epoch;
-            try{const pair=await Promise.all([load(`/api/jxl/compare/${token}/original`),load(`/api/jxl/compare/${token}/converted`)]);if(current!==epoch)return;if(pair[0].width!==pair[1].width||pair[0].height!==pair[1].height)throw new Error('Normalized dimensions differ; comparison stopped.');images=pair;fit();canvas.focus();$('jxlCompareStatus').textContent='Aligned sRGB pixels · temporary original snapshot · category metadata verified during replacement.';}
+            try{const pair=await Promise.all([load(`/api/jxl/compare/${encodeURIComponent(token)}/original`),load(`/api/jxl/compare/${encodeURIComponent(token)}/converted`)]);if(current!==epoch)return;if(pair[0].width!==pair[1].width||pair[0].height!==pair[1].height)throw new Error('Normalized dimensions differ; comparison stopped.');images=pair;fit();canvas.focus();$('jxlCompareStatus').textContent='Aligned sRGB pixels · temporary original snapshot · category metadata verified during replacement.';}
             catch(error){if(current===epoch)$('jxlCompareStatus').textContent=error.message;}
         }
         canvas.addEventListener('pointerdown',e=>{if(images.length!==2)return;canvas.focus();const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag={kind:mode()==='Reveal'&&Math.abs(x-amount*dims()[0])<=24?'divider':'pan',x,y,center:center.slice()};canvas.setPointerCapture(e.pointerId);});

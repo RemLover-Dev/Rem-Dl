@@ -249,8 +249,15 @@ void main() {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+        // Only cache the size on success: caching first made a failed
+        // (incomplete) FBO look valid on the next same-size render,
+        // returning a blank canvas as if the filter had run.
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            fboW = 0; fboH = 0;
+            return false;
+        }
         fboW = dw; fboH = sh;
-        return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        return true;
     }
     // Probe: synthetic pattern through the tiled passes vs CPU Lanczos.
     // The 1024px case is the realistic one — it is what exposes
