@@ -33,7 +33,7 @@
                 <button class="tab-btn" data-action="open-tab" data-arg="Gallery" data-short="Ga" aria-label="Gallery" title="Gallery">Gallery</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="History" data-short="Hi" aria-label="History" title="History">History</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="Planning" data-short="Pl" aria-label="Planning List" title="Planning List">Planning List</button>
-                <button class="tab-btn" data-action="open-tab" data-arg="Notifications" data-short="No" aria-label="Notifications" title="Notifications"><svg width="20" height="20" viewBox="-0.5 -0.5 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.35em;"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot" style="display:none;"></span></button>
+                <button class="tab-btn" data-action="open-tab" data-arg="Notifications" data-short="No" aria-label="Notifications" title="Notifications"><svg width="20" height="20" viewBox="-0.5 -0.5 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.35em;"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot u-hidden"></span></button>
             </div>
             
             <div class="tab-group-title" data-action="toggle-menu" data-arg="group-downloaders">Downloaders <span class="chevron">▼</span></div>
@@ -61,7 +61,7 @@
             <div class="tab-group-content" id="group-settings">
                 <button class="tab-btn" data-action="open-tab" data-arg="Customize" data-short="Cu" aria-label="Customize" title="Customize">Customize</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="TagExcludes" data-short="TE" aria-label="Tag Excludes" title="Permanent tag excludes">Tag Excludes</button>
-                <button class="tab-btn" data-action="open-tab" data-arg="Options" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot" style="display:none;" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
+                <button class="tab-btn" data-action="open-tab" data-arg="Options" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot u-hidden" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
             </div>
         </nav>
         <div class="glass-panel-content">
@@ -82,7 +82,7 @@
                             <label for="proxyEnabled" style="font-weight: 600;">Enable Proxy</label>
                         </div>
                         <div class="input-group u-mt8">
-                            <label style="min-width: 100px;">Proxy URL:</label>
+                            <label style="min-width: 100px;" for="proxyUrl">Proxy URL:</label>
                             <input type="text" id="proxyUrl" value="http://127.0.0.1:10808" style="width: 280px;" title="Proxy as seen from the SERVER running Rems Dl - 127.0.0.1 here means the server's own loopback, not your PC's proxy">
                             <button class="action-btn" data-action="call" data-arg="saveProxySettings" style="margin-left: 10px;">Apply</button>
                         </div>
@@ -97,24 +97,24 @@
                 </div>
             </div>
 
-            <div id="AnimeDL" class="tab-content" style="display: none;">
+            <div id="AnimeDL" class="tab-content u-hidden">
                 <h2>Anime Pictures Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="animeDlTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="animeDlTag" placeholder="e.g. rem">
-                            <div id="animeDlAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="animeDlAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="animeDlTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="animeDlLimit">Limit:</label>
                     <input class="u-w80" type="number" id="animeDlLimit" value="50" min="0">
                     <button id="runBtn_anime_dl" class="action-btn" data-action="toggle-worker" data-arg="anime_dl">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_anime_dl" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_anime_dl">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_anime_dl">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_anime_dl">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_anime_dl"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -124,26 +124,26 @@
             </div>
 
             <!-- E-Shuushuu Tab -->
-            <div id="EShuushuu" class="tab-content" style="display: none;">
+            <div id="EShuushuu" class="tab-content u-hidden">
                 <h2>E-Shuushuu Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="eshuushuuTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" type="text" id="eshuushuuTag" placeholder="e.g. rem" autocomplete="off" data-action="enter" data-arg="addEshuushuuTag">
-                            <div id="eshuushuuAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="eshuushuuAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="eshuushuuTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">User ID:</label>
+                    <label class="u-pt8" for="eshuushuuUser">User ID:</label>
                     <input type="text" id="eshuushuuUser" placeholder="Optional" style="width: 100px;">
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="eshuushuuLimit">Limit:</label>
                     <input class="u-w80" type="number" id="eshuushuuLimit" value="50" min="0">
                     <button id="runBtn_eshuushuu" class="action-btn" data-action="toggle-worker" data-arg="eshuushuu">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_eshuushuu" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_eshuushuu">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_eshuushuu">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_eshuushuu">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_eshuushuu"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -153,16 +153,16 @@
             </div>
 
             <!-- NekosAPI Tab -->
-            <div id="NekosAPI" class="tab-content" style="display: none;">
+            <div id="NekosAPI" class="tab-content u-hidden">
                 <h2>NekosAPI Downloader</h2>
                 <div class="input-group">
-                    <label>Tags:</label>
+                    <label for="nekosapiTag">Tags:</label>
                     <div class="gallery-dropdown u-flex1-mr6">
                         <button class="gallery-dropdown-btn" id="nekosapiTagDropdownBtn" data-action="toggle-dropdown" data-arg="nekosapiTagDropdown" style="width: 100%; display: flex; justify-content: space-between; align-items: center;"><span>Tags</span></button>
                         <div id="nekosapiTagDropdown" class="gallery-dropdown-menu dd-cols"></div>
                         <input type="hidden" id="nekosapiTag" value="">
                     </div>
-                    <label>Limit:</label>
+                    <label for="nekosapiLimit">Limit:</label>
                     <input class="u-w80" type="number" id="nekosapiLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="nekosapiRatingDropdown">All Ratings</button>
@@ -177,9 +177,9 @@
                     </div>
                     <button id="runBtn_nekosapi" class="action-btn" data-action="toggle-worker" data-arg="nekosapi">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_nekosapi" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_nekosapi">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekosapi">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekosapi">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekosapi"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -189,18 +189,18 @@
             </div>
 
             <!-- Nekosia Tab (UI Ready) -->
-            <div id="Nekosia" class="tab-content" style="display: none;">
+            <div id="Nekosia" class="tab-content u-hidden">
                 <h2>Nekosia Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="nekosiaTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" type="text" id="nekosiaTag" placeholder="e.g. maid" autocomplete="off" data-action="enter" data-arg="addNekosiaTag">
-                            <div id="nekosiaAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="nekosiaAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="nekosiaTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="nekosiaLimit">Limit:</label>
                     <input class="u-w80" type="number" id="nekosiaLimit" value="50" min="0">
                     <select id="nekosiaRating" style="width: 130px;">
                         <option value="safe">Safe</option>
@@ -208,9 +208,9 @@
                     </select>
                     <button id="runBtn_nekosia" class="action-btn" data-action="toggle-worker" data-arg="nekosia">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_nekosia" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_nekosia">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekosia">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekosia">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekosia"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -219,7 +219,7 @@
                 </div>
             </div>
 
-            <div id="Customize" class="tab-content" style="display: none;">
+            <div id="Customize" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <h2 style="color: var(--title-color); margin-bottom: 6px;">UI & Theming Engine</h2>
                     <p style="font-size: 13px; color: var(--text-color); opacity: 0.8; margin-bottom: 20px;">Personalize colors, wallpapers, and application behavior.</p>
@@ -256,10 +256,10 @@
                             <div class="color-picker-wrapper"><input type="color" id="color_tab_active_bg" class="color-circle" data-action="live-color" data-arg="tab_active_bg"><span>Tab Active BG</span></div>
 
                             <div style="display: flex; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color);">
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_bg" class="color-circle" data-action="live-color" data-arg="btn_start_bg"><span class="u-dim11">Start BG</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_text" class="color-circle" data-action="live-color" data-arg="btn_start_text"><span class="u-dim11">Start TXT</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_bg" class="color-circle" data-action="live-color" data-arg="btn_stop_bg"><span class="u-dim11">Stop BG</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_text" class="color-circle" data-action="live-color" data-arg="btn_stop_text"><span class="u-dim11">Stop TXT</span></div>
+                                <div class="u-col-center5"><input type="color" id="color_btn_start_bg" class="color-circle" data-action="live-color" data-arg="btn_start_bg"><span class="u-dim11">Start BG</span></div>
+                                <div class="u-col-center5"><input type="color" id="color_btn_start_text" class="color-circle" data-action="live-color" data-arg="btn_start_text"><span class="u-dim11">Start TXT</span></div>
+                                <div class="u-col-center5"><input type="color" id="color_btn_stop_bg" class="color-circle" data-action="live-color" data-arg="btn_stop_bg"><span class="u-dim11">Stop BG</span></div>
+                                <div class="u-col-center5"><input type="color" id="color_btn_stop_text" class="color-circle" data-action="live-color" data-arg="btn_stop_text"><span class="u-dim11">Stop TXT</span></div>
                             </div>
 
                             <div style="margin-top: auto; padding-top: 20px; display: flex; gap: 10px; align-items: center;">
@@ -282,18 +282,18 @@
                 </div>
             </div>
 
-            <div id="Danbooru" class="tab-content" style="display: none;">
+            <div id="Danbooru" class="tab-content u-hidden">
                 <h2>Danbooru Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="danTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="danTag" placeholder="e.g. rem_blue_hair, 1girl">
-                            <div id="danAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="danAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="danTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="danLimit">Limit:</label>
                     <input class="u-w80" type="number" id="danLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="danRatingDropdown">All Ratings</button>
@@ -309,7 +309,7 @@
                     <button id="runBtn_dan" class="action-btn" data-action="toggle-worker" data-arg="dan">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
-                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
+                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;" for="danFormat">Format:</label>
                     <select class="u-mr15" id="danFormat">
                         <option value="images">Images Only</option>
                         <option value="all">Images & Videos</option>
@@ -318,9 +318,9 @@
                     <input type="checkbox" id="danExGif"> <label for="danExGif">Exclude GIF</label>
                     <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="dan">Clear</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_dan" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_dan">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_dan">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_dan">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_dan"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -328,7 +328,7 @@
                 </div>
             </div>
 
-            <div id="Gallery" class="tab-content gallery-tab" style="display: none;">
+            <div id="Gallery" class="tab-content gallery-tab u-hidden">
                 <div class="gallery-toolbar">
                     <div class="gallery-dropdown">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="sourceDropdown">All Sources</button>
@@ -370,9 +370,9 @@
                     </div>
                     <button id="galleryBlurBtn" class="gallery-blur-btn active" data-action="call" data-arg="toggleGalleryBlur" title="Toggle NSFW blur protection"><svg class="blur-icon" width="18" height="18" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M12 3.3333466666666665h0.6666666666666666v0.6666666666666666c0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526 0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664v-0.6666666666666666h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664 0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664h-0.6666666666666666v-0.6666666666666666c0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664 -0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993v0.6666666666666666h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993 0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526Zm-7.333333333333333 1.3333333333333333V11.333333333333332c0 0.17679999999999998 0.07024 0.34639999999999993 0.19526666666666664 0.47139999999999993 0.12502 0.12506666666666666 0.2945933333333333 0.19526666666666664 0.47139999999999993 0.19526666666666664 0.17681333333333332 0 0.34637999999999997 -0.0702 0.47140666666666664 -0.19526666666666664C5.929766666666667 11.679733333333333 6 11.510133333333332 6 11.333333333333332V4.6666799999999995c0 -0.17680666666666667 -0.07023333333333333 -0.34637999999999997 -0.19526 -0.47139999999999993 -0.12502666666666667 -0.12502666666666667 -0.2945933333333333 -0.19526666666666664 -0.47140666666666664 -0.19526666666666664 -0.17680666666666667 0 -0.34637999999999997 0.07024 -0.47139999999999993 0.19526666666666664 -0.12502666666666667 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993Zm9.733333333333333 1.3333333333333333c-0.0858 0.017493333333333333 -0.16733333333333333 0.051719999999999995 -0.23986666666666667 0.10072666666666666 -0.0726 0.04900666666666667 -0.13479999999999998 0.11183333333333334 -0.18306666666666666 0.18488 -0.048333333333333325 0.07305333333333333 -0.08173333333333332 0.15490666666666666 -0.0984 0.24087999999999998 -0.016666666666666666 0.08597333333333332 -0.0162 0.17436666666666667 0.0013333333333333333 0.26016666666666666 0.26026666666666665 1.2641333333333333 0.106 2.578533333333333 -0.43993333333333334 3.7480666666666664 -0.5459333333333333 1.1694666666666667 -1.4544 2.131733333333333 -2.5906666666666665 2.7439999999999998 -1.1361999999999999 0.6122 -2.4395333333333333 0.8417333333333332 -3.716533333333333 0.6545333333333333 -1.2769933333333332 -0.18726666666666664 -2.4595866666666666 -0.7812666666666666 -3.3722199999999996 -1.6938666666666666 -0.9126333333333332 -0.9126666666666666 -1.5066533333333334 -2.0952666666666664 -1.6938866666666668 -3.3722666666666665 -0.1872333333333333 -1.277 0.042300000000000004 -2.580333333333333 0.6545333333333333 -3.71654 0.6122266666666667 -1.1362066666666666 1.57452 -2.044713333333333 2.7440266666666666 -2.590653333333333C6.634826666666666 2.014 7.949199999999999 1.8597199999999998 9.213333333333333 2.120013333333333c0.17679999999999998 0.035366666666666664 0.36039999999999994 -0.00096 0.5104666666666666 -0.10097999999999999 0.15 -0.10002 0.2542 -0.25554 0.2895333333333333 -0.43235333333333337 0.03533333333333333 -0.17680666666666667 -0.0009333333333333333 -0.3604266666666667 -0.10099999999999999 -0.5104533333333333 -0.09999999999999999 -0.15003333333333332 -0.2555333333333333 -0.25417999999999996 -0.4323333333333333 -0.2895466666666666 -0.48786666666666667 -0.0909 -0.9838666666666667 -0.13111133333333333 -1.48 -0.12 -1.4503933333333334 0 -2.86822 0.4300933333333333 -4.07418 1.2358933333333333 -1.20596 0.8057933333333334 -2.1458933333333334 1.9511066666666665 -2.7009333333333334 3.291093333333333 -0.55504 1.3399933333333334 -0.7002673333333332 2.8144666666666667 -0.4173066666666666 4.237 0.2829533333333333 1.4225333333333332 0.9813866666666666 2.7291999999999996 2.0069733333333333 3.7548 1.0255866666666666 1.0255999999999998 2.3322599999999998 1.7239999999999998 3.7547866666666665 2.0069999999999997 1.4225266666666665 0.2829333333333333 2.896993333333333 0.13773333333333332 4.2369933333333325 -0.41733333333333333s2.485333333333333 -1.495 3.2911333333333332 -2.7009333333333334C14.903266666666667 10.868266666666665 15.333333333333332 9.450399999999998 15.333333333333332 8c0.0013999999999999998 -0.4926 -0.04773333333333333 -0.9840666666666666 -0.14666666666666667 -1.4666533333333334 -0.015933333333333334 -0.087 -0.04906666666666666 -0.16996 -0.09746666666666666 -0.24403333333333332 -0.048333333333333325 -0.07407333333333332 -0.11093333333333333 -0.13778666666666667 -0.18413333333333332 -0.18742666666666666 -0.07319999999999999 -0.049633333333333335 -0.1556 -0.08420666666666667 -0.24226666666666666 -0.10169999999999998 -0.08673333333333333 -0.017486666666666664 -0.17606666666666665 -0.017546666666666665 -0.2628 -0.0001733333333333333Zm-7.066666666666666 0V6.666666666666666c0.0029333333333333334 0.49339999999999995 0.18813333333333332 0.9682666666666666 0.52 1.3333333333333333 -0.33186666666666664 0.3651333333333333 -0.5170666666666666 0.84 -0.52 1.3333333333333333v0.6666666666666666c0 0.5304666666666666 0.21073333333333333 1.0391333333333332 0.5858 1.4142000000000001C8.2942 11.789333333333333 8.802933333333332 12 9.333333333333332 12h0.6666666666666666c0.5304666666666666 0 1.0391333333333332 -0.21066666666666667 1.4142000000000001 -0.5858C11.789266666666666 11.039133333333334 12 10.530466666666666 12 10v-0.6666666666666666c-0.0029333333333333334 -0.4933333333333333 -0.18813333333333332 -0.9682 -0.52 -1.3333333333333333 0.33186666666666664 -0.36506666666666665 0.5170666666666666 -0.8399333333333333 0.52 -1.3333333333333333v-0.6666533333333333c0 -0.5304333333333333 -0.21073333333333333 -1.03914 -0.5858 -1.414213333333333 -0.37506666666666666 -0.37507333333333337 -0.8837333333333333 -0.5857866666666667 -1.4142000000000001 -0.5857866666666667h-0.6666666666666666c-0.5304 0 -1.0391333333333332 0.21071333333333334 -1.4142000000000001 0.5857866666666667C7.544066666666667 4.960873333333333 7.333333333333333 5.4695800000000006 7.333333333333333 6.0000133333333325ZM10.666666666666666 10c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 10.3464 8.666666666666666 10.1768 8.666666666666666 10v-0.6666666666666666c0 -0.17679999999999998 0.07026666666666666 -0.34633333333333327 0.19526666666666664 -0.47139999999999993 0.125 -0.125 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07026666666666666 0.47139999999999993 0.19526666666666664 0.125 0.12506666666666666 0.19526666666666664 0.2946 0.19526666666666664 0.47139999999999993v0.6666666666666666Zm0 -3.9999866666666666V6.666666666666666c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 7.013066666666667 8.666666666666666 6.843466666666666 8.666666666666666 6.666666666666666v-0.6666533333333333c0 -0.17680666666666667 0.07026666666666666 -0.34637999999999997 0.19526666666666664 -0.47139999999999993 0.125 -0.12502666666666667 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07024 0.47139999999999993 0.19526666666666664 0.125 0.12502 0.19526666666666664 0.2945933333333333 0.19526666666666664 0.47139999999999993Z"/></svg> <span>Blur NSFW</span></button>
                     <button id="galleryFavBtn" class="gallery-fav-btn" data-action="call" data-arg="onGalleryFavBtn" title="Favorites only"><svg width="1.3em" height="1.3em" viewBox="-1 -1 18 18" shape-rendering="geometricPrecision" style="display:block; vertical-align:middle;"><path fill="currentColor" stroke="none" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
-                    <button class="action-btn" data-action="call" data-arg="rescanGallery" title="Scan download folder for new images" style="display:inline-flex; align-items:center; gap:6px;"><svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" style="display:block;"><path fill="currentColor" d="M12 3c2.4856 0.0001 4.735 1.00787 6.3633 2.63574l0.9297 -0.92871c0.6299 -0.62982 1.7069 -0.18374 1.707 0.70703V9c0 0.55228 -0.4477 1 -1 1h-3.5859c-0.8908 -0.00012 -1.3369 -1.07709 -0.7071 -1.70703l1.2422 -1.24317C15.6821 5.78291 13.9319 5.0001 12 5c-3.86582 0.0002 -7 3.13413 -7 7 0 3.8659 3.13418 6.9998 7 7 3.5687 -0.0002 6.5158 -2.6721 6.9463 -6.124 0.0685 -0.5479 0.5683 -0.9365 1.1162 -0.8682 0.5477 0.0687 0.9364 0.5684 0.8682 1.1162C20.3768 17.5644 16.5901 20.9998 12 21c-4.97039 -0.0002 -9 -4.0296 -9 -9 0 -4.97044 4.02961 -8.9998 9 -9"></path></svg></button>
+                    <button class="action-btn" data-action="call" data-arg="rescanGallery" title="Scan download folder for new images" style="display:inline-flex; align-items:center; gap:6px;"><svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" class="u-block"><path fill="currentColor" d="M12 3c2.4856 0.0001 4.735 1.00787 6.3633 2.63574l0.9297 -0.92871c0.6299 -0.62982 1.7069 -0.18374 1.707 0.70703V9c0 0.55228 -0.4477 1 -1 1h-3.5859c-0.8908 -0.00012 -1.3369 -1.07709 -0.7071 -1.70703l1.2422 -1.24317C15.6821 5.78291 13.9319 5.0001 12 5c-3.86582 0.0002 -7 3.13413 -7 7 0 3.8659 3.13418 6.9998 7 7 3.5687 -0.0002 6.5158 -2.6721 6.9463 -6.124 0.0685 -0.5479 0.5683 -0.9365 1.1162 -0.8682 0.5477 0.0687 0.9364 0.5684 0.8682 1.1162C20.3768 17.5644 16.5901 20.9998 12 21c-4.97039 -0.0002 -9 -4.0296 -9 -9 0 -4.97044 4.02961 -8.9998 9 -9"></path></svg></button>
                     <div class="gallery-dropdown">
-                        <button class="action-btn" data-action="toggle-dropdown" data-arg="galleryRootsMenu" data-then="loadGalleryRoots" title="Read the gallery from more folders (e.g. images parked on an HDD)" style="display:inline-flex; align-items:center; gap:6px;"><svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" style="display:block;"><path fill="currentColor" d="M4 4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-9L9 4H4zm0 6h16v8H4v-8z"/></svg> Folder</button>
+                        <button class="action-btn" data-action="toggle-dropdown" data-arg="galleryRootsMenu" data-then="loadGalleryRoots" title="Read the gallery from more folders (e.g. images parked on an HDD)" style="display:inline-flex; align-items:center; gap:6px;"><svg width="1.2em" height="1.2em" viewBox="0 0 24 24" fill="none" class="u-block"><path fill="currentColor" d="M4 4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-9L9 4H4zm0 6h16v8H4v-8z"/></svg> Folder</button>
                         <div id="galleryRootsMenu" class="gallery-dropdown-menu gallery-roots-menu">
                             <div class="gallery-roots-add">
                                 <input id="galleryRootInput" type="text" placeholder="Folder address (URI)" spellcheck="false" data-action="enter" data-arg="addGalleryRoot" data-prevent="1">
@@ -382,7 +382,7 @@
                             <div id="galleryRootList"></div>
                         </div>
                     </div>
-                <div id="gallerySelectBar" class="gallery-select-bar" style="display:none">
+                <div id="gallerySelectBar" class="gallery-select-bar u-hidden">
                     <span id="gallerySelectCount" class="gallery-select-count">0 selected</span>
                     <button class="action-btn" data-action="call" data-arg="selectAllCurrentPage" id="gallerySelectPageBtn" title="Select all on this page">Select Page</button>
                     <button class="action-btn" data-action="call" data-arg="clearSelection" title="Deselect all">Clear</button>
@@ -395,18 +395,18 @@
                 <div id="galleryPagination" class="gallery-pagination"></div>
             </div>
 
-            <div id="Gelbooru" class="tab-content" style="display: none;">
+            <div id="Gelbooru" class="tab-content u-hidden">
                 <h2>Gelbooru Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt9">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt9" for="gelbooruTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="gelbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGelbooruTag">
-                            <div id="gelbooruAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="gelbooruAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="gelbooruTagsContainer" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
                     </div>
-                    <label class="u-pt9">Limit:</label>
+                    <label class="u-pt9" for="gelbooruLimit">Limit:</label>
                     <input class="u-w80" type="number" id="gelbooruLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="gelRatingDropdown">All Ratings</button>
@@ -422,7 +422,7 @@
                     <button id="runBtn_gelbooru" class="action-btn" data-action="toggle-worker" data-arg="gelbooru">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
-                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
+                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;" for="gelFormat">Format:</label>
                     <select class="u-mr15" id="gelFormat">
                         <option value="images">Images Only</option>
                         <option value="all">Images & Videos</option>
@@ -431,9 +431,9 @@
                     <input type="checkbox" id="gelNoAI"> <label for="gelNoAI">Exclude AI</label>
                     <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="gelbooru">Clear</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_gelbooru" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_gelbooru">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_gelbooru">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_gelbooru">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_gelbooru"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -441,18 +441,18 @@
                 </div>
             </div>
 
-            <div id="Gsbooru" class="tab-content" style="display: none;">
+            <div id="Gsbooru" class="tab-content u-hidden">
                 <h2>Gsbooru Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="gsbooruTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="gsbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGsbooruTag">
-                            <div id="gsbooruAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="gsbooruAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="gsbooruTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="gsbooruLimit">Limit:</label>
                     <input class="u-w80" type="number" id="gsbooruLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="gsRatingDropdown">All Ratings</button>
@@ -466,8 +466,8 @@
                     </div>
                     <button id="runBtn_gsbooru" class="action-btn" data-action="toggle-worker" data-arg="gsbooru">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_gsbooru" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_gsbooru">0%</span></div>
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_gsbooru">
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_gsbooru">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_gsbooru"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -476,7 +476,7 @@
                 </div>
             </div>
 
-            <div id="History" class="tab-content" style="display: none;">
+            <div id="History" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 10px; flex-wrap: wrap;">
                         <h2>Tag Search History</h2>
@@ -524,18 +524,18 @@
                 </div>
             </div>
 
-            <div id="Kona" class="tab-content" style="display: none;">
+            <div id="Kona" class="tab-content u-hidden">
                 <h2>Konachan Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="konaTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="konaTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addKonaTag">
-                            <div id="konaAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="konaAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="konaTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="konaLimit">Limit:</label>
                     <input class="u-w80" type="number" id="konaLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="konaRatingDropdown">All Ratings</button>
@@ -550,7 +550,7 @@
                     <button id="runBtn_kona" class="action-btn" data-action="toggle-worker" data-arg="kona">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
-                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
+                    <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;" for="konaFormat">Format:</label>
                     <select class="u-mr15" id="konaFormat">
                         <option value="images">Images Only</option>
                         <option value="all">Images & Videos</option>
@@ -559,9 +559,9 @@
                     <input type="checkbox" id="konaExGif"> <label for="konaExGif">Exclude GIF</label>
                     <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="kona">Clear</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_kona" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_kona">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_kona">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_kona">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_kona"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -569,27 +569,27 @@
                 </div>
             </div>
 
-            <div id="Neko" class="tab-content" style="display: none;">
+            <div id="Neko" class="tab-content u-hidden">
                 <h2>Nekos.best Downloader</h2>
                 <div class="input-group">
-                    <label>Format:</label>
+                    <label for="nekoFormat">Format:</label>
                     <select id="nekoFormat" data-action="call" data-arg="updateNekoDropdown">
                         <option value="Images">Images</option>
                         <option value="GIFs">GIFs</option>
                     </select>
-                    <label>Category:</label>
+                    <label for="nekoCat">Category:</label>
                     <div class="gallery-dropdown u-flex1-mr6">
                         <button class="gallery-dropdown-btn u-w100" data-action="toggle-dropdown" data-arg="nekoCatDropdown">All Categories</button>
                         <div id="nekoCatDropdown" class="gallery-dropdown-menu dd-cols"></div>
                         <input type="hidden" id="nekoCat" value="">
                     </div>
-                    <label>Amount:</label>
+                    <label for="nekoAmount">Amount:</label>
                     <input class="u-w80" type="number" id="nekoAmount" value="20" min="0">
                     <button id="runBtn_neko" class="action-btn" data-action="toggle-worker" data-arg="neko">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_neko" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_neko">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_neko">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_neko">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_neko"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -598,10 +598,10 @@
                 </div>
             </div>
 
-            <div id="NekosLife" class="tab-content" style="display: none;">
+            <div id="NekosLife" class="tab-content u-hidden">
                 <h2>Nekos.life Downloader</h2>
                 <div class="input-group">
-                    <label>Category:</label>
+                    <label for="nekosLifeCat">Category:</label>
                     <select id="nekosLifeCat" style="width: 150px;">
                         <optgroup label="GIF Only">
                             <option value="ngif">nekoGif</option><option value="hug">hug</option><option value="pat">pat</option>
@@ -619,19 +619,19 @@
                             <option value="lizard">lizard</option><option value="span">span</option>
                         </optgroup>
                     </select>
-                    <label id="nekosLifeFormatLabel" style="margin-left: 10px;">Format:</label>
+                    <label id="nekosLifeFormatLabel" style="margin-left: 10px;" for="nekosLifeFormat">Format:</label>
                     <select id="nekosLifeFormat" style="width: 130px;" data-action="call" data-arg="updateNekosLifeFormat">
                         <option value="gif">GIFs</option>
                         <option value="image">Images</option>
                         <option value="both">Mixed (GIF &amp; Image)</option>
                     </select>
-                    <label style="margin-left: 10px;">Amount:</label>
+                    <label style="margin-left: 10px;" for="nekosLifeAmount">Amount:</label>
                     <input class="u-w80" type="number" id="nekosLifeAmount" value="20" min="0">
                     <button id="runBtn_nekos_life" class="action-btn" data-action="toggle-worker" data-arg="nekos_life">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_nekos_life" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_nekos_life">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekos_life">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_nekos_life">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekos_life"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -640,7 +640,7 @@
                 </div>
             </div>
 
-            <div id="Options" class="tab-content" style="display: none;">
+            <div id="Options" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <h2 style="margin-bottom: 6px;">Settings</h2>
                     <p style="font-size: 13px; color: var(--text-color); opacity: 0.8; margin-bottom: 20px;">Configure API credentials and download behavior.</p>
@@ -667,29 +667,29 @@
 
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Danbooru Credentials</h3>
-                            <div class="field-row"><label>Username:</label><input class="u-flex1" type="text" id="danLogin" placeholder="Danbooru Username"></div>
-                            <div class="field-row"><label>API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="danApiKey" placeholder="Danbooru API Key"></div>
+                            <div class="field-row"><label for="danLogin">Username:</label><input class="u-flex1" type="text" id="danLogin" placeholder="Danbooru Username"></div>
+                            <div class="field-row"><label for="danApiKey">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="danApiKey" placeholder="Danbooru API Key"></div>
                             <div style="font-size: 11px; opacity: 0.7; margin-top: 6px;">danbooru.donmai.us → My Account → API Key. Note: free Member accounts still cap at 3 search tags.</div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Gelbooru Credentials</h3>
-                            <div class="field-row"><label>API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="gelKey" placeholder="Gelbooru API Key"></div>
-                            <div class="field-row"><label>User ID:</label><input class="u-flex1" type="text" id="gelUid" placeholder="Gelbooru User ID"></div>
+                            <div class="field-row"><label for="gelKey">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="gelKey" placeholder="Gelbooru API Key"></div>
+                            <div class="field-row"><label for="gelUid">User ID:</label><input class="u-flex1" type="text" id="gelUid" placeholder="Gelbooru User ID"></div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Gsbooru Credentials</h3>
-                            <div class="field-row"><label>API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="gsApiKey" placeholder="Gsbooru API Key"></div>
+                            <div class="field-row"><label for="gsApiKey">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="gsApiKey" placeholder="Gsbooru API Key"></div>
                             <div style="font-size: 11px; opacity: 0.7; margin-top: 6px;">gsbooru.org → account settings → API Keys (shown once at creation). Required for scanning via the official JSON API.</div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Konachan Credentials</h3>
-                            <div class="field-row"><label>Username:</label><input class="u-flex1" type="text" id="konaLogin" placeholder="Konachan Username"></div>
-                            <div class="field-row"><label>Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="konaPassword" placeholder="Password"></div>
+                            <div class="field-row"><label for="konaLogin">Username:</label><input class="u-flex1" type="text" id="konaLogin" placeholder="Konachan Username"></div>
+                            <div class="field-row"><label for="konaPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="konaPassword" placeholder="Password"></div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Pixiv Credentials</h3>
-                            <div class="field-row"><label>Refresh Token:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="pixivToken" placeholder="PIXIV_REFRESH_TOKEN"></div>
-                            <div class="field-row"><label>Cookie:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="pixivCookie" placeholder="PHPSESSID=... or the code from callback?state=..."></div>
+                            <div class="field-row"><label for="pixivToken">Refresh Token:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="pixivToken" placeholder="PIXIV_REFRESH_TOKEN"></div>
+                            <div class="field-row"><label for="pixivCookie">Cookie:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="pixivCookie" placeholder="PHPSESSID=... or the code from callback?state=..."></div>
                             <div class="field-row" style="align-items: center; gap: 12px;">
                                 <button class="action-btn" data-action="call" data-arg="startPixivLogin">Get login URL</button>
                                 <button class="action-btn" data-action="call" data-arg="exchangePixivCookie"><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg> Get token</button>
@@ -705,29 +705,29 @@
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Rule34 Credentials</h3>
-                            <div class="field-row"><label>API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="r34Key" placeholder="Rule34 API Key"></div>
-                            <div class="field-row"><label>User ID:</label><input class="u-flex1" type="text" id="r34Uid" placeholder="Rule34 User ID"></div>
+                            <div class="field-row"><label for="r34Key">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="r34Key" placeholder="Rule34 API Key"></div>
+                            <div class="field-row"><label for="r34Uid">User ID:</label><input class="u-flex1" type="text" id="r34Uid" placeholder="Rule34 User ID"></div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Sankaku Credentials</h3>
-                            <div class="field-row"><label>Login:</label><input class="u-flex1" type="text" id="sankaLogin" placeholder="Email / Username"></div>
-                            <div class="field-row"><label>Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="sankaPassword" placeholder="Password"></div>
+                            <div class="field-row"><label for="sankaLogin">Login:</label><input class="u-flex1" type="text" id="sankaLogin" placeholder="Email / Username"></div>
+                            <div class="field-row"><label for="sankaPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="sankaPassword" placeholder="Password"></div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  X (Twitter) Credentials</h3>
-                            <div class="field-row"><label>Cookies:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="xCookies" placeholder="cookies.txt path or auth_token=...; ct0=..."></div>
-                            <div class="field-row"><label>Username:</label><input class="u-flex1" type="text" id="xUsername" placeholder="X_USERNAME"></div>
+                            <div class="field-row"><label for="xCookies">Cookies:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="xCookies" placeholder="cookies.txt path or auth_token=...; ct0=..."></div>
+                            <div class="field-row"><label for="xUsername">Username:</label><input class="u-flex1" type="text" id="xUsername" placeholder="X_USERNAME"></div>
                             <div class="field-row" style="align-items: center; gap: 12px;">
                                 <button class="action-btn" data-action="call" data-arg="importXCookie">Import cookie file</button>
-                                <input type="file" id="xCookieFile" accept=".txt,.json" style="display:none" data-action="call" data-arg="xCookieFileChosen">
+                                <input type="file" id="xCookieFile" accept=".txt,.json" data-action="call" data-arg="xCookieFileChosen" class="u-hidden">
                                 <span style="font-size: 12px; opacity: 0.75;">cookies.txt (Netscape) or JSON export of your x.com session</span>
                             </div>
                             <div style="font-size: 12px; opacity: 0.75; margin-top: 6px;">twscrape stores the session in database/x_accounts.db.</div>
                         </div>
                         <div class="settings-card">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Zerochan Credentials</h3>
-                            <div class="field-row"><label>Username:</label><input class="u-flex1" type="text" id="zeroLogin" placeholder="Zerochan Username"></div>
-                            <div class="field-row"><label>Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="zeroPassword" placeholder="Zerochan Password"></div>
+                            <div class="field-row"><label for="zeroLogin">Username:</label><input class="u-flex1" type="text" id="zeroLogin" placeholder="Zerochan Username"></div>
+                            <div class="field-row"><label for="zeroPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="zeroPassword" placeholder="Zerochan Password"></div>
                         </div>
 
 
@@ -735,10 +735,10 @@
                             <h3>Blur Ratings</h3>
                             <div style="font-size: 13px; opacity: 0.85; margin-bottom: 10px;">Pick which ratings get blurred in Gallery and download logs, then press Save Settings. Hover an item to reveal it.</div>
                             <div style="display: flex; gap: 20px; flex-wrap: wrap; font-size: 13px;">
-                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="blur-rating-box u-check18" value="safe"> Safe</label>
-                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="blur-rating-box u-check18" value="sensitive"> Sensitive</label>
-                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="blur-rating-box u-check18" value="questionable"> Questionable</label>
-                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="blur-rating-box u-check18" value="explicit"> Explicit (NSFW)</label>
+                                <label class="u-row-center8-ptr"><input type="checkbox" class="blur-rating-box u-check18" value="safe"> Safe</label>
+                                <label class="u-row-center8-ptr"><input type="checkbox" class="blur-rating-box u-check18" value="sensitive"> Sensitive</label>
+                                <label class="u-row-center8-ptr"><input type="checkbox" class="blur-rating-box u-check18" value="questionable"> Questionable</label>
+                                <label class="u-row-center8-ptr"><input type="checkbox" class="blur-rating-box u-check18" value="explicit"> Explicit (NSFW)</label>
                             </div>
                         </div>
 
@@ -747,18 +747,18 @@
                             <div class="field-row"><label for="performanceMode">Visual effects:</label><select id="performanceMode" data-action="call" data-arg="savePerformanceMode"><option value="lite">Lightweight (recommended)</option><option value="full">Full effects</option></select></div>
                             <p style="font-size:12px;opacity:0.8;margin:8px 0 18px;">Lightweight reduces decorative effects and background image memory. Image quality, rating blur and download features stay enabled.</p>
                             <h3>Keybinds</h3>
-                            <div class="field-row"><label>Fullscreen:</label><input type="text" id="fullscreenKey" readonly value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
-                            <div class="field-row"><label>Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
+                            <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
+                            <div class="field-row"><label for="viewerZoomStep">Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
                         </div>
 
                         <div class="settings-card" style="grid-column: 1 / -1;">
                             <h3><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 48 48" fill="none"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M18.98 2.458c0.805 -0.423 2.358 -0.958 5.02 -0.958s4.215 0.535 5.022 0.958c0.612 0.32 0.97 0.83 1.174 1.256 0.29 0.605 0.925 1.97 1.48 3.449a18.483 18.483 0 0 1 3.063 1.771c1.56 -0.26 3.061 -0.39 3.731 -0.443 0.47 -0.036 1.09 0.02 1.675 0.39 0.77 0.486 2.01 1.563 3.34 3.869 1.332 2.306 1.644 3.918 1.681 4.828 0.029 0.69 -0.233 1.255 -0.5 1.645a44.816 44.816 0 0 1 -2.25 3.01 18.738 18.738 0 0 1 0 3.534 44.867 44.867 0 0 1 2.25 3.01c0.267 0.39 0.529 0.954 0.5 1.645 -0.037 0.91 -0.35 2.522 -1.68 4.828 -1.332 2.306 -2.572 3.383 -3.341 3.87 -0.584 0.37 -1.204 0.425 -1.675 0.389a44.829 44.829 0 0 1 -3.731 -0.443 18.478 18.478 0 0 1 -3.063 1.771 44.816 44.816 0 0 1 -1.48 3.449c-0.204 0.426 -0.562 0.935 -1.174 1.256 -0.807 0.422 -2.36 0.958 -5.022 0.958 -2.662 0 -4.215 -0.535 -5.022 -0.958 -0.612 -0.32 -0.97 -0.83 -1.174 -1.256 -0.29 -0.605 -0.925 -1.97 -1.48 -3.449a18.48 18.48 0 0 1 -3.063 -1.771c-1.56 0.26 -3.062 0.39 -3.732 0.443 -0.47 0.036 -1.09 -0.02 -1.674 -0.39 -0.77 -0.486 -2.01 -1.563 -3.34 -3.869 -1.332 -2.306 -1.645 -3.918 -1.682 -4.828 -0.028 -0.69 0.234 -1.255 0.5 -1.645a44.84 44.84 0 0 1 2.25 -3.01 18.727 18.727 0 0 1 0 -3.534 44.844 44.844 0 0 1 -2.25 -3.01c-0.266 -0.39 -0.528 -0.954 -0.5 -1.645 0.038 -0.91 0.35 -2.522 1.681 -4.828 1.331 -2.306 2.572 -3.383 3.341 -3.87 0.584 -0.37 1.204 -0.425 1.675 -0.389 0.67 0.052 2.17 0.184 3.73 0.443a18.48 18.48 0 0 1 3.064 -1.771 44.852 44.852 0 0 1 1.48 -3.449c0.204 -0.426 0.562 -0.935 1.174 -1.256ZM32 24a8 8 0 1 1 -16 0 8 8 0 0 1 16 0Z"/></svg> Download Parameters</h3>
                             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr; gap: 12px;">
-                                <div class="field-row u-col-start4"><label class="u-label-dim">API Timeout (s)</label><input class="u-w100" type="number" id="apiTimeout" value="10"></div>
-                                <div class="field-row u-col-start4"><label class="u-label-dim">Retry Wait (s)</label><input class="u-w100" type="number" id="retryWait" value="5"></div>
-                                <div class="field-row u-col-start4"><label class="u-label-dim">Anti-Ban Pause (s)</label><input class="u-w100" type="number" id="antiBanPause" value="3" step="0.5"></div>
-                                <div class="field-row u-col-start4"><label class="u-label-dim">Download Retries</label><input class="u-w100" type="number" id="downloadRetries" value="3" min="1"></div>
-                                <div class="field-row u-col-start4"><label class="u-label-dim">Request Limit (req/s)</label><input class="u-w100" type="number" id="reqRateLimit" value="4" min="1" max="100"></div>
+                                <div class="field-row u-col-start4"><label class="u-label-dim" for="apiTimeout">API Timeout (s)</label><input class="u-w100" type="number" id="apiTimeout" value="10"></div>
+                                <div class="field-row u-col-start4"><label class="u-label-dim" for="retryWait">Retry Wait (s)</label><input class="u-w100" type="number" id="retryWait" value="5"></div>
+                                <div class="field-row u-col-start4"><label class="u-label-dim" for="antiBanPause">Anti-Ban Pause (s)</label><input class="u-w100" type="number" id="antiBanPause" value="3" step="0.5"></div>
+                                <div class="field-row u-col-start4"><label class="u-label-dim" for="downloadRetries">Download Retries</label><input class="u-w100" type="number" id="downloadRetries" value="3" min="1"></div>
+                                <div class="field-row u-col-start4"><label class="u-label-dim" for="reqRateLimit">Request Limit (req/s)</label><input class="u-w100" type="number" id="reqRateLimit" value="4" min="1" max="100"></div>
                             </div>
                             <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
                                 <input class="u-check18" type="checkbox" id="verifyTls">
@@ -788,12 +788,12 @@
             </div>
 
 
-            <div id="TagExcludes" class="tab-content" style="display: none;">
+            <div id="TagExcludes" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <h2>Permanent Tag Excludes</h2>
                     <p style="font-size: 13px; opacity: 0.85; margin-bottom: 16px;">Tags added here are applied to every download search on that site, as if you typed them as exclusions yourself. Gallery searches are not affected.</p>
                     <div class="input-group" style="align-items: flex-start; flex-wrap: wrap;">
-                        <label class="u-pt9">Site:</label>
+                        <label class="u-pt9" for="tagExcludeSite">Site:</label>
                         <select id="tagExcludeSite" data-action="call" data-arg="loadTagExcludes" style="width: 150px; margin-right: 6px;">
                             <option value="anime_dl">Anime DL</option>
                             <option value="dan">Danbooru</option>
@@ -809,11 +809,11 @@
                             <option value="yande">Yande.re</option>
                             <option value="zero">Zerochan</option>
                         </select>
-                        <label class="u-pt9">Exclude tag:</label>
+                        <label class="u-pt9" for="tagExcludeInput">Exclude tag:</label>
                         <div style="flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px;">
                             <div style="display: flex; gap: 6px; position: relative;">
                                 <input class="u-flex1" autocomplete="off" type="text" id="tagExcludeInput" placeholder="e.g. guro, 1boy">
-                                <div id="tagExcludeAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                                <div id="tagExcludeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                             </div>
                             <div id="tagExcludeChips" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
                         </div>
@@ -823,7 +823,7 @@
                 </div>
             </div>
 
-            <div id="Planning" class="tab-content" style="display: none;">
+            <div id="Planning" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 10px; flex-wrap: wrap;">
                         <div style="display: flex; gap: 12px; align-items: center;">
@@ -839,7 +839,7 @@
                         </div>
                     </div>
                     <div class="input-group" style="align-items: center;">
-                        <label style="padding-top: 0;">Search:</label>
+                        <label style="padding-top: 0;" for="planSearch">Search:</label>
                         <input style="flex: 1; min-width: 130px;" type="text" id="planSearch" placeholder="filter by tags / source / note" data-action="render-planning">
                         <div class="gallery-dropdown">
                             <button class="gallery-dropdown-btn" id="planSrcBtn" data-action="call" data-arg="planToggleMenu" data-arg2="planSrcDropdown">All sources</button>
@@ -853,12 +853,12 @@
                     </div>
                     <div id="planList" class="notif-list" style="margin-top: 16px;"></div>
                     <div style="text-align: center; margin-top: 10px;">
-                        <button class="action-btn" id="planMoreBtn" style="display: none;" data-action="call" data-arg="planShowMore">Show all</button>
+                        <button class="action-btn u-hidden" id="planMoreBtn" data-action="call" data-arg="planShowMore">Show all</button>
                     </div>
                 </div>
             </div>
 
-            <div id="Notifications" class="tab-content" style="display: none;">
+            <div id="Notifications" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; gap: 10px; flex-wrap: wrap;">
                         <div style="display: flex; gap: 12px; align-items: center;">
@@ -875,7 +875,7 @@
                             <button class="action-btn" data-action="call" data-arg="checkGelWatchersNow">Check now</button>
                         </div>
                         <div class="input-group" style="align-items: flex-start; margin-bottom: 6px; flex-wrap: wrap;">
-                            <label class="u-pt9">Site:</label>
+                            <label class="u-pt9" for="watcherSource">Site:</label>
                             <select id="watcherSource" data-action="call" data-arg="onWatcherSourceChange" style="width: 140px; margin-right: 6px;">
                                 <option value="gelbooru">Gelbooru</option>
                                 <option value="danbooru">Danbooru</option>
@@ -891,11 +891,11 @@
                                 <option value="pixiv">Pixiv (tag)</option>
                                 <option value="x">X (account)</option>
                             </select>
-                            <label class="u-pt9" id="watcherTagLabel">Watch tags:</label>
-                            <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                                <div style="display:flex; gap:6px; position: relative;">
+                            <label class="u-pt9" id="watcherTagLabel" for="watcherTag">Watch tags:</label>
+                            <div class="u-flex1 u-col-gap4">
+                                <div class="u-row-gap6-rel">
                                     <input class="u-flex1" autocomplete="off" type="text" id="watcherTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addWatcherTag">
-                                    <div id="watcherAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                                    <div id="watcherAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                                 </div>
                                 <div id="watcherTagsContainer" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
                             </div>
@@ -910,7 +910,7 @@
                                 </div>
                                 <input type="hidden" id="watcherGelRating" value="">
                             </div>
-                            <label class="u-pt9">Every:</label>
+                            <label class="u-pt9" for="watcherInterval">Every:</label>
                             <select id="watcherInterval" style="width: 90px;">
                                 <option value="5">5 min</option>
                                 <option value="10">10 min</option>
@@ -919,17 +919,17 @@
                                 <option value="60">60 min</option>
                             </select>
                             <button class="action-btn" id="watcherSaveBtn" data-action="call" data-arg="saveGelWatcher">Add Watcher</button>
-                            <button class="action-btn stop-btn" id="watcherCancelBtn" style="display:none;" data-action="call" data-arg="cancelGelWatcherEdit">Cancel</button>
+                            <button class="action-btn stop-btn u-hidden" id="watcherCancelBtn" data-action="call" data-arg="cancelGelWatcherEdit">Cancel</button>
                         </div>
                         <div id="gelWatcherList" style="display:flex; flex-direction:column; gap:8px; margin-top:6px;"></div>
                     </div>
                     <div id="notifList" class="notif-list" style="margin-top: 16px;"></div>
                 </div>
             </div>
-            <div id="Pixiv" class="tab-content" style="display: none;">
+            <div id="Pixiv" class="tab-content u-hidden">
                 <h2>Pixiv Downloader</h2>
                 <div class="input-group" style="margin-bottom: 10px;">
-                    <label>Mode:</label>
+                    <label for="pixivMode">Mode:</label>
                     <select id="pixivMode" style="width: 120px;" data-action="call" data-arg="updatePixivMode">
                         <option value="search">Search</option>
                         <option value="artworks">Artworks</option>
@@ -937,7 +937,7 @@
                         <option value="ranking">Ranking</option>
                     </select>
 
-                    <select id="pixivRankingMode" style="width: 175px; display: none;">
+                    <select id="pixivRankingMode" class="u-hidden u-w175">
                         <option value="day">Daily</option>
                         <option value="week">Weekly</option>
                         <option value="month">Monthly</option>
@@ -947,9 +947,9 @@
                         <option value="week_rookie">Weekly Rookie</option>
                     </select>
 
-                    <label>Value:</label>
+                    <label for="pixivTag">Value:</label>
                     <input type="text" id="pixivTag" placeholder="User ID or Tag" style="width: 180px;">
-                    <label>Limit:</label>
+                    <label for="pixivLimit">Limit:</label>
                     <input class="u-w80" type="number" id="pixivLimit" value="50" min="0">
                     <select id="pixivRating" style="width: 120px;">
                         <option value="">All Ratings</option>
@@ -960,8 +960,8 @@
                     <input type="checkbox" id="pixiv-exclude-ai" style="margin-left: 6px;"><label for="pixiv-exclude-ai">Exclude AI-generated</label>
                     <button id="runBtn_pixiv" class="action-btn" data-action="toggle-worker" data-arg="pixiv">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_pixiv" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_pixiv">0%</span></div>
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_pixiv">
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_pixiv">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_pixiv"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -971,16 +971,16 @@
             </div>
 
             <!-- CLEANED RULE34 LAYOUT -->
-            <div id="Rule34" class="tab-content" style="display: none;">
+            <div id="Rule34" class="tab-content u-hidden">
                 <h2>Rule34 Downloader</h2>
                 <div style="background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); margin-top: 5px; margin-bottom: 5px;">
                     <div class="input-group" style="margin-top: 0; align-items: flex-start; gap: 8px;">
-                        <label style="min-width: 60px; padding-top: 4px; font-size: 13px;">Tags:</label>
+                        <label style="min-width: 60px; padding-top: 4px; font-size: 13px;" for="rule34TagInput">Tags:</label>
                         <div style="display:flex; flex-direction:column; flex:1; gap:4px;">
                             <div style="display:flex; gap:6px; position: relative; align-items: center;">
                                 <input type="text" id="rule34TagInput" autocomplete="off" placeholder="e.g. rem_blue_hair, -maid" style="flex:1; padding: 4px 8px; font-size: 13px;" data-action="enter" data-arg="addRule34Tag">
                                 <button id="runBtn_rule34" class="action-btn" data-action="toggle-worker" data-arg="rule34" style="padding: 4px 14px; font-size: 13px; height: 28px;">START</button>
-                                <div id="rule34Autosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                                <div id="rule34Autosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                             </div>
                             <div id="rule34TagsContainer" class="tag-visualizer u-mt0"></div>
                         </div>
@@ -988,14 +988,14 @@
 
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;">
                         <div class="input-group u-mt0">
-                            <label style="min-width: 60px; font-size: 13px;">Method:</label>
+                            <label style="min-width: 60px; font-size: 13px;" for="rule34Method">Method:</label>
                             <select id="rule34Method" style="flex: 1; padding: 2px 6px; font-size: 12px; height: 26px;">
                                 <option value="and">AND (All)</option>
                                 <option value="or">OR (Any)</option>
                             </select>
                         </div>
                         <div class="input-group u-mt0">
-                            <label style="min-width: 40px; font-size: 13px;">Sort:</label>
+                            <label style="min-width: 40px; font-size: 13px;" for="rule34SortType">Sort:</label>
                             <select id="rule34SortType" style="flex: 1; padding: 2px 6px; font-size: 12px; height: 26px;">
                                 <option value="id">Newest (ID)</option>
                                 <option value="score">Score</option>
@@ -1006,7 +1006,7 @@
                             </select>
                         </div>
                         <div class="input-group u-mt0">
-                            <label style="min-width: 60px; font-size: 13px;">Format:</label>
+                            <label style="min-width: 60px; font-size: 13px;" for="rule34Format">Format:</label>
                             <select id="rule34Format" style="flex: 1; padding: 2px 6px; font-size: 12px; height: 26px;" data-action="call" data-arg="toggleGifExclusion" data-arg2="rule34Format" data-arg3="exGif">
                                 <option value="images">Images Only</option>
                                 <option value="gifs">GIFs Only</option>
@@ -1015,7 +1015,7 @@
                             </select>
                         </div>
                         <div class="input-group" style="margin-top: 0; display: flex; align-items: center; gap: 6px; font-size: 12px;">
-                            <label style="min-width: 60px; font-size: 13px;">Exclude:</label>
+                            <label style="min-width: 60px; font-size: 13px;" for="exGif">Exclude:</label>
                             <input type="checkbox" id="exGif"><label for="exGif">GIF</label>
                             <input type="checkbox" id="exComic"><label for="exComic">Comic</label>
                             <input type="checkbox" id="ex3D"><label for="ex3D">3D</label>
@@ -1024,15 +1024,15 @@
                     </div>
 
                     <div style="display: flex; gap: 10px; margin-top: 10px; align-items: center;">
-                        <label style="font-size: 13px;">Limit:</label>
+                        <label style="font-size: 13px;" for="rule34Limit">Limit:</label>
                         <input type="number" id="rule34Limit" value="50" min="0" style="width: 70px; padding: 2px 6px; height: 26px; font-size: 13px;">
                         <button class="clear-log-btn" style="position: static; margin-left: auto; top: auto; right: auto;" data-action="clear-log" data-arg="rule34">Clear</button>
                     </div>
                 </div>
                 
-                <div class="dual-progress-container" id="dualProgress_rule34" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_rule34">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_rule34">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_rule34">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_rule34"></div></div>
                 </div>
                 
@@ -1041,24 +1041,24 @@
                 </div>
             </div>
 
-            <div id="Safe" class="tab-content" style="display: none;">
+            <div id="Safe" class="tab-content u-hidden">
                 <h2>Safebooru Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="safeTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="safeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSafeTag">
-                            <div id="safeAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="safeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="safeTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="safeLimit">Limit:</label>
                     <input class="u-w80" type="number" id="safeLimit" value="50" min="0">
                     <button id="runBtn_safe" class="action-btn" data-action="toggle-worker" data-arg="safe">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_safe" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_safe">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_safe">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_safe">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_safe"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -1067,18 +1067,18 @@
                 </div>
             </div>
 
-            <div id="Sankaku" class="tab-content" style="display: none;">
+            <div id="Sankaku" class="tab-content u-hidden">
                 <h2>Sankaku Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="sankakuTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="sankakuTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSankakuTag">
-                            <div id="sankakuAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="sankakuAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="sankakuTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="sankakuLimit">Limit:</label>
                     <input class="u-w80" type="number" id="sankakuLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="sankakuRatingDropdown">All Ratings</button>
@@ -1094,9 +1094,9 @@
                     <input class="u-mt8" type="checkbox" id="sankakuExcludeAi"> <label class="u-pt8" for="sankakuExcludeAi">Exclude AI</label>
                     <button id="runBtn_sankaku" class="action-btn" data-action="toggle-worker" data-arg="sankaku">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_sankaku" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_sankaku">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_sankaku">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_sankaku">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_sankaku"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -1106,18 +1106,18 @@
             </div>
 
 
-            <div id="X" class="tab-content" style="display: none;">
+            <div id="X" class="tab-content u-hidden">
                 <h2>X (Twitter) Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Username:</label>
+                    <label class="u-pt8" for="xTag">Username:</label>
                     <input class="u-flex1" autocomplete="off" type="text" id="xTag" placeholder="e.g. @rem or x.com/rem">
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="xLimit">Limit:</label>
                     <input class="u-w80" type="number" id="xLimit" value="50" min="0">
                     <button id="runBtn_x" class="action-btn" data-action="toggle-worker" data-arg="x">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_x" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_x">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_x">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_x">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_x"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -1126,18 +1126,18 @@
                 </div>
             </div>
 
-            <div id="Yande" class="tab-content" style="display: none;">
+            <div id="Yande" class="tab-content u-hidden">
                 <h2>Yande.re Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tags:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="yandeTag">Tags:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="yandeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addYandeTag">
-                            <div id="yandeAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="yandeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="yandeTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="yandeLimit">Limit:</label>
                     <input class="u-w80" type="number" id="yandeLimit" value="50" min="0">
                     <div class="gallery-dropdown u-mr6">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="yandeRatingDropdown">All Ratings</button>
@@ -1151,9 +1151,9 @@
                     </div>
                     <button id="runBtn_yande" class="action-btn" data-action="toggle-worker" data-arg="yande">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_yande" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_yande">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_yande">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_yande">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_yande"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -1162,24 +1162,24 @@
                 </div>
             </div>
 
-            <div id="Zero" class="tab-content" style="display: none;">
+            <div id="Zero" class="tab-content u-hidden">
                 <h2>Zerochan Downloader</h2>
                 <div class="input-group u-ai-start">
-                    <label class="u-pt8">Tag Name:</label>
-                    <div style="flex:1; display:flex; flex-direction:column; gap:4px;">
-                        <div style="display:flex; gap:6px; position: relative;">
+                    <label class="u-pt8" for="zeroTag">Tag Name:</label>
+                    <div class="u-flex1 u-col-gap4">
+                        <div class="u-row-gap6-rel">
                             <input class="u-flex1" autocomplete="off" type="text" id="zeroTag" placeholder="e.g. Rem (Re:Zero)">
-                            <div id="zeroAutosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
+                            <div id="zeroAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="zeroTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
-                    <label class="u-pt8">Limit:</label>
+                    <label class="u-pt8" for="zeroLimit">Limit:</label>
                     <input class="u-w80" type="number" id="zeroLimit" value="50" min="0">
                     <button id="runBtn_zero" class="action-btn" data-action="toggle-worker" data-arg="zero">START</button>
                 </div>
-                <div class="dual-progress-container" id="dualProgress_zero" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
+                <div class="dual-progress-container u-hidden u-col-gap5-mt10" id="dualProgress_zero">
                     
-                    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_zero">0%</span></div>
+                    <div class="u-row-between12"><span><svg class="u-va-icon" width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_zero">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_zero"></div></div>
                 </div>
                 <div class="console-wrapper">
@@ -1193,20 +1193,20 @@
     </div>
 
     <!-- gallery viewer lives at body level so previews work from any tab -->
-    <div id="galleryViewer" class="gallery-viewer" style="display: none;">
-        <button class="gallery-viewer-top-btn close" data-action="call" data-arg="closeGalleryViewer" title="Close (Esc)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="display:block;"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
-        <button class="gallery-viewer-top-btn fav" id="galleryViewerFav" data-action="call" data-arg="toggleViewerFav" title="Favourite"><svg width="1em" height="1em" viewBox="-1 -1 18 18" shape-rendering="geometricPrecision" style="display:block;"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
+    <div id="galleryViewer" class="gallery-viewer u-hidden">
+        <button class="gallery-viewer-top-btn close" data-action="call" data-arg="closeGalleryViewer" title="Close (Esc)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" class="u-block"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <button class="gallery-viewer-top-btn fav" id="galleryViewerFav" data-action="call" data-arg="toggleViewerFav" title="Favourite"><svg width="1em" height="1em" viewBox="-1 -1 18 18" shape-rendering="geometricPrecision" class="u-block"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
         <button id="galleryViewerCopy" class="gallery-viewer-top-btn copy" data-action="call" data-arg="copyViewerImage" title="Copy to Clipboard"><svg width="1em" height="1em" viewBox="0 0 48 48" fill="none"><path fill="currentColor" fill-rule="evenodd" d="M17.5535 0.678504C19.0646 0.585621 21.2133 0.5 23.9996 0.5c2.7865 0 4.9354 0.085632 6.4467 0.178522 0.9153 0.056262 1.7297 0.431898 2.3401 1.013578 0.0486 -0.00131 0.0976 -0.00087 0.1469 0.00138 1.9679 0.08977 3.6262 0.20096 4.975 0.31121 3.5231 0.288 6.2657 3.00338 6.5533 6.54187C44.7266 11.8067 45 16.9901 45 24.501c0 7.5109 -0.2734 12.6943 -0.5384 15.9544 -0.2876 3.5385 -3.0302 6.2539 -6.5533 6.5419 -3.0518 0.2494 -7.6879 0.5037 -13.9083 0.5037 -6.2204 0 -10.8565 -0.2543 -13.9083 -0.5037 -3.52314 -0.288 -6.26573 -3.0034 -6.55333 -6.5419C3.2734 37.1953 3 32.0119 3 24.501c0 -7.5109 0.2734 -12.6943 0.53837 -15.95444 0.2876 -3.53848 3.03019 -6.25387 6.55333 -6.54187 1.3488 -0.11025 3.0071 -0.22144 4.9748 -0.3112 0.0494 -0.00225 0.0983 -0.00269 0.1469 -0.00139 0.6104 -0.58168 1.4247 -0.957331 2.3401 -1.013596ZM14.1563 5.74299c-1.4462 0.07621 -2.6925 0.16289 -3.7387 0.24841 -1.58575 0.12962 -2.76472 1.30856 -2.89238 2.8792C7.26992 12.0117 7 17.0863 7 24.501c0 7.4146 0.26992 12.4892 0.52522 15.6304 0.12766 1.5706 1.30663 2.7496 2.89238 2.8792 2.9437 0.2406 7.4711 0.4904 13.5824 0.4904s10.6387 -0.2498 13.5824 -0.4904c1.5858 -0.1296 2.7647 -1.3086 2.8924 -2.8792 0.2553 -3.1412 0.5252 -8.2158 0.5252 -15.6304 0 -7.4147 -0.2699 -12.4893 -0.5252 -15.6304 -0.1277 -1.57064 -1.3067 -2.74958 -2.8924 -2.8792 -1.0463 -0.08553 -2.2925 -0.1722 -3.7389 -0.24841 -0.0339 0.44693 -0.0705 0.86533 -0.1069 1.24504 -0.1654 1.72545 -1.4854 3.11107 -3.2524 3.26737 -1.4089 0.1246 -3.5319 0.2446 -6.4846 0.2446 -2.9525 0 -5.0753 -0.1199 -6.4841 -0.2446 -1.7669 -0.1563 -3.0868 -1.54188 -3.2522 -3.26725 -0.0364 -0.37974 -0.073 -0.79818 -0.107 -1.24516Z" clip-rule="evenodd"></path></svg></button>
         <button class="gallery-viewer-top-btn trash" data-action="call" data-arg="deleteViewerImage" title="Delete Image"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path fill="currentColor" d="M15.2188 0c0.2229 0.0000058603 0.4394 0.0747674 0.6152 0.211914 0.1757 0.137143 0.3013 0.328695 0.3555 0.544922L16.6182 3H24v2h-3v16c0 0.7957 -0.3163 1.5585 -0.8789 2.1211S18.7957 24 18 24H6c-0.79565 0 -1.55849 -0.3163 -2.12109 -0.8789C3.3163 22.5585 3 21.7957 3 21V5H0V3h7.38184L7.81055 0.756836c0.05418 -0.216227 0.17973 -0.407779 0.35547 -0.544922C8.34176 0.0747674 8.55833 0.0000058603 8.78125 0zM8 19h2V8H8zm6 -11v11h2V8z"></path></svg></button>
         <button class="gallery-viewer-top-btn focus-mode" data-action="call" data-arg="toggleFocusMode" title="Focus Mode (Hide UI)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path fill="currentColor" fill-rule="evenodd" d="M23.5732 12.5617c0.236 -0.3372 0.2356 -0.7865 -0.0004 -1.1237 -0.2781 -0.3962 -0.5848 -0.7717 -0.8971 -1.1411 -0.5656 -0.66919 -1.3855 -1.56284 -2.4035 -2.45918 -2.005 -1.76541 -4.926 -3.6717 -8.2731 -3.6717 -3.34714 0 -6.26813 1.90629 -8.27313 3.6717 -1.01798 0.89634 -1.83794 1.78999 -2.40354 2.45918 -0.31211 0.3692 -0.619318 0.7458 -0.897435 1.1416 -0.234715 0.3353 -0.232652 0.7917 0.00217 1.1262 0.2783 0.3946 0.583705 0.77 0.895265 1.1386 0.5656 0.6692 1.38556 1.5628 2.40354 2.4592 2.005 1.7654 4.92599 3.6717 8.27313 3.6717 3.3471 0 6.2681 -1.9063 8.2731 -3.6717 1.018 -0.8964 1.8379 -1.79 2.4035 -2.4592 0.312 -0.3691 0.6187 -0.7447 0.8966 -1.1404zm-8.1467 -0.5616c0 1.8929 -1.5345 3.4274 -3.4274 3.4274s-3.42744 -1.5345 -3.42744 -3.4274 1.53454 -3.42741 3.42744 -3.42741 3.4274 1.53451 3.4274 3.42741" clip-rule="evenodd"></path></svg></button>
 
         <span class="gallery-viewer-top-btn zoom-label" id="galleryViewerZoom">100%</span>
 
-        <button class="gallery-viewer-nav prev" data-action="call" data-arg="viewerNav" data-arg2="-1" title="Previous (←)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="display:block;"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
-        <button class="gallery-viewer-nav next" data-action="call" data-arg="viewerNav" data-arg2="1" title="Next (→)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="display:block;"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
+        <button class="gallery-viewer-nav prev" data-action="call" data-arg="viewerNav" data-arg2="-1" title="Previous (←)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" class="u-block"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="gallery-viewer-nav next" data-action="call" data-arg="viewerNav" data-arg2="1" title="Next (→)"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" class="u-block"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
 
-        <img id="galleryViewerImg" alt="" style="display:none">
-        <canvas id="galleryViewerCanvas" style="display:none"></canvas>
+        <img id="galleryViewerImg" alt="" class="u-hidden">
+        <canvas id="galleryViewerCanvas" class="u-hidden"></canvas>
 
         <!-- پنل نمایش اطلاعات و تگ‌ها (کپسول شیشه‌ای) -->
         <div id="galleryViewerMeta" class="gallery-viewer-meta"></div>

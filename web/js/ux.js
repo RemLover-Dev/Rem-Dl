@@ -341,7 +341,7 @@
     document.addEventListener('keydown', event => {
         if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('.custom-confirm-overlay')) return;
         const viewer = document.getElementById('galleryViewer');
-        if (viewer && viewer.style.display === 'flex') return;
+        if (viewer && getComputedStyle(viewer).display === 'flex') return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && (document.getElementById('Options') || {}).style?.display !== 'none') { event.preventDefault(); saveAllSettings(); }
         else if (!event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
             if (event.key === '/') { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }

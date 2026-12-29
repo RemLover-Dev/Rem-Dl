@@ -5,7 +5,7 @@ SHELL = (ROOT / "web/css/shell.css").read_text(encoding="utf-8")
 
 def test_inline_style_count_ratchet():
     # cycle27: 442 -> 261 (non-display tranche); only decreases
-    assert INDEX.count('style="') <= 261
+    assert INDEX.count('style="') <= 141
 
 def test_utility_layer_present():
     for cls in ("u-flex1", "u-va-icon", "u-pt8", "u-w80", "u-mt0",
@@ -14,9 +14,10 @@ def test_utility_layer_present():
         assert cls in INDEX
 
 def test_display_state_still_inline():
-    # JS reads inline display as state; tranche must not remove it
-    assert INDEX.count("display: none") >= 20
-    assert 'class="tab-content" style="display: none;"' in INDEX
+    # cycle28: display tranche landed — initial hidden state is the
+    # .u-hidden class and visibility reads use computed display
+    assert INDEX.count("display: none") == 0
+    assert 'class="tab-content u-hidden"' in INDEX
 
 SCRIPT = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
 UX = (ROOT / "web/js/ux.js").read_text(encoding="utf-8")

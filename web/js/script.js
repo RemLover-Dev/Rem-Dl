@@ -5,6 +5,9 @@ var workerRunning = {};
 // injects window.REMS_BASE into the page; empty means root deployment.
 const BASE = document.querySelector('meta[name="rems-base"]')?.content || window.REMS_BASE || "";
 const withBase = p => BASE && typeof p === "string" && p.startsWith("/") && p !== BASE && !p.startsWith(BASE + "/") ? BASE + p : p;
+// cycle28: initial hidden state lives in .u-hidden, not inline style,
+// so visibility reads must use computed display (inline '' != visible)
+const displayOf = el => el ? getComputedStyle(el).display : 'none';
 const stripBase = u => BASE && typeof u === "string" && (u === BASE || u.startsWith(BASE + "/")) ? u.slice(BASE.length) : u;
 // one hook covers every fetch() call in script.js, planning.js, ux.js, jxl.js
 if (BASE) {
@@ -2029,8 +2032,11 @@ function enhanceSelect(select) {
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'cs-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
     const menu = document.createElement('div');
     menu.className = 'cs-menu';
+    menu.setAttribute('role', 'listbox');
     const label = document.createElement('span');
     label.className = 'cs-label';
     trigger.appendChild(label);
@@ -2049,6 +2055,8 @@ function enhanceSelect(select) {
         [...select.options].forEach(opt => {
             const item = document.createElement('div');
             item.className = 'cs-item';
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
             item.textContent = opt.textContent;
             if (opt.selected) {
                 item.classList.add('active');
@@ -2091,6 +2099,56 @@ function enhanceSelect(select) {
             wrap.classList.remove('open');
         }
     };
+    // cycle28: keyboard operation — arrows/Home/End move a kb-active
+    // highlight (opening the menu if closed), Enter/Space commits it,
+    // Escape closes without changing, printable keys typeahead.
+    let kbIndex = -1, typeBuf = '', typeTimer = null;
+    function kbItems() { return [...menu.querySelectorAll('.cs-item')]; }
+    function kbHighlight(i) {
+        const items = kbItems(); if (!items.length) return;
+        kbIndex = Math.max(0, Math.min(items.length - 1, i));
+        items.forEach((it, j) => it.classList.toggle('kb-active', j === kbIndex));
+        items[kbIndex].scrollIntoView({ block: 'nearest' });
+    }
+    function kbOpen() {
+        if (!wrap.classList.contains('open')) trigger.click();
+        trigger.setAttribute('aria-expanded', 'true');
+        kbHighlight(Math.max(0, select.selectedIndex));
+    }
+    function kbClose() {
+        wrap.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+        kbItems().forEach(it => it.classList.remove('kb-active'));
+        kbIndex = -1;
+    }
+    trigger.addEventListener('keydown', e => {
+        const open = wrap.classList.contains('open');
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!open) kbOpen();
+            else kbHighlight(kbIndex + (e.key === 'ArrowDown' ? 1 : -1));
+        } else if (e.key === 'Home' || e.key === 'End') {
+            if (!open) return;
+            e.preventDefault();
+            kbHighlight(e.key === 'Home' ? 0 : kbItems().length - 1);
+        } else if ((e.key === 'Enter' || e.key === ' ') && open && kbIndex >= 0) {
+            e.preventDefault(); e.stopPropagation();
+            const item = kbItems()[kbIndex];
+            kbClose();
+            if (item) item.click();
+        } else if (e.key === 'Escape' && open) {
+            e.preventDefault(); e.stopPropagation();
+            kbClose();
+        } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            typeBuf += e.key.toLowerCase();
+            clearTimeout(typeTimer);
+            typeTimer = setTimeout(() => { typeBuf = ''; }, 600);
+            const idx = [...select.options].findIndex(o => o.textContent.trim().toLowerCase().startsWith(typeBuf));
+            if (idx >= 0) { if (!open) kbOpen(); kbHighlight(idx); }
+        }
+    });
+    trigger.addEventListener('click', () =>
+        trigger.setAttribute('aria-expanded', wrap.classList.contains('open') ? 'true' : 'false'));
     const observers = [];
     if (window.MutationObserver) {
         const mo = new MutationObserver(() => {
@@ -2347,7 +2405,7 @@ socket.on("notifications", function (data) {
         showToast(src && src.toast ? src.toast(data.new) : `${data.new} new notification${data.new === 1 ? "" : "s"}`);
     }
     const tab = document.getElementById("Notifications");
-    if (tab && tab.style.display !== "none") loadNotifications();
+    if (tab && displayOf(tab) !== "none") loadNotifications();
 });
 
 let _histReloadTimer = null;
@@ -2358,7 +2416,7 @@ socket.on("update_history", function () {
     _histReloadTimer = setTimeout(() => {
         _histReloadTimer = null;
         const gallery = document.getElementById('Gallery');
-        if (gallery && gallery.style.display !== 'none') {
+        if (gallery && displayOf(gallery) !== 'none') {
             loadGallery();
             populateGallerySiteFilter(true);
         } else {
@@ -2368,7 +2426,7 @@ socket.on("update_history", function () {
             }
         }
         const history = document.getElementById('History');
-        if (history && history.style.display !== 'none') loadTagsData();
+        if (history && displayOf(history) !== 'none') loadTagsData();
     }, 1500);
 });
 
@@ -2719,7 +2777,7 @@ window.onload = async function () {
     // ponytail: Gallery is display:none at startup (default tab is MAIN), so clientWidth/clientHeight
     // are 0 and per_page comes from a window-width guess — openTab refetches when Gallery is
     // actually shown, so the startup fetch only wastes work; skip it unless the tab is visible.
-    if (document.getElementById("Gallery").style.display !== "none") {
+    if (displayOf(document.getElementById("Gallery")) !== "none") {
         loadGallery();
         populateGallerySiteFilter();
     }
@@ -4005,7 +4063,7 @@ async function loadTagsData(includeImageHistory = false) {
         if (h || f) renderHistory();
         if (f) renderFavorites();
         const histTab = document.getElementById("History");
-        const histVisible = !!(histTab && histTab.style.display !== "none");
+        const histVisible = !!(histTab && displayOf(histTab) !== "none");
         if (includeImageHistory || histVisible) {
             // image history is paged (300 rows) — refresh page 0 only when
             // History is visible or explicitly requested
@@ -4876,7 +4934,7 @@ function settleGalleryLayout(refresh = false) {
         _galleryRefreshOnFrame = false;
         const tab = document.getElementById("Gallery");
         const grid = document.getElementById("galleryGrid");
-        if (!tab || tab.style.display === "none" || !grid ||
+        if (!tab || displayOf(tab) === "none" || !grid ||
             grid.clientWidth <= 0 || grid.clientHeight <= 0) return;
         const layout = measureGalleryLayout();
         applyGalleryLayout(layout);
@@ -5144,7 +5202,7 @@ function preloadGalleryPage(params) {
                 // Opening may have raced the preload. Fill the live grid from
                 // this response immediately instead of waiting on a second fetch.
                 const tab = document.getElementById('Gallery');
-                if (tab && tab.style.display !== 'none' && galleryBufferKey(galleryRequestParams(currentGalleryPage, perPage)) === galleryBufferKey(query)) {
+                if (tab && displayOf(tab) !== 'none' && galleryBufferKey(galleryRequestParams(currentGalleryPage, perPage)) === galleryBufferKey(query)) {
                     const layout = measureGalleryLayout();
                     const ready = bufferedGalleryPage(galleryRequestParams(currentGalleryPage, layout.perPage));
                     if (ready && (!galleryState.images.length || galleryState.per_page !== layout.perPage)) {
@@ -5854,7 +5912,7 @@ async function selectDelete() {
 document.addEventListener('keydown', function(e) {
     if (e.key !== 'Escape' || !gallerySelectMode) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
+    if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.custom-confirm-overlay')) return;
     e.preventDefault();
     exitSelectMode();
@@ -5875,9 +5933,9 @@ function isTypingTarget(t) {
 // nothing to scroll when focus sits on the page body — drive it explicitly
 document.addEventListener('keydown', function(e) {
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
+    if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
     if (isTypingTarget(e.target)) return;
     const grid = document.getElementById('galleryGrid');
@@ -5925,9 +5983,9 @@ let _viewerOpenedPage = null;
 const _pageKeys = new Set(['ArrowLeft', 'ArrowRight', 'a', 'd']);
 document.addEventListener('keydown', function(e) {
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
+    if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
     if (isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -5995,10 +6053,10 @@ document.addEventListener('keydown', function(e) {
     // e.code first: WebKit can report empty/wrong e.key while Ctrl is held
     if (!((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || e.key === 'a' || e.key === 'A' || e.key === '\x01'))) return;
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
+    if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.custom-confirm-overlay')) return;
     e.preventDefault();
     gallerySelectMode = true;
@@ -6021,10 +6079,10 @@ document.addEventListener('keydown', function(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key !== 'Delete') return;
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
+    if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.custom-confirm-overlay')) return;
     if (!gallerySelectMode || !gallerySelected.size) return;
     e.preventDefault();
@@ -6176,7 +6234,7 @@ function viewerSingleRating(entry, boxId) {
 }
 function refreshViewerBlur() {
     const viewer = document.getElementById("galleryViewer");
-    if (!viewer || viewer.style.display === "none") return;
+    if (!viewer || displayOf(viewer) === "none") return;
     if (viewerSingle) {
         applyViewerBlur(viewerSingleRating(viewerSingleList[viewerSingleIdx], viewerSingleBoxId));
     } else {
@@ -6398,7 +6456,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // frame and the ±1 preload cache — full teardown would blank the canvas
     // and drop the neighbor warm right before it's needed. Gallery mode has
     // always switched without tearing down (showViewerImage); this matches it.
-    const reSwitch = viewerSingle && viewer.style.display !== 'none';
+    const reSwitch = viewerSingle && displayOf(viewer) !== 'none';
     if (!reSwitch) {
         closeGalleryViewer();
         _viewerOpen();  // single-log opens own the decode cores too
@@ -6793,7 +6851,7 @@ function _viewerClose() {
 function revokeMutedThumbs() {
     document.querySelectorAll('.gallery-card').forEach(card => {
         const im = card.querySelector('img');
-        if (!im || im.style.display !== 'none') return;
+        if (!im || displayOf(im) !== 'none') return;
         const u = im.getAttribute('src');
         if (!u || !u.includes('/api/gallery/thumb/')) return;
         card.classList.remove('thumb-muted');
@@ -7115,7 +7173,7 @@ function toggleViewerFav() {
     // rect (+margin) into image space, draw the chosen representation once
     function paintViewer() {
         const canvas = document.getElementById("galleryViewerCanvas");
-        if (!canvas || canvas.style.display === 'none') return;
+        if (!canvas || displayOf(canvas) === 'none') return;
         const L = viewerLayoutState();
         if (L.vw < 1 || L.vh < 1 || L.zoom <= 0 || viewerNaturalWidth <= 0) return;
         // animated rasters reuse the image-fallback painter: a live <img>
@@ -7246,7 +7304,7 @@ function toggleViewerFav() {
         const viewer = document.getElementById("galleryViewer");
         const canvas = document.getElementById("galleryViewerCanvas");
 
-        if (!viewer || !canvas || canvas.style.display === 'none') return;
+        if (!viewer || !canvas || displayOf(canvas) === 'none') return;
         if (viewerNaturalWidth <= 0 || !viewerFitWidth || !viewerFitHeight) return;
 
         const oldZoom = viewerZoom;
@@ -7292,7 +7350,7 @@ function toggleViewerFav() {
     }
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
-        if (viewer.style.display !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
+        if (displayOf(viewer) !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
 
         if (e.key === 'Escape') {
             if (viewer.classList.contains("focus")) {
@@ -7397,7 +7455,7 @@ function toggleViewerFav() {
     }
     window.addEventListener('resize', function() {
         const viewer = document.getElementById("galleryViewer");
-        if (viewer && viewer.style.display === 'flex') refitViewerImage();
+        if (viewer && displayOf(viewer) === 'flex') refitViewerImage();
         settleGalleryLayout();
     });
     const _contextCanvas = document.getElementById('galleryViewerCanvas');
@@ -7419,7 +7477,7 @@ function toggleViewerFav() {
         if (canvas) { delete canvas._safeRatio; delete canvas._failedSize; }
         clearViewerFitRaster();
         const viewer = document.getElementById('galleryViewer');
-        if (viewer && viewer.style.display === 'flex') refitViewerImage();
+        if (viewer && displayOf(viewer) === 'flex') refitViewerImage();
         settleGalleryLayout();
     });
     document.addEventListener('visibilitychange', () => {
@@ -7737,7 +7795,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             // if the user navigated away, keep their place (index shifts
             // left when the deleted slot was before them)
             const viewerEl = document.getElementById("galleryViewer");
-            if (!viewerSingle && viewerIndex >= 0 && viewerEl && viewerEl.style.display !== 'none') {
+            if (!viewerSingle && viewerIndex >= 0 && viewerEl && displayOf(viewerEl) !== 'none') {
                 if (at >= 0 && at < viewerIndex) viewerIndex--;
                 else if (at === viewerIndex) {
                     if (galleryState.images.length > 0) {
@@ -7799,7 +7857,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
 // dialog pass through.
 document.addEventListener("keydown", function (e) {
     const viewer = document.getElementById("galleryViewer");
-    if (!viewer || viewer.style.display !== "flex") return;
+    if (!viewer || displayOf(viewer) !== "flex") return;
     if (e.key && e.key.toLowerCase() === String(uiConfig.fullscreen_key || "F11").toLowerCase()) return;
     const t = e.target;
     if (t && t.closest && (t.closest("#galleryViewer") || t.closest(".custom-confirm-overlay"))) return;
@@ -7834,7 +7892,7 @@ document.addEventListener("keydown", function (e) {
         if (isTypingTarget(e.target)) return;
 
         const viewer = document.getElementById("galleryViewer");
-        if (viewer && viewer.style.display === "flex") return;
+        if (viewer && displayOf(viewer) === "flex") return;
         if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open")) return;
 
         // Prefer the panel containing the focused control (e.g. the sidebar).

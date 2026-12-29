@@ -34,9 +34,6 @@ body { background: var(--bg); font-size: 14px; }
 :focus-visible { outline: 2px solid var(--title-color); outline-offset: 2px; }
 
 /* wallpaper: present, not in charge */
-.wp-bg { opacity: 0.3; }
-[data-theme="light"] .wp-bg { opacity: 0.38; }
-:root:not([data-effects="full"]) .wp-bg { opacity: 0.22; }
 
 /* ---- shell ---- */
 .glass-panel {
@@ -717,7 +714,6 @@ input,select,textarea{max-width:100%}
 .u-w100.u-w100.u-w100{width:100%}
 .u-mt0.u-mt0.u-mt0{margin-top:0}
 .u-mt8.u-mt8.u-mt8{margin-top:8px}
-.u-mt10.u-mt10.u-mt10{margin-top:10px}
 .u-mr6.u-mr6.u-mr6{margin-right:6px}
 .u-mr15.u-mr15.u-mr15{margin-right:15px}
 .u-ai-start.u-ai-start.u-ai-start{align-items:flex-start}
@@ -725,6 +721,20 @@ input,select,textarea{max-width:100%}
 .u-label-dim.u-label-dim.u-label-dim{min-width:unset;font-size:12px;opacity:0.8}
 .u-dim11.u-dim11.u-dim11{font-size:11px;opacity:0.8}
 .u-col-start4.u-col-start4.u-col-start4{flex-direction:column;align-items:flex-start;gap:4px}
+/* cycle28: display tranche — initial hidden/layout state in classes;
+   JS inline display writes still win over these (inline > class), and
+   visibility reads that can run before any JS write use computed style */
+.u-hidden.u-hidden.u-hidden{display:none}
+.u-block.u-block.u-block{display:block}
+.u-right0.u-right0.u-right0{right:0}
+.u-w175.u-w175.u-w175{width:175px}
+.u-col-gap5-mt10.u-col-gap5-mt10.u-col-gap5-mt10{flex-direction:column;gap:5px;margin-top:10px}
+.u-row-between12.u-row-between12.u-row-between12{display:flex;justify-content:space-between;font-size:12px;margin-top:5px}
+.u-col-gap4.u-col-gap4.u-col-gap4{display:flex;flex-direction:column;gap:4px}
+.u-row-gap6-rel.u-row-gap6-rel.u-row-gap6-rel{display:flex;gap:6px;position:relative}
+.u-col-center5.u-col-center5.u-col-center5{display:flex;flex-direction:column;align-items:center;gap:5px}
+.u-row-center8-ptr.u-row-center8-ptr.u-row-center8-ptr{display:flex;align-items:center;gap:8px;cursor:pointer}
+.cs-item.kb-active{background:color-mix(in srgb,var(--title-color) 22%,transparent)}
 
 /* cycle27: disabled affordance + placeholder contrast both themes */
 .action-btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
