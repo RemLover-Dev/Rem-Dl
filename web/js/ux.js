@@ -239,7 +239,20 @@
     function labelAll(root) {
         root.querySelectorAll?.('button, input, select, textarea').forEach(labelControl);
         if (root.matches?.('button, input, select, textarea')) labelControl(root);
+        // cycle26: mouse-only [data-action] divs/spans get keyboard access
+        root.querySelectorAll?.('[data-action]').forEach(el => {
+            if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+            if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+            if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+            labelControl(el);
+        });
     }
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const el = event.target.closest?.('[data-action]');
+        if (!el || /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+        event.preventDefault(); el.click();
+    });
     labelAll(document);
     let labelQueued = false;
     new MutationObserver(() => {

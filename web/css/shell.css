@@ -579,10 +579,7 @@ select {
 .tab-content { max-width: none !important; }
 
 /* gallery fills the window: bigger thumbs, no dead margins */
-#galleryGrid {
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
-    gap: 14px !important; width: 100%;
-}
+#galleryGrid { width: 100%; }
 .gallery-tab, #Gallery { max-width: none !important; width: 100%; }
 .gallery-toolbar { width: 100%; }
 .gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
@@ -626,8 +623,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 
 /* all tabs edge-to-edge; sidebar buttons never cropped */
 .glass-panel-content { padding: 0 !important; }
-.tab-content { padding: 16px 18px 14px; height: 100%; overflow-y: auto; }
-#Gallery.gallery-tab { padding: 12px; overflow: hidden; }
+.tab-content { height: 100%; overflow-y: auto; }
+#Gallery.gallery-tab { overflow: hidden; }
 .tab-buttons { width: 238px !important; max-width: 238px !important; min-width: 238px; box-sizing: border-box; }
 .tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 860px) { .tab-buttons { width: 196px !important; max-width: 196px !important; min-width: 196px; } }
@@ -665,4 +662,42 @@ input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
  .tab-btn::before{content:attr(data-short);font-size:13px;font-weight:700}
  .tab-btn svg{display:none} /* data-short label replaces icon+text on the rail */
  .tab-group-content.collapsed{max-height:none;opacity:1;visibility:visible}
+}
+
+/* cycle26: light-theme dark islands + narrow overflow + touch targets */
+/* popovers/controls themed via surface vars (were hardcoded near-black
+   with light-theme dark text = unreadable) */
+.queue-list{background:var(--surface-2);border:1px solid var(--line);width:min(236px,calc(100vw - 88px));min-width:0}
+.custom-select .cs-trigger{background:var(--surface-2);color:var(--text-color)}
+.cs-menu{background:var(--surface-2);max-width:min(340px,92vw)}
+.cs-item{color:var(--text-color)}
+.cs-item:hover{background:color-mix(in srgb,var(--title-color) 16%,transparent)}
+.gallery-root-item{color:var(--text-color)}
+.toast-item{background:var(--surface-2);color:var(--text-color);border:1px solid var(--line)}
+.gallery-tab{background:transparent}
+.gallery-select-bar{background:var(--surface-2);color:var(--text-color)}
+[data-theme="light"] .log-item.system{color:#1565a8}
+[data-theme="light"] #settingsDirtyMark{color:#9a6200}
+[data-theme="light"] select{background-color:var(--surface-2)!important;color:var(--text-color)!important}
+.gallery-dropdown-menu{max-width:min(340px,92vw)}
+.gallery-dropdown-menu .dd-item{overflow:hidden;text-overflow:ellipsis}
+/* narrow: no grid/flex blowout, controls shrink instead of clipping */
+.settings-cards-grid>*{min-width:0}
+.field-row{flex-wrap:wrap}
+.field-row input{flex:1 1 140px;min-width:0}
+input,select,textarea{max-width:100%}
+.input-group>*,.input-group>div{min-width:0}
+.input-group input{min-width:0}
+#folderDisplay{min-width:0;overflow-wrap:anywhere}
+#galleryGrid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))!important}
+.custom-confirm-btns{flex-wrap:wrap}
+@media (max-width:640px){
+ #Customize #wpGridUI{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+ button,.action-btn,.gallery-dropdown-btn{min-height:44px}
+ .clear-log-btn{min-height:44px}
+}
+@media (max-width:560px){
+ .gallery-video-ctrls{gap:6px}
+ .gallery-video-ctrls .gv-vol-slider{display:none}
+ .gallery-video-ctrls .gv-progress-wrap{min-width:32px}
 }
