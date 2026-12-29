@@ -42,9 +42,10 @@ class _FakeProc:
 def test_timeout_kills_process_group(monkeypatch):
     killed = {}
     monkeypatch.setattr(media_sandbox.subprocess, "Popen", _FakeProc)
-    monkeypatch.setattr(os, "getpgid", lambda pid: pid)
+    monkeypatch.setattr(os, "getpgid", lambda pid: pid, raising=False)
     monkeypatch.setattr(
-        os, "killpg", lambda pgid, sig: killed.update(pgid=pgid, sig=sig))
+        os, "killpg", lambda pgid, sig: killed.update(pgid=pgid, sig=sig),
+        raising=False)
     with pytest.raises(subprocess.TimeoutExpired):
         media_sandbox.run_media(["ffmpeg", "-i", "x"], timeout=5)
     if os.name == "posix":

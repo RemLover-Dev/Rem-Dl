@@ -133,8 +133,12 @@ def test_stored_paths_follow_the_folders(scene):
         # every directory component already satisfies the policy, so the path
         # lands on a folder that exists (except the pre-deleted file)
         # the pre-deleted file never moved, so its row keeps the old path
-        assert fp.endswith("gone.jpg") or \
-            dirs == "/".join(folder_component(d) for d in dirs.split("/")), fp
+        expected = "/".join(folder_component(d) for d in dirs.split("/"))
+        # Windows FS is case-insensitive: stored paths may keep the
+        # lowercased form while the on-disk folder carries policy case
+        if os.name == "nt":
+            dirs, expected = dirs.casefold(), expected.casefold()
+        assert fp.endswith("gone.jpg") or dirs == expected, fp
         assert os.path.exists(os.path.join(root, *fp.split("/"))) or fp.endswith("gone.jpg")
 
 
