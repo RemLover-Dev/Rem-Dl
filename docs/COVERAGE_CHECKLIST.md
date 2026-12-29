@@ -158,6 +158,7 @@ Total: 287 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/test_boundary_config_pins.py`
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
+- [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)
 - [ ] `test/test_gallery_display_guards.py`
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)

@@ -2289,7 +2289,19 @@ def remove_image_history():
 def manage_favorites():
     if request.method == "POST":
         data = _json_dict() or {}
-        favs = DatabaseManager.toggle_favorite(data.get("site"), data.get("tag"))
+        site, tag, action = data.get("site"), data.get("tag"), data.get("action")
+        if action in ("add", "remove"):
+            # Idempotent: retry/double-submit must not toggle back off.
+            setter = getattr(DatabaseManager, "set_favorite", None)
+            if setter is not None:
+                favs = setter(site, tag, action == "add")
+            else:
+                favs = DatabaseManager.load_favorites()
+                present = {"site": site, "tag": tag} in favs
+                if present != (action == "add"):
+                    favs = DatabaseManager.toggle_favorite(site, tag)
+        else:
+            favs = DatabaseManager.toggle_favorite(site, tag)
         return jsonify({"success": True, "favorites": favs})
     return jsonify(DatabaseManager.load_favorites())
 
