@@ -404,10 +404,10 @@ async function planningListDedupe() {
 }
 
 // --- add / edit entry modal ---
-function planRatingOptionsHtml(site, current) {
+function planRatingOptionsHtml(site, current, emptyLabel) {
     const opts = (PLAN_RATING_OPTIONS[site] || []).slice();
     if (current && !opts.some(o => o[0] === current)) opts.push([current, "Custom: " + current.replace(/^rating:/, "")]);
-    return `<option value="">All (no rating filter)</option>` +
+    return `<option value="">${escapeHtml(emptyLabel || "All (no rating filter)")}</option>` +
         opts.map(o => `<option value="${escapeHtml(o[0])}" ${o[0] === current ? "selected" : ""}>${escapeHtml(o[1])}</option>`).join("");
 }
 
@@ -619,14 +619,8 @@ function planBulkCountdown() {
     }
 }
 
-function planRatingHtml(row, n) {
-    const opts = (PLAN_RATING_OPTIONS[row.site] || []).slice();
-    const custom = row.rating && !opts.some(o => o[0] === row.rating);
-    return `<select data-f="rating" style="min-width:120px;">
-        <option value="">—</option>
-        ${opts.map(o => `<option value="${escapeHtml(o[0])}" ${o[0] === row.rating ? "selected" : ""}>${escapeHtml(o[1])}</option>`).join("")}
-        ${custom ? `<option value="${escapeHtml(row.rating)}" selected>${escapeHtml("Custom: " + row.rating.replace(/^rating:/, ""))}</option>` : ""}
-    </select>`;
+function planRatingHtml(row) {
+    return `<select data-f="rating" style="min-width:120px;">${planRatingOptionsHtml(row.site, row.rating, "—")}</select>`;
 }
 
 function renderPlanBulkPreview() {
@@ -647,7 +641,7 @@ function renderPlanBulkPreview() {
                     ${planningSites.map(s => `<option value="${escapeHtml(s)}" ${s === row.site ? "selected" : ""}>${escapeHtml(siteLabel(s))}${row.site && s !== row.site && (row.candidates || []).includes(s) ? " ✓" : ""}</option>`).join("")}
                 </select>
                 <input data-f="tags" style="flex:1; min-width:180px;" value="${escapeHtml(row.tags || "")}" placeholder="tags (exclusions keep -word)">
-                ${planRatingHtml(row, n)}
+                ${planRatingHtml(row)}
                 <input data-f="note" style="flex:0 1 190px; min-width:120px;" value="${escapeHtml(row.note || "")}" placeholder="note">
                 <button data-act="row-del" class="action-btn stop-btn" title="Remove this row"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
             </div>
@@ -672,7 +666,7 @@ function renderPlanBulkPreview() {
             row().rating = ""; // rating options differ per site; start clean
             // same-node swap: outerHTML would drop the .custom-select wrap
             el.querySelector('[data-f="rating"]').innerHTML =
-                planRatingOptionsHtml(row().site, "").replace(/<\/?select[^>]*>/g, "");
+                planRatingOptionsHtml(row().site, "", "—");
             planBulkCountdown();
             planSaveBulkDraft();
         });

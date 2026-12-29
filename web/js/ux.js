@@ -353,8 +353,7 @@
         // Native label association stays live when its text changes (watcher
         // "Watch tags:" -> "Account:"); a stamped aria-label would go stale.
         if (label) return;
-        const name = (label && label.textContent.replace(/\s+/g, ' ').trim())
-            || el.getAttribute('placeholder') || el.title || text
+        const name = el.getAttribute('placeholder') || el.title || text
             || humanize(el.id || el.name || el.value);
         if (name) el.setAttribute('aria-label', name.slice(0, 120));
     }
@@ -375,8 +374,7 @@
                 // one tab stop per item: the div is the checkbox, the
                 // native input is decoration (was 2 stops + button>checkbox)
                 if (!el.hasAttribute('role')) el.setAttribute('role', 'checkbox');
-                if (!el.hasAttribute('aria-checked'))
-                    el.setAttribute('aria-checked', String(cb.checked));
+                el.setAttribute('aria-checked', String(cb.checked));
                 cb.tabIndex = -1;
                 cb.setAttribute('aria-hidden', 'true');
             } else if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
@@ -445,14 +443,17 @@
                 if (title) {
                     title.style.display = q && visible === 0 ? 'none' : '';
                     title.setAttribute('aria-expanded', String(!group.classList.contains('collapsed')));
+                    title.classList.toggle('collapsed', group.classList.contains('collapsed'));
                     if (group.id) title.setAttribute('aria-controls', group.id);
                 }
             }
         });
         navFilter.addEventListener('keydown', event => {
             if (event.key === 'Escape' && navFilter.value) { event.preventDefault(); event.stopPropagation(); navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
-            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
-                const first = document.querySelector('.tab-buttons .tab-btn:not([hidden])');
+            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229
+                    && navFilter.value.trim()) {
+                const first = [...document.querySelectorAll('.tab-buttons .tab-btn:not([hidden])')]
+                    .find(btn => !btn.closest('.collapsed'));
                 if (first) first.click();
             }
         });
@@ -498,7 +499,7 @@
     window.RemUX = {
         settingsRevision: () => revision,
         settingsSaved: started => setDirty(revision !== started),
-        settingsFailed: () => { dirty = true; const m = document.getElementById('settingsDirtyMark'); if (m) m.hidden = false; window.__syncSettingsLabel(); if (status) status.textContent = 'Unsaved changes'; },
+        settingsFailed: () => setDirty(true),
         hasUnsavedChanges: () => dirty
     };
 

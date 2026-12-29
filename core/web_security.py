@@ -5,6 +5,8 @@ import hmac
 import json
 import os
 import secrets
+import threading
+import time
 from urllib.parse import quote, urlsplit
 
 from werkzeug.wrappers import Request, Response
@@ -82,14 +84,19 @@ class AccessGuard:
             raise ValueError('REMS_ACCESS_TOKEN must contain at least 32 characters')
         # The README's example token is public knowledge — accepting it
         # would mean zero authentication for anyone who read the docs.
-        if self.token in ('replace-with-a-random-32-plus-character-secret',):
+        if self.token == 'replace-with-a-random-32-plus-character-secret':
             raise ValueError('REMS_ACCESS_TOKEN must not be the documented example value')
+        if token is None and configured_token and len(set(self.token)) < 8:
+            # length alone accepted 'a'*32 / repeated phrases; with online
+            # guessing only slowed, not stopped, entropy is the real control
+            raise ValueError('REMS_ACCESS_TOKEN is too predictable; use a random value')
         self.cookie_value = secrets.token_urlsafe(32)
         # failed /auth attempts per client IP: after 5 misses each further
         # attempt must wait out an exponential window (answered 429, never a
         # blocking sleep — a sleep pinned one threading-mode thread per probe)
         self._auth_fails = {}
         self._auth_last = {}
+        self._auth_lock = threading.Lock()
         # A different name per process/port avoids collisions between app instances.
         self.cookie_name = 'rems_' + secrets.token_hex(8)
         self.hosts: set[str] = set(hosts or ('localhost', '127.0.0.1', '::1'))
@@ -129,7 +136,59 @@ class AccessGuard:
         return url + '#rems-token=' + quote(self.token, safe='')
 
     def _valid(self, value, expected):
-        return bool(value) and hmac.compare_digest(str(value).encode(), expected.encode())
+        return isinstance(value, str) and bool(value) and \
+            hmac.compare_digest(value.encode(), expected.encode())
+
+    def _auth_attempt(self, req, respond, candidate, client_ip):
+        """One /auth evaluation, serialized by _auth_lock.
+
+        Backoff applies to WRONG tokens only: checking it before the token
+        let 5 bad guesses lock out every client sharing this address
+        (behind a reverse proxy that is all of them). But evaluating
+        guesses at full speed inside the window made the 429 cosmetic —
+        the oracle stayed open. So after 5 misses each evaluation is
+        delayed up to 1s inside the lock: guessing collapses to ~1/s
+        globally, a correct token is delayed at most that second and
+        never blocked.
+        """
+        fails = self._auth_fails.get(client_ip, 0)
+        if fails >= 5:
+            wait = min(2 ** (fails - 5), 30)
+            remaining = self._auth_last.get(client_ip, 0) + wait - time.time()
+            if remaining > 0:
+                time.sleep(min(remaining, 1.0))
+        if not self._valid(candidate, self.token):
+            if fails >= 5 and remaining > 0:
+                blocked = Response('Too many attempts', status=429)
+                # int() truncates a sub-second window to 0, which let
+                # one extra guess through every round.
+                blocked.headers['Retry-After'] = str(int(remaining) or 1)
+                self._auth_fails[client_ip] = fails + 1
+                self._auth_last[client_ip] = time.time()
+                return respond(blocked)
+            if len(self._auth_fails) > 1000:
+                # trim oldest, never bulk-clear: a reset lets an attacker
+                # clear their own backoff by spamming past the cap
+                for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
+                    self._auth_fails.pop(k, None)
+                    self._auth_last.pop(k, None)
+            self._auth_fails[client_ip] = fails + 1
+            self._auth_last[client_ip] = time.time()
+            return respond(Response('Unauthorized', status=401))
+        self._auth_fails.pop(client_ip, None)
+        self._auth_last.pop(client_ip, None)
+        response = Response(status=204)
+        # Secure when the scheme is https (ProxyFix maps
+        # X-Forwarded-Proto), or when this very request carried a
+        # validated exact-netloc https Origin (TLS-terminating proxy
+        # without ProxyFix) — unvalidated Origins never set the flag.
+        _o = urlsplit(req.headers.get('Origin') or '')
+        secure = req.scheme == 'https' or (
+            _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
+        response.set_cookie(self.cookie_name, self.cookie_value, httponly=True,
+                            samesite='Strict', secure=secure,
+                            path=self.base_path or '/')
+        return respond(response)
 
     def __call__(self, environ, start_response):
         # Base-path deployments work whether or not the reverse proxy
@@ -140,9 +199,10 @@ class AccessGuard:
         if self.base_path:
             _path = environ.get('PATH_INFO') or '/'
             if _path == self.base_path:
-                environ = dict(environ, PATH_INFO='/')
+                environ = dict(environ, PATH_INFO='/', SCRIPT_NAME=self.base_path)
             elif _path.startswith(self.base_path + '/'):
-                environ = dict(environ, PATH_INFO=_path[len(self.base_path):])
+                environ = dict(environ, PATH_INFO=_path[len(self.base_path):],
+                               SCRIPT_NAME=self.base_path)
         req = Request(environ)
 
         def respond(response):
@@ -163,7 +223,8 @@ class AccessGuard:
                 or self._valid(_bearer, self.token)
             if _desktop_ok and _authed:
                 _script_src += " 'unsafe-eval'"
-            headers += [('X-Content-Type-Options', 'nosniff'),
+            _present = {k.lower() for k, _ in headers}
+            headers += [h for h in [('X-Content-Type-Options', 'nosniff'),
                         ('X-Frame-Options', 'DENY'), ('Referrer-Policy', 'no-referrer'),
                         ('Content-Security-Policy',
                          f"default-src 'self'; script-src {_script_src}; "
@@ -174,6 +235,7 @@ class AccessGuard:
                          "worker-src 'self' blob:; "
                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"),
                         ('Cross-Origin-Resource-Policy', 'same-origin')]
+                        if h[0].lower() not in _present]
             # Cache policy by surface. Credentials and API state are never
             # stored; the app shell's code revalidates (ETag → 304 instead of
             # re-sending ~600KB of JS/CSS on every launch, which no-store
@@ -227,16 +289,27 @@ class AccessGuard:
                 _bare = (o.scheme in ('http', 'https') and not o.username
                          and not o.password and o.path in ('', '/')
                          and not o.query and not o.fragment)
-                _match = _bare and (origin_netloc == req.host.lower()
-                          or (not _loopback and o.scheme == 'https'
-                              and self._host_allowed(origin_host)))
+                _host_name = (urlsplit('//' + req.host).hostname or '').lower()
+                _match = _bare and (
+                    (origin_netloc == req.host.lower()
+                     and not (req.scheme == 'https' and o.scheme == 'http'
+                              and not _loopback))
+                    or (not _loopback and o.scheme == 'https'
+                        and origin_host == _host_name))
                 if not _match:
                     print(f"[AccessGuard] blocked request: Origin header {origin!r} does not match "
                           f"Host {req.host!r}")
                     return respond(Response('Cross-origin requests are forbidden', status=403))
-            if req.headers.get('Sec-Fetch-Site') == 'cross-site':
+            if req.headers.get('Sec-Fetch-Site') == 'cross-site' and not (
+                    req.method == 'GET'
+                    and req.headers.get('Sec-Fetch-Mode') == 'navigate'
+                    and req.headers.get('Sec-Fetch-Dest') == 'document'):
+                # top-level navigation (link from chat/email) still reaches
+                # the login page; subresource/fetch CSRF stays blocked
+                from core.privacy import redact as _redact
                 print("[AccessGuard] blocked request: Sec-Fetch-Site: cross-site "
-                      f"(Origin={req.headers.get('Origin')!r}, Referer={req.headers.get('Referer')!r})")
+                      f"(Origin={req.headers.get('Origin')!r}, "
+                      f"Referer={_redact(req.headers.get('Referer'))!r})")
                 return respond(Response('Cross-site requests are forbidden', status=403))
         except ValueError:
             return respond(Response('Invalid host', status=400))
@@ -252,48 +325,9 @@ class AccessGuard:
                 candidate = data.get('token') if isinstance(data, dict) else None
             except (ValueError, TypeError):
                 candidate = None
-            import time as _time
             client_ip = (req.remote_addr or 'unknown')[:64]
-            fails = self._auth_fails.get(client_ip, 0)
-            if not self._valid(candidate, self.token):
-                # Backoff applies to WRONG tokens only. Checking it before the
-                # token (as before) let 5 bad guesses lock out every client
-                # sharing this address — behind a reverse proxy that is all of
-                # them — including a caller holding the correct token.
-                # 5 misses are free, then each further attempt waits out an
-                # exponential window (max 30s).
-                if fails >= 5:
-                    wait = min(2 ** (fails - 5), 30)
-                    remaining = self._auth_last.get(client_ip, 0) + wait - _time.time()
-                    if remaining > 0:
-                        blocked = Response('Too many attempts', status=429)
-                        # int() truncates a sub-second window to 0, which let
-                        # one extra guess through every round.
-                        blocked.headers['Retry-After'] = str(int(remaining) or 1)
-                        return respond(blocked)
-                if len(self._auth_fails) > 1000:
-                    # trim oldest, never bulk-clear: a reset lets an attacker
-                    # clear their own backoff by spamming past the cap
-                    for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
-                        self._auth_fails.pop(k, None)
-                        self._auth_last.pop(k, None)
-                self._auth_fails[client_ip] = fails + 1
-                self._auth_last[client_ip] = _time.time()
-                return respond(Response('Unauthorized', status=401))
-            self._auth_fails.pop(client_ip, None)
-            self._auth_last.pop(client_ip, None)
-            response = Response(status=204)
-            # Secure when the scheme is https (ProxyFix maps
-            # X-Forwarded-Proto), or when this very request carried a
-            # validated exact-netloc https Origin (TLS-terminating proxy
-            # without ProxyFix) — unvalidated Origins never set the flag.
-            _o = urlsplit(req.headers.get('Origin') or '')
-            secure = req.scheme == 'https' or (
-                _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
-            response.set_cookie(self.cookie_name, self.cookie_value, httponly=True,
-                                samesite='Strict', secure=secure,
-                                path=self.base_path or '/')
-            return respond(response)
+            with self._auth_lock:
+                return self._auth_attempt(req, respond, candidate, client_ip)
 
         authenticated = self._valid(req.cookies.get(self.cookie_name), self.cookie_value)
         authorization = req.headers.get('Authorization', '')

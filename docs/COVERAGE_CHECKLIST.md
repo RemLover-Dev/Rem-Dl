@@ -49,11 +49,11 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/pixiv_notify.py`
 - [ ] `core/planning_import.py`
 - [ ] `core/preview_cache.py`
-- [ ] `core/privacy.py`
+- [x] `core/privacy.py` — cycle 43 deep-read (redaction gaps closed)
 - [ ] `core/runtime_paths.py`
 - [x] `core/shared.py` (deep-read, 2026-12-29)
 - [ ] `core/tag_excludes.py`
-- [ ] `core/ui_config.py`
+- [x] `core/ui_config.py` — cycle 43 deep-read (type validation)
 - [ ] `core/watchers/__init__.py`
 - [ ] `core/watchers/anime_dl.py`
 - [ ] `core/watchers/danbooru.py`
@@ -70,8 +70,8 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/watchers/x_twitter.py`
 - [ ] `core/watchers/yande.py`
 - [ ] `core/watchers/zerochan.py`
-- [ ] `core/web_security.py`
-- [ ] `database/tag_excludes.json`
+- [x] `core/web_security.py` — cycle 43 deep-read (auth throttle/origin/CSP)
+- [x] `database/tag_excludes.json` — cycle 43 structure check
 - [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
 - [x] `docs/CSP_INLINE_PLAN.md` (cycle 20, 2026-12-29)
 - [x] `docs/MARATHON_PROTOCOL.md` (cycle 12, 2026-12-29)
@@ -191,6 +191,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle40_frontend.py`
 - [x] `test/test_cycle41_frontend.py` — cycle 41 (lite scroll/rollback, labelAll root, dropdown/planning focus, color-wheel cache, glass+lite)
 - [x] `test/test_cycle42_frontend.py` — cycle 42 (layered Escape, ctx focus, select activedescendant, date-picker trap)
+- [x] `test/test_cycle43_hardening.py` — cycle 43 (privacy/ui_config/web_security/tools/rating dedup)
 - [ ] `test/test_extensions_quarantine.py`
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
@@ -231,11 +232,11 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/workers/test_x_twitter.py`
 - [ ] `test/workers/test_yande_rating.py`
 - [ ] `test/workers/test_zerochan_enumerate.py`
-- [ ] `tools/backfill_tags.py`
+- [x] `tools/backfill_tags.py` — cycle 43 deep-read (union/argparse/partial save)
 - [ ] `tools/benchmarks/benchmark_display_jobs.py`
 - [ ] `tools/benchmarks/benchmark_search.py`
 - [ ] `tools/benchmarks/benchmark_thumbnail_cache.py`
-- [ ] `tools/check_environment.py`
+- [x] `tools/check_environment.py` — cycle 43 deep-read (deps/assets/webview optional)
 - [x] `web/css/jxl.css` (cycle 12 deep line-by-line, 2026-12-29)
 - [x] `web/css/shell.css` (cycle 12 deep line-by-line, 2026-12-29)
 - [x] `web/css/style.css` (cycle 12 deep line-by-line, 2026-12-29)

@@ -1,13 +1,16 @@
 """UI config validation, extracted from the /api/ui_config route.
 
-The frontend POSTs the whole loaded config back, so unknown keys are
-dropped silently (never persisted) instead of rejecting the save.
+The frontend POSTs partial patches, so unknown keys are dropped silently
+(never persisted) instead of rejecting the save; known keys are
+type-checked so a malformed value cannot persist and break the UI on
+every load (e.g. wallpapers=null crashed Object.keys in script.js).
 gallery_roots is deliberately NOT allowlisted: it is managed only by
 /api/gallery/roots, whose confinement checks this route would bypass.
 """
 
 PERFORMANCE_MODES = ("lite", "full")
 SURFACE_STYLES = ("frost", "glass", "solid")
+THEME_MODES = ("dark", "light", "system")
 DEFAULT_SURFACE_STYLE = "frost"
 
 UI_CONFIG_KEYS = {
@@ -17,21 +20,59 @@ UI_CONFIG_KEYS = {
 }
 
 
+def _is_str_dict(value, depth=1):
+    if not isinstance(value, dict) or len(value) > 64:
+        return False
+    for k, v in value.items():
+        if not isinstance(k, str):
+            return False
+        if depth and isinstance(v, dict):
+            if not _is_str_dict(v, depth - 1):
+                return False
+        elif not isinstance(v, str) or len(v) > 512:
+            return False
+    return True
+
+
 def validate_ui_config_changes(changes):
     """Return an error message, or None when the changes are acceptable."""
     if not isinstance(changes, dict):
         return "UI settings must be an object"
-    if "performance_mode" in changes and changes["performance_mode"] not in PERFORMANCE_MODES:
-        return "Invalid visual effects mode"
-    if "surface_style" in changes and changes["surface_style"] not in SURFACE_STYLES:
-        return "Invalid surface style"
+    checks = (
+        ("performance_mode", lambda v: v in PERFORMANCE_MODES,
+         "Invalid visual effects mode"),
+        ("surface_style", lambda v: v in SURFACE_STYLES, "Invalid surface style"),
+        ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
+        ("mute_auth_warnings", lambda v: isinstance(v, bool),
+         "Invalid mute_auth_warnings"),
+        ("wallpapers", _is_str_dict, "Invalid wallpapers"),
+        ("colors", _is_str_dict, "Invalid colors"),
+        ("blur_ratings", lambda v: isinstance(v, str) and len(v) <= 128,
+         "Invalid blur_ratings"),
+        ("gallery_blur_nsfw",
+         lambda v: v in ("true", "false") or isinstance(v, bool),
+         "Invalid gallery_blur_nsfw"),
+        ("viewer_zoom_pct",
+         lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+         and 0 < v <= 100,
+         "Invalid viewer_zoom_pct"),
+        ("fullscreen_key", lambda v: isinstance(v, str) and len(v) <= 32,
+         "Invalid fullscreen_key"),
+    )
+    for key, ok, message in checks:
+        if key in changes and not ok(changes[key]):
+            return message
     return None
 
 
 def filter_ui_config_changes(changes):
+    if not isinstance(changes, dict):
+        return {}
     return {k: v for k, v in changes.items() if k in UI_CONFIG_KEYS}
 
 
 def resolve_surface_style(config):
-    style = (config or {}).get("surface_style", DEFAULT_SURFACE_STYLE)
+    if not isinstance(config, dict):
+        return DEFAULT_SURFACE_STYLE
+    style = config.get("surface_style", DEFAULT_SURFACE_STYLE)
     return style if style in SURFACE_STYLES else DEFAULT_SURFACE_STYLE

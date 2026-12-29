@@ -5,10 +5,35 @@ from urllib.parse import quote, quote_plus
 
 _SECRET_NAMES = (
     'RULE34_API_KEY', 'GELBOORU_API_KEY', 'KONACHAN_PASSWORD', 'SANKA_PASSWORD',
-    'ZEROCHAN_PASSWORD', 'PIXIV_REFRESH_TOKEN', 'PIXIV_COOKIE',
+    'SANKA_ACCESS_TOKEN', 'ZEROCHAN_PASSWORD', 'PIXIV_REFRESH_TOKEN', 'PIXIV_COOKIE',
     'DANBOORU_API_KEY', 'GSBOORU_API_KEY', 'REMS_ACCESS_TOKEN',
     'X_COOKIES', 'X_PASSWORD', 'X_EMAIL_PASSWORD',
 )
+# One shared credential-name list for every pattern below — the per-pattern
+# copies drifted, which is how fragment/api-key/session values leaked.
+_CRED = (r'password_hash|password|passwd|api[-_]?key|access_token|refresh_token'
+         r'|client_secret|token|secret|session|cookie')
+_PATTERNS = (
+    # userinfo in any URL scheme (http/https/socks5/...): proxy URLs carry
+    # credentials; greedy to last @ before path, passwords may contain @
+    (r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/]*@', r'\1[redacted]@'),
+    # query/fragment fields, incl. prefixed names like #rems-token=...
+    (r'(?i)([?&#;][\w-]*?(?:' + _CRED + r')=)[^&\s#]+', r'\1[redacted]'),
+    # bare form fields, quoted or not
+    (r"(?i)\b((?:" + _CRED + r')=)(?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s&"\']+)',
+     r'\1[redacted]'),
+    # JSON fields, escaped quotes included
+    (r'(?i)(["\'](?:' + _CRED + r')["\']\s*:\s*")(?:\\.|[^"\\])*(")',
+     r'\1[redacted]\2'),
+    # Python-repr fields with single-quoted values
+    (r"(?i)(['\"](?:" + _CRED + r")['\"]\s*:\s*')[^']*(')", r'\1[redacted]\2'),
+    (r'(?i)(Bearer\s+)\S+', r'\1[redacted]'),
+    # header credentials: Authorization (any scheme), x-api-key, cookies
+    (r'(?i)(Authorization\s*:\s*)[^\r\n]+', r'\1[redacted]'),
+    (r'(?i)(x-api-key\s*:\s*)\S+', r'\1[redacted]'),
+    (r'(?i)((?:Set-)?Cookie\s*:\s*)[^\r\n]+', r'\1[redacted]'),
+)
+_COMPILED = tuple((re.compile(p), r) for p, r in _PATTERNS)
 
 
 def redact(message):
@@ -16,18 +41,9 @@ def redact(message):
     for name in _SECRET_NAMES:
         value = os.getenv(name, '')
         if len(value) >= 4:
-            for variant in (value, quote(value, safe=''), quote_plus(value)):
+            for variant in {value, quote(value), quote(value, safe=''),
+                            quote_plus(value)}:
                 text = text.replace(variant, '[redacted]')
-    # userinfo in any URL scheme (http/https/socks5/socks5h/...): proxy
-    # URLs carry credentials and must never reach a log line intact
-    # greedy to last @ before path: passwords may contain @
-    text = re.sub(r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/]*@', r'\1[redacted]@', text)
-    text = re.sub(r'(?i)([?&](?:api_key|password|password_hash|access_token|refresh_token|token)=)[^&\s]+', r'\1[redacted]', text)
-    text = re.sub(r'(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+', r'\1[redacted]', text)
-    # header credentials: Authorization: Basic ..., Cookie/Set-Cookie
-    text = re.sub(r'(?i)(Authorization\s*:\s*(?:Basic|Bearer|Token)\s+)\S+', r'\1[redacted]', text)
-    text = re.sub(r'(?i)((?:Set-)?Cookie\s*:\s*)[^\r\n]+', r'\1[redacted]', text)
-    # JSON/form credential fields: "password": "...", password=...
-    text = re.sub(r'(?i)("(?:password|passwd|api_key|access_token|refresh_token|token|secret|cookie)"\s*:\s*")[^"]*(")', r'\1[redacted]\2', text)
-    text = re.sub(r'(?i)\b(password|passwd|api_key|access_token|refresh_token|secret)=[^\s&"\']+', r'\1=[redacted]', text)
+    for pattern, replacement in _COMPILED:
+        text = pattern.sub(replacement, text)
     return text

@@ -1275,8 +1275,6 @@ function renderWatcherTags() {
     if (!container) return;
     renderTagChips(container, watcherTags, null, "removeWatcherTag");
 }
-function onWatcherRatingChange() { onMultiRatingChange('watcherRatingDropdown', 'watcherGelRating'); }
-
 function watcherSourceId() {
     const el = document.getElementById("watcherSource");
     return (el && el.value) || "gelbooru";
@@ -5397,14 +5395,8 @@ function toggleDropdownCheck(el, event) {
     if (menu.id === 'sourceDropdown') onSourceChange();
     else if (menu.id === 'ratingDropdown') onRatingChange();
     else if (menu.id === 'typeDropdown') onTypeChange();
-    else if (menu.id === 'gelRatingDropdown') onGelRatingChange();
-    else if (menu.id === 'watcherRatingDropdown') onWatcherRatingChange();
-    else if (menu.id === 'danRatingDropdown') onDanRatingChange();
-    else if (menu.id === 'gsRatingDropdown') onGsRatingChange();
-    else if (menu.id === 'konaRatingDropdown') onKonaRatingChange();
-    else if (menu.id === 'nekosapiRatingDropdown') onNekosapiRatingChange();
-    else if (menu.id === 'yandeRatingDropdown') onYandeRatingChange();
-    else if (menu.id === 'sankakuRatingDropdown') onSankakuRatingChange();
+    else if (Object.hasOwn(MULTI_RATING_MENUS, menu.id))
+        onMultiRatingChange(menu.id, MULTI_RATING_MENUS[menu.id]);
     else if (menu.id === 'nekoCatDropdown') onNekoCatChange();
 }
 
@@ -5426,28 +5418,29 @@ function onMultiRatingChange(menuId, hiddenId) {
     updateMultiRatingBtn(menuId);
 }
 
-function onGelRatingChange() { onMultiRatingChange('gelRatingDropdown', 'gelbooruRating'); }
-function onDanRatingChange() { onMultiRatingChange('danRatingDropdown', 'danRating'); }
-function onGsRatingChange() { onMultiRatingChange('gsRatingDropdown', 'gsbooruRating'); }
-function onKonaRatingChange() { onMultiRatingChange('konaRatingDropdown', 'konaRating'); }
-function onNekosapiRatingChange() { onMultiRatingChange('nekosapiRatingDropdown', 'nekosapiRating'); }
-function onYandeRatingChange() { onMultiRatingChange('yandeRatingDropdown', 'yandeRating'); }
-function onSankakuRatingChange() { onMultiRatingChange('sankakuRatingDropdown', 'sankakuRating'); }
+// menu id -> hidden input id; the single source for rating dispatch and
+// the history-restore sync below (was 8 wrappers + a reversed pairs list)
+const MULTI_RATING_MENUS = {
+    gelRatingDropdown: 'gelbooruRating', watcherRatingDropdown: 'watcherGelRating',
+    danRatingDropdown: 'danRating', gsRatingDropdown: 'gsbooruRating',
+    konaRatingDropdown: 'konaRating', nekosapiRatingDropdown: 'nekosapiRating',
+    yandeRatingDropdown: 'yandeRating', sankakuRatingDropdown: 'sankakuRating',
+};
 
 // jumpToSite writes the hidden input's value directly for history restores;
 // keep the checkboxes and button label in sync with it
 document.addEventListener('DOMContentLoaded', function () {
-    [['gelbooruRating', 'gelRatingDropdown'], ['watcherGelRating', 'watcherRatingDropdown'], ['danRating', 'danRatingDropdown'], ['gsbooruRating', 'gsRatingDropdown'], ['konaRating', 'konaRatingDropdown'], ['nekosapiRating', 'nekosapiRatingDropdown'], ['yandeRating', 'yandeRatingDropdown'], ['sankakuRating', 'sankakuRatingDropdown']].forEach(function (pair) {
-        const hidden = document.getElementById(pair[0]);
+    Object.entries(MULTI_RATING_MENUS).forEach(function ([menuId, hiddenId]) {
+        const hidden = document.getElementById(hiddenId);
         if (!hidden) return;
         hidden.addEventListener('change', function () {
-            const menu = document.getElementById(pair[1]);
+            const menu = document.getElementById(menuId);
             if (!menu) return;
             const vals = this.value.split(/\s+/).filter(Boolean);
             menu.querySelectorAll('input[type="checkbox"]').forEach(c => {
                 c.checked = c.value === '' ? vals.length === 0 : vals.includes(c.value);
             });
-            updateMultiRatingBtn(pair[1]);
+            updateMultiRatingBtn(menuId);
         });
     });
 });
