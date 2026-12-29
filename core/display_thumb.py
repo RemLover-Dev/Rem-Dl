@@ -45,6 +45,24 @@ except OSError:
 
 _cfg: dict = {}
 
+# The media-sandbox child reports which format it wrote; that string is
+# child-controlled, so it is never spliced into a filesystem path raw
+# (tmp_base + ext in os.replace, cache path suffix). Only these two
+# display/thumb formats are legitimate sandbox outputs.
+_SANDBOX_EXT_MIME = {".jpg": "image/jpeg", ".png": "image/png"}
+
+
+def _validated_sandbox_ext(res):
+    """(ext, mime) from a sandbox result, or None if ext is not allowlisted.
+
+    Mime is derived from the allowlist, not trusted from the child."""
+    if not res:
+        return None
+    ext = res.get("ext", ".jpg")
+    if ext not in _SANDBOX_EXT_MIME:
+        return None
+    return ext, _SANDBOX_EXT_MIME[ext]
+
 
 def configure(*, master_folder, thumb_cache, display_cache_dir, preview_cache_dir,
               gallery_roots, forget_fp_cache_path,
@@ -276,9 +294,10 @@ def _make_display_copy(full):
         timeout=180)
     if res and res.get("reason") == "animated":
         return None
-    if res and res.get("ok"):
+    validated = _validated_sandbox_ext(res) if res and res.get("ok") else None
+    if validated is not None:
         try:
-            os.replace(tmp_base + res.get("ext", ".jpg"), cache_path)
+            os.replace(tmp_base + validated[0], cache_path)
         except OSError:
             pass
         else:
@@ -758,9 +777,10 @@ def _generate_thumb_bytes(full):
         try:
             res = media_sandbox.run_media_python(
                 "thumb", {"src": full, "out": tmp, "thumb_px": THUMB_PX}, timeout=120)
-            if res and res.get("ok"):
+            validated = _validated_sandbox_ext(res) if res and res.get("ok") else None
+            if validated is not None:
                 with open(tmp, "rb") as fh:
-                    return fh.read(), res["ext"], res["mime"]
+                    return fh.read(), validated[0], validated[1]
         except Exception:
             pass
         finally:

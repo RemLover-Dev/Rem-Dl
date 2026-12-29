@@ -139,8 +139,25 @@ class GalleryStore:
         # constants afterwards would never be seen — and a test would build
         # its store on top of the app's real data.
         self.db_path = db_path or GALLERY_DB_FILE
-        self.gallery_json = gallery_json or GALLERY_JSON_FILE
-        self.history_json = history_json or HISTORY_JSON_FILE
+        # A store pointed at a non-default db (tests, tmp dirs) must not
+        # default its migration sources to the real user JSON: migration
+        # renames those files to *.migrated, so a tmp store could retire
+        # the user's actual gallery/history. Default to siblings of the
+        # db instead; the real paths only pair with the real db.
+        if self.db_path == GALLERY_DB_FILE:
+            default_gallery_json = GALLERY_JSON_FILE
+            default_history_json = HISTORY_JSON_FILE
+        elif self.db_path == ":memory:":
+            # No directory to be a sibling of; "" never exists, so the
+            # migration source checks simply skip.
+            default_gallery_json = ""
+            default_history_json = ""
+        else:
+            db_dir = os.path.dirname(os.path.abspath(self.db_path))
+            default_gallery_json = os.path.join(db_dir, "gallery.json")
+            default_history_json = os.path.join(db_dir, "image_history.json")
+        self.gallery_json = gallery_json or default_gallery_json
+        self.history_json = history_json or default_history_json
         self._lock = threading.RLock()
         self._conn = None
         self._migrated = False
@@ -492,13 +509,18 @@ class GalleryStore:
              e.get("width"), e.get("height")))
         return gid
 
-    def save_entries(self, entries):
+    def save_entries(self, entries, allow_empty=False):
         """Full-replace save (what save_gallery does).
 
         Tags are written ONLY for entries carrying a `tags` key; an entry
         without one updates just its own columns. Rows missing from
         `entries` are pruned along with their tags — that is how a rescan
         deletes entries whose file is gone.
+
+        An empty (or all-invalid) `entries` against a non-empty store is
+        refused unless allow_empty=True: the sole caller passes
+        data.get("images", []), so a load failure upstream would otherwise
+        prune the whole gallery and its tags in one silent save.
         """
         with self._lock:
             conn = self._connect()
@@ -511,8 +533,13 @@ class GalleryStore:
                     present.add(gid)
                     if "tags" in e:
                         self._set_tags_locked(conn, gid, e["tags"])
-                stale = [r["id"] for r in conn.execute("SELECT id FROM gallery")
-                         if r["id"] not in present]
+                existing = [r["id"] for r in conn.execute("SELECT id FROM gallery")]
+                if not present and existing and not allow_empty:
+                    raise ValueError(
+                        "save_entries: refusing to prune "
+                        f"{len(existing)} gallery entries from an empty save; "
+                        "pass allow_empty=True to clear the gallery")
+                stale = [gid for gid in existing if gid not in present]
                 for gid in stale:
                     conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
                     conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
