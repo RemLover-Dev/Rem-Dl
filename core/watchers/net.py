@@ -11,7 +11,7 @@ RATING_TOKENS = {"rating:g", "rating:s", "rating:q", "rating:e"}
 # danbooru's Cloudflare blocks python-requests' default UA (403), and its
 # own API asks for an identifying agent — send what the downloader sends
 DEFAULT_HEADERS = {
-    "User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)",
+    "User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)",
     "Accept": "application/json",
 }
 

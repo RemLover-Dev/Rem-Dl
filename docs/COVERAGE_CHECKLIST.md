@@ -2,22 +2,22 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, missing this file + tests.yml).
+Total: 282 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
-- [ ] `.github/workflows/build.yml`
-- [ ] `.github/workflows/codeql.yml`
-- [ ] `.github/workflows/pylint.yml`
+- [x] `.github/workflows/build.yml` (cycle 11, 2026-12-29)
+- [x] `.github/workflows/codeql.yml` (cycle 11, 2026-12-29)
+- [x] `.github/workflows/pylint.yml` (cycle 11, 2026-12-29)
 - [x] `.github/workflows/tests.yml` (cycle 4, 2026-12-29)
 - [x] `.gitignore` (cycle 10, 2026-12-29)
 - [x] `.pylintrc` (cycle 10, 2026-12-29)
 - [x] `.specify/feature.json` (cycle 10, 2026-12-29)
-- [ ] `CHANGELOG.md`
-- [ ] `Dockerfile`
+- [x] `CHANGELOG.md` (cycle 11, 2026-12-29)
+- [x] `Dockerfile` (cycle 11, 2026-12-29)
 - [x] `LICENSE` (cycle 10, 2026-12-29)
-- [ ] `README.md`
-- [ ] `README_fa.md`
+- [x] `README.md` (cycle 11, 2026-12-29)
+- [x] `README_fa.md` (cycle 11, 2026-12-29)
 - [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
 - [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [ ] `core/__init__.py`
@@ -70,8 +70,8 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `core/watchers/zerochan.py`
 - [ ] `core/web_security.py`
 - [ ] `database/tag_excludes.json`
-- [ ] `docs/COVERAGE_CHECKLIST.md`
-- [ ] `docs/RELEASE_NOTES.md`
+- [x] `docs/COVERAGE_CHECKLIST.md` (cycle 11, 2026-12-29)
+- [x] `docs/RELEASE_NOTES.md` (cycle 11, 2026-12-29)
 - [x] `docs/UI_CONVENTIONS.md` (cycle 9, 2026-12-29)
 - [x] `docs/screenshots/customize.png` (cycle 9, 2026-12-29)
 - [x] `docs/screenshots/downloader.png` (cycle 9, 2026-12-29)
@@ -87,7 +87,7 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `icon/icon.ico` (cycle 9, 2026-12-29)
 - [x] `icon/icon.png` (cycle 9, 2026-12-29)
 - [x] `install-desktop.sh` (cycle 10, 2026-12-29)
-- [ ] `installer/setup.iss`
+- [x] `installer/setup.iss` (cycle 11, 2026-12-29)
 - [x] `pytest.ini` (cycle 10, 2026-12-29)
 - [x] `requirements.docker.txt` (cycle 10, 2026-12-29)
 - [x] `requirements.txt` (cycle 10, 2026-12-29)
@@ -155,7 +155,9 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `test/security/test_security_config_examples.py`
 - [ ] `test/security/test_web_security.py`
 - [ ] `test/test_hunt_fixes.py`
+- [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [ ] `test/test_worker_audit_fixes.py`
+- [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
 - [ ] `test/watchers/test_danbooru_watcher.py`
 - [ ] `test/watchers/test_gelbooru_watcher.py`
 - [ ] `test/watchers/test_notif_prune.py`
@@ -185,87 +187,87 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `tools/benchmarks/benchmark_search.py`
 - [ ] `tools/benchmarks/benchmark_thumbnail_cache.py`
 - [ ] `tools/check_environment.py`
-- [x] `web/css/jxl.css`
-- [x] `web/css/shell.css`
-- [x] `web/css/style.css`
-- [x] `web/icons/18-Plus--Streamline-Unicons.svg`
-- [x] `web/icons/Floppy-Disk--Streamline-Core.svg`
-- [x] `web/icons/arrow-right.svg`
-- [x] `web/icons/check.svg`
-- [x] `web/icons/clipboard.svg`
-- [x] `web/icons/eye.svg`
-- [x] `web/icons/gear.svg`
-- [x] `web/icons/heart.svg`
-- [x] `web/icons/icon.ico`
-- [x] `web/icons/icon.png`
-- [x] `web/icons/information-circle.svg`
-- [x] `web/icons/key.svg`
-- [x] `web/icons/party.svg`
-- [x] `web/icons/refresh.svg`
-- [x] `web/icons/rocket.svg`
-- [x] `web/icons/star.svg`
-- [x] `web/icons/trash.svg`
-- [x] `web/icons/warning.svg`
+- [x] `web/css/jxl.css` (cycles 2-8, 2026-12-29)
+- [x] `web/css/shell.css` (cycles 2-8, 2026-12-29)
+- [x] `web/css/style.css` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/18-Plus--Streamline-Unicons.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/Floppy-Disk--Streamline-Core.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/arrow-right.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/check.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/clipboard.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/eye.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/gear.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/heart.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/icon.ico` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/icon.png` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/information-circle.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/key.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/party.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/refresh.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/rocket.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/star.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/trash.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
 - [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)
 - [x] `web/js/jxl.js` (cycle 6, 2026-12-29)
 - [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
-- [x] `web/js/script.js`
+- [x] `web/js/script.js` (cycles 2-8, 2026-12-29)
 - [x] `web/js/selection.js` (cycle 5, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 4, 2026-12-29)
 - [x] `web/js/viewer.js` (cycle 5, 2026-12-29)
-- [x] `web/vendor/fonts.css`
-- [x] `web/vendor/fonts/AppSymbols.woff2`
-- [x] `web/vendor/fonts/Inter-latin-1.woff2`
-- [x] `web/vendor/fonts/Inter-latin-ext-0.woff2`
-- [x] `web/vendor/fonts/SourceCodePro-latin-3.woff2`
-- [x] `web/vendor/fonts/SourceCodePro-latin-ext-2.woff2`
-- [x] `web/vendor/socket.io.min.js`
-- [x] `web/wallpaper/CREDITS.md`
-- [x] `web/wallpaper/Rem_AnimeDl_d.jpg`
-- [x] `web/wallpaper/Rem_AnimeDl_l.jpg`
-- [x] `web/wallpaper/Rem_EShuushuu_d.jpg`
-- [x] `web/wallpaper/Rem_EShuushuu_l.jpg`
-- [x] `web/wallpaper/Rem_Gallery_d.jpg`
-- [x] `web/wallpaper/Rem_Gallery_l.jpg`
-- [x] `web/wallpaper/Rem_Gsbooru_d.jpg`
-- [x] `web/wallpaper/Rem_Gsbooru_l.jpg`
-- [x] `web/wallpaper/Rem_Kona_d.jpg`
-- [x] `web/wallpaper/Rem_Kona_l.jpg`
-- [x] `web/wallpaper/Rem_NekosAPI_d.jpg`
-- [x] `web/wallpaper/Rem_NekosAPI_l.jpg`
-- [x] `web/wallpaper/Rem_Nekosia_d.jpg`
-- [x] `web/wallpaper/Rem_Nekosia_l.jpg`
-- [x] `web/wallpaper/Rem_Pixiv_d.jpg`
-- [x] `web/wallpaper/Rem_Pixiv_l.jpg`
-- [x] `web/wallpaper/Rem_Sankaku_d.jpg`
-- [x] `web/wallpaper/Rem_Sankaku_l.jpg`
-- [x] `web/wallpaper/Rem_custom_d.png`
-- [x] `web/wallpaper/Rem_custom_l.png`
-- [x] `web/wallpaper/Rem_danbooru_d.jpg`
-- [x] `web/wallpaper/Rem_danbooru_l.jpg`
-- [x] `web/wallpaper/Rem_gelbooru_d.png`
-- [x] `web/wallpaper/Rem_gelbooru_l.png`
-- [x] `web/wallpaper/Rem_history_d.png`
-- [x] `web/wallpaper/Rem_history_l.png`
-- [x] `web/wallpaper/Rem_main_d.png`
-- [x] `web/wallpaper/Rem_main_l.png`
-- [x] `web/wallpaper/Rem_neko_d.png`
-- [x] `web/wallpaper/Rem_neko_l.png`
-- [x] `web/wallpaper/Rem_nekolife_d.png`
-- [x] `web/wallpaper/Rem_nekolife_l.png`
-- [x] `web/wallpaper/Rem_option_d.png`
-- [x] `web/wallpaper/Rem_option_l.png`
-- [x] `web/wallpaper/Rem_rule34_d.png`
-- [x] `web/wallpaper/Rem_rule34_l.png`
-- [x] `web/wallpaper/Rem_safe_d.png`
-- [x] `web/wallpaper/Rem_safe_l.png`
-- [x] `web/wallpaper/Rem_yande_d.png`
-- [x] `web/wallpaper/Rem_yande_l.png`
-- [x] `web/wallpaper/Rem_zero_d.png`
-- [x] `web/wallpaper/Rem_zero_l.png`
+- [x] `web/vendor/fonts.css` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/Inter-latin-ext-0.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/SourceCodePro-latin-3.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/SourceCodePro-latin-ext-2.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/socket.io.min.js` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/CREDITS.md` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_AnimeDl_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_AnimeDl_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_EShuushuu_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_EShuushuu_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gallery_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gallery_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gsbooru_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gsbooru_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Kona_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Kona_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_NekosAPI_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_NekosAPI_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Nekosia_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Nekosia_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Pixiv_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Pixiv_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Sankaku_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Sankaku_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_custom_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_custom_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_danbooru_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_danbooru_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_gelbooru_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_gelbooru_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_history_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_history_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_main_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_main_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_neko_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_neko_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_nekolife_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_nekolife_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_option_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_option_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_rule34_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_rule34_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_safe_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_safe_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_yande_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_yande_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_zero_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_zero_l.png` (cycles 2-8, 2026-12-29)
 - [ ] `workers/__init__.py`
 - [ ] `workers/anime_dl.py`
 - [ ] `workers/danbooru.py`

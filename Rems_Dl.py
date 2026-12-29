@@ -475,7 +475,7 @@ def get_session(site, net_config):
         session.proxies = {"http": "", "https": "", "no_proxy": "*"}
     session.verify = net_config.get("verify_tls", True)
 
-    if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/5.0", "Accept": "application/json"})
+    if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/6.0", "Accept": "application/json"})
     elif site == "zero":
         session.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "text/html,application/json,*/*"})
         adapter = HTTPAdapter(max_retries=Retry(total=3, backoff_factor=2.0, status_forcelist=[429, 500, 502, 503, 504], allowed_methods=["GET"]))
@@ -483,13 +483,13 @@ def get_session(site, net_config):
     elif site in ["neko"] or site == "yande": session.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     elif site == "kona":
         # same UA as the konachan worker itself — Mozilla gets 403 on tag.json
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)", "Accept": "application/json"})
     elif site == "dan":
         # help:api — identify with a unique UA, never impersonate a browser
-        session.headers.update({"User-Agent": "Rems_Dl/5.1", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0", "Accept": "application/json"})
     elif site == "gelbooru":
         # same UA as the gelbooru worker itself — bare python-requests gets 401
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)", "Accept": "application/json"})
     else:
         # Generic JSON-friendly UA for all booru/autocomplete fallbacks
         session.headers.update({"User-Agent": "Mozilla/5.0 (RemGodCatcher/5.1)", "Accept": "application/json"})
@@ -1973,7 +1973,7 @@ def _refresh_nekosbest_endpoints(net_config):
     try:
         session = get_session("neko", net_config or {})
         # nekos.best Cloudflare-blocks bare Mozilla — same UA the worker sends
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)"})
         resp = session.get("https://nekos.best/api/v2/endpoints", timeout=10)
         if resp.status_code == 200:
             raw = resp.json() or {}

@@ -191,7 +191,7 @@ def test_net_get_sends_the_downloader_user_agent(monkeypatch):
 
     # caller headers win, the defaults stay
     net.get("https://example.test/x", headers={"Referer": "r"})
-    assert seen["headers"] == {"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)",
+    assert seen["headers"] == {"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)",
                                "Accept": "application/json", "Referer": "r"}
 
 

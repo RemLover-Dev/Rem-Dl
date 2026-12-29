@@ -2289,7 +2289,7 @@ class BaseDownloader:
         """Create and return an aiohttp.ClientSession with proxy and headers."""
         timeout = aiohttp.ClientTimeout(total=30, connect=10)
         headers = {
-            "User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)",
+            "User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)",
             "Accept": "application/json",
         }
         proxy = None
