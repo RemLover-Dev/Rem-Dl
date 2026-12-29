@@ -185,11 +185,15 @@ function _edgeTick() {
     const pt = _edgePt;
     if (!pt || (!_band && !_tagPainting)) return;
     let dy = 0;
-    const r = sc ? sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const raw = sc ? sc.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    // A scroller extending past the viewport would put its edge zone
+    // off-screen, so holding the pointer at the visible edge never scrolled.
+    const r = { top: Math.max(0, raw.top), bottom: Math.min(window.innerHeight, raw.bottom) };
     if (pt.y < r.top + EDGE_SCROLL_PX) dy = -EDGE_SCROLL_MAX * Math.min(1, (r.top + EDGE_SCROLL_PX - pt.y) / EDGE_SCROLL_PX);
     else if (pt.y > r.bottom - EDGE_SCROLL_PX) dy = EDGE_SCROLL_MAX * Math.min(1, (pt.y - (r.bottom - EDGE_SCROLL_PX)) / EDGE_SCROLL_PX);
-    if (dy) {
-        _edgeScrollBy(dy);
+    // At the scroll limit _edgeScrollBy moves nothing; re-applying the
+    // band every frame there is a full card scan for zero change.
+    if (dy && _edgeScrollBy(dy)) {
         if (_band) _bandApply();
         else _paintAt(pt);
     }

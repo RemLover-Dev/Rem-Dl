@@ -4,7 +4,7 @@
     const $ = id => document.getElementById(id);
     const active = job => ['scanning', 'running', 'cancelling'].includes(job.state);
     let requestEpoch = 0, starting = false;
-    let polling = null, fetching = false, busy = false, job = {state: 'idle'}, resultSignature = '', pollFailures = 0;
+    let polling = null, fetching = false, refreshQueued = false, busy = false, job = {state: 'idle'}, resultSignature = '', pollFailures = 0;
     async function api(url, body) {
         const response = await fetch(url, body === undefined ? {cache:'no-store'} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
         const data = await response.json().catch(() => ({}));
@@ -76,7 +76,10 @@
         if (active(job)) polling = setTimeout(refresh, Math.min(1000 * 2 ** pollFailures, 10000));
     }
     async function refresh() {
-        if (fetching) return;
+        // A refresh requested mid-fetch (start/cancel error resync, entering
+        // Settings) was dropped, and the in-flight reply is epoch-stale, so
+        // nothing ever resynced. Queue one follow-up instead.
+        if (fetching) { refreshQueued = true; return; }
         clearTimeout(polling); polling = null; fetching = true;
         const epoch = requestEpoch;
         try {
@@ -97,7 +100,7 @@
                 if (active(job)) schedule();
             }
         }
-        finally { fetching = false; }
+        finally { fetching = false; if (refreshQueued) { refreshQueued = false; refresh(); } }
     }
     async function browse(kind) {
         const button = $(kind === 'file' ? 'jxlBrowseFile' : 'jxlBrowseFolder'); button.disabled = true;

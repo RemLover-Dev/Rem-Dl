@@ -1995,7 +1995,31 @@ initAutosuggest({
 });
 
 
+// Enhanced selects in throwaway modals (planning bulk rows) used to each
+// add two document listeners + two MutationObservers that were never
+// removed, retaining every detached wrap forever. One shared pair of
+// document listeners closes open menus; a registry prunes observers of
+// disconnected selects on each enhanceAllSelects() pass.
+const _enhancedSelects = new Set();
+let _selectCloseListeners = false;
+function _pruneEnhancedSelects() {
+    for (const rec of [..._enhancedSelects]) {
+        if (rec.select.isConnected) continue;
+        rec.observers.forEach(o => o.disconnect());
+        _enhancedSelects.delete(rec);
+    }
+}
 function enhanceAllSelects() {
+    _pruneEnhancedSelects();
+    if (!_selectCloseListeners) {
+        _selectCloseListeners = true;
+        document.addEventListener('click', () =>
+            document.querySelectorAll('.custom-select.open').forEach(w => w.classList.remove('open')));
+        document.addEventListener('scroll', e =>
+            document.querySelectorAll('.custom-select.open').forEach(w => {
+                if (!w.contains(e.target)) w.classList.remove('open');
+            }), true);
+    }
     document.querySelectorAll('select').forEach(enhanceSelect);
 }
 
@@ -2071,16 +2095,21 @@ function enhanceSelect(select) {
             wrap.classList.remove('open');
         }
     };
-    document.addEventListener('scroll', e => { if (!wrap.contains(e.target)) wrap.classList.remove('open'); }, true);
-    document.addEventListener('click', () => wrap.classList.remove('open'));
+    const observers = [];
     if (window.MutationObserver) {
-        const mo = new MutationObserver(renderItems);
+        const mo = new MutationObserver(() => {
+            if (!select.isConnected) { _pruneEnhancedSelects(); return; }
+            renderItems();
+        });
         mo.observe(select, { childList: true, subtree: true });
         const styleMo = new MutationObserver(() => {
+            if (!select.isConnected) { _pruneEnhancedSelects(); return; }
             wrap.style.display = select.style.display === 'none' ? 'none' : '';
         });
         styleMo.observe(select, { attributes: true, attributeFilter: ['style'] });
+        observers.push(mo, styleMo);
     }
+    _enhancedSelects.add({ select, observers });
 }
 
 // ponytail: enhanced selects only refresh .cs-label on real menu clicks —

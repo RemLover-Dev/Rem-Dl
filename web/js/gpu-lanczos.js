@@ -179,8 +179,8 @@ void main() {
         const ratioX = sw / dw, ratioY = sh / dh;
         // Tile width keeps centerRel <= ~64: at fp16 spacing there the
         // rounding error stays ~0.03px, well under probe tolerance.
-        const tileWX = Math.min(128, Math.max(16, Math.floor(64 / Math.max(1, ratioX))));
-        const tileHY = Math.min(128, Math.max(16, Math.floor(64 / Math.max(1, ratioY))));
+        const tileWX = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioX))));
+        const tileHY = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioY))));
         gl.disable(gl.BLEND);
         gl.colorMask(true, true, true, true);
         gl.bindVertexArray(vao);
@@ -262,17 +262,17 @@ void main() {
     // Probe: synthetic pattern through the tiled passes vs CPU Lanczos.
     // The 1024px case is the realistic one — it is what exposes
     // precision-collapsing translators.
-    function probeCase(sw, sh, dw, dh) {
+    function probeCase(sw, sh, dw, dh, alphaGradient) {
         const src = new Uint8ClampedArray(sw * sh * 4);
         for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
             const i = (y * sw + x) * 4;
             src[i] = Math.round(x * 255 / (sw - 1));
             src[i + 1] = Math.round(y * 255 / (sh - 1));
             src[i + 2] = ((x + y) % 2) ? 255 : 0;
-            src[i + 3] = 255;
+            // Alpha gradient exercises premultiply/unpremultiply, which the
+            // opaque pattern never touched.
+            src[i + 3] = alphaGradient ? Math.round(x * 255 / (sw - 1)) : 255;
         }
-        const expected = viewerLanczosResize(src, sw, sh, dw, dh);
-        if (!expected || expected.length !== dw * dh * 4) return false;
         const tex = gl.createTexture();
         const saved = { srcTex, srcImage, srcW, srcH, lastImage, lastDw, lastDh };
         try {
@@ -287,6 +287,12 @@ void main() {
             const pid = pg.createImageData(sw, sh);
             pid.data.set(src);
             pg.putImageData(pid, 0, 0);
+            // Expected from the canvas round-trip (premultiplied storage),
+            // like both real paths: comparing against straight-alpha src
+            // would fail low-alpha pixels on quantization alone.
+            const roundTripped = pg.getImageData(0, 0, sw, sh).data;
+            const expected = viewerLanczosResize(roundTripped, sw, sh, dw, dh);
+            if (!expected || expected.length !== dw * dh * 4) return false;
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
             pc.width = pc.height = 1;
             srcTex = tex; srcImage = null; srcW = sw; srcH = sh;
@@ -313,7 +319,11 @@ void main() {
         }
     }
     function probe() {
-        return probeCase(64, 48, 48, 36) && probeCase(1024, 768, 800, 600);
+        // Extreme ratios (16:1 both axes) pin the tile floor: a 16px tile
+        // at ratio 16 pushed centerRel to ~240, past mediump exactness.
+        return probeCase(64, 48, 48, 36) && probeCase(1024, 768, 800, 600) &&
+            probeCase(256, 192, 192, 144, true) &&
+            probeCase(512, 64, 32, 4) && probeCase(64, 512, 4, 32);
     }
     function init() {
         if (supported === false) return false;

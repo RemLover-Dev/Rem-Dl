@@ -302,3 +302,37 @@ def test_cycle15_deep_web_js_invariants():
     assert js["gpu-lanczos.js"].count("gl.isContextLost()") >= 2
     # jxl: start/cancel errors resync instead of leaving stale idle UI
     assert js["jxl.js"].count("refresh();") >= 3
+
+
+def test_cycle16_queue_invariants():
+    js = {n: (ROOT / "web" / "js" / n).read_text(encoding="utf-8")
+          for n in ("planning.js", "script.js", "viewer.js", "selection.js",
+                    "gpu-lanczos.js", "jxl.js")}
+    # planning: stacked modals — only top answers Escape, no duplicate ids
+    # from modal templates, bulk lookups scoped to the live modal panel
+    assert "planModalStack[planModalStack.length - 1] === entry" in js["planning.js"]
+    assert 'id="plan' not in js["planning.js"]
+    assert "data-plan-confirm-ok" in js["planning.js"]
+    assert 'getElementById("planBulk' not in js["planning.js"]
+    assert "planBulkModal.panel.isConnected" in js["planning.js"]
+    # enhanceAllSelects: shared close listeners + observer pruning, no
+    # per-select document listeners retaining detached modal wraps
+    assert "_pruneEnhancedSelects" in js["script.js"]
+    assert "_selectCloseListeners" in js["script.js"]
+    enhance = js["script.js"].split("function enhanceSelect", 1)[1].split(
+        "\nfunction setSelectValue", 1)[0]
+    assert "document.addEventListener" not in enhance
+    # viewer: native extraction capped at the GPU pixel budget
+    assert "sw * sh > 64 * 1024 * 1024" in js["viewer.js"]
+    assert "native image too large" in js["viewer.js"]
+    # marquee edge scroll: viewport-clamped edge zone, no re-apply at limit
+    assert "Math.min(window.innerHeight, raw.bottom)" in js["selection.js"]
+    assert "if (dy && _edgeScrollBy(dy))" in js["selection.js"]
+    # gpu probe: alpha + extreme-ratio cases, tile floor keeps centerRel small
+    assert "probeCase(256, 192, 192, 144, true)" in js["gpu-lanczos.js"]
+    assert "probeCase(512, 64, 32, 4)" in js["gpu-lanczos.js"]
+    assert "probeCase(64, 512, 4, 32)" in js["gpu-lanczos.js"]
+    assert js["gpu-lanczos.js"].count("Math.max(4, Math.floor(64") == 2
+    # jxl: refresh requested mid-fetch is queued, not dropped stale
+    assert "refreshQueued = true" in js["jxl.js"]
+    assert "if (refreshQueued) { refreshQueued = false; refresh(); }" in js["jxl.js"]

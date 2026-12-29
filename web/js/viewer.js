@@ -321,6 +321,15 @@ function viewerPrepareFitRaster(image, width, height) {
     const job = { image, width, height, generation, jobId, canvas: null, failed: false };
     viewerFitRaster = job;
     const sw = image.naturalWidth, sh = image.naturalHeight;
+    // Native extraction allocates a full-size canvas + pixel copy (256 MiB
+    // at 64 MP, unbounded before). Past the GPU path's pixel budget, fail
+    // the job so paint falls through to the stepped browser draw instead
+    // of OOMing the tab; the cached failed job stops repeat attempts.
+    if (!(sw > 0) || !(sh > 0) || sw > 32767 || sh > 32767 || sw * sh > 64 * 1024 * 1024) {
+        job.failed = true;
+        console.warn('Viewer fit raster skipped: native image too large', sw, sh);
+        return null;
+    }
     const finish = pixels => {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         const c = document.createElement('canvas');

@@ -12,6 +12,7 @@ let planningRenderCap = 50;
 let planBulkModal = null;
 let planBulkRows = [];
 const planSelSites = new Set(); // empty = all sources
+const planModalStack = []; // stacked modals: only the top one answers Escape
 
 // rating options per site for the add/edit + bulk-preview selects;
 // entries with a value outside these become a "Custom:" option
@@ -45,7 +46,7 @@ function planToggleMenu(id) {
     if (menu) menu.classList.toggle('open');
 }
 
-function planModal(inner, escHandler) {
+function planModal(inner, escHandler, onClose) {
     const ov = document.createElement("div");
     ov.className = "custom-confirm-overlay";
     const panel = document.createElement("div");
@@ -54,10 +55,27 @@ function planModal(inner, escHandler) {
     panel.innerHTML = inner;
     ov.appendChild(panel);
     document.body.appendChild(ov);
-    const close = () => { document.removeEventListener("keydown", escHandler, true); ov.remove(); };
+    const entry = { ov };
+    let closed = false;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        const i = planModalStack.indexOf(entry);
+        if (i >= 0) planModalStack.splice(i, 1);
+        document.removeEventListener("keydown", keyHandler, true);
+        ov.remove();
+        if (onClose) onClose();
+    };
+    entry.close = close;
+    // Capture-phase Escape on every stacked modal used to close the whole
+    // stack at once (confirm over bulk/entry); only the top modal answers.
+    const keyHandler = e => {
+        if (planModalStack[planModalStack.length - 1] === entry) escHandler(e);
+    };
     ov.addEventListener("click", e => { if (e.target === ov) close(); });
     panel.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));
-    document.addEventListener("keydown", escHandler, true);
+    planModalStack.push(entry);
+    document.addEventListener("keydown", keyHandler, true);
     // selects injected into this modal post-load still need the app's
     // custom-select treatment
     enhanceAllSelects();
@@ -71,11 +89,11 @@ function planConfirm(message, okLabel) {
             `<div style="font-size:14px;">${escapeHtml(message)}</div>
              <div style="display:flex; justify-content:flex-end; gap:10px;">
                  <button class="action-btn" data-close>Cancel</button>
-                 <button class="action-btn stop-btn" id="planConfirmOk">${escapeHtml(okLabel || "Delete")}</button>
+                 <button class="action-btn stop-btn" data-plan-confirm-ok>${escapeHtml(okLabel || "Delete")}</button>
              </div>`,
             e => { if (e.key === "Escape") { handlers.close(); resolve(false); } });
         handlers = { close };
-        document.getElementById("planConfirmOk").addEventListener("click", () => { close(); resolve(true); });
+        panel.querySelector("[data-plan-confirm-ok]").addEventListener("click", () => { close(); resolve(true); });
         // Cancel / overlay click close the modal via planModal, but the
         // promise must still settle or every awaited caller hangs forever.
         panel.querySelector("[data-close]")?.addEventListener("click", () => resolve(false));
@@ -302,34 +320,34 @@ function openPlanEntryModal(entry) {
     entry = entry && entry.id ? entry : null;
     const { panel, close } = planModal(
         `<h3 style="margin-bottom:0;">${entry ? "Edit entry" : "Add entry"}</h3>
-         <form id="planEntryForm" style="display:flex; flex-direction:column; gap:10px;">
+         <form data-plan-entry-form style="display:flex; flex-direction:column; gap:10px;">
              <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                 <select id="planEntrySite" style="flex:0 1 200px; min-width:150px;">
+                 <select data-plan-entry-site style="flex:0 1 200px; min-width:150px;">
                      ${planningSites.map(s => `<option value="${escapeHtml(s)}" ${(entry ? entry.site : planningDefaultSite) === s ? "selected" : ""}>${escapeHtml(siteLabel(s))}</option>`).join("")}
                  </select>
-                 <select id="planEntryRating" style="flex:0 1 200px; min-width:130px;">${planRatingOptionsHtml(entry ? entry.site : planningDefaultSite, entry ? entry.rating || "" : "")}</select>
+                 <select data-plan-entry-rating style="flex:0 1 200px; min-width:130px;">${planRatingOptionsHtml(entry ? entry.site : planningDefaultSite, entry ? entry.rating || "" : "")}</select>
              </div>
              <label style="font-size:13px;">Tags - worker syntax; "-" tokens are downloaded exclusions</label>
-             <input type="text" id="planEntryTags" style="flex:1;" placeholder="e.g. rem blue_hair -ai_generated" value="${escapeHtml(entry ? entry.tags || "" : "")}">
+             <input type="text" data-plan-entry-tags style="flex:1;" placeholder="e.g. rem blue_hair -ai_generated" value="${escapeHtml(entry ? entry.tags || "" : "")}">
              <label style="font-size:13px;">Note (optional)</label>
-             <input type="text" id="planEntryNote" style="flex:1;" placeholder="why this is on the list / source of the paste" value="${escapeHtml(entry ? entry.note || "" : "")}">
+             <input type="text" data-plan-entry-note style="flex:1;" placeholder="why this is on the list / source of the paste" value="${escapeHtml(entry ? entry.note || "" : "")}">
              <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
                  <button type="button" class="action-btn" data-close>Cancel</button>
                  <button type="submit" class="action-btn">Save</button>
              </div>
          </form>`,
         e => { if (e.key === "Escape") { e.preventDefault(); close(); } });
-    const siteSel = panel.querySelector("#planEntrySite");
+    const siteSel = panel.querySelector("[data-plan-entry-site]");
     siteSel.addEventListener("change", () => {
-        panel.querySelector("#planEntryRating").innerHTML = planRatingOptionsHtml(siteSel.value, "");
+        panel.querySelector("[data-plan-entry-rating]").innerHTML = planRatingOptionsHtml(siteSel.value, "");
     });
-    panel.querySelector("#planEntryForm").addEventListener("submit", async e => {
+    panel.querySelector("[data-plan-entry-form]").addEventListener("submit", async e => {
         e.preventDefault();
         const payload = {
             site: siteSel.value,
-            tags: panel.querySelector("#planEntryTags").value,
-            rating: panel.querySelector("#planEntryRating").value,
-            note: panel.querySelector("#planEntryNote").value,
+            tags: panel.querySelector("[data-plan-entry-tags]").value,
+            rating: panel.querySelector("[data-plan-entry-rating]").value,
+            note: panel.querySelector("[data-plan-entry-note]").value,
         };
         if (!payload.site) { showToast("Pick a site", { warn: true }); return; }
         if (!payload.tags.trim()) { showToast("Tags are required", { warn: true }); return; }
@@ -355,11 +373,15 @@ function openPlanEntryModal(entry) {
             showToast(err.status === 409 ? "An identical entry is already in the list" : err.message, { warn: true });
         }
     });
-    panel.querySelector("#planEntryTags").focus();
+    panel.querySelector("[data-plan-entry-tags]").focus();
 }
 
 // --- bulk import + normalize ---
 function openPlanBulkModal() {
+    if (planBulkModal && planBulkModal.panel.isConnected) {
+        planBulkModal.panel.querySelector("[data-plan-bulk-text]")?.focus();
+        return;
+    }
     let draft = "";
     try { draft = localStorage.getItem("planBulkDraft") || ""; } catch { /* storage unreachable */ }
     const { panel, close } = planModal(
@@ -367,34 +389,39 @@ function openPlanBulkModal() {
          <div style="font-size:13px; opacity:0.8;">Paste a chat dump. Each tag line becomes one entry. Prefix a line with the site
          ("gel: rem blue_hair", "rem gel") or use a standalone site label ("Dan:") so the lines that follow inherit it.
          Site-less lines at the start merge into one Gelbooru entry. Unparseable lines stay editable - fix or delete them below.</div>
-         <textarea id="planBulkText" style="min-height:170px; width:100%; font-family:inherit; background:var(--input-bg); border:1px solid var(--border-color); border-radius:8px; color:var(--text-color); padding:10px; box-sizing:border-box;">${escapeHtml(draft)}</textarea>
+         <textarea data-plan-bulk-text style="min-height:170px; width:100%; font-family:inherit; background:var(--input-bg); border:1px solid var(--border-color); border-radius:8px; color:var(--text-color); padding:10px; box-sizing:border-box;">${escapeHtml(draft)}</textarea>
          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-             <button class="action-btn" id="planNormalizeBtn">Normalize</button>
-             <span id="planBulkInfo" style="font-size:12px; opacity:0.7;"></span>
+             <button class="action-btn" data-plan-normalize>Normalize</button>
+             <span data-plan-bulk-info style="font-size:12px; opacity:0.7;"></span>
          </div>
-         <div id="planBulkPreview" style="display:none; flex-direction:column; gap:8px;"></div>
+         <div data-plan-bulk-preview style="display:none; flex-direction:column; gap:8px;"></div>
          <div style="display:flex; justify-content:flex-end; gap:10px;">
              <button class="action-btn" data-close>Close</button>
-             <button class="action-btn" id="planImportBtn" style="display:none;">Import previewed entries</button>
+             <button class="action-btn" data-plan-import style="display:none;">Import previewed entries</button>
          </div>`,
-        e => { if (e.key === "Escape") { e.preventDefault(); planSaveBulkDraft(); close(); } });
+        e => { if (e.key === "Escape") { e.preventDefault(); planSaveBulkDraft(); close(); } },
+        () => { if (planBulkModal && planBulkModal.panel === panel) planBulkModal = null; });
     panel.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", planSaveBulkDraft));
-    panel.querySelector("#planNormalizeBtn").addEventListener("click", planNormalize);
-    panel.querySelector("#planImportBtn").addEventListener("click", planImportSelected);
+    panel.querySelector("[data-plan-normalize]").addEventListener("click", planNormalize);
+    panel.querySelector("[data-plan-import]").addEventListener("click", planImportSelected);
     planBulkModal = { panel, close };
 }
 
+function planBulkEl(sel) {
+    return planBulkModal && planBulkModal.panel.isConnected
+        ? planBulkModal.panel.querySelector(sel) : null;
+}
 function planSaveBulkDraft() {
-    const el = document.getElementById("planBulkText");
+    const el = planBulkEl("[data-plan-bulk-text]");
     try { if (el) localStorage.setItem("planBulkDraft", el.value); } catch { /* ignore */ }
 }
 
 async function planNormalize() {
-    const textEl = document.getElementById("planBulkText");
+    const textEl = planBulkEl("[data-plan-bulk-text]");
     if (!textEl) return;
     const text = textEl.value;
     if (!text || !text.trim()) {
-        const info = document.getElementById("planBulkInfo");
+        const info = planBulkEl("[data-plan-bulk-info]");
         if (info) info.textContent = "Paste something first.";
         return;
     }
@@ -416,13 +443,13 @@ function planFillable(row) {
 function planBulkCountdown() {
     const good = planBulkRows.filter(r => !r.deleted && planFillable(r));
     const dup = good.filter(r => r.exists || r.duplicate).length;
-    const info = document.getElementById("planBulkInfo");
+    const info = planBulkEl("[data-plan-bulk-info]");
     if (info) {
         info.textContent = planBulkRows.length
             ? `${good.length} of ${planBulkRows.length} rows are ready${dup ? " - including " + dup + " duplicate flag(s)" : ""}`
             : "Nothing parsed - every line was dropped or is only warnings.";
     }
-    const btn = document.getElementById("planImportBtn");
+    const btn = planBulkEl("[data-plan-import]");
     if (btn) {
         btn.style.display = good.length ? "inline-flex" : "none";
         btn.textContent = `Import ${good.length} entr${good.length === 1 ? "y" : "ies"}`;
@@ -440,7 +467,7 @@ function planRatingHtml(row, n) {
 }
 
 function renderPlanBulkPreview() {
-    const box = document.getElementById("planBulkPreview");
+    const box = planBulkEl("[data-plan-bulk-preview]");
     if (!box) return;
     box.style.display = "flex";
     box.innerHTML = planBulkRows.map((row, n) => {
