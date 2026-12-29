@@ -111,7 +111,7 @@ def test_appearance_and_ux_hardening():
     # crashed if optional elements were absent.
     app = (ROOT / "web" / "js" / "appearance.js").read_text(encoding="utf-8")
     assert '["dark", "light", "system"].includes(mode)' in app
-    assert app.count(".catch(") >= 2
+    assert "_saveAppearance" in app and app.count(".catch(") >= 1
     ux = (ROOT / "web" / "js" / "ux.js").read_text(encoding="utf-8")
     assert "preFilterCollapsed" in ux
     assert "const optionsEl" in ux
@@ -291,8 +291,9 @@ def test_cycle15_deep_web_js_invariants():
     assert "id = String(id); // dataset ids" in js["script.js"]
     assert "gallerySelected.has(String(img.id))" in js["script.js"]
     # appearance/ux: partial POST + ok check, theme validation, dirty fields
-    assert "{theme_mode: mode}" in js["appearance.js"]
-    assert js["appearance.js"].count("if (!r.ok) throw") == 2
+    # cycle 22: partial POST via the shared sequenced helper
+    assert "{[key]: value}" in js["appearance.js"]
+    assert js["appearance.js"].count("if (!r.ok) throw") == 1
     assert "themeStr === 'light' ? 'light' : 'dark'" in js["appearance.js"]
     assert "'autoJxlEnabled','autoJxlEffort'" in js["ux.js"]
     assert "addEventListener('change', edited)" not in js["ux.js"]

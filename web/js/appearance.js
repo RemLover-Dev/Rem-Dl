@@ -10,21 +10,46 @@ function applySurfaceStyle(style) {
     return value;
 }
 
+// POSTs are chained so rapid flips reach the server in click order (an
+// unsequenced pair could land reversed and persist the older choice);
+// only the latest flip may roll the UI back, to the last saved value
+let _appearanceChain = Promise.resolve();
+const _appearanceSeq = { theme_mode: 0, surface_style: 0 };
+const _appearanceSaved = {};
+function _saveAppearance(key, value, prev, revert, label) {
+    if (!(key in _appearanceSaved)) _appearanceSaved[key] = prev;
+    const seq = ++_appearanceSeq[key];
+    _appearanceChain = _appearanceChain.then(() =>
+        fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({[key]: value}) })
+            .then(r => { if (!r.ok) throw new Error(r.status); _appearanceSaved[key] = value; })
+            .catch(() => {
+                if (seq !== _appearanceSeq[key]) return; // a newer flip owns the UI
+                uiConfig[key] = _appearanceSaved[key];
+                revert(_appearanceSaved[key]);
+                if (typeof showToast === "function") showToast("Could not save " + label);
+            }));
+}
+
 function changeSurfaceStyle(style) {
+    const prev = uiConfig.surface_style;
     uiConfig.surface_style = applySurfaceStyle(style);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({surface_style: uiConfig.surface_style}) })
-        .then(r => { if (!r.ok) throw new Error(r.status); })
-        .catch(() => { if (typeof showToast === "function") showToast("Could not save surface style"); });
+    _saveAppearance("surface_style", uiConfig.surface_style, prev,
+        v => applySurfaceStyle(v), "surface style");
+}
+
+function _applyThemeMode(mode) {
+    let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
+    applyRenderTheme(resolvedTheme);
+    const radio = document.querySelector(`input[name="themeMode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
 }
 
 function changeThemeMode(mode) {
     if (!["dark", "light", "system"].includes(mode)) mode = "dark";
+    const prev = uiConfig.theme_mode;
     uiConfig.theme_mode = mode;
-    let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
-    applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({theme_mode: mode}) })
-        .then(r => { if (!r.ok) throw new Error(r.status); })
-        .catch(() => { if (typeof showToast === "function") showToast("Could not save theme"); });
+    _applyThemeMode(mode);
+    _saveAppearance("theme_mode", mode, prev, _applyThemeMode, "theme");
 }
 
 function applyRenderTheme(themeStr) {

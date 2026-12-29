@@ -102,11 +102,13 @@
         }
         finally { fetching = false; if (refreshQueued) { refreshQueued = false; refresh(); } }
     }
+    let browseSeq = 0;
     async function browse(kind) {
-        const button = $(kind === 'file' ? 'jxlBrowseFile' : 'jxlBrowseFolder'); button.disabled = true;
-        try { const result = await api('/api/jxl/browse', {kind}); if (result.path) $('jxlPath').value = result.path; }
-        catch (error) { $('jxlStatus').textContent = error.message; }
-        finally { controls(); }
+        const seq = ++browseSeq;
+        $('jxlBrowseFile').disabled = true; $('jxlBrowseFolder').disabled = true;
+        try { const result = await api('/api/jxl/browse', {kind}); if (seq === browseSeq && result.path) $('jxlPath').value = result.path; }
+        catch (error) { if (seq === browseSeq) $('jxlStatus').textContent = error.message; }
+        finally { if (seq === browseSeq) controls(); }
     }
     $('jxlBrowseFile').onclick = () => browse('file');
     $('jxlBrowseFolder').onclick = () => browse('folder');
@@ -132,8 +134,7 @@
     // Check once on entering Settings; only an active job schedules updates.
     const options = $('Options');
     new MutationObserver(() => {if (options.style.display !== 'none') refresh();}).observe(options, {attributes:true, attributeFilter:['style']});
-    if (options.style.display !== 'none') refresh();
-    else refresh(); // one status fetch at load: a job active since before page load lights the dot
+    refresh(); // one status fetch at load: a job active since before page load lights the dot
 
     const comparison = (function () {
         const modal = $('jxlCompareModal'), canvas = $('jxlCompareCanvas'), context = canvas.getContext('2d');
@@ -232,7 +233,7 @@
             if(modal.hidden)return;
             if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
             if(e.key==='Tab'){
-                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled);const index=elements.indexOf(document.activeElement);if(e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(!e.shiftKey&&index===elements.length-1){elements[0].focus();e.preventDefault();}
+                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled);const index=elements.indexOf(document.activeElement);if(elements.length&&e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(elements.length&&!e.shiftKey&&(index===-1||index===elements.length-1)){elements[0].focus();e.preventDefault();}
             }
             if(e.target===canvas){const key=e.key.toLowerCase();if(key===' '){if(held===null){held=mode();$('jxlCompareMode').value='Original';modeChanged();}}else if(key==='f')fit();else if(key==='1')setZoom(1);else if(key==='+'||key==='=')setZoom(zoom*1.25);else if(key==='-')setZoom(zoom/1.25);else return;e.preventDefault();}
             e.stopImmediatePropagation();

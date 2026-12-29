@@ -1675,7 +1675,7 @@ function initAutosuggest(cfg) {
                 items[activeIndex].scrollIntoView({ block: "nearest" });
             }
         }
-        function close() { input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
+        function close() { clearTimeout(timer); timer = null; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
         input.addEventListener("input", function() {
             clearTimeout(timer);
@@ -5603,6 +5603,9 @@ async function favouriteSelected() {
 }
 async function toggleGalleryFav(id) { try { let resp = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id}) }); if (resp.ok) loadGallery(); } catch (e) { console.error("favourite save failed:", e); } }
 let viewerIndex = -1;
+// boundary page-flips resolve async; a close (or newer nav) during the
+// load must retire the pending callback or it reopens the viewer
+let _viewerNavGen = 0;
 // background refetches (new download, delete, resize) replace galleryState.images
 // and shift every index — re-find the open image by id so viewerIndex keeps
 // pointing at it, otherwise Next lands on whatever slid into the old slot
@@ -6133,6 +6136,14 @@ let viewerSingleFilename = "";
 // log/history box the viewer was opened from — lets steps re-read the live
 // DOM so images downloaded after open stay reachable
 let viewerSingleBoxId = null;
+// removing a <video> from the DOM does not stop it: a detached element
+// keeps decoding/playing (invisible audio) and its canplay can start it
+function teardownGalleryVideo(wrap) {
+    if (!wrap) return;
+    const v = wrap.querySelector('video');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+    wrap.remove();
+}
 let viewerPendingBlur = null;
 let viewerStageFresh = false;
 function queueViewerBlur(rating, revealDirect) {
@@ -6407,8 +6418,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(rating, !reSwitch);
     // leftovers a skipped teardown would strand (same as showViewerImage)
-    const oldWrap = viewer.querySelector('.gallery-video-wrap');
-    if (oldWrap) oldWrap.remove();
+    teardownGalleryVideo(viewer.querySelector('.gallery-video-wrap'));
     viewerDrag.active = false;
     viewerZoom = 1;
     const ext = ((filename || "").split('.').pop() || "").toLowerCase();
@@ -6559,8 +6569,7 @@ function showViewerImage(revealDirect) {
     if (!img) return closeGalleryViewer();
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(getGalleryImageRating(img), revealDirect);
-    let vw = document.querySelector('.gallery-video-wrap');
-    if (vw) { vw.remove(); }
+    teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
     const safeFp = (img.filepath || '').replace(/\\/g, '/');
     const fullSrc = safeFp ? `/api/gallery/file/${safeFp.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : '';
     const ext = ((img.filename || '').split('.').pop() || '').toLowerCase();
@@ -6588,8 +6597,7 @@ function showViewerImage(revealDirect) {
         viewerImg.style.display = 'none';
         const _vc = document.getElementById("galleryViewerCanvas");
         if (_vc) _vc.style.display = 'none';
-        const old = document.querySelector('.gallery-video-wrap');
-        if (old) old.remove();
+        teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
         const wrap = document.createElement('div');
         wrap.className = 'gallery-video-wrap';
         const video = document.createElement('video');
@@ -6693,7 +6701,7 @@ function showViewerImage(revealDirect) {
         // start only once there is enough data — play() straight after setting
         // src is what wedges WebKitGTK in `waiting`
         video.preload = 'auto';
-        video.addEventListener('canplay', () => { if (video.paused && !video.ended) video.play().catch(() => {}); }, { once: true });
+        video.addEventListener('canplay', () => { if (video.isConnected && video.paused && !video.ended) video.play().catch(() => {}); }, { once: true });
         attachVideoStallRecovery(video);
     } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename); }
     else { clearViewerResource(); viewerImg.removeAttribute('src'); viewerImg.style.display = 'none'; commitViewerBlur(true); }
@@ -6804,6 +6812,7 @@ function revokeMutedThumbs() {
 }
 
 function closeGalleryViewer() {
+    _viewerNavGen++;
     _viewerClose();
     // a paging key still held when the viewer was closed (its ←/→ repeats)
     // must not page the gallery until the key is released
@@ -6818,7 +6827,7 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } teardownGalleryVideo(document.querySelector('.gallery-video-wrap')); const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -6858,6 +6867,7 @@ function viewerNav(dir) {
     const now = performance.now();
     if (now - _viewerNavLast < 70) return;
     _viewerNavLast = now;
+    const navGen = ++_viewerNavGen;
     if (viewerSingle) {
         // log previews carry their sibling list — walk it like the gallery
         refreshViewerSingleList();
@@ -6886,7 +6896,7 @@ function viewerNav(dir) {
         openViewerSingle(fullImageUrl(p, fn), fn, viewerSingleList, n, viewerSingleBoxId, viewerSingleRating(p, viewerSingleBoxId));
         return;
     }
-    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { viewerIndex = 0; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { showToast("Last image"); return; } if (newIdx < 0 && currentGalleryPage <= 1) { return; } viewerIndex = newIdx; viewerZoom = 1; showViewerImage(); }
+    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = 0; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { showToast("Last image"); return; } if (newIdx < 0 && currentGalleryPage <= 1) { return; } viewerIndex = newIdx; viewerZoom = 1; showViewerImage(); }
 function toggleViewerFav() {
     if (viewerSingle) {
         fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) })
@@ -7684,52 +7694,74 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         });
     }
     // تابع حذف تصویر خراب
+    let _viewerDeleteBusy = false;
     async function deleteViewerImage() {
-        if (viewerSingle) {
+        if (_viewerDeleteBusy) return;
+        // capture identity NOW: confirm + fetch are awaits, and navigating
+        // (or closing) during them must not retarget the delete or the
+        // post-delete splice/viewer update at whatever is shown then
+        const single = viewerSingle;
+        const singleFilename = viewerSingleFilename;
+        const singlePath = galleryPathFromUrl(viewerSingleUrl);
+        const img = single ? null : galleryState.images[viewerIndex];
+        if (!single && !img) return;
+        _viewerDeleteBusy = true;
+        try {
             if (!await customConfirm("Are you sure you want to delete this image? It will be removed from disk.", "Delete")) return;
-            try {
-                let resp = await fetch("/api/gallery/delete_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) });
+            if (single) {
+                let resp = await fetch("/api/gallery/delete_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: singleFilename, filepath: singlePath }) });
                 let data = await resp.json().catch(() => ({}));
                 if (resp.ok) {
-                    markDeleted(galleryPathFromUrl(viewerSingleUrl), viewerSingleFilename);
+                    markDeleted(singlePath, singleFilename);
                     if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
                     else showToast("Image deleted completely!", { icon: TRASH_ICON });
-                    closeGalleryViewer();
+                    // only close if the viewer still shows the deleted file
+                    if (viewerSingle && viewerSingleFilename === singleFilename
+                            && galleryPathFromUrl(viewerSingleUrl) === singlePath) closeGalleryViewer();
                     loadGallery();
                 } else {
                     showToast("Delete failed: not found in gallery", { warn: true, icon: WARN_ICON });
                 }
-            } catch (e) { showToast("Delete failed: " + e.message, { warn: true, icon: WARN_ICON }); }
-            return;
-        }
-        const img = galleryState.images[viewerIndex];
-        if (!img) return;
-        if (!await customConfirm("Are you sure you want to delete this image? It will be removed from disk.", "Delete")) return;
-        try {
+                return;
+            }
             let resp = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) });
             let data = await resp.json().catch(() => ({}));
-            if (resp.ok) {
-                markDeleted(img.filepath, img.filename);
-                if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
-                else showToast("Image deleted completely!", { icon: TRASH_ICON });
-                let card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
-                if (card) card.remove();
-                galleryState.images.splice(viewerIndex, 1);
-                if (galleryState.images.length > 0) {
-                    if (viewerIndex >= galleryState.images.length) {
-                        viewerIndex = galleryState.images.length - 1;
-                    }
-                    showViewerImage();
-                } else {
-                    closeGalleryViewer();
-                }
-                // refetch the current page so the next page's first image
-                // slides in to fill the vacated slot (viewerIndex still lands
-                // on the same image after the shifted refetch)
-                loadGallery();
+            if (!resp.ok) {
+                showToast("Delete failed: not found in gallery", { warn: true, icon: WARN_ICON });
+                return;
             }
+            markDeleted(img.filepath, img.filename);
+            if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
+            else showToast("Image deleted completely!", { icon: TRASH_ICON });
+            let card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
+            if (card) card.remove();
+            const at = galleryState.images.findIndex(i => i.id === img.id);
+            if (at >= 0) galleryState.images.splice(at, 1);
+            // viewer update only if it is still open on the deleted image;
+            // if the user navigated away, keep their place (index shifts
+            // left when the deleted slot was before them)
+            const viewerEl = document.getElementById("galleryViewer");
+            if (!viewerSingle && viewerIndex >= 0 && viewerEl && viewerEl.style.display !== 'none') {
+                if (at >= 0 && at < viewerIndex) viewerIndex--;
+                else if (at === viewerIndex) {
+                    if (galleryState.images.length > 0) {
+                        if (viewerIndex >= galleryState.images.length) {
+                            viewerIndex = galleryState.images.length - 1;
+                        }
+                        showViewerImage();
+                    } else {
+                        closeGalleryViewer();
+                    }
+                }
+            }
+            // refetch the current page so the next page's first image
+            // slides in to fill the vacated slot (viewerIndex still lands
+            // on the same image after the shifted refetch)
+            loadGallery();
         } catch (e) {
-            console.error("Delete error", e);
+            showToast("Delete failed: " + e.message, { warn: true, icon: WARN_ICON });
+        } finally {
+            _viewerDeleteBusy = false;
         }
     }
 

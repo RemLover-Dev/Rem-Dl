@@ -298,6 +298,10 @@ window.addEventListener('blur', _endDrag);
 document.addEventListener('click', e => {
     if (!_supClick) return;
     _supClick = false;
+    // a drag that ended without a click (mouseup off-window, blur) leaves
+    // the flag stale; keyboard clicks (detail 0, no mousedown to clear it)
+    // are never the drag's click, so let them through
+    if (e.detail === 0) return;
     e.preventDefault();
     e.stopPropagation();
 }, true);

@@ -13,6 +13,8 @@ let planBulkModal = null;
 let planBulkRows = [];
 const planSelSites = new Set(); // empty = all sources
 const planModalStack = []; // stacked modals: only the top one answers Escape
+let planLoadEpoch = 0; // only the newest load may apply; mutations bump it
+const planPendingIds = new Set(); // per-entry toggle/delete in flight
 
 // rating options per site for the add/edit + bulk-preview selects;
 // entries with a value outside these become a "Custom:" option
@@ -99,10 +101,6 @@ function planConfirm(message, okLabel) {
         panel.querySelector("[data-close]")?.addEventListener("click", () => resolve(false));
         ov.addEventListener("click", e => { if (e.target === ov) resolve(false); });
     });
-}
-
-function planChip(text) {
-    return `<span style="display:inline-flex; align-items:center; padding:1px 8px; border-radius:8px; font-size:11px; border:1px solid var(--border-color);">${escapeHtml(text)}</span>`;
 }
 
 function planWarnChip(text) {
@@ -236,39 +234,50 @@ function renderPlanning() {
 function planShowMore() { planningRenderCap = planningEntries.length + 1; renderPlanning(); }
 
 async function loadPlanning() {
+    const epoch = ++planLoadEpoch;
     try {
         const d = await planFetch("/api/planning");
+        if (epoch !== planLoadEpoch) return; // superseded / pre-mutation snapshot
         planningEntries = Array.isArray(d.entries) ? d.entries : [];
         if (Array.isArray(d.sites) && d.sites.length) planningSites = d.sites;
         planningDefaultSite = d.default_site || planningDefaultSite;
         renderPlanSourceDropdown();
         renderPlanning();
     } catch (err) {
-        showToast("Could not load the planning list: " + err.message, { warn: true });
+        if (epoch === planLoadEpoch) showToast("Could not load the planning list: " + err.message, { warn: true });
     }
 }
 
 async function togglePlanDone(id) {
     const entry = getPlanEntry(id);
-    if (!entry) return;
+    if (!entry || planPendingIds.has(id)) return;
+    planPendingIds.add(id);
     try {
         const d = await planFetch("/api/planning/update", { json: JSON.stringify({ id, completed: !entry.completed }) });
+        planLoadEpoch++; // retire any load that started before this mutation
         const idx = planningEntries.findIndex(e => e.id === id);
         if (idx >= 0 && d.entry) planningEntries[idx] = d.entry;
         renderPlanning();
     } catch (err) {
         showToast(err.message, { warn: true });
+    } finally {
+        planPendingIds.delete(id);
     }
 }
 
 async function deletePlanEntry(id) {
-    if (!await planConfirm("Delete this entry from the planning list?", "Delete")) return;
+    if (planPendingIds.has(id)) return;
+    planPendingIds.add(id);
     try {
+        if (!await planConfirm("Delete this entry from the planning list?", "Delete")) return;
         await planFetch("/api/planning/remove", { json: JSON.stringify({ id }) });
+        planLoadEpoch++;
         planningEntries = planningEntries.filter(e => e.id !== id);
         renderPlanning();
     } catch (err) {
         showToast(err.message, { warn: true });
+    } finally {
+        planPendingIds.delete(id);
     }
 }
 
@@ -341,8 +350,10 @@ function openPlanEntryModal(entry) {
     siteSel.addEventListener("change", () => {
         panel.querySelector("[data-plan-entry-rating]").innerHTML = planRatingOptionsHtml(siteSel.value, "");
     });
+    let entrySaving = false;
     panel.querySelector("[data-plan-entry-form]").addEventListener("submit", async e => {
         e.preventDefault();
+        if (entrySaving) return;
         const payload = {
             site: siteSel.value,
             tags: panel.querySelector("[data-plan-entry-tags]").value,
@@ -359,6 +370,7 @@ function openPlanEntryModal(entry) {
             close();
             return;
         }
+        entrySaving = true;
         try {
             if (entry) {
                 await planFetch("/api/planning/update", { json: JSON.stringify({ id: entry.id, ...payload }) });
@@ -371,6 +383,8 @@ function openPlanEntryModal(entry) {
             close();
         } catch (err) {
             showToast(err.status === 409 ? "An identical entry is already in the list" : err.message, { warn: true });
+        } finally {
+            entrySaving = false;
         }
     });
     panel.querySelector("[data-plan-entry-tags]").focus();
@@ -416,7 +430,9 @@ function planSaveBulkDraft() {
     try { if (el) localStorage.setItem("planBulkDraft", el.value); } catch { /* ignore */ }
 }
 
+let planBulkBusy = false;
 async function planNormalize() {
+    if (planBulkBusy) return;
     const textEl = planBulkEl("[data-plan-bulk-text]");
     if (!textEl) return;
     const text = textEl.value;
@@ -425,6 +441,7 @@ async function planNormalize() {
         if (info) info.textContent = "Paste something first.";
         return;
     }
+    planBulkBusy = true;
     try {
         const d = await planFetch("/api/planning/normalize", { json: JSON.stringify({ text }) });
         planBulkRows = d.rows || [];
@@ -433,6 +450,8 @@ async function planNormalize() {
         renderPlanBulkPreview();
     } catch (err) {
         showToast(err.message, { warn: true });
+    } finally {
+        planBulkBusy = false;
     }
 }
 
@@ -522,10 +541,12 @@ function renderPlanBulkPreview() {
 }
 
 async function planImportSelected() {
+    if (planBulkBusy) return;
     planSaveBulkDraft();
     const rows = planBulkRows.filter(r => !r.deleted && planFillable(r))
         .map(r => ({ site: r.site, tags: String(r.tags).trim(), rating: r.rating || "", note: r.note || "" }));
     if (!rows.length) return;
+    planBulkBusy = true;
     try {
         const d = await planFetch("/api/planning/import", { json: JSON.stringify({ rows }) });
         const skipped = d.skipped || 0;
@@ -535,5 +556,7 @@ async function planImportSelected() {
         await loadPlanning();
     } catch (err) {
         showToast(err.message, { warn: true });
+    } finally {
+        planBulkBusy = false;
     }
 }
