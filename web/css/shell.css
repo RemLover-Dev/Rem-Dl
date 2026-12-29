@@ -784,3 +784,14 @@ input,select,textarea{max-width:100%}
  .cs-item,.ctx-item{min-height:44px;display:flex;align-items:center}
  label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){min-height:44px}
 }
+
+/* cycle31: context-menu keyboard focus, video controls focus/touch */
+.ctx-item:focus{background:rgba(45,212,191,.12);color:#fff;outline:none}
+[data-theme="light"] .ctx-item:focus{background:rgba(0,210,211,.15);color:#000}
+.ctx-item.disabled:focus{background:transparent;color:inherit}
+.gallery-video-ctrls:focus-within{opacity:1;pointer-events:auto}
+.gv-progress-wrap:focus-visible{outline:2px solid var(--title-color);outline-offset:2px;border-radius:4px}
+@media (pointer:coarse){
+ .gallery-video-ctrls button{width:44px;height:44px}
+ .gv-progress-wrap{padding:16px 0}
+}

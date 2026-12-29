@@ -195,11 +195,48 @@
             if (Array.isArray(entry) && entry[0].split(' ').includes(type)) entry[1](el, event);
         }, type === 'blur');
     }
+    let _longPressTimer = 0, _longPressAt = 0, _longPressEl = null;
     document.addEventListener('contextmenu', event => {
+        if (Date.now() - _longPressAt < 700) { event.preventDefault(); return; }
         const el = event.target.closest?.('[data-ctx]');
         const fn = el && Object.hasOwn(CTX_ACTIONS, el.dataset.ctx) ? CTX_ACTIONS[el.dataset.ctx] : null;
         if (typeof fn === 'function') fn(el, event);
     });
+    // long-press = right-click for touch (iOS Safari fires no contextmenu
+    // on most elements): 500ms hold, movement/scroll cancels, the click
+    // that follows the release is swallowed so the card doesn't also open
+    document.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'mouse') return;
+        const el = event.target.closest?.('[data-ctx]');
+        if (!el) return;
+        const x = event.clientX, y = event.clientY;
+        clearTimeout(_longPressTimer);
+        _longPressTimer = setTimeout(() => {
+            _longPressAt = Date.now();
+            _longPressEl = el;
+            const fn = Object.hasOwn(CTX_ACTIONS, el.dataset.ctx) ? CTX_ACTIONS[el.dataset.ctx] : null;
+            if (typeof fn === 'function') fn(el, {
+                target: el, clientX: x, clientY: y,
+                preventDefault() {}, stopPropagation() {},
+            });
+        }, 500);
+        const cancel = e => {
+            if (e.type === 'pointermove' && Math.hypot(e.clientX - x, e.clientY - y) < 10) return;
+            clearTimeout(_longPressTimer);
+            document.removeEventListener('pointermove', cancel);
+            document.removeEventListener('pointerup', cancel);
+            document.removeEventListener('pointercancel', cancel);
+        };
+        document.addEventListener('pointermove', cancel);
+        document.addEventListener('pointerup', cancel);
+        document.addEventListener('pointercancel', cancel);
+    });
+    document.addEventListener('click', event => {
+        if (_longPressEl && Date.now() - _longPressAt < 700 && _longPressEl.contains(event.target)) {
+            event.preventDefault(); event.stopPropagation();
+            _longPressEl = null;
+        }
+    }, true);
     // Hover previews (was onmouseenter/onmouseleave): mouseover/out with a
     // relatedTarget containment check simulates enter/leave per card.
     for (const [type, on] of [['mouseover', 1], ['mouseout', 0]]) {

@@ -1483,13 +1483,6 @@ body { transition: color 0.3s ease; }
 .gallery-viewer-meta:hover .g-expand-hint, .gallery-viewer-meta.menu-pin .g-expand-hint, .gallery-viewer-meta.band-pin .g-expand-hint { display: none; }
 @keyframes gPulse { 0% {opacity: 0.4;} 50% {opacity: 1;} 100% {opacity: 0.4;} }
 
-/* ===== FOCUS MODE (CLEAN VIEW) ===== */
-.gallery-viewer.focus .gallery-viewer-top-btn:not(.focus-mode),
-.gallery-viewer.focus .gallery-viewer-nav,
-.gallery-viewer.focus .gallery-viewer-meta,
-.gallery-viewer.focus .gallery-video-ctrls { opacity: 0 !important; pointer-events: none !important; }
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode { right: 40px !important; opacity: 0.3 !important; }
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover { opacity: 1 !important; }
 .gallery-viewer-top-btn:focus,
 .gallery-viewer-top-btn:focus-visible { outline: 2px solid var(--title-color) !important; outline-offset: 2px; }
 .gallery-viewer.focus.cursor-hidden,
@@ -1636,33 +1629,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
-.gallery-viewer.focus {
-    background: #0f1420 !important;
-}
-
-/* focus button: slide with transform (GPU-composited) instead of animating `right` */
-.gallery-viewer-top-btn.focus-mode {
-    --focus-shift: 240px;   /* 280px -> 40px */
-    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-                opacity 0.4s ease,
-                background-color 0.2s ease,
-                color 0.2s ease !important;
-    will-change: transform;
-}
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode {
-    right: 280px !important;                 /* don't change layout, just move it */
-    transform: translateX(var(--focus-shift));
-    opacity: 0.3 !important;
-}
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover {
-    transform: translateX(var(--focus-shift)) scale(1.1);
-    opacity: 1 !important;
-}
-@media (max-width: 768px) {
-    .gallery-viewer-top-btn.focus-mode { --focus-shift: 180px; }  /* 220px -> 40px */
-    .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode { right: 220px !important; }
-}
-
 /* ===== FOCUS MODE BLINK FIX (round 2) ===== */
 /* 1. Same background in both states, so nothing snaps */
 .gallery-viewer,
@@ -1686,11 +1652,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     transition: height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
 }
 
-/* 4. In focus mode the hidden capsule must not expand when the mouse passes over it */
-.gallery-viewer.focus .gallery-viewer-meta {
-    height: 44px !important;
-}
-
 /* 5. Don't fade the focus button's own scale/shadow with `all` */
 .gallery-viewer-top-btn.focus-mode {
     transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
@@ -1705,36 +1666,9 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 .gallery-viewer-top-btn.focus-mode:hover {
     transform: none;
 }
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover {
-    transform: translateX(var(--focus-shift));
-}
-
-/* 2. Entering focus: the other buttons fade out quickly, before the slide covers them */
-.gallery-viewer.focus .gallery-viewer-top-btn:not(.focus-mode) {
-    transition: opacity 0.12s ease, background-color 0.2s ease, color 0.2s ease;
-}
-
-/* 3. Leaving focus: the other buttons wait until the slide has finished, then fade in */
-.gallery-viewer:not(.focus) .gallery-viewer-top-btn:not(.focus-mode) {
-    transition: opacity 0.2s ease 0.35s, background-color 0.2s ease, color 0.2s ease;
-}
-
-/* 4. Buttons hidden under the sliding focus button shouldn't react to the pointer */
-.gallery-viewer.focus .gallery-viewer-top-btn:not(.focus-mode) {
-    pointer-events: none !important;
-}
-
 /* ===== FINAL FOCUS MODE STABILITY OVERRIDE =====
    Avoid opacity/compositing flicker in WebKitGTK and stop the focus button
    from having competing `right` and `transform` animations. */
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode,
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover {
-    right: 40px !important;
-    transform: none !important;
-    transition: background-color 0.15s ease, color 0.15s ease !important;
-    will-change: auto !important;
-}
-
 .gallery-viewer.focus .gallery-viewer-top-btn:not(.focus-mode),
 .gallery-viewer.focus .gallery-viewer-nav,
 .gallery-viewer.focus .gallery-viewer-meta,
@@ -1787,7 +1721,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     right: 40px !important;
     left: auto !important;
     transform: none !important;
-    opacity: 1 !important;
     animation: none !important;
     transition: none !important;
     will-change: auto !important;

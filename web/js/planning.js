@@ -53,9 +53,23 @@ function planModal(inner, escHandler, onClose) {
     ov.className = "custom-confirm-overlay";
     const panel = document.createElement("div");
     panel.className = "custom-confirm-box";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
     panel.style.cssText = "width:min(760px,94vw); max-height:88vh; overflow:auto; display:flex; flex-direction:column; gap:12px; text-align:left;";
     panel.innerHTML = inner;
+    const heading = panel.querySelector("h3");
+    if (heading) {
+        if (!heading.id) heading.id = "planModalTitle" + Math.random().toString(36).slice(2, 8);
+        panel.setAttribute("aria-labelledby", heading.id);
+    } else {
+        const msg = panel.querySelector("[data-plan-confirm-msg]");
+        if (msg) {
+            if (!msg.id) msg.id = "planModalMsg" + Math.random().toString(36).slice(2, 8);
+            panel.setAttribute("aria-describedby", msg.id);
+        }
+    }
     ov.appendChild(panel);
+    const previousFocus = document.activeElement;
     document.body.appendChild(ov);
     const entry = { ov };
     let closed = false;
@@ -65,14 +79,40 @@ function planModal(inner, escHandler, onClose) {
         const i = planModalStack.indexOf(entry);
         if (i >= 0) planModalStack.splice(i, 1);
         document.removeEventListener("keydown", keyHandler, true);
+        const hadFocus = ov.contains(document.activeElement) || document.activeElement === document.body;
         ov.remove();
         if (onClose) onClose();
+        // hand focus back to the opener instead of dropping it on <body>
+        if (hadFocus && previousFocus && previousFocus.isConnected) previousFocus.focus();
     };
     entry.close = close;
+    const focusables = () => [...panel.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    )].filter(el => el.offsetParent !== null || el === document.activeElement);
     // Capture-phase Escape on every stacked modal used to close the whole
     // stack at once (confirm over bulk/entry); only the top modal answers.
+    // Tab is trapped in the top modal the same way.
     const keyHandler = e => {
-        if (planModalStack[planModalStack.length - 1] === entry) escHandler(e);
+        if (!(planModalStack[planModalStack.length - 1] === entry)) return;
+        if (e.key === "Escape") {
+            // an open custom-select menu inside the modal eats Escape first
+            const openSel = panel.querySelector(".custom-select.open");
+            if (openSel) {
+                e.preventDefault(); e.stopPropagation();
+                openSel.classList.remove("open");
+                openSel.querySelector(".cs-trigger")?.setAttribute("aria-expanded", "false");
+                return;
+            }
+        }
+        if (e.key === "Tab") {
+            const items = focusables();
+            if (!items.length) { e.preventDefault(); return; }
+            const i = items.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+            else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+            return;
+        }
+        escHandler(e);
     };
     ov.addEventListener("click", e => { if (e.target === ov) close(); });
     panel.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", close));
@@ -81,6 +121,11 @@ function planModal(inner, escHandler, onClose) {
     // selects injected into this modal post-load still need the app's
     // custom-select treatment
     enhanceAllSelects();
+    // initial focus: first field if there is one (bulk textarea), else the
+    // safe button (confirm's Cancel) — callers may refocus after (entry tags)
+    const firstField = panel.querySelector('textarea:not([disabled]), input:not([disabled]):not([type="hidden"])');
+    const initial = firstField || panel.querySelector("[data-close]") || focusables()[0];
+    if (initial) initial.focus();
     return { ov, panel, close };
 }
 
@@ -88,7 +133,7 @@ function planConfirm(message, okLabel) {
     return new Promise(resolve => {
         let handlers;
         const { ov, panel, close } = planModal(
-            `<div style="font-size:14px;">${escapeHtml(message)}</div>
+            `<div data-plan-confirm-msg style="font-size:14px;">${escapeHtml(message)}</div>
              <div style="display:flex; justify-content:flex-end; gap:10px;">
                  <button class="action-btn" data-close>Cancel</button>
                  <button class="action-btn stop-btn" data-plan-confirm-ok>${escapeHtml(okLabel || "Delete")}</button>

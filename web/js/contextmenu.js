@@ -7,11 +7,17 @@ const QUEUE_SITE_KEYS = ["dan", "gelbooru", "gsbooru", "kona", "yande", "safe", 
 
 let _ctxMenus = [];
 let _ctxCloseTimer = 0;
-function closeContextMenu() {
+let _ctxInvoker = null;   // element to refocus when the menu closes
+let _ctxKeyboard = false; // keyboard-driven: pointer leaving must not close it
+function closeContextMenu(restoreFocus) {
     if (_ctxCloseTimer) { clearTimeout(_ctxCloseTimer); _ctxCloseTimer = 0; }
+    const hadFocus = _ctxMenus.some(m => m.contains(document.activeElement));
     _ctxMenus.forEach(m => m.remove());
     _ctxMenus = [];
+    _ctxKeyboard = false;
     document.querySelectorAll('.gallery-viewer-meta.menu-pin').forEach(m => m.classList.remove('menu-pin'));
+    if (restoreFocus !== false && hadFocus && _ctxInvoker && _ctxInvoker.isConnected) _ctxInvoker.focus();
+    _ctxInvoker = null;
 }
 // right-click must not focus the pill: the browser scrolls a focused element
 // into view, which shoved the viewer's tag box down as the menu opened
@@ -30,7 +36,7 @@ function _ctxRestoreScroll() {
 // pointer-driven menus: off they go, with a 150ms grace so the hop from a row
 // into its submenu doesn't drop the whole stack
 document.addEventListener('mouseover', e => {
-    if (!_ctxMenus.length) return;
+    if (!_ctxMenus.length || _ctxKeyboard) return;
     if (e.target.closest && e.target.closest('.ctx-menu')) {
         if (_ctxCloseTimer) { clearTimeout(_ctxCloseTimer); _ctxCloseTimer = 0; }
         return;
@@ -43,44 +49,86 @@ function _ctxCloseDeeper(depth) {
         if (m._depth > depth) { m.remove(); return false; }
         return true;
     });
+    document.querySelectorAll('.ctx-item[aria-expanded="true"]').forEach(r => {
+        if (r._depth >= depth) r.setAttribute('aria-expanded', 'false');
+    });
+}
+function _ctxItems(menu) {
+    return [...menu.querySelectorAll(':scope > .ctx-item:not(.disabled)')];
+}
+function _ctxFocus(row) {
+    if (!row) return;
+    _ctxKeyboard = true;
+    row.focus();
+}
+function _ctxOpenSub(row, focusFirst) {
+    const depth = row._depth;
+    _ctxCloseDeeper(depth);
+    const sub = _buildContextMenu(row._item.items, depth + 1);
+    sub.style.left = '0px'; sub.style.top = '0px';
+    document.body.appendChild(sub);
+    const r = row.getBoundingClientRect();
+    const sr = sub.getBoundingClientRect();
+    let x = r.right, y = r.top - 4;
+    if (x + sr.width > window.innerWidth - 8) x = Math.max(8, r.left - sr.width - 2);
+    if (y + sr.height > window.innerHeight - 8) y = Math.max(8, window.innerHeight - sr.height - 8);
+    sub.style.left = x + 'px';
+    sub.style.top = y + 'px';
+    sub._parentRow = row;
+    _ctxMenus.push(sub);
+    row.setAttribute('aria-expanded', 'true');
+    if (focusFirst) _ctxFocus(_ctxItems(sub)[0]);
+    return sub;
+}
+function _ctxActivate(row) {
+    const it = row._item;
+    if (!it || it.disabled) return;
+    if (it.items) { _ctxOpenSub(row, true); return; }
+    if (!it.run) return;
+    closeContextMenu();
+    Promise.resolve().then(it.run).catch(err => console.error("context menu action failed:", err));
 }
 function _buildContextMenu(items, depth) {
     const menu = document.createElement('div');
     menu.className = 'ctx-menu' + (depth ? ' ctx-sub' : '');
+    menu.setAttribute('role', 'menu');
     menu._depth = depth;
     items.forEach(it => {
         if (it.sep) {
             const sep = document.createElement('div');
             sep.className = 'ctx-sep';
+            sep.setAttribute('role', 'separator');
             menu.appendChild(sep);
             return;
         }
         const row = document.createElement('div');
         row.className = 'ctx-item' + (it.disabled ? ' disabled' : '') + (it.items ? ' has-sub' : '');
-        row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow">›</span>' : '');
+        row.setAttribute('role', 'menuitem');
+        row.tabIndex = -1;
+        row._item = it;
+        row._depth = depth;
+        if (it.disabled) row.setAttribute('aria-disabled', 'true');
+        if (it.items) {
+            row.setAttribute('aria-haspopup', 'menu');
+            row.setAttribute('aria-expanded', 'false');
+        }
+        row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow" aria-hidden="true">›</span>' : '');
         if (it.disabled) {
-            row.addEventListener('mouseenter', () => _ctxCloseDeeper(depth));
+            row.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _ctxCloseDeeper(depth); });
         } else if (it.items) {
-            row.addEventListener('mouseenter', () => {
-                _ctxCloseDeeper(depth);
-                const sub = _buildContextMenu(it.items, depth + 1);
-                sub.style.left = '0px'; sub.style.top = '0px';
-                document.body.appendChild(sub);
-                const r = row.getBoundingClientRect();
-                const sr = sub.getBoundingClientRect();
-                let x = r.right, y = r.top - 4;
-                if (x + sr.width > window.innerWidth - 8) x = Math.max(8, r.left - sr.width - 2);
-                if (y + sr.height > window.innerHeight - 8) y = Math.max(8, window.innerHeight - sr.height - 8);
-                sub.style.left = x + 'px';
-                sub.style.top = y + 'px';
-                _ctxMenus.push(sub);
-            });
-        } else if (!it.disabled && it.run) {
-            row.addEventListener('mouseenter', () => _ctxCloseDeeper(depth));
+            // mouseenter opens for pointer users; click toggles so touch
+            // (which never hovers) can open and close submenus too
+            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxOpenSub(row, false); });
             row.addEventListener('click', ev => {
                 ev.stopPropagation();
-                closeContextMenu();
-                Promise.resolve().then(it.run).catch(err => console.error("context menu action failed:", err));
+                if (row.getAttribute('aria-expanded') === 'true' && _ctxMenus.some(m => m._depth > depth)) _ctxCloseDeeper(depth);
+                else _ctxOpenSub(row, false);
+            });
+        } else if (it.run) {
+            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxCloseDeeper(depth); });
+            row.addEventListener('click', ev => {
+                ev.stopPropagation();
+                _ctxActivate(row);
             });
         }
         menu.appendChild(row);
@@ -90,13 +138,26 @@ function _buildContextMenu(items, depth) {
 function showContextMenu(e, items) {
     e.preventDefault();
     e.stopPropagation();
-    closeContextMenu();
+    const invoker = document.activeElement;
+    const keyboardOpen = !e.clientX && !e.clientY;
+    closeContextMenu(false);
+    // keyboard open: restore to what had focus. Pointer open: restore to
+    // the clicked control, not whatever unrelated field had focus before
+    _ctxInvoker = keyboardOpen
+        ? (invoker && invoker !== document.body ? invoker : null)
+        : (e.target && e.target.closest ? e.target.closest('[data-ctx], [tabindex], button, a, input, select, textarea') : null);
     const menu = _buildContextMenu(items, 0);
     menu.style.left = '0px';
     menu.style.top = '0px';
     document.body.appendChild(menu);
     const r = menu.getBoundingClientRect();
     let x = e.clientX, y = e.clientY;
+    if (!x && !y && e.target && e.target.getBoundingClientRect) {
+        // keyboard invocation (Menu key / Shift+F10) reports 0,0 — anchor
+        // to the invoking element instead of the top-left corner
+        const tr = e.target.getBoundingClientRect();
+        x = tr.left; y = tr.bottom;
+    }
     if (x + r.width > window.innerWidth - 8) x = Math.max(8, window.innerWidth - r.width - 8);
     if (y + r.height > window.innerHeight - 8) y = Math.max(8, window.innerHeight - r.height - 8);
     menu.style.left = x + 'px';
@@ -104,9 +165,13 @@ function showContextMenu(e, items) {
     _ctxMenus = [menu];
     // keep the viewer meta expanded while its menu is open: losing :hover as the
     // cursor travels into the menu collapsed the box and yanked the tags down
-    const meta = e.target.closest && e.target.closest('.gallery-viewer-meta');
+    const meta = e.target && e.target.closest && e.target.closest('.gallery-viewer-meta');
     if (meta) meta.classList.add('menu-pin');
     _ctxRestoreScroll();
+    // focus the first item so arrows/Enter work immediately; preventScroll
+    // keeps the viewer tag box from jumping (see mousedown guard above)
+    const first = _ctxItems(menu)[0];
+    if (first) first.focus({ preventScroll: true });
 }
 document.addEventListener('mousedown', e => {
     if (_ctxMenus.length && !(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu();
@@ -115,7 +180,44 @@ document.addEventListener('mousedown', e => {
 // scroll events on their own and would tear the menu down mid-hover
 document.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu(); }, { capture: true, passive: true });
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && _ctxMenus.length) { e.preventDefault(); closeContextMenu(); }
+    if (!_ctxMenus.length) return;
+    const row = e.target.closest && e.target.closest('.ctx-item');
+    if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        // Escape peels one submenu level at a time, then closes
+        const deepest = _ctxMenus[_ctxMenus.length - 1];
+        if (deepest._depth > 0) {
+            const parent = deepest._parentRow;
+            _ctxCloseDeeper(deepest._depth - 1);
+            _ctxFocus(parent && parent.isConnected ? parent : _ctxItems(_ctxMenus[0])[0]);
+        } else closeContextMenu();
+        return;
+    }
+    if (!row) return;
+    const menu = row.closest('.ctx-menu');
+    const items = _ctxItems(menu);
+    const i = items.indexOf(row);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        _ctxFocus(items[(i + d + items.length) % items.length]);
+    } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault(); e.stopPropagation();
+        _ctxFocus(e.key === 'Home' ? items[0] : items[items.length - 1]);
+    } else if (e.key === 'ArrowRight' && row._item && row._item.items) {
+        e.preventDefault(); e.stopPropagation();
+        _ctxOpenSub(row, true);
+    } else if (e.key === 'ArrowLeft' && menu._depth > 0) {
+        e.preventDefault(); e.stopPropagation();
+        const parent = menu._parentRow;
+        _ctxCloseDeeper(menu._depth - 1);
+        _ctxFocus(parent);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        _ctxActivate(row);
+    } else if (e.key === 'Tab') {
+        closeContextMenu();
+    }
 }, true);
 
 async function copyTextToClipboard(text, okMsg) {

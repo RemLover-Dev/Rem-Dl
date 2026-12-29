@@ -5927,6 +5927,7 @@ function openGalleryViewer(id, force) {
     const mp = document.getElementById("galleryViewerMeta");
     if (mp) mp.style.minWidth = "";
     showViewerImage(true);
+    _viewerFocusIn();
 }
 
 // card checkbox: checking it (from anywhere) enters edit/select mode
@@ -6163,6 +6164,19 @@ function galleryPageNav(page) {
 // frozen repaint — swallow paging keys until the held key is released
 let _viewerKeyCooldown = false;
 let _viewerOpenedPage = null;
+let _viewerInvoker = null;
+// keyboard entry/exit for the viewer dialog: capture the opener on first
+// open, focus the container (not Close — Space must stay play/pause),
+// restore the opener on close
+function _viewerFocusIn() {
+    const viewer = document.getElementById("galleryViewer");
+    if (!viewer) return;
+    if (!viewer.contains(document.activeElement)) {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body) _viewerInvoker = ae;
+    }
+    viewer.focus({ preventScroll: true });
+}
 const _pageKeys = new Set(['ArrowLeft', 'ArrowRight', 'a', 'd']);
 document.addEventListener('keydown', function(e) {
     const gal = document.getElementById('Gallery');
@@ -6643,8 +6657,10 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // and drop the neighbor warm right before it's needed. Gallery mode has
     // always switched without tearing down (showViewerImage); this matches it.
     const reSwitch = viewerSingle && displayOf(viewer) !== 'none';
+    const _invoker = !reSwitch && document.activeElement !== document.body ? document.activeElement : null;
     if (!reSwitch) {
         closeGalleryViewer();
+        if (_invoker) _viewerInvoker = _invoker;
         _viewerOpen();  // single-log opens own the decode cores too
     }
     viewerSingle = true;
@@ -6673,6 +6689,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
         const wrap = document.createElement('div');
         wrap.className = 'gallery-video-wrap';
         const video = document.createElement('video');
+        video.id = 'galleryViewerVideo';
         video.src = url;
         video.controls = true;
         // no autoplay: WebKit kickstarts playback during the initial buffer
@@ -6738,6 +6755,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     viewer.style.display = 'flex';
     updateViewerNav();
     prefetchViewerNeighbors();
+    if (!reSwitch) _viewerFocusIn();
 }
 function viewerMetaHtml(img, tagsClickable) {
     let tagsHtml = renderCategorizedTags(img.tags || {}, tagsClickable, img);
@@ -6846,7 +6864,7 @@ function showViewerImage(revealDirect) {
         video.src = fullSrc;
         const ctrls = document.createElement('div');
         ctrls.className = 'gallery-video-ctrls';
-        ctrls.innerHTML = `<button class="gv-play-btn" title="Play/Pause (Space)">&#9654;</button><div class="gv-progress-wrap" title="Seek"><div class="gv-progress"><div class="gv-progress-fill"></div><div class="gv-progress-thumb"></div></div></div><span class="gv-time">0:00 / 0:00</span><button class="gv-vol-btn" title="Mute (click)">&#9835;</button><input type="range" class="gv-vol-slider" min="0" max="1" step="0.05" value="1" title="Volume">`;
+        ctrls.innerHTML = `<button class="gv-play-btn" title="Play/Pause (Space)" aria-label="Play or pause">&#9654;</button><div class="gv-progress-wrap" title="Seek (arrow keys, J/L)" tabindex="0" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00"><div class="gv-progress"><div class="gv-progress-fill"></div><div class="gv-progress-thumb"></div></div></div><span class="gv-time">0:00 / 0:00</span><button class="gv-vol-btn" title="Mute (click)" aria-label="Mute or unmute">&#9835;</button><input type="range" class="gv-vol-slider" min="0" max="1" step="0.05" value="1" title="Volume" aria-label="Volume">`;
         wrap.append(video, ctrls);
         viewer.insertBefore(wrap, viewerImg.nextSibling);
         commitViewerBlur(true);
@@ -6858,8 +6876,13 @@ function showViewerImage(revealDirect) {
         const volBtn = ctrls.querySelector('.gv-vol-btn');
         const volSlider = ctrls.querySelector('.gv-vol-slider');
         function fmt(t) { if (!isFinite(t) || t < 0) t = 0; const m = Math.floor(t/60); const s = Math.floor(t%60); return m+':'+(s<10?'0':'')+s; }
-        video.addEventListener('loadedmetadata', () => { timeEl.textContent = '0:00 / '+fmt(video.duration); });
-        video.addEventListener('timeupdate', () => { const pct = video.duration ? (video.currentTime/video.duration*100) : 0; progressFill.style.width = pct+'%'; progressThumb.style.left = pct+'%'; timeEl.textContent = fmt(video.currentTime)+' / '+fmt(video.duration); });
+        function syncSeekAria() {
+            const pct = video.duration && isFinite(video.duration) ? Math.round(video.currentTime / video.duration * 100) : 0;
+            progressWrap.setAttribute('aria-valuenow', String(pct));
+            progressWrap.setAttribute('aria-valuetext', fmt(video.currentTime) + ' of ' + fmt(video.duration));
+        }
+        video.addEventListener('loadedmetadata', () => { timeEl.textContent = '0:00 / '+fmt(video.duration); syncSeekAria(); });
+        video.addEventListener('timeupdate', () => { const pct = video.duration ? (video.currentTime/video.duration*100) : 0; progressFill.style.width = pct+'%'; progressThumb.style.left = pct+'%'; timeEl.textContent = fmt(video.currentTime)+' / '+fmt(video.duration); syncSeekAria(); });
         function togglePlay() { if (video.paused || video.ended) video.play(); else video.pause(); }
         // icon follows the element state (play/pause events), not a manual write
         function syncPlayIcon() { playBtn.innerHTML = (video.paused || video.ended) ? '&#9654;' : '&#9646;&#9646;'; }
@@ -6873,9 +6896,13 @@ function showViewerImage(revealDirect) {
         function showCtrls() {
             ctrls.classList.add('gv-show');
             clearTimeout(gvHideTimer);
-            if (!video.paused && !video.ended) gvHideTimer = setTimeout(() => ctrls.classList.remove('gv-show'), 2500);
+            if (!video.paused && !video.ended) gvHideTimer = setTimeout(() => {
+                // keyboard users tabbing through the bar must not lose it
+                if (!ctrls.contains(document.activeElement)) ctrls.classList.remove('gv-show');
+            }, 2500);
         }
         wrap.addEventListener('mousemove', showCtrls);
+        ctrls.addEventListener('focusin', showCtrls);
         video.addEventListener('play', showCtrls);
         video.addEventListener('pause', () => { clearTimeout(gvHideTimer); ctrls.classList.add('gv-show'); });
         showCtrls();
@@ -6933,6 +6960,23 @@ function showViewerImage(revealDirect) {
         // playback flowing = real frames on screen — never strand the overlay
         video.addEventListener('play', () => { if (!video.seeking) gvHoldOff(); });
         progressWrap.onclick = (e) => { const r = progressWrap.getBoundingClientRect(); seekTo((e.clientX - r.left) / r.width); };
+        // keyboard seek: arrows step 5s (Shift 30s), Home/End jump to the
+        // ends. The viewer's global arrow handler yields to this control.
+        progressWrap.addEventListener('keydown', (e) => {
+            if (!isFinite(video.duration) || video.duration <= 0) return;
+            const step = e.shiftKey ? 30 : 5;
+            let target = null;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') target = video.currentTime + step;
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') target = video.currentTime - step;
+            else if (e.key === 'PageUp') target = video.currentTime + 30;
+            else if (e.key === 'PageDown') target = video.currentTime - 30;
+            else if (e.key === 'Home') target = 0;
+            else if (e.key === 'End') target = video.duration;
+            if (target === null) return;
+            e.preventDefault(); e.stopPropagation();
+            seekTo(target / video.duration);
+            showCtrls();
+        });
         function syncVolIcon() { volBtn.textContent = (video.muted || video.volume == 0) ? 'X' : video.volume < 0.5 ? '♪' : '♫'; }
         volBtn.onclick = () => { video.muted = !video.muted; };
         volSlider.oninput = () => { video.muted = false; video.volume = Number(volSlider.value); };
@@ -7052,6 +7096,8 @@ function revokeMutedThumbs() {
 }
 
 function closeGalleryViewer() {
+    const _wasOpen = displayOf(document.getElementById("galleryViewer")) === 'flex';
+    const _invoker = _viewerInvoker;
     _viewerNavGen++;
     _viewerClose();
     // a paging key still held when the viewer was closed (its ←/→ repeats)
@@ -7067,7 +7113,12 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } teardownGalleryVideo(document.querySelector('.gallery-video-wrap')); const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } teardownGalleryVideo(document.querySelector('.gallery-video-wrap')); const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches();
+    if (_wasOpen) {
+        _viewerInvoker = null;
+        if (_invoker && _invoker.isConnected && !_invoker.closest('#galleryViewer')) _invoker.focus({ preventScroll: true });
+    }
+}
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -7537,8 +7588,18 @@ function toggleViewerFav() {
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
         if (displayOf(viewer) !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
+        if (document.querySelector('.ctx-menu')) return; // menu owns keys while open
 
-        if (e.key === 'Escape') {
+        if (e.key === 'Tab') {
+            // trap Tab inside the dialog: visible controls only
+            const items = [...viewer.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')]
+                .filter(el => el.offsetParent !== null);
+            if (!items.length) { e.preventDefault(); return; }
+            const i = items.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+            else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+        }
+        else if (e.key === 'Escape') {
             if (viewer.classList.contains("focus")) {
                 viewer.classList.remove("focus");
                 syncFocusCursor();
@@ -7563,8 +7624,20 @@ function toggleViewerFav() {
             e.preventDefault();
             if (v.paused || v.ended) v.play(); else v.pause();
         }
-        else if (e.key === 'ArrowLeft') viewerNav(-1);
-        else if (e.key === 'ArrowRight') viewerNav(1);
+        else if ((e.key === 'j' || e.key === 'J' || e.key === 'l' || e.key === 'L')
+                 && !e.ctrlKey && !e.metaKey && !e.altKey
+                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+            // j/l seek -/+10s in videos (arrows stay prev/next image)
+            const v = document.getElementById('galleryViewerVideo');
+            if (!v || !isFinite(v.duration) || v.duration <= 0) return;
+            e.preventDefault();
+            v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + (e.key.toLowerCase() === 'l' ? 10 : -10)));
+        }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            // a focused seek bar / volume slider owns its arrows
+            if (e.target && e.target.closest && e.target.closest('.gv-progress-wrap, .gv-vol-slider') || e.target.id === 'galleryViewerVideo') return;
+            viewerNav(e.key === 'ArrowLeft' ? -1 : 1);
+        }
         else if (e.key === '+' || e.key === '=') zoomViewer(getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === '-') zoomViewer(-getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === 'Delete') { deleteViewerImage(); }
@@ -7581,8 +7654,14 @@ function toggleViewerFav() {
         const viewer = document.getElementById("galleryViewer");
         if (!viewer) return;
         clearTimeout(_focusCursorTimer);
-        if (viewer.classList.contains("focus")) viewer.classList.add("cursor-hidden");
-        else viewer.classList.remove("cursor-hidden");
+        if (viewer.classList.contains("focus")) {
+            viewer.classList.add("cursor-hidden");
+            const ae = document.activeElement;
+            if (ae && viewer.contains(ae) && !ae.classList.contains('focus-mode')) {
+                const btn = viewer.querySelector('.gallery-viewer-top-btn.focus-mode');
+                if (btn) btn.focus({ preventScroll: true });
+            }
+        } else viewer.classList.remove("cursor-hidden");
     }
     document.addEventListener("mousemove", function() {
         const viewer = document.getElementById("galleryViewer");
