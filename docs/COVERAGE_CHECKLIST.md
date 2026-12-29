@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 317 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -28,6 +28,7 @@ Total: 317 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/extension_downloader.py`
 - [ ] `core/extensions.py`
 - [ ] `core/folder_policy.py`
+- [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
 - [ ] `core/jobs.py`
 - [ ] `core/jxl/__init__.py`
@@ -158,14 +159,15 @@ Total: 317 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/security/test_security_config_examples.py`
 - [ ] `test/security/test_web_security.py`
 - [ ] `test/test_boundary_config_pins.py`
+- [ ] `test/test_codeql_jxl_barriers.py`
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
 - [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)
 - [x] `test/test_cycle20_a11y_csp.py` (cycle 20, 2026-12-29)
 - [x] `test/test_cycle21_entry_guards.py` (deep cycle 21, 2026-12-29)
-- [x] `test/test_cycle22_viewer_planning_races.py` (cycle 22, 2026-12-29)
-- [x] `test/test_cycle22_csp_tranche12.py` (cycle 22, 2026-12-29)
 - [x] `test/test_cycle22_codeql.py` (cycle 22, 2026-12-29)
+- [x] `test/test_cycle22_csp_tranche12.py` (cycle 22, 2026-12-29)
+- [x] `test/test_cycle22_viewer_planning_races.py` (cycle 22, 2026-12-29)
 - [x] `test/test_cycle23_csp_complete.py` (cycle 23, 2026-12-29)
 - [x] `test/test_cycle24_codeql_frontend.py` (cycle 24, 2026-12-29)
 - [x] `test/test_cycle25_frontend.py` (cycle 25, 2026-12-29)
@@ -184,13 +186,20 @@ Total: 317 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle36_frontend.py` — deep cycle 36
 - [x] `test/test_cycle36b_frontend.py` — deep cycle 36b
 - [x] `test/test_cycle37_frontend.py` — deep cycle 37 (style/shell line-by-line re-audit)
+- [ ] `test/test_extensions_quarantine.py`
+- [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
 - [ ] `test/test_gallery_display_guards.py`
+- [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_icon_system.py` — icon system pinning
 - [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
+- [ ] `test/test_media_sandbox_safety.py`
+- [ ] `test/test_notifications_tag_privacy.py`
+- [ ] `test/test_pixel_cap_settings_merge.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [ ] `test/test_shared_thread_claim_safety.py`
+- [ ] `test/test_ssrf_redirect_auth.py`
 - [ ] `test/test_worker_audit_fixes.py`
 - [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
 - [ ] `test/watchers/test_danbooru_watcher.py`
@@ -245,23 +254,14 @@ Total: 317 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/contextmenu.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/jxl.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/planning.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/script.js` (cycle 12 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/selection.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/ux.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/js/viewer.js` (cycle 15 deep line-by-line, 2026-12-29)
-
 - [x] `web/vendor/fonts.css` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)

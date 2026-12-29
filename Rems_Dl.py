@@ -114,6 +114,7 @@ if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.pa
 load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
 from core import notifications, pixiv_notify, tag_excludes, watchers
+from core.gallery_order import sort_gallery_images
 from core.database import DatabaseManager, SettingsManager
 from core.ui_config import (
     filter_ui_config_changes,
@@ -1603,7 +1604,7 @@ def pixiv_exchange_cookie():
         if "PHPSESSID" in raw:
             data["pixiv_cookie"] = raw
         settings.save_api_settings(data)
-        return jsonify({"success": True, "refresh_token": refresh_token})
+        return jsonify({"success": True, "refresh_token": _SETTINGS_MASK})
     except Exception as e:
         print("Pixiv auth error:", e)
         return jsonify({"success": False, "error": "pixiv auth failed"}), 500
@@ -2801,12 +2802,7 @@ def get_gallery():
     images = _filter_gallery(images, search, site_filters, fav_only,
                              type_filters, rating_filters)
 
-    if sort_by == "newest":
-        images.sort(key=_image_timestamp, reverse=True)
-    elif sort_by == "oldest":
-        images.sort(key=_image_timestamp)
-    else:
-        images.sort(key=lambda x: (not x.get("favourite"), _image_timestamp(x)), reverse=False)
+    sort_gallery_images(images, sort_by, _image_timestamp)
 
     total = len(images)
     total_pages = max(1, (total + per_page - 1) // per_page)
@@ -5544,8 +5540,9 @@ if __name__ == "__main__":
             # Warm a small leading slice of newest gallery thumbs so first open
             # stays responsive without a heavy 48-file decode burst at boot.
             try:
-                newest = sorted(shared.load_gallery().get("images", []),
-                                key=_image_timestamp, reverse=True)
+                newest = sort_gallery_images(
+                    list(shared.load_gallery().get("images", [])),
+                    "newest", _image_timestamp)
                 warm_page_thumbs(newest[:16])
             except Exception:
                 pass
