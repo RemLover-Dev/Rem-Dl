@@ -22,12 +22,15 @@ def test_gallery_toolbar_and_customize_join_material():
     assert "appearance:none" in TRANCHE
 
 
-def test_segmented_radio_dot_is_scaling_pseudo_not_gradient():
-    # Hard-stop radial gradients do not interpolate under transition:all,
-    # and the base sheet's box-shadow ring stacked into a triple ring.
-    assert 'input[type="radio"]::after' in TRANCHE
-    assert "transform:scale(0)" in TRANCHE and "transform:scale(1)" in TRANCHE
-    assert "radial-gradient(circle,var(--title-color) 0 5px" not in TRANCHE
+def test_segmented_radio_dot_grow_animation_kept_and_fixed():
+    # The dot-grow animation stays, but animates background-size (which
+    # interpolates) instead of swapping gradient images under
+    # transition:all (which looked stuck); no ::after dot (does not render
+    # on radio inputs in every engine), no stacked box-shadow ring.
+    assert "background-size .18s ease" in TRANCHE
+    assert "center/0 0 no-repeat" in TRANCHE
+    assert "background-size:100% 100%" in TRANCHE
+    assert 'input[type="radio"]::after' not in TRANCHE
 
 
 def test_frost_corners_smooth():

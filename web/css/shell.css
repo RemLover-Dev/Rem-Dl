@@ -809,22 +809,21 @@ textarea{border-radius:var(--ctl-r)}
  background:var(--frost-soft);background-clip:padding-box;border:1px solid var(--frost-line);box-shadow:var(--frost-hi);
  transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease,color .18s ease}
 #Customize .theme-mode-group input[type="radio"]{appearance:none;-webkit-appearance:none;width:16px;height:16px;flex:none;
- position:relative;border-radius:50%;border:2px solid var(--muted);background:transparent;box-shadow:none;margin:0;cursor:pointer;
- transition:border-color .18s ease}
-/* Dot is a scaling pseudo-element, not a radial-gradient: gradients with
-   hard stops do not interpolate, so `transition:all` left the checked
-   state looking stuck mid-animation (triple ring: border + the base
-   sheet's box-shadow ring + gradient dot). One ring, one dot. */
-#Customize .theme-mode-group input[type="radio"]::after{content:"";position:absolute;inset:3px;
- border-radius:50%;background:var(--title-color);transform:scale(0);
- transition:transform .18s ease}
+ border-radius:50%;border:2px solid var(--muted);box-shadow:none;margin:0;cursor:pointer;
+ /* Keep the dot-grow animation, fixed: the dot is a radial-gradient whose
+    background-size animates 0 -> full (background-size interpolates;
+    swapping gradient images under transition:all did not, so it looked
+    stuck at the last frame; a ::after dot does not render on radio inputs
+    in every engine). One ring (the border), one dot. */
+ background:radial-gradient(circle,var(--title-color) 0 5px,transparent 6px) center/0 0 no-repeat;
+ transition:border-color .18s ease,background-size .18s ease}
 #Customize .theme-mode-group input[type="radio"]:checked{border-color:var(--title-color);
- background:transparent;box-shadow:none}
-#Customize .theme-mode-group input[type="radio"]:checked::after{transform:scale(1)}
+ background-size:100% 100%;box-shadow:none}
+#Customize .theme-mode-group label:has(input:checked){
+ box-shadow:var(--frost-hi),0 0 12px color-mix(in srgb,var(--title-color) 35%,transparent)}
 #Customize .theme-mode-group input[type="radio"]:focus-visible{outline:2px solid var(--title-color);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){
- #Customize .theme-mode-group label,#Customize .theme-mode-group input[type="radio"],
- #Customize .theme-mode-group input[type="radio"]::after{transition:none}
+ #Customize .theme-mode-group label,#Customize .theme-mode-group input[type="radio"]{transition:none}
 }
 #Customize .color-picker-wrapper,#Customize .wp-box{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
 #Customize .wp-box{height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 8px;line-height:1.25}
