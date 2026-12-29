@@ -29,7 +29,7 @@ no browser setup is needed. Headless and Docker modes are available for
 servers.
 
 Built for people archiving a collection from several image boards at once:
-one queue, per-site workers that handle each API's quirks, retry and rate-limit
+per-site queues and workers that handle each API's quirks, retry and rate-limit
 handling, duplicate detection across sites, offline tag autocomplete, and a
 local tag database you can search without hitting the sites again.
 
@@ -44,8 +44,8 @@ local tag database you can search without hitting the sites again.
 ## Quick start
 
 - **Windows:** download the installer from [Releases](../../releases) and run it.
-- **Linux:** download the tarball from [Releases](../../releases), extract, run `./Rems_Dl`.
-- **Docker:** `docker pull ghcr.io/remlover-dev/rems-dl:latest` — see [Docker](#6-running-with-docker-zero-host-dependencies) for the run command and required token/host settings.
+- **Linux:** download the tarball from [Releases](../../releases), extract, then `cd Rems_Dl && ./Rems_Dl`.
+- **Docker:** `docker pull ghcr.io/remlover-dev/rem-dl:latest` — see [Docker](#6-running-with-docker-zero-host-dependencies) for the run command and required token/host settings.
 - **From source:** `git clone https://github.com/RemLover-Dev/Rem-Dl.git && cd Rem-Dl && pip install -r requirements.txt && python Rems_Dl.py`
 
 ## Screenshots
@@ -66,7 +66,7 @@ local tag database you can search without hitting the sites again.
 - **AND/OR tag search** — comma-separated AND tags, `|` OR queries, tag exclusions and saved search history
 - **Format and rating filters** — images, videos (`.mp4`/`.webm`), GIFs, and a dedicated **GIFs only** mode for Rule34; rating filters and rating-based subfolders per site
 - **Retry and anti-ban engine** — configurable retries, anti-ban pauses, request rate limit, HTTP 429 handling and request backoff
-- **Proxy support** — enable/disable proxy and set its URL in the UI (v2rayN, Clash and other HTTP/SOCKS proxies)
+- **Proxy support** — enable/disable proxy and set its URL in the UI (v2rayN, Clash and other HTTP proxies; SOCKS depends on the worker transport)
 - **TLS verification toggle** for networks with intercepting proxies
 - **Pixiv ugoira → GIF** conversion, **X (Twitter)** original-size photos with multi-post strip stitching, **Zerochan** gallery-dl engine with built-in `curl_cffi` fallback, **AnimePictures** Cloudflare bypass via TLS impersonation
 - **Live tag autocomplete** — bundled offline tag databases (Danbooru, Konachan, Yande.re, Sankaku, Gsbooru, e-shuushuu, NekosAPI, Nekosia, etc.) with a keyboard-navigable custom dropdown
@@ -94,7 +94,7 @@ local tag database you can search without hitting the sites again.
 - **Single Notifications feed** — newest-first mix of all watcher sources with unread counter and clear button
 
 ### Settings and customization
-- **Credential management** — Danbooru, Gelbooru, Gsbooru, Konachan, Rule34, Sankaku, Zerochan, Pixiv (refresh token / cookie with built-in OAuth helper), and X (cookie file import or account login); secrets are masked when read back
+- **Credential management** — Danbooru, Gelbooru, Gsbooru, Konachan, Rule34, Sankaku, Zerochan, Pixiv (refresh token / cookie with built-in OAuth helper), and X (cookie file import); secrets are masked when read back
 - **Per-site permanent tag excludes** — tags automatically excluded from every search on that site
 - **Download parameters** — API timeout, retry wait, anti-ban pause, download retries and request limit
 - **JPEG XL (JXL)** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or a folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), choose quality and effort, include subfolders, and **restore** files to their previous format; embedded tags are preserved and verified
@@ -140,7 +140,7 @@ finds `braid` and `long_bra`. Mix freely: `kafka, "braid", -ai_generated`.
 | **Nekos.best** | Category-based (PNG / GIF) | No | Multiple format support |
 | **Nekos.life** | Category-based with type indicators (GIF/Static/Mixed) | Yes | Animated neko, hug, pat, cuddle, and more |
 | **Yande.re** | Full tag search, rating filter, artist extraction, local tag DB | Yes | Moebooru API, images only |
-| **Konachan** | Full tag search, rating filter, artist extraction, local tag DB, video/GIF format filtering | Yes | Moebooru API, sorts into Safe/Moderate/Explicit folders |
+| **Konachan** | Full tag search, rating filter, artist extraction, local tag DB, video/GIF format filtering | Yes | Moebooru API, sorts into Safe/Questionable/NSFW folders |
 | **Sankaku** | Full tag search, rating filter, artist extraction, offline tag DB | Yes | Login via Settings unlocks higher limits |
 | **Gsbooru** | Full search, rating filter, tag caching, categorized tags | Yes | Gelbooru-compatible API, fast offline autocomplete |
 | **AnimePictures** | Tag search with TLS impersonation (`curl_cffi`) | Mixed | Bypasses Cloudflare 403 blocks |
@@ -148,7 +148,7 @@ finds `braid` and `long_bra`. Mix freely: `kafka, "braid", -ai_generated`.
 | **NekosAPI** | Tag search with rating filter, local tag DB | Mixed | Rating folders |
 | **Nekosia** | Tag search with rating filter, local tag DB | Mixed | Rating subdirectories |
 | **Pixiv** | Tag search, ugoira-to-GIF conversion | Mixed | Requires Pixiv refresh token in Settings |
-| **X (Twitter)** | Original-size photos from a profile | Mixed | Accepts `@handle` or a profile URL; logs in once with your own account and stitches multi-post strips |
+| **X (Twitter)** | Original-size photos from a profile | Mixed | Accepts `@handle` or a profile URL; uses your imported cookies and stitches multi-post strips |
 
 Not supported: e621, Nozomi.la, Szurubooru, Philomena, Shimmie2 and Pinterest.
 
@@ -272,14 +272,14 @@ TLS certificate verification is **on** by default — credentials travel on thes
 ### 6. Running with Docker (Zero Host Dependencies)
 Pull and run the official image:
 ```bash
-docker pull ghcr.io/remlover-dev/rems-dl:latest
+docker pull ghcr.io/remlover-dev/rem-dl:latest
 docker run -d -p 127.0.0.1:5000:5000 \
   -e REMS_HOST=0.0.0.0 \
   -e REMS_ACCESS_TOKEN="$(openssl rand -hex 32)" \
   -e REMS_ALLOWED_HOSTS=localhost,127.0.0.1 \
   -v "$(pwd)/Rems Dl:/app/Rems Dl" \
   -v "$(pwd)/database:/app/database" \
-  --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
+  --name rems-dl-app ghcr.io/remlover-dev/rem-dl:latest
 ```
 The container listens internally on all interfaces, but Docker publishes it only on the host loopback address. Reach it remotely through `ssh -L 5000:127.0.0.1:5000 user@server`, then open `http://localhost:5000`. The container persists across browser-tab disconnects.
 
@@ -293,7 +293,7 @@ docker run -d -p 127.0.0.1:5000:5000 \
   -e REMS_ALLOWED_HOSTS=rems.example.com \
   -v "$(pwd)/Rems Dl:/app/Rems Dl" \
   -v "$(pwd)/database:/app/database" \
-  --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
+  --name rems-dl-app ghcr.io/remlover-dev/rem-dl:latest
 ```
 
 ```nginx
@@ -395,7 +395,7 @@ mkdir dist\Rems_Dl\database 2>nul & xcopy database\*_tag_names.json dist\Rems_Dl
 ```
 The ready-to-run build lands in `dist/Rems_Dl/Rems_Dl.exe` (onedir), with `icon/icon.ico` baked in as the executable icon. Zip the `dist/Rems_Dl` folder and share it -- no Python needed on the target PC.
 
-> The spec bundles `web/` (UI + favicon) and `icon/`. The `database/*_tag_names.json` tag DBs are generated locally (git-ignored, absent on a fresh clone); the optional `xcopy` step copies any you have built next to the exe so offline autocomplete works immediately — without them the app rebuilds them at runtime. Your `Rems Dl/` downloads and `.env` are created next to the exe on first run. Zerochan prefers a separately installed gallery-dl when Zerochan credentials are set in Settings (it runs logged in, without patching the installed copy) and otherwise falls back to the app's built-in `curl_cffi` engine, so source runs, Docker and frozen builds behave the same.
+> The spec bundles `web/` (UI + favicon) and `icon/`. The `database/*_tag_names.json` tag DBs are generated locally (git-ignored, absent on a fresh clone); the optional `xcopy` step copies any you have built next to the exe so offline autocomplete works immediately — without them the app rebuilds them at runtime. Your `Rems Dl/` downloads folder is created next to the exe on first run; `.env` is written when settings are saved. Zerochan runs the bundled gallery-dl (frozen builds self-dispatch it; never patched) when Zerochan credentials are set in Settings and otherwise falls back to the app's built-in `curl_cffi` engine, so source runs, Docker and frozen builds behave the same.
 
 ### Linux binary (via WSL)
 PyInstaller is not cross-platform -- a Linux binary must be built **on Linux**. From Windows, use WSL:
@@ -471,4 +471,4 @@ This software is provided for **educational and archiving purposes only**. Some 
 
 ## License
 
-[MIT License](LICENSE) for our own code, with third-party notices in the same file: `workers/pixiv.py` is GPL-2.0-only (adapted from gallery-dl, which itself stays an external, never-bundled tool), and the `rule34Py` dependency is GPL-3.0-only. See [LICENSE](LICENSE) for details.
+[MIT License](LICENSE) for our own code, with third-party notices in the same file: `workers/pixiv.py` is GPL-2.0-only (adapted from gallery-dl, bundled as a dependency and run out-of-process), and the `rule34Py` dependency is GPL-3.0-only. See [LICENSE](LICENSE) for details.

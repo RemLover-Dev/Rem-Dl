@@ -37,4 +37,4 @@ We are excited to present **Rem 6.0 (Rems Dl v6.0.0)**! This major release adds 
 | **`Rems-Dl-Windows-x64-Setup.exe`** | Windows (x64) | Installer | **Recommended for Windows.** Full setup with automatic Visual C++ runtime detection & installation. |
 | **`Rems-Dl-Windows-x64-Portable.zip`** | Windows (x64) | Portable Archive | Standalone portable folder with bundled `vc_redist.x64.exe`. Extract and launch `Rems_Dl.exe`. |
 | **`Rems-Dl-Linux-x86_64.tar.gz`** | Linux (x86_64) | Standalone Archive | Standalone Linux application with `install-desktop.sh` integration script. |
-| **`ghcr.io/remlover-dev/rems-dl:latest`** | Linux (Docker) | Container Image | Official container image for zero-host-dependency headless server deployment. |
+| **`ghcr.io/remlover-dev/rem-dl:latest`** | Linux (Docker) | Container Image | Official container image for zero-host-dependency headless server deployment. |

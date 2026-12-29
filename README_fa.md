@@ -53,7 +53,7 @@ pip install -r requirements.txt
 
 ### ۳. تنظیمات (اختیاری)
 
-فایل `.env` را ویرایش کنید یا از تب **Settings** در رابط وب استفاده کنید:
+فایل `.env.example` را به `.env` کپی و ویرایش کنید (`cp .env.example .env`) یا از تب **Settings** در رابط وب استفاده کنید:
 
 ```env
 RULE34_API_KEY=your_api_key_here
@@ -183,11 +183,11 @@ Rems Dl/
 | **Gelbooru** | جستجوی کامل، فیلتر فرمت، پشتیبانی ویدیو/GIF، استخراج هنرمند | بله | سیستم امتیازدهی مثل Danbooru |
 | **Danbooru** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس آفلاین، جداسازی ویدیو/عکس | بله | مرتب‌سازی در پوشه‌های Safe/Sensitive/Questionable/NSFW |
 | **Zerochan** | جستجوی تگ با پیشنهادات زنده و لاگین | خیر | تلاش مجدد و محدودیت نرخ داخلی |
-| **X (Twitter)** | عکس‌های اصلی از پروفایل | ترکیبی | یک‌بار با حساب خودتان وارد می‌شوید؛ نوارهای عمودی یک پست را به هم می‌چسباند |
+| **X (Twitter)** | عکس‌های اصلی از پروفایل | ترکیبی | با کوکی‌های واردشدهٔ خودتان؛ نوارهای عمودی یک پست را به هم می‌چسباند |
 | **Nekos.best** | دسته‌بندی (PNG / GIF) | خیر | پشتیبانی چند فرمت |
 | **Nekos.life** | دسته‌بندی با نشانگر نوع (GIF/Static/Mixed) | بله | نکو متحرک، بغل، ناز و غیره |
 | **Yande.re** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی | بله | API موبور، فقط تصاویر، مرتب‌سازی در پوشه‌های Safe/Questionable/NSFW |
-| **Konachan** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی، فیلتر ویدیو/GIF | بله | API موبور، مرتب‌سازی در پوشه‌های Safe/Moderate/Explicit |
+| **Konachan** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس محلی، فیلتر ویدیو/GIF | بله | API موبور، مرتب‌سازی در پوشه‌های Safe/Questionable/NSFW |
 | **Sankaku** | جستجوی کامل تگ، فیلتر امتیاز، استخراج هنرمند، دیتابیس آفلاین | بله | با لاگین در تنظیمات محدودیت‌ها بیشتر باز می‌شود |
 | **Gsbooru** | جستجوی کامل، فیلتر امتیاز، کش تگ، تگ دسته‌بندی‌شده | بله | API سازگار با Gelbooru، پیشنهاد خودکار آفلاین سریع |
 | **AnimePictures** | جستجوی تگ با جعل TLS (`curl_cffi`) | ترکیبی | عبور از بلاک 403 کلادفلر |
@@ -282,7 +282,7 @@ update-desktop-database ~/.local/share/applications/
   # یا
   PORT=5000 python Rems_Dl.py --headless
   ```
-  به‌صورت پیش‌فرض برنامه فقط روی `127.0.0.1:5000` گوش می‌دهد. برای دسترسی از راه دور، تونل SSH بسازید:
+  با `PORT=5000` برنامه روی `127.0.0.1:5000` گوش می‌دهد (بدون PORT پورت آزاد تصادفی روی loopback انتخاب می‌شود). برای دسترسی از راه دور، تونل SSH بسازید:
   ```bash
   ssh -L 5000:127.0.0.1:5000 user@server
   ```
@@ -292,14 +292,14 @@ update-desktop-database ~/.local/share/applications/
 
 ### ۵. اجرا با داکر (Docker)
 ```bash
-docker pull ghcr.io/remlover-dev/rems-dl:latest
+docker pull ghcr.io/remlover-dev/rem-dl:latest
 docker run -d -p 127.0.0.1:5000:5000 \
   -e REMS_HOST=0.0.0.0 \
   -e REMS_ACCESS_TOKEN="$(openssl rand -hex 32)" \
   -e REMS_ALLOWED_HOSTS=localhost,127.0.0.1 \
   -v "$(pwd)/Rems Dl:/app/Rems Dl" \
   -v "$(pwd)/database:/app/database" \
-  --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
+  --name rems-dl-app ghcr.io/remlover-dev/rem-dl:latest
 ```
 کانتینر داخل شبکهٔ خودش روی همهٔ رابط‌ها گوش می‌دهد، اما پورت میزبان فقط روی loopback منتشر می‌شود. برای دسترسی از راه دور از تونل SSH استفاده کنید: `ssh -L 5000:127.0.0.1:5000 user@server`؛ سپس `http://localhost:5000` را باز کنید. برای انتشار مستقیم روی LAN یا اینترنت، توکن قوی، فهرست دقیق میزبان‌های مجاز و فایروال الزامی است.
 
@@ -313,7 +313,7 @@ docker run -d -p 127.0.0.1:5000:5000 \
   -e REMS_ALLOWED_HOSTS=rems.example.com \
   -v "$(pwd)/Rems Dl:/app/Rems Dl" \
   -v "$(pwd)/database:/app/database" \
-  --name rems-dl-app ghcr.io/remlover-dev/rems-dl:latest
+  --name rems-dl-app ghcr.io/remlover-dev/rem-dl:latest
 ```
 
 ```nginx
@@ -385,7 +385,7 @@ mkdir -p dist/Rems_Dl/database && cp database/*_tag_names.json dist/Rems_Dl/data
 ```
 خروجی لینوکس در `dist/Rems_Dl/Rems_Dl` ساخته می‌شود (بدون پسوند `.exe`). نکته‌ها:
 - وقتی هدف لینوکس است، بیلد را **داخل WSL** بگیر، نه روی ویندوز.
-- روی سرور بدون مانیتور، `pywebview` را نصب نکن -- برنامه خودکار به حالت مرورگر می‌رود (`http://127.0.0.1:5000`، یا پشت داکر).
+- روی سرور بدون مانیتور، `pywebview` را نصب نکن -- برنامه خودکار به حالت مرورگر می‌رود (`http://127.0.0.1:<port>`، یا پشت داکر).
 - برای سرور/کانتینر معمولاً ایمیج داکر (بخش بالا) از باینری ساده‌تر است.
 
 ---

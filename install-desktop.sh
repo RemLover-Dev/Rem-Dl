@@ -7,6 +7,8 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN_PATH="$SCRIPT_DIR/Rems_Dl"
 ICON_SOURCE="$SCRIPT_DIR/icon/icon.png"
+# PyInstaller onedir puts datas under _internal/
+[ -f "$ICON_SOURCE" ] || ICON_SOURCE="$SCRIPT_DIR/_internal/icon/icon.png"
 
 if [ ! -f "$BIN_PATH" ]; then
     # In source checkouts, Rems_Dl may be invoked via Python

@@ -36,10 +36,10 @@ licenses for the parts they cover.
    GNU General Public License version 2, not MIT. See the header of that
    file and https://www.gnu.org/licenses/old-licenses/gpl-2.0.html.
 
-2. gallery-dl tool (external, optional, never bundled) -- GPL-2.0-only
+2. gallery-dl tool (bundled dependency, run out-of-process) -- GPL-2.0-only
    The Zerochan worker and the Pixiv OAuth helper flow can drive a
-   separately installed copy of gallery-dl out-of-process (``python -m
-   gallery_dl``). No gallery-dl code is shipped in this repository or inside
+   bundled copy of gallery-dl out-of-process (``python -m
+   gallery_dl``). No gallery-dl code is vendored in this repository; frozen builds bundle it as a dependency inside
    the prebuilt binaries, and no part of it is modified at runtime.
    gallery-dl remains governed solely by its own GPL-2.0-only license:
    https://codeberg.org/mikf/gallery-dl
@@ -55,7 +55,7 @@ licenses for the parts they cover.
    https://www.gnu.org/licenses/gpl-3.0.html.
 
 In short: our own code is MIT; workers/pixiv.py is GPL-2.0-only; gallery-dl
-is an external GPL-2.0-only tool that is used but never distributed; and the
+is a bundled GPL-2.0-only dependency run out-of-process; and the
 rule34Py library (GPL-3.0-only) travels with the dependency install and the
 prebuilt binaries. MIT code may be combined into GPL-covered distributions,
 so distributing the whole application under the GPL terms for the combined

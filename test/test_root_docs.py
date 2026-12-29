@@ -87,3 +87,18 @@ def test_repo_url_and_structure_listings_match_tree():
     for css in (ROOT / "web" / "css").glob("*.css"):
         for rel in ("README.md", "README_fa.md"):
             assert css.name in _read(rel), f"{rel} structure omits {css.name}"
+
+
+def test_docker_image_name_matches_ci_and_icon_paths_frozen():
+    # CI pushes ghcr.io/${{ github.repository }}; docs hardcoded a
+    # different image name, so documented pulls targeted a stale image.
+    for rel in ("README.md", "README_fa.md", "Dockerfile", "docs/RELEASE_NOTES.md"):
+        assert "ghcr.io/remlover-dev/rems-dl" not in _read(rel), rel
+        assert "ghcr.io/remlover-dev/rem-dl" in _read(rel), rel
+    # PyInstaller onedir datas land under _internal/
+    assert r"{app}\_internal\icon\icon.ico" in _read("installer/setup.iss")
+    assert "_internal/icon/icon.png" in _read("install-desktop.sh")
+    build = _read(".github/workflows/build.yml")
+    assert build.count("if-no-files-found: error") == 2
+    assert "fail_on_unmatched_files: true" in build
+    assert "needs: [build-windows, build-linux]" in build.split("docker:")[1]

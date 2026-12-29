@@ -74,6 +74,7 @@ jobs:
             dist_installer/Rems-Dl-Windows-x64-Setup.exe
             dist_installer/Rems-Dl-Windows-x64-Portable.zip
           retention-days: 14
+          if-no-files-found: error
 
   build-linux:
     name: Build Linux (x86_64) Binary & Tarball
@@ -141,6 +142,7 @@ jobs:
           name: Rems-Dl-Linux-x86_64
           path: dist_linux/Rems-Dl-Linux-x86_64.tar.gz
           retention-days: 14
+          if-no-files-found: error
 
   release:
     name: Publish GitHub Release Assets
@@ -170,6 +172,7 @@ jobs:
         with:
           name: Rem 6.0 - Rems Dl ${{ github.ref_name }}
           body_path: docs/RELEASE_NOTES.md
+          fail_on_unmatched_files: true
           files: |
             dist_installer/Rems-Dl-Windows-x64-Setup.exe
             dist_installer/Rems-Dl-Windows-x64-Portable.zip
@@ -179,6 +182,7 @@ jobs:
 
   docker:
     name: Build & Push Docker Image
+    needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: read
