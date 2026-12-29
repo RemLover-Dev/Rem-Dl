@@ -18,7 +18,9 @@ def redact(message):
         if len(value) >= 4:
             for variant in (value, quote(value, safe=''), quote_plus(value)):
                 text = text.replace(variant, '[redacted]')
-    text = re.sub(r'(https?://)[^/\s@]+@', r'\1[redacted]@', text)
+    # userinfo in any URL scheme (http/https/socks5/socks5h/...): proxy
+    # URLs carry credentials and must never reach a log line intact
+    text = re.sub(r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@', r'\1[redacted]@', text)
     text = re.sub(r'(?i)([?&](?:api_key|password|password_hash|access_token|refresh_token|token)=)[^&\s]+', r'\1[redacted]', text)
     text = re.sub(r'(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+', r'\1[redacted]', text)
     return text

@@ -144,6 +144,9 @@ def test_tls_verification_is_on_by_default_and_opt_out(tmp_path, monkeypatch):
     for spelling in ("true", "1", "yes", "on"):
         monkeypatch.setenv("VERIFY_TLS", spelling)
         assert SettingsManager(str(tmp_path)).get("verify_tls") is True, spelling
-    for spelling in ("false", "0", "no", "off", "junk"):
+    for spelling in ("false", "0", "no", "off"):
         monkeypatch.setenv("VERIFY_TLS", spelling)
         assert SettingsManager(str(tmp_path)).get("verify_tls") is False, spelling
+    # junk is not an opt-out: a typo must never silently disable TLS checks
+    monkeypatch.setenv("VERIFY_TLS", "junk")
+    assert SettingsManager(str(tmp_path)).get("verify_tls") is True

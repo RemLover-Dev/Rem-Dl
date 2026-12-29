@@ -18,8 +18,8 @@ Total: 285 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `LICENSE` (cycle 10, 2026-12-29)
 - [x] `README.md` (cycle 11, 2026-12-29)
 - [x] `README_fa.md` (cycle 11, 2026-12-29)
-- [x] `Rems_Dl.py` (cycle 17 deep line-by-line, 2026-12-29)
-- [x] `Rems_Dl.spec` (cycle 17 deep, 2026-12-29)
+- [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
+- [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [ ] `core/__init__.py`
 - [ ] `core/atomic_io.py`
 - [x] `core/database.py` (deep-read, 2026-12-29)
@@ -155,7 +155,7 @@ Total: 285 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/security/test_malformed_and_config_guards.py`
 - [ ] `test/security/test_security_config_examples.py`
 - [ ] `test/security/test_web_security.py`
-- [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
+- [ ] `test/test_boundary_config_pins.py`
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [ ] `test/test_shared_thread_claim_safety.py`
@@ -211,16 +211,25 @@ Total: 285 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/icons/star.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/trash.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
-- [x] `web/index.html` (cycle 17 deep line-by-line, 2026-12-29)
-- [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
-- [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
-- [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)
-- [x] `web/js/jxl.js` (cycle 6, 2026-12-29)
-- [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
+- [x] `web/index.html` (cycle 2/3, 2026-12-29)
+- [x] `web/js/appearance.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/contextmenu.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/jxl.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/planning.js` (cycle 15 deep line-by-line, 2026-12-29)
+
 - [x] `web/js/script.js` (cycle 12 deep line-by-line, 2026-12-29)
-- [x] `web/js/selection.js` (cycle 5, 2026-12-29)
-- [x] `web/js/ux.js` (cycle 4, 2026-12-29)
-- [x] `web/js/viewer.js` (cycle 5, 2026-12-29)
+
+- [x] `web/js/selection.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/ux.js` (cycle 15 deep line-by-line, 2026-12-29)
+
+- [x] `web/js/viewer.js` (cycle 15 deep line-by-line, 2026-12-29)
+
 - [x] `web/vendor/fonts.css` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)

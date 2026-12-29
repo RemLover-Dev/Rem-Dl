@@ -2354,6 +2354,13 @@ class BaseDownloader:
             raise RuntimeError("download session not initialized")
         return self.session
 
+    def _verify_tls(self):
+        # net_config normally carries a real bool from SettingsManager, but
+        # a stray string must not hit bool(): bool("false") is True, and a
+        # junk spelling must fall back to verifying, never to unverified.
+        from core.database import parse_bool
+        return parse_bool(self.net_config.get("verify_tls", True), True)
+
     # --- aiohttp session factory (override in subclasses for curl_cffi etc.) ---
     async def _create_session(self):
         """Create and return an aiohttp.ClientSession with proxy and headers."""
@@ -2369,7 +2376,7 @@ class BaseDownloader:
             proxy = os.environ.get("https_proxy") or os.environ.get("http_proxy") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
 
         connector = aiohttp.TCPConnector(
-            ssl=bool(self.net_config.get("verify_tls", True)),
+            ssl=self._verify_tls(),
             limit=10,
         )
         trace = aiohttp.TraceConfig()
@@ -2636,7 +2643,7 @@ class BaseDownloader:
         downloaded = 0
         r = curl_requests.get(
             url, impersonate="chrome", headers=headers, stream=True, timeout=300,
-            proxy=proxy, verify=bool(self.net_config.get("verify_tls", True)))
+            proxy=proxy, verify=self._verify_tls())
         try:
             if r.status_code != 200:
                 raise RuntimeError(f"HTTP {r.status_code}")
@@ -2889,7 +2896,8 @@ class BaseDownloader:
         download_tasks = []
         try:
             self.session = await self._create_session()
-            self.log(f"Proxy: {self.proxy or 'Direct'}")
+            from core.privacy import redact
+            self.log(f"Proxy: {redact(self.proxy) if self.proxy else 'Direct'}")
             self.download_queue = asyncio.Queue(maxsize=64)
             self.is_scanning = True
 

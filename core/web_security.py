@@ -136,6 +136,9 @@ class AccessGuard:
                          f"default-src 'self'; script-src {_script_src}; "
                          "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                          "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; "
+                         # blob: workers (Lanczos) need worker-src explicitly;
+                         # without it they fall back to default-src and die
+                         "worker-src 'self' blob:; "
                          "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"),
                         ('Cross-Origin-Resource-Policy', 'same-origin')]
             # Cache policy by surface. Credentials and API state are never

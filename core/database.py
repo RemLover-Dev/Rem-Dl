@@ -19,16 +19,38 @@ DATABASE_DIR = os.path.join(_app_base_dir(), "database")
 _DB_LOCK = threading.RLock()
 
 
-def env_bool(name, default=False):
-    """Parse a boolean env var; unset or unrecognized falls back to default.
+_TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
 
-    Accepted true spellings: 1/true/yes/on (any case, padded). Everything
-    else — 0/false/no/off/junk — is False unless the caller defaulted True
-    for the unset case."""
+
+def parse_bool(value, default=False):
+    """Parse a boolean from env/config input.
+
+    Recognized spellings: 1/true/yes/on and 0/false/no/off (any case,
+    padded); bools pass through. Anything else — junk like "treu", empty,
+    None — falls back to `default` instead of guessing False: a typo in
+    VERIFY_TLS must never silently disable TLS verification."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in _TRUE_SPELLINGS:
+            return True
+        if v in _FALSE_SPELLINGS:
+            return False
+    return default
+
+
+def env_bool(name, default=False):
+    """Parse a boolean env var; unset or unrecognized falls back to default
+    (with a warning for unrecognized, so a typo is visible, not silent)."""
     raw = os.getenv(name)
-    if raw is None:
+    if raw is None or not raw.strip():
         return default
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+    if raw.strip().lower() not in _TRUE_SPELLINGS | _FALSE_SPELLINGS:
+        logger.warning("Ignoring unrecognized boolean %s=%r; using default %r",
+                       name, raw, default)
+    return parse_bool(raw, default)
 
 
 def env_int(name, default):
@@ -621,7 +643,12 @@ class SettingsManager:
             if isinstance(value, bool):
                 return True, value
             if isinstance(value, str):
-                return True, value.strip().lower() in ("1", "true", "yes", "on")
+                v = value.strip().lower()
+                if v in _TRUE_SPELLINGS:
+                    return True, True
+                if v in _FALSE_SPELLINGS:
+                    return True, False
+                return False, None  # junk refused, never stored as False
             if isinstance(value, (int, float)):
                 return True, bool(value)
             return False, None
