@@ -20,6 +20,16 @@ let currentActiveTheme = 'dark';
 // localStorage throws when blocked (private mode / file://) — a crash here kills the whole script
 function storeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function storeSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+// serialize async ops in issue order (wire order = issue order); a failed
+// op never poisons the chain for the next one
+function _promiseChain() {
+    let chain = Promise.resolve();
+    return function(op) {
+        const run = chain.then(op, op);
+        chain = run.catch(function() {});
+        return run;
+    };
+}
 // Effects are persisted by /api/ui_config in database/ui_config.json.
 function lightweightUI() { return uiConfig.performance_mode !== 'full'; }
 function applyPerformanceMode() {
@@ -28,18 +38,17 @@ function applyPerformanceMode() {
     if (select) select.value = lightweightUI() ? 'lite' : 'full';
 }
 let performanceModeRevision = 0;
-let performanceModeSaveQueue = Promise.resolve();
+const _queuePerformanceModeSave = _promiseChain();
 async function savePerformanceMode() {
     const mode = document.getElementById('performanceMode').value === 'full' ? 'full' : 'lite';
     performanceModeRevision++;
     uiConfig.performance_mode = mode;
     applyPerformanceMode();
     // Serialize rapid changes, and save just this preference to durable config.
-    const save = performanceModeSaveQueue.then(async () => {
+    const save = _queuePerformanceModeSave(async () => {
         const response = await fetch('/api/ui_config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({performance_mode: mode}) });
         if (!response.ok) throw new Error('Save failed');
     });
-    performanceModeSaveQueue = save.catch(() => {});
     try {
         await save;
     } catch (error) { showToast('Could not save performance mode. Please try again.', {warn:true}); }
@@ -1308,10 +1317,19 @@ const TAG_EXCLUDE_SPACE_SITES = ["anime_dl", "eshuushuu", "nekosapi", "zero"];
 let tagExcludeTags = [];
 let _tagExcludeSeq = 0;
 let siteTagExcludes = {};
+// every load/save runs through one chain, in issue order: two rapid
+// add/remove clicks must not POST out of order (the older list landing
+// last would resurrect a removed tag), and a load issued after a save
+// must read the saved state, not race it
+const _queueTagExclude = _promiseChain();
+const _tagExcludeDirty = new Set();  // sites saved before the boot fetch lands
 const siteTagExcludesReady = fetch("/api/tag-excludes")
     .then(function(r) { return r.json(); })
     .then(function(d) {
-        siteTagExcludes = d.all || {};
+        const all = d.all || {};
+        // a save that beat the boot fetch is newer than its snapshot
+        _tagExcludeDirty.forEach(function(site) { all[site] = siteTagExcludes[site]; });
+        siteTagExcludes = all;
         renderNekosapiTagDropdown();
     })
     .catch(function() {});
@@ -1372,20 +1390,23 @@ function tagExcludeValues(site) {
     return chipsFromTyped(raw);
 }
 
-async function loadTagExcludes() {
+function loadTagExcludes() {
     const site = tagExcludeSiteId();
     const seq = ++_tagExcludeSeq;
-    let tags;
-    try {
-        const r = await fetch("/api/tag-excludes?site=" + encodeURIComponent(site));
-        const d = await r.json();
-        tags = d.tags || [];
-    } catch (e) { tags = []; }
-    siteTagExcludes[site] = tags.slice();
-    if (seq !== _tagExcludeSeq || tagExcludeSiteId() !== site) return;
-    tagExcludeTags = tags;
-    stripExcludedChips(site, tagExcludeTags);
-    renderTagExcludeChips();
+    return _queueTagExclude(async function() {
+        let tags;
+        try {
+            const r = await fetch("/api/tag-excludes?site=" + encodeURIComponent(site));
+            if (!r.ok) throw new Error("tag-excludes " + r.status);
+            const d = await r.json();
+            tags = d.tags || [];
+        } catch (e) { return; }  // transient failure keeps the known list
+        siteTagExcludes[site] = tags.slice();
+        if (seq !== _tagExcludeSeq || tagExcludeSiteId() !== site) return;
+        tagExcludeTags = tags;
+        stripExcludedChips(site, tagExcludeTags);
+        renderTagExcludeChips();
+    });
 }
 
 function renderTagExcludeChips() {
@@ -1406,26 +1427,43 @@ function renderTagExcludeChips() {
     }).join('');
 }
 
-async function saveTagExcludes(next) {
-    const site = tagExcludeSiteId();
+// next may be a mutator(currentTags) -> nextTags|null: it runs inside the
+// chain against the latest list, so rapid clicks compose instead of each
+// snapshotting the pre-click list and undoing the previous click
+function saveTagExcludes(next, site) {
+    site = site || tagExcludeSiteId();
     const seq = ++_tagExcludeSeq;
-    const r = await fetch("/api/tag-excludes", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site: site, tags: next })
+    return _queueTagExclude(async function() {
+        // siteTagExcludes is updated by every landed save/load; the chip
+        // list only renders for the latest seq, so it can lag one save
+        const current = siteTagExcludes[site] || (site === tagExcludeSiteId() ? tagExcludeTags : []);
+        const tags = typeof next === "function" ? next(current.slice()) : next;
+        if (!tags) return false;
+        let r, d;
+        try {
+            r = await fetch("/api/tag-excludes", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ site: site, tags: tags })
+            });
+            d = await r.json();
+        } catch (e) {
+            showToast("Failed to save excluded tags", { warn: true, icon: WARN_ICON });
+            return false;
+        }
+        if (!r.ok) {
+            showToast(d.error || "Failed to save excluded tags", { warn: true, icon: WARN_ICON });
+            return false;
+        }
+        const saved = d.tags || [];
+        siteTagExcludes[site] = saved.slice();
+        _tagExcludeDirty.add(site);
+        if (seq === _tagExcludeSeq && tagExcludeSiteId() === site) {
+            tagExcludeTags = saved;
+            stripExcludedChips(site, tagExcludeTags);
+            renderTagExcludeChips();
+        }
+        return true;
     });
-    const d = await r.json();
-    if (!r.ok) {
-        showToast(d.error || "Failed to save excluded tags", { warn: true, icon: WARN_ICON });
-        return false;
-    }
-    const tags = d.tags || [];
-    siteTagExcludes[site] = tags.slice();
-    if (seq === _tagExcludeSeq && tagExcludeSiteId() === site) {
-        tagExcludeTags = tags;
-        stripExcludedChips(site, tagExcludeTags);
-        renderTagExcludeChips();
-    }
-    return true;
 }
 
 async function addTagExclude() {
@@ -1433,27 +1471,33 @@ async function addTagExclude() {
     if (!input) return;
     const site = tagExcludeSiteId();
     const cap = TAG_EXCLUDE_MAX[site] || 20;
-    const next = tagExcludeTags.slice();
-    let overflow = false;
-    tagExcludeValues(site).forEach(function(val) {
-        if (!next.includes(val)) next.push(val);
-        if (next.length > cap) overflow = true;
-    });
+    const values = tagExcludeValues(site);
+    const typed = input.value;
+    let overflow = false, unchanged = false;
+    const saved = await saveTagExcludes(function(current) {
+        const next = current.slice();
+        values.forEach(function(val) {
+            if (!next.includes(val)) next.push(val);
+            if (next.length > cap) overflow = true;
+        });
+        if (overflow) return null;
+        if (next.length === current.length) { unchanged = true; return null; }
+        return next;
+    }, site);
     if (overflow) {
         showToast(`${TAG_EXCLUDE_LABELS[site] || site} allows at most ${cap} excluded tags`, { warn: true, icon: WARN_ICON });
         return;
     }
-    if (next.length === tagExcludeTags.length) {
-        input.value = ""; delete input.dataset.raw;
-        return;
-    }
-    if (await saveTagExcludes(next)) {
+    if ((saved || unchanged) && input.value === typed) {
         input.value = ""; delete input.dataset.raw;
     }
 }
 
 async function removeTagExclude(tag) {
-    await saveTagExcludes(tagExcludeTags.filter(function(t) { return t !== tag; }));
+    const site = tagExcludeSiteId();
+    await saveTagExcludes(function(current) {
+        return current.filter(function(t) { return t !== tag; });
+    }, site);
 }
 
 async function toggleGelWatcher(id, enabled) {
@@ -1564,9 +1608,20 @@ function renderZerochanTags() {
     if (!container) return;
     renderTagChips(container, currentZerochanTags, zerochanSubTags, "removeZerochanTag");
 }
+// one token per suggest/subtag render: any newer keystroke, close, pick or
+// subtag request bumps it, and a late response whose token moved on must
+// not repaint the dropdown
+function _nextSuggestSeq(input) {
+    const n = String(parseInt(input.dataset.suggestSeq || "0", 10) + 1);
+    input.dataset.suggestSeq = n;
+    return n;
+}
 async function showZeroSubtags(dropdown, input) {
     if (!currentZerochanTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentZerochanTags[currentZerochanTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentZerochanTags.length || currentZerochanTags[currentZerochanTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!zeroSubtagCache[key]) {
         try {
@@ -1575,11 +1630,12 @@ async function showZeroSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             zeroSubtagCache[key] = await resp.json();
-        } catch(e) { zeroSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
     // ponytail: user kept typing while we fetched — normal suggest owns the box now
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
+    if (stale()) return;
     const items = (zeroSubtagCache[key] || []).filter(s => s && s.name && !currentZerochanTags.includes(s.name) && !tagIsPermanentlyExcluded("zero", s.name));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
@@ -1589,6 +1645,7 @@ async function showZeroSubtags(dropdown, input) {
         div.textContent = cleanTagDisplay(s.name);
         div.title = s.kind || "";
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addZerochanTagName(s.name, true);
@@ -1638,6 +1695,7 @@ function initAutosuggest(cfg) {
                 // must not overwrite the newer dropdown
                 input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1));
                 let mySeq = input.dataset.suggestSeq;
+                const excludeSiteAtFetch = typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite;
                 try {
                     let resp = await fetch("/api/tags/" + cfg.endpoint, {
                         method: "POST", headers: { "Content-Type": "application/json" },
@@ -1647,10 +1705,14 @@ function initAutosuggest(cfg) {
                     if (input.dataset.suggestSeq !== mySeq) return;
                     if (cfg.skipIfEmptyInput && input.value.trim() === "") return;
                     if (cfg.excludeSite) await siteTagExcludesReady;
+                    // the ready await is a window for newer keystrokes, a
+                    // close, or a dynamic site switch: recheck everything
+                    if (input.dataset.suggestSeq !== mySeq || input.value.trim() !== val) return;
+                    if ((typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite) !== excludeSiteAtFetch) return;
                     if (data && data.length > 0) {
                         activeIndex = -1;
                         dropdown.innerHTML = "";
-                        let excludeSite = typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite;
+                        let excludeSite = excludeSiteAtFetch;
                         data.forEach((item) => {
                             let name = cfg.itemName
                                 ? cfg.itemName(item)
@@ -1662,7 +1724,7 @@ function initAutosuggest(cfg) {
                             div.className = "autosuggest-item";
                             if (cfg.itemColor) div.style.color = cfg.itemColor(item) || '';
                             div.textContent = cleanTagDisplay(finalTag);
-                            div.onclick = function() { cfg.pick(finalTag, input, dropdown); };
+                            div.onclick = function() { _nextSuggestSeq(input); cfg.pick(finalTag, input, dropdown); };
                             dropdown.appendChild(div);
                         });
                         dropdown.style.display = "block";
@@ -1777,6 +1839,9 @@ function renderAnimeDlTags() {
 async function showAnimeDlSubtags(dropdown, input) {
     if (!currentAnimeDlTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentAnimeDlTags[currentAnimeDlTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentAnimeDlTags.length || currentAnimeDlTags[currentAnimeDlTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!animeDlSubtagCache[key]) {
         try {
@@ -1785,10 +1850,11 @@ async function showAnimeDlSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             animeDlSubtagCache[key] = await resp.json();
-        } catch(e) { animeDlSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
+    if (stale()) return;
     const items = (animeDlSubtagCache[key] || []).filter(s => s && s.name && !currentAnimeDlTags.includes(s.name) && !tagIsPermanentlyExcluded("anime_dl", s.name));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
@@ -1798,6 +1864,7 @@ async function showAnimeDlSubtags(dropdown, input) {
         div.textContent = `${cleanTagDisplay(s.name)} (${s.count})`;
         div.title = s.kind || "";
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addAnimeDlTagName(s.name, true);
@@ -1845,6 +1912,9 @@ function renderDanTags() {
 async function showDanSubtags(dropdown, input) {
     if (!currentDanTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentDanTags[currentDanTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentDanTags.length || currentDanTags[currentDanTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!danSubtagCache[key]) {
         try {
@@ -1853,10 +1923,11 @@ async function showDanSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             danSubtagCache[key] = await resp.json();
-        } catch(e) { danSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
+    if (stale()) return;
     const items = (danSubtagCache[key] || []).filter(s => s && (s.tag || s.name) && !currentDanTags.includes(s.tag || s.name) && !tagIsPermanentlyExcluded("dan", s.tag || s.name));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
@@ -1866,6 +1937,7 @@ async function showDanSubtags(dropdown, input) {
         div.className = "autosuggest-item";
         div.textContent = `${cleanTagDisplay(nm)} (${s.count || 0})`;
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addDanTagName(nm, true);
@@ -2056,6 +2128,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 // apiEndpoint may be a function: the watcher form's site
                 // select changes the suggest route while the input lives on
                 const url = (typeof apiEndpoint === "function") ? apiEndpoint() : apiEndpoint;
+                const siteAtFetch = typeof excludeSite === "function" ? excludeSite() : excludeSite;
                 if (!url) { dropdown.style.display = "none"; return; }
                 let resp = await fetch(url, {
                     method: "POST", headers: { "Content-Type": "application/json" },
@@ -2065,9 +2138,14 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 if (String(input.dataset.suggestSeq || "0") !== String(mySeq)) return;
                 if (excludeSite) {
                     await siteTagExcludesReady;
-                    let site = typeof excludeSite === "function" ? excludeSite() : excludeSite;
+                    // recheck after the await: newer text, a click-away, or
+                    // a dynamic endpoint/site switch invalidates these rows
+                    if (String(input.dataset.suggestSeq || "0") !== String(mySeq)) return;
+                    if (input.value.trim() !== val) return;
+                    if (((typeof apiEndpoint === "function") ? apiEndpoint() : apiEndpoint) !== url) return;
+                    if ((typeof excludeSite === "function" ? excludeSite() : excludeSite) !== siteAtFetch) return;
                     data = (data || []).filter(function(item) {
-                        return !site || !tagIsPermanentlyExcluded(site, item);
+                        return !siteAtFetch || !tagIsPermanentlyExcluded(siteAtFetch, item);
                     });
                 }
                 if (data && data.length > 0) {
@@ -2088,6 +2166,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                         // ponytail: pretty display only — finalTag (underscores intact) is what gets sent
                         div.textContent = (isNegative ? '-' : '') + label;
                         div.onclick = function() {
+                            _nextSuggestSeq(input);
                             if (displayFn) {
                                 // ponytail: pretty in the box, raw (underscores) stashed for the request
                                 input.value = (isNegative ? '-' : '') + displayFn(item);
@@ -2108,7 +2187,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                     dropdown.style.display = "none";
                 }
             } catch(e) {
-                dropdown.style.display = "none";
+                if (String(input.dataset.suggestSeq || "0") === String(mySeq)) dropdown.style.display = "none";
             }
         }, 300);
     });
@@ -2200,6 +2279,7 @@ document.addEventListener("DOMContentLoaded", function() {
             let dp = document.getElementById(dropdowns[i]);
             let inp = document.getElementById(inputs[i]);
             if (dp && inp && e.target !== inp && e.target !== dp) {
+                _nextSuggestSeq(inp);
                 dp.style.display = "none";
             }
         }
@@ -5660,27 +5740,60 @@ async function selectCopy() {
 let _selectDeleting = false;
 async function selectDelete() {
     if (_selectDeleting) return;
-    const ids = [...gallerySelected.keys()];
-    if (!ids.length) return;
+    // snapshot id->path now: the selection can change while the confirm is
+    // up or deletes are in flight, and markDeleted must use the path that
+    // belonged to the id we actually deleted
+    const snapshot = [...gallerySelected.entries()];
+    if (!snapshot.length) return;
     _selectDeleting = true;
     try {
-    if (!await customConfirm(`Delete ${ids.length} image${ids.length > 1 ? "s" : ""}? This removes them from disk.`, "Delete")) return;
+    if (!await customConfirm(`Delete ${snapshot.length} image${snapshot.length > 1 ? "s" : ""}? This removes them from disk.`, "Delete")) return;
     let ok = 0, dedup = false;
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(6, ids.length) }, async () => {
-        while (next < ids.length) {
-            const id = ids[next++];
-            try {
-                const r = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id }) });
-                const d = await r.json().catch(() => ({}));
-                if (r.ok) { ok++; if (d.dedup_warning) dedup = true; markDeleted(gallerySelected.get(id)); }
-            } catch (e) { console.error("Delete error", e); }
+    const failed = [];
+    async function deleteOne(entry, isRetry) {
+        const [id, path] = entry;
+        try {
+            const r = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id }) });
+            const d = await r.json().catch(() => ({}));
+            // a retry 404 means the first attempt landed but its response
+            // was lost — the image is gone either way
+            if (r.ok || (isRetry && r.status === 404)) {
+                ok++; if (d.dedup_warning) dedup = true; markDeleted(path);
+                return true;
+            }
+            if (r.status >= 500 && !isRetry) return false;  // retryable
+        } catch (e) {
+            console.error("Delete error", e);
+            if (!isRetry) return false;  // network loss: retryable
         }
-    }));
-    exitSelectMode();
+        failed.push(entry);
+        return true;
+    }
+    async function runPass(entries, isRetry) {
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(6, entries.length) }, async () => {
+            while (next < entries.length) {
+                const entry = entries[next++];
+                if (!await deleteOne(entry, isRetry)) retryQueue.push(entry);
+            }
+        }));
+    }
+    const retryQueue = [];
+    await runPass(snapshot, false);
+    if (retryQueue.length) await runPass(retryQueue.splice(0), true);
+    if (failed.length) {
+        // keep the failures selected so Delete can be pressed again;
+        // everything else leaves select mode as before
+        gallerySelected.clear();
+        failed.forEach(([id, path]) => gallerySelected.set(id, path));
+        updateSelectBar();
+    } else {
+        exitSelectMode();
+    }
     loadGallery();
     if (dedup) showToast(`Deleted ${ok} — duplicate-cleanup pending; Refresh will finish it`, { warn: true, icon: WARN_ICON });
-    else showToast(`Deleted ${ok} of ${ids.length} image${ids.length > 1 ? "s" : ""}`, { icon: TRASH_ICON });
+    else if (failed.length) showToast(`Deleted ${ok} of ${snapshot.length} — ${failed.length} failed and stayed selected`, { warn: true, icon: WARN_ICON });
+    else showToast(`Deleted ${ok} of ${snapshot.length} image${snapshot.length > 1 ? "s" : ""}`, { icon: TRASH_ICON });
     } finally { _selectDeleting = false; }
 }
 
@@ -6542,6 +6655,15 @@ function showViewerImage(revealDirect) {
     prefetchViewerNeighbors();
 }
 let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false, _viewerLeaseGen = 0;
+// open/close POSTs are serialized: a close is authoritative server-side
+// (close-all), so an open landing after it would birth an orphan lease
+// that mutes thumbs until expiry; the chain makes issue order = wire order
+const _queueViewerLease = _promiseChain();
+let _viewerLeaseServer = null;  // latest lease the server handed us, adopted or not
+function _viewerLeasePost(body) {
+    return fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), keepalive: true });
+}
 const _thumbDeferred = new Set();  // thumbs that 503'd while viewing, retried on close
 const _thumbRetryN = new Map();   // post-close 503 races: bounded second chances
 function _viewerOpen() {
@@ -6549,29 +6671,52 @@ function _viewerOpen() {
     // the request owns the cores until close or lease expiry
     _viewerClosing = false;
     const gen = ++_viewerLeaseGen;
-    fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: 1 }) }).then(r => r.ok ? r.json() : null).then(d => {
-        // the open can resolve after a quick exit: a lease born then is orphaned —
-        // the server already cleared leases, so never adopt or heartbeat it
-        if (_viewerClosing || gen !== _viewerLeaseGen) return;
-        if (d && d.ok && d.lease) {
-            _viewerLease = d.lease;
-            clearInterval(_viewerLeaseTimer);
-            _viewerLeaseTimer = setInterval(() => {
-                if (!_viewerLease) return;
-                fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ state: 1, lease: _viewerLease }), keepalive: true }).catch(() => {});
-            }, 15000);
+    _queueViewerLease(async () => {
+        if (gen !== _viewerLeaseGen) return;  // superseded before it ran
+        if (_viewerLeaseServer) {  // re-open without close: revoke the old lease
+            const old = _viewerLeaseServer; _viewerLeaseServer = null;
+            try { await _viewerLeasePost({ state: 0, lease: old }); } catch (e) {}
+            if (gen !== _viewerLeaseGen) return;
         }
-    }).catch(() => {});
+        let d = null;
+        try {
+            const r = await _viewerLeasePost({ state: 1 });
+            d = r.ok ? await r.json() : null;
+        } catch (e) { return; }
+        if (!d || !d.ok || !d.lease) return;
+        _viewerLeaseServer = d.lease;
+        // a quick exit queued its close behind this open: the close revokes
+        // _viewerLeaseServer, so never adopt or heartbeat the lease here
+        if (_viewerClosing || gen !== _viewerLeaseGen) return;
+        _viewerLease = d.lease;
+        clearInterval(_viewerLeaseTimer);
+        _viewerLeaseTimer = setInterval(() => {
+            const lease = _viewerLease;
+            if (!lease) return;
+            _viewerLeasePost({ state: 1, lease: lease }).then(r => {
+                // 410: lease already gone (expiry / authoritative close) —
+                // stop heartbeating a corpse and unmute thumb logic
+                if (r.status === 410 && _viewerLease === lease) {
+                    _viewerLease = null;
+                    if (_viewerLeaseServer === lease) _viewerLeaseServer = null;
+                    clearInterval(_viewerLeaseTimer); _viewerLeaseTimer = null;
+                }
+            }).catch(() => {});
+        }, 15000);
+    });
 }
 function _viewerClose() {
     _viewerClosing = true;
     _viewerLeaseGen++;
     clearInterval(_viewerLeaseTimer); _viewerLeaseTimer = null;
-    const lease = _viewerLease; _viewerLease = null;
-    if (lease) fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: 0, lease: lease }), keepalive: true }).catch(() => {});
+    _viewerLease = null;
+    // queued behind any in-flight open, so it revokes that lease too;
+    // state 0 with no lease is still authoritative (server close-all)
+    _queueViewerLease(async () => {
+        const lease = _viewerLeaseServer; _viewerLeaseServer = null;
+        try { await _viewerLeasePost(lease ? { state: 0, lease: lease } : { state: 0 }); }
+        catch (e) {}
+    });
     // 503-held thumbs can generate now: requeue the deferred ones once
     for (const url of _thumbDeferred) {
         if (!galleryThumbQueued.has(url) && galleryThumbQueue.length < 128) {

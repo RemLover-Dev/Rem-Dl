@@ -233,7 +233,7 @@ def test_cycle13_race_and_focus_invariants():
     assert "querySelectorAll('[data-hover-src]').forEach(card => galleryHoverPreview(card, false))" in script
     assert "if (card._hoverCtl === ctl) card._hoverCtl = null;" in script
     # selectDelete: re-entry guard + bounded parallelism, not serial
-    assert "_selectDeleting" in script and "Math.min(6, ids.length)" in script
+    assert "_selectDeleting" in script and "Math.min(6, entries.length)" in script
     css = "".join((ROOT / "web" / "css" / n).read_text(encoding="utf-8")
                   for n in ("style.css", "shell.css", "jxl.css"))
     for sel in (".plan-item:focus-within", ".hist-item:focus-within",
@@ -245,3 +245,27 @@ def test_cycle13_race_and_focus_invariants():
     assert btns and all('data-short="' in b and 'aria-label="' in b for b in btns)
     shorts = re.findall(r'data-short="([^"]+)"', html)
     assert len(shorts) == len(set(shorts)), "mobile rail abbreviations must be unique"
+
+
+def test_cycle14_serialization_and_retry_invariants():
+    script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    # tag-excludes: one chain for load/save, mutators compose on latest list,
+    # boot snapshot cannot clobber a save that landed first, load failure
+    # keeps the known list instead of rendering empty
+    assert "_queueTagExclude = _promiseChain()" in script
+    assert "typeof next === \"function\" ? next(current.slice())" in script
+    assert "_tagExcludeDirty" in script
+    assert "transient failure keeps the known list" in script
+    # autosuggest: recheck seq/value/dynamic site after the ready await in
+    # both engines; subtag renders carry a token and a stale base check
+    assert "excludeSiteAtFetch" in script and "siteAtFetch" in script
+    assert script.count("if (stale()) return;") == 6
+    assert "_nextSuggestSeq(input)" in script
+    assert "do not cache a failure" in script
+    # viewer lease: open/close serialized on one chain, 410 stops heartbeat
+    assert "_queueViewerLease" in script and "_viewerLeaseServer" in script
+    assert "r.status === 410" in script
+    # selectDelete: snapshot entries, one retry pass, failures stay selected
+    assert "const snapshot = [...gallerySelected.entries()]" in script
+    assert "markDeleted(path)" in script and "gallerySelected.get(id)" not in script
+    assert "retryQueue" in script and "stayed selected" in script
