@@ -1041,9 +1041,6 @@ select option:hover, select option:checked { background: var(--title-color); col
     text-transform: uppercase;
     user-select: none;
 }
-.gallery-card-badge.site {
-    display: none !important;
-}
 .gallery-card-badge.rating {
     display: none !important;
 }

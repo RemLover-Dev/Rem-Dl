@@ -3186,7 +3186,7 @@ function updateNotifStatus(d) {
 
 function notifCardShell(n, idx, body, flashTitle) {
     return `
-        <div class="image-card-log" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
+        <div class="image-card-log" style="position: relative; align-items: stretch; ">
             ${body}
             <button data-action="flash-notif" data-arg="${idx}" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
         </div>`;
@@ -3203,7 +3203,7 @@ function pixivNotifCard(n, idx) {
                 <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
-                <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
+                <div class="img-card-title" style="font-size: 14px; color: var(--text-color); font-weight: bold;">${title}</div>
                 <div>${artistId ? `<span data-action="pixiv-artist" data-arg="${escapeHtml(artistId)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
                 <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + escapeHtml(date) : ""}</div>
             </div>`, "Open this artist in the Pixiv downloader");
@@ -3240,7 +3240,7 @@ function booruNotifCard(n, idx, key) {
                 <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
-                <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
+                <div class="img-card-title" style="font-size: 14px; color: var(--text-color); font-weight: bold;">${title}</div>
                 ${notifTagRow(m, titleClean)}
                 <div style="font-size: 12px; opacity: 0.75;">New matching ${escapeHtml(src.name)} post · ${rating}${date ? " · " + date : ""}</div>
             </div>`, "Populate the " + escapeHtml(src.name) + " downloader with this watcher's tags");
@@ -4590,14 +4590,14 @@ function historyRowHtml(img) {
     const hHoverSrc = hHoverKind === 'video' ? previewImageUrl(safeFp, img.filename) : fullImageUrl(safeFp, img.filename);
     const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}"` : '';
     return `
-    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-rating="${histRating}" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
+    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-rating="${histRating}" style="position: relative; align-items: stretch; ">
     <button data-action="remove-image-history" data-arg="${Number(img.history_id) || 0}" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
     <button data-action="toggle-image-history-fav" data-arg="${escapeHtml(img.filepath || "")}" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
     <div class="img-card-left"${hHoverAttr} style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
     <img src="${thumbUrl}" loading="lazy" decoding="async" data-fb="${fallbackSrc}" data-ofi="${safeFp}" data-img="fb" data-ctx="history-image-ctx" data-action="open-full" data-arg="${safeFp}" data-arg2="${safeFn}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer;">${hHoverKind === 'video' ? '<span class="gallery-card-play"></span>' : ''}
     </div>
     <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 25px;">
-    <div class="img-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: 14px; color: #fff; font-weight: bold; padding: 2px; opacity:1;">${artistHtml} ${siteBadge} ${ratingHtml}</div>
+    <div class="img-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: 14px; color: var(--text-color); font-weight: bold; padding: 2px; opacity:1;">${artistHtml} ${siteBadge} ${ratingHtml}</div>
     <div class="hist-tags" style="display:flex; flex-wrap:wrap; gap:6px; max-height: 62px; overflow-y:auto; padding: 3px 4px 3px 2px; align-content:flex-start;">
     ${tagsStr}
     </div>

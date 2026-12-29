@@ -53,3 +53,9 @@ def test_shadowed_css_removed():
     style = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
     assert "linear-gradient(45deg, #2ecc71" not in style
     assert SHELL.count(".progress-bar-bg { height: 8px; }") == 0
+
+def test_history_notif_cards_themed():
+    assert "rgba(15, 15, 20, 0.75)" not in SCRIPT
+    style = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    assert ".gallery-card-badge.site" not in style
+    assert ".tag-chip" not in SHELL

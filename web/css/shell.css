@@ -464,7 +464,7 @@ select {
 
 /* tag chips */
 .tag-visualizer { gap: 6px; }
-.tag-chip, .tag-visualizer > span {
+.tag-visualizer > span {
     border-radius: 99px; padding: 4px 11px; font-size: 12.5px;
     background: color-mix(in srgb, var(--title-color) 16%, transparent);
     border: 1px solid color-mix(in srgb, var(--title-color) 32%, transparent);
