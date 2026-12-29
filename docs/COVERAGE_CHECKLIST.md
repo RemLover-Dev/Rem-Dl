@@ -194,6 +194,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle43_hardening.py` — cycle 43 (privacy/ui_config/web_security/tools/rating dedup)
 - [x] `test/test_cycle44_hardening.py` — cycle 44 (atomic_io/runtime_paths + JS pins)
 - [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
+- [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
 - [ ] `test/test_extensions_quarantine.py`
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
