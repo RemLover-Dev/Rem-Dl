@@ -3,7 +3,7 @@
 // free — no ids to prune and no stale state between views.
 
 const TAG_SEL_SEL = '[data-sel-tag], [data-sel-dims]';
-const TAG_BOX_SEL = '.g-meta-tags, .hist-tags, .console-log, #historyListUI, #favoritesListUI';
+const TAG_BOX_SEL = '.g-meta-tags, .hist-tags, #historyListUI, #favoritesListUI'; // .console-log excluded: log text must stay selectable
 const SEL_THRESHOLD = 5;
 
 let _tagArm = null;      // armed click on a pill: {el, on, x, y}
@@ -260,6 +260,7 @@ document.addEventListener('mousedown', e => {
 }, true);
 
 document.addEventListener('mousemove', e => {
+    if ((_tagArm || _tagPainting || _band) && !(e.buttons & 1)) { _endDrag(); return; }
     if (_tagArm) {
         const a = _tagArm;
         if (Math.hypot(e.clientX - a.x, e.clientY - a.y) < SEL_THRESHOLD) return;

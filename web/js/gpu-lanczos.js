@@ -419,12 +419,13 @@ void main() {
         if (canvas) { canvas.width = canvas.height = 1; }
     }
     function render(image, dw, dh) {
-        if (!image || dw < 1 || dh < 1) return null;
+        if (!image || !Number.isInteger(dw) || !Number.isInteger(dh) || dw < 1 || dh < 1) return null;
         const sw = image.naturalWidth || image.width || 0;
         const sh = image.naturalHeight || image.height || 0;
         if (sw < 1 || sh < 1) return null;
         if (!init()) return null;
-        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
+        if (sw > Math.min(maxTex, 32767) || sh > Math.min(maxTex, 32767) || dw > Math.min(maxTex, 32767) || dh > Math.min(maxTex, 32767)) return null; // mediump int overflow past 32767
+        if (sw * sh > 64 * 1024 * 1024) return null; // pixel budget: CPU fallback beats tab OOM
         if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
             Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
         if (lastImage === image && lastDw === dw && lastDh === dh &&
@@ -446,8 +447,10 @@ void main() {
                 const ug = uc.getContext('2d');
                 if (!ug) { uc.width = uc.height = 1; return null; }
                 ug.drawImage(image, 0, 0);
+                if (uc.width !== sw || uc.height !== sh) { uc.width = uc.height = 1; return null; }
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
                 uc.width = uc.height = 1;
+                if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { release(); return null; }
                 srcImage = image;
                 srcW = sw;
                 srcH = sh;
@@ -457,7 +460,9 @@ void main() {
                 canvas.width = dw;
                 canvas.height = dh;
             }
+            if (canvas.width !== dw || canvas.height !== dh) { release(); return null; }
             runFilter(sw, sh, dw, dh);
+            if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { release(); return null; }
             lastImage = image;
             lastDw = dw;
             lastDh = dh;

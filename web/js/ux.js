@@ -41,7 +41,7 @@
     const savedFields = new Set(['r34Key','r34Uid','danLogin','danApiKey','gelKey','gelUid','gsApiKey',
         'konaLogin','konaPassword','sankaLogin','sankaPassword','zeroLogin','zeroPassword',
         'pixivToken','pixivCookie',
-        'xCookies','xUsername','xPassword','xEmail','xEmailPassword',
+        'xCookies','xUsername','autoJxlEnabled','autoJxlEffort',
         'verifyTls','apiTimeout','retryWait','antiBanPause','downloadRetries','reqRateLimit','dedupEnabled']);
     function setDirty(value) {
         dirty = value;
@@ -57,8 +57,7 @@
     }
     const optionsEl = document.getElementById('Options');
     if (optionsEl) {
-        optionsEl.addEventListener('input', edited);
-        optionsEl.addEventListener('change', edited);
+        optionsEl.addEventListener('input', edited); // input only: change-on-blur after Ctrl+S re-dirtied saved values
     }
     window.addEventListener('beforeunload', event => {
         if (dirty) { event.preventDefault(); event.returnValue = ''; }
@@ -96,7 +95,7 @@
         if (everConnected) { showToast('Connection restored'); socket.emit('get_queue'); }
         everConnected = true;
     });
-    socket.on('disconnect', () => { connectionEpoch++; showConnection('Connection lost. Reconnecting… Downloads may still be running.'); });
+    socket.on('disconnect', reason => { connectionEpoch++; showConnection('Connection lost. Reconnecting… Downloads may still be running.'); if (reason === 'io server disconnect') socket.connect(); });
     socket.on('connect_error', async () => {
         showConnection('Unable to connect. Retrying automatically…');
         if (checking || Date.now() - lastAuthCheck < 10000) return;

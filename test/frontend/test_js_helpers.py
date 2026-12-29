@@ -269,3 +269,36 @@ def test_cycle14_serialization_and_retry_invariants():
     assert "const snapshot = [...gallerySelected.entries()]" in script
     assert "markDeleted(path)" in script and "gallerySelected.get(id)" not in script
     assert "retryQueue" in script and "stayed selected" in script
+
+
+def test_cycle15_deep_web_js_invariants():
+    js = {n: (ROOT / "web" / "js" / n).read_text(encoding="utf-8")
+          for n in ("planning.js", "contextmenu.js", "selection.js",
+                    "appearance.js", "ux.js", "gpu-lanczos.js", "jxl.js",
+                    "script.js")}
+    # planning queue uses the history path (per-site splitting), no fused chip
+    assert "queueHistoryEntry(entry.site" in js["planning.js"]
+    assert "PLAN_QUEUE_ADD" not in js["planning.js"]
+    assert "filter(r => !r.deleted && planFillable(r))" in js["planning.js"]
+    # context menu: scrollable, history paths decoded, scoped hijack, prune
+    assert "closest('.ctx-menu'))) closeContextMenu" in js["contextmenu.js"]
+    assert "decodeURIComponent" in js["contextmenu.js"]
+    assert "closest('#Gallery, #History" in js["contextmenu.js"]
+    assert "gallerySelected.delete(String(img.id))" in js["contextmenu.js"]
+    # selection: release-outside-window guard, log text selectable, id type
+    assert "!(e.buttons & 1)" in js["selection.js"]
+    assert ".console-log" not in js["selection.js"].split("TAG_BOX_SEL")[1].split(";")[0]
+    assert "id = String(id); // dataset ids" in js["script.js"]
+    assert "gallerySelected.has(String(img.id))" in js["script.js"]
+    # appearance/ux: partial POST + ok check, theme validation, dirty fields
+    assert "{theme_mode: mode}" in js["appearance.js"]
+    assert js["appearance.js"].count("if (!r.ok) throw") == 2
+    assert "themeStr === 'light' ? 'light' : 'dark'" in js["appearance.js"]
+    assert "'autoJxlEnabled','autoJxlEffort'" in js["ux.js"]
+    assert "addEventListener('change', edited)" not in js["ux.js"]
+    assert "io server disconnect" in js["ux.js"]
+    # gpu: int-overflow cap, pixel budget, GL error never cached as success
+    assert "32767" in js["gpu-lanczos.js"] and "64 * 1024 * 1024" in js["gpu-lanczos.js"]
+    assert js["gpu-lanczos.js"].count("gl.isContextLost()") >= 2
+    # jxl: start/cancel errors resync instead of leaving stale idle UI
+    assert js["jxl.js"].count("refresh();") >= 3

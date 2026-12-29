@@ -116,14 +116,14 @@
         try {
             const data = await api('/api/jxl/start', {path:$('jxlPath').value, mode:$('jxlMode').value, quality:Number($('jxlQuality').value), effort:Number($('jxlEffort').value), recursive:$('jxlRecursive').checked});
             render(data.job); schedule();
-        } catch (error) { $('jxlStatus').textContent = error.message; }
+        } catch (error) { $('jxlStatus').textContent = error.message; refresh(); }
         finally { starting = false; controls(); }
     };
     $('jxlCancel').onclick = async () => {
         requestEpoch++;
         $('jxlCancel').disabled = true;
         try { const data = await api('/api/jxl/cancel', {}); render(data.job); schedule(); }
-        catch (error) { $('jxlStatus').textContent = error.message; controls(); }
+        catch (error) { $('jxlStatus').textContent = error.message; controls(); refresh(); }
     };
     $('jxlReveal').onclick = async () => {try {await api('/api/jxl/reveal', {});} catch (error) {$('jxlStatus').textContent = error.message;}};
     // Check once on entering Settings; only an active job schedules updates.

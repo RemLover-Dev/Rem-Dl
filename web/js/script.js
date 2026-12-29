@@ -4525,10 +4525,10 @@ function getGalleryImageRating(img) {
 
 function selectAllCurrentPage() {
     if (!galleryState.images) return;
-    const idSet = new Set(galleryState.images.map(img => img.id));
+    const idSet = new Set(galleryState.images.map(img => String(img.id)));
     const allSel = idSet.size > 0 && [...idSet].every(id => gallerySelected.has(id));
     if (allSel) idSet.forEach(id => gallerySelected.delete(id));
-    else galleryState.images.forEach(img => gallerySelected.set(img.id, img.filepath || ""));
+    else galleryState.images.forEach(img => gallerySelected.set(String(img.id), img.filepath || ""));
     document.querySelectorAll('#galleryGrid .gallery-card').forEach(card => {
         const on = allSel ? false : idSet.has(card.dataset.id);
         card.classList.toggle("selected", on);
@@ -5432,7 +5432,7 @@ function renderGallery() {
         const hoverU = hoverKind === 'video' ? previewImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename) : fullU;
         const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
         const prefetchAttr = isVideo ? '' : ` data-full="${fullU}"`;
-        const selCls = gallerySelected.has(img.id) ? ' selected' : '';
+        const selCls = gallerySelected.has(String(img.id)) ? ' selected' : '';
 
         const rating = getGalleryImageRating(img);
         const isExplicit = rating === "explicit";
@@ -5449,7 +5449,7 @@ function renderGallery() {
         const isBlurTarget = ratingBlurred(rating);
         const nsfwClass = isBlurTarget ? ' is-nsfw' : '';
         const favCls = img.favourite ? ' is-fav' : '';
-        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(img.id) ? 'checked' : ''} onclick="event.stopPropagation(); galleryCardSelectClick('${escJs(img.id)}', this.checked)">`;
+        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} onclick="event.stopPropagation(); galleryCardSelectClick('${escJs(img.id)}', this.checked)">`;
 
         html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" onclick="openGalleryViewer('${escJs(img.id)}')" oncontextmenu="galleryCardContextmenu(event,'${escJs(img.id)}')"${prefetchAttr}${hoverAttr}>${playOverlay}${ratingBadge}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" onclick="event.stopPropagation();toggleGalleryFav('${escJs(img.id)}')">${heartIcon(img.favourite)}</button></div>`;
     });
@@ -5652,7 +5652,7 @@ function updateSelectBar() {
     // page button reflects state: whole page selected → it deselects
     const spBtn = document.getElementById("gallerySelectPageBtn");
     if (spBtn && galleryState.images) {
-        const ids = galleryState.images.map(i => i.id);
+        const ids = galleryState.images.map(i => String(i.id));
         spBtn.textContent = (ids.length > 0 && ids.every(id => gallerySelected.has(id))) ? "Deselect Page" : "Select Page";
     }
     // heart = favourite-only filter normally, bulk "favourite selected" in edit mode
@@ -5663,9 +5663,10 @@ function updateSelectBar() {
 }
 
 function setGallerySelected(id, on) {
+    id = String(id); // dataset ids are strings, API ids numeric: one key type
     if (on) {
         if (gallerySelected.has(id)) return;
-        const img = galleryState.images.find(i => i.id === id);
+        const img = galleryState.images.find(i => String(i.id) === id);
         if (!img) return;
         gallerySelected.set(id, img.filepath || "");
     } else {
@@ -5681,7 +5682,7 @@ function setGallerySelected(id, on) {
     updateSelectBar();
 }
 
-function toggleGallerySelected(id) { setGallerySelected(id, !gallerySelected.has(id)); }
+function toggleGallerySelected(id) { setGallerySelected(id, !gallerySelected.has(String(id))); }
 
 function galleryCardContextmenu(e, id) {
     const img = galleryState.images.find(i => String(i.id) === String(id));
@@ -5948,13 +5949,13 @@ document.addEventListener('keydown', function(e) {
     if (document.querySelector('.custom-confirm-overlay')) return;
     e.preventDefault();
     gallerySelectMode = true;
-    const ids = galleryState.images.map(i => i.id);
+    const ids = galleryState.images.map(i => String(i.id));
     const allSelected = ids.length > 0 && ids.every(id => gallerySelected.has(id));
     if (allSelected) ids.forEach(id => gallerySelected.delete(id));
     else {
         ids.forEach(id => {
             if (gallerySelected.has(id)) return;
-            const img = galleryState.images.find(i => i.id === id);
+            const img = galleryState.images.find(i => String(i.id) === id);
             if (img) gallerySelected.set(id, img.filepath || "");
         });
     }

@@ -254,53 +254,13 @@ async function deletePlanEntry(id) {
     }
 }
 
-// arrow button: queue the entry on the matching site's worker (same as
-// typing the tags there and pressing "Add to queue") — pills are only the
-// staging step; addWorkerToQueue does the emit
-const PLAN_QUEUE_ADD = {
-    gelbooru: "addGelbooruTag", dan: "addDanTag", gsbooru: "addGsbooruTag",
-    kona: "addKonaTag", yande: "addYandeTag", safe: "addSafeTag", sankaku: "addSankakuTag",
-    nekosia: "addNekosiaTag", eshuushuu: "addEshuushuuTag", zero: "addZerochanTag"
-};
-const PLAN_QUEUE_INPUT = {
-    gelbooru: "gelbooruTag", dan: "danTag", gsbooru: "gsbooruTag", kona: "konaTag",
-    yande: "yandeTag", safe: "safeTag", sankaku: "sankakuTag", nekosia: "nekosiaTag",
-    eshuushuu: "eshuushuuTag", zero: "zeroTag", rule34: "rule34TagInput"
-};
-
-function _planOpenTab(site) {
-    const mapping = siteMap[site] || { tab: "Safe" };
-    const btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => (el.getAttribute('onclick') || '').includes("'" + mapping.tab + "'"));
-    if (btn) openTab(mapping.tab, btn);
-}
-
+// arrow button: same path as history queue (per-site tag splitting, AI
+// exclusion and rating handled by jumpToSite) — staging pills by hand
+// fused multi-tag entries into one bogus chip
 function queuePlanEntry(id) {
     const entry = getPlanEntry(id);
     if (!entry) return;
-    const site = entry.site;
-    let tags = String(entry.tags || "").trim();
-    const addFn = PLAN_QUEUE_ADD[site];
-    const inputId = PLAN_QUEUE_INPUT[site];
-    if (!addFn || !inputId) { jumpToSite(site, tags, entry.rating || ""); addWorkerToQueue(site); return; }
-    // saved AI exclusion lives in the tab's checkbox, never as a pill
-    if (site === "gelbooru" || site === "sankaku") {
-        const re = site === "gelbooru" ? /-ai[_ ]generated\b/gi : /-ai-created\b/gi;
-        const box = document.getElementById(site === "gelbooru" ? "gelNoAI" : "sankakuExcludeAi");
-        if (box && re.test(tags)) { box.checked = true; tags = tags.replace(re, "").trim(); }
-    }
-    if (site === "rule34") {
-        tags.split(/\s+/).filter(Boolean).forEach(v => { if (!currentRule34Tags.includes(v)) currentRule34Tags.push(v); });
-        renderRule34Tags();
-    } else {
-        const input = document.getElementById(inputId);
-        if (!input) { jumpToSite(site, tags, entry.rating || ""); addWorkerToQueue(site); return; }
-        input.value = tags;
-        window[addFn]();
-    }
-    const rid = RATING_INPUT_BY_WORKER[site];
-    if (rid && entry.rating) setSelectValue(document.getElementById(rid), entry.rating);
-    _planOpenTab(site);
-    addWorkerToQueue(site);
+    queueHistoryEntry(entry.site, String(entry.tags || "").trim(), entry.rating || "");
 }
 
 async function clearPlanningList(mode, msg) {
@@ -454,7 +414,7 @@ function planFillable(row) {
 }
 
 function planBulkCountdown() {
-    const good = planBulkRows.filter(planFillable);
+    const good = planBulkRows.filter(r => !r.deleted && planFillable(r));
     const dup = good.filter(r => r.exists || r.duplicate).length;
     const info = document.getElementById("planBulkInfo");
     if (info) {

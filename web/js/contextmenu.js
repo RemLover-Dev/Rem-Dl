@@ -113,7 +113,7 @@ document.addEventListener('mousedown', e => {
 }, true);
 // wheel, not scroll: background panes (log consoles, gallery autoscroll) fire
 // scroll events on their own and would tear the menu down mid-hover
-document.addEventListener('wheel', () => closeContextMenu(), { capture: true, passive: true });
+document.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu(); }, { capture: true, passive: true });
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && _ctxMenus.length) { e.preventDefault(); closeContextMenu(); }
 }, true);
@@ -196,6 +196,7 @@ async function deleteImageFromMenu(img, historyMode) {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { showToast("Delete failed: " + (d.error || r.status), { warn: true, icon: WARN_ICON }); return; }
         markDeleted(img.filepath, img.filename);
+        if (typeof gallerySelected !== "undefined") { gallerySelected.delete(img.id); gallerySelected.delete(String(img.id)); if (typeof updateSelectBar === "function") updateSelectBar(); }
         if (img.id) {
             const card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
             if (card) card.remove();
@@ -208,7 +209,8 @@ async function deleteImageFromMenu(img, historyMode) {
 
 function historyImageContextMenu(e, filepath) {
     const all = (typeof imgHistFiltered !== "undefined" && imgHistFiltered.length) ? imgHistFiltered : (typeof imageHistory !== "undefined" ? imageHistory : []);
-    const img = all.find(i => String(i.filepath || "") === String(filepath));
+    const norm = p => { try { return String(p).split('/').map(decodeURIComponent).join('/'); } catch (_) { return String(p); } };
+    const img = all.find(i => String(i.filepath || "").replace(/\\/g, '/') === norm(filepath));
     if (img) imageContextMenu(e, img, true);
 }
 
@@ -241,7 +243,7 @@ async function favouriteImagesBulk(imgs) {
         try {
             const r = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id: img.id }) });
             const d = await r.json().catch(() => ({}));
-            if (r.ok && d && d.success) { img.favourite = d.favourite; done++; }
+            if (r.ok && d && d.success) { img.favourite = d.favourite; if (d.favourite) done++; }
         } catch (err) { console.error("favourite save failed:", err); }
     }
     showToast(`Favourited ${done} image${done === 1 ? "" : "s"}`, done < todo.length ? { warn: true, icon: WARN_ICON } : undefined);
@@ -279,6 +281,7 @@ function multiTagContextMenu(e) {
 // own inline oncontextmenu never runs.
 document.addEventListener('contextmenu', e => {
     if (e.target.closest && e.target.closest('.ctx-menu, input, textarea, select')) return;
+    if (!(e.target.closest && e.target.closest('#Gallery, #History, .gallery-viewer-meta, #galleryViewer'))) return;
     if (document.querySelector('.tag-sel-on') && multiTagContextMenu(e)) {
         e.preventDefault(); e.stopPropagation(); return;
     }

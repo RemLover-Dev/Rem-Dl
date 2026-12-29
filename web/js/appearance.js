@@ -13,6 +13,7 @@ function applySurfaceStyle(style) {
 function changeSurfaceStyle(style) {
     uiConfig.surface_style = applySurfaceStyle(style);
     fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({surface_style: uiConfig.surface_style}) })
+        .then(r => { if (!r.ok) throw new Error(r.status); })
         .catch(() => { if (typeof showToast === "function") showToast("Could not save surface style"); });
 }
 
@@ -21,15 +22,17 @@ function changeThemeMode(mode) {
     uiConfig.theme_mode = mode;
     let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
     applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) })
+    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({theme_mode: mode}) })
+        .then(r => { if (!r.ok) throw new Error(r.status); })
         .catch(() => { if (typeof showToast === "function") showToast("Could not save theme"); });
 }
 
 function applyRenderTheme(themeStr) {
+    themeStr = themeStr === 'light' ? 'light' : 'dark';
     currentActiveTheme = themeStr;
     document.documentElement.setAttribute('data-theme', themeStr);
 
-    let colors = uiConfig.colors[themeStr];
+    let colors = uiConfig.colors && uiConfig.colors[themeStr];
     if (!colors) return;
     updateLiveColor('title', colors.title, false);
     updateLiveColor('text', colors.text, false);
