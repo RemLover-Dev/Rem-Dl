@@ -11,9 +11,27 @@ def test_frost_tokens_and_single_control_size():
 
 
 def test_blur_only_on_large_surfaces_not_controls():
-    assert "backdrop-filter:blur(16px) saturate(150%)!important" in TRANCHE
+    # popovers over content keep a gentle backdrop blur
+    assert "backdrop-filter:blur(14px) saturate(120%)!important" in TRANCHE
     # controls share the tint but carry no private backdrop blur
     assert TRANCHE.count("backdrop-filter:none!important") >= 3
+
+
+def test_frost_smooth_no_wavy_double_blur():
+    # Wavy/contour frost: wallpaper scaled + blurred + saturated, then
+    # large surfaces backdrop-blurred again at saturate(150%) under a
+    # diagonal gradient. One blur at the wallpaper layer only, flat
+    # tint on large surfaces, no transform scale, noise dither.
+    assert "inset:-56px;transform:none" in TRANCHE
+    assert "filter:blur(20px) brightness(.68) saturate(1.08)" in TRANCHE
+    assert "blur(16px) saturate(150%)" not in TRANCHE
+    assert "background:linear-gradient(150deg" not in TRANCHE
+    assert "feTurbulence" in TRANCHE  # anti-banding dither
+    large = TRANCHE.split("large surfaces: flat tint", 1)[1].split("popovers float", 1)[0]
+    assert "background:var(--frost)!important" in large
+    assert "backdrop-filter:none!important" in large
+    # lite effects: popovers lose backdrop blur, go more opaque
+    assert ':root:not([data-effects="full"])[data-surface="frost"] .cs-menu' in TRANCHE
 
 
 def test_gallery_toolbar_and_customize_join_material():
