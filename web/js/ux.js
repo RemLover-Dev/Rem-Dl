@@ -3,6 +3,62 @@
     'use strict';
     if (new URLSearchParams(window.location.hash.slice(1)).has('rems-token')) history.replaceState(null, '', window.location.pathname + window.location.search);
 
+    // Delegated actions (CSP migration, cycle 20): repetitive inline handlers
+    // became data-action/data-arg; dispatch is a fixed allowlist, never eval
+    // or window[dataset] lookup. Remaining inline handlers are inventoried in
+    // docs/CSP_INLINE_PLAN.md; script-src drops 'unsafe-inline' only when
+    // that inventory reaches zero.
+    const ACTIONS = {
+        'dropdown-check': (el, event) => {
+            toggleDropdownCheck(el, event);
+            if (el.dataset.then === 'renderHistory') renderHistory();
+            else if (el.dataset.then === 'planOnSourceChange') planOnSourceChange();
+        },
+        'toggle-worker': el => toggleWorker(el.dataset.arg),
+        'clear-log': el => clearLog(el.dataset.arg),
+        'live-color': el => updateLiveColor(el.dataset.arg, el.value),
+    };
+    for (const type of ['click', 'input']) {
+        document.addEventListener(type, event => {
+            const el = event.target.closest?.('[data-action]');
+            const fn = el && ACTIONS[el.dataset.action];
+            if (fn && (type === 'input') === (el.dataset.action === 'live-color')) fn(el, event);
+        });
+    }
+
+    // Accessible names for controls that ship without one (~144 unlabeled):
+    // derive from wrapping/for label, placeholder, title, visible text, then
+    // a humanized id/name/value. Existing aria-label/labelledby wins; buttons
+    // with real text already have a name and are left alone.
+    function humanize(s) {
+        return String(s || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+            .replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+            .replace(/^./, c => c.toUpperCase());
+    }
+    function labelControl(el) {
+        if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) return;
+        if (el.type === 'hidden') return;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (el.tagName === 'BUTTON' && /[A-Za-z]{2,}/.test(text)) return;
+        const wrap = el.closest('label');
+        const label = (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) || wrap;
+        const name = (label && label.textContent.replace(/\s+/g, ' ').trim())
+            || el.getAttribute('placeholder') || el.title || text
+            || humanize(el.id || el.name || el.value);
+        if (name) el.setAttribute('aria-label', name.slice(0, 120));
+    }
+    function labelAll(root) {
+        root.querySelectorAll?.('button, input, select, textarea').forEach(labelControl);
+        if (root.matches?.('button, input, select, textarea')) labelControl(root);
+    }
+    labelAll(document);
+    let labelQueued = false;
+    new MutationObserver(() => {
+        if (labelQueued) return;
+        labelQueued = true;
+        requestAnimationFrame(() => { labelQueued = false; labelAll(document); });
+    }).observe(document.body, {childList: true, subtree: true});
+
     // Sidebar filter: 17 downloaders is a lot of scrolling to reach one.
     const navFilter = document.getElementById('navFilter');
     if (navFilter) {

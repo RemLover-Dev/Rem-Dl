@@ -2777,8 +2777,8 @@ function updateNekoDropdown() {
     const menu = document.getElementById("nekoCatDropdown");
     if (!menu) return;
     const items = nekoVisibleCats();
-    menu.innerHTML = '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>' +
-        items.map(c => '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>' + escapeHtml(cleanTagDisplay(c)) + '</span><input type="checkbox" value="' + escapeHtml(c) + '"></div>').join('');
+    menu.innerHTML = '<div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>' +
+        items.map(c => '<div class="dd-item" data-action="dropdown-check"><span>' + escapeHtml(cleanTagDisplay(c)) + '</span><input type="checkbox" value="' + escapeHtml(c) + '"></div>').join('');
     onNekoCatChange();
 }
 
@@ -3667,8 +3667,8 @@ function populateHistSourceDropdown() {
     menu.dataset.sites = key;
     const prev = getMultiSelectValues("histSourceDropdown");
     const prevSet = prev && prev !== "__none__" ? prev.split(",") : [];
-    menu.innerHTML = `<div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>All</span><input type="checkbox" value="" checked></div>` +
-        sites.map(s => `<div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" value="${escapeHtml(s)}"></div>`).join("");
+    menu.innerHTML = `<div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>All</span><input type="checkbox" value="" checked></div>` +
+        sites.map(s => `<div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" value="${escapeHtml(s)}"></div>`).join("");
     if (prevSet.length) {
         menu.querySelectorAll('input[type="checkbox"]').forEach(c => { if (prevSet.includes(c.value)) c.checked = true; });
         const all = menu.querySelector('input[value=""]');
@@ -7580,7 +7580,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             if (seq !== _siteFilterSeq) return;
             // wipe only after the seq check — a stale or failed call used to
             // destroy a menu a newer call had already rebuilt
-            container.innerHTML = '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>';
+            container.innerHTML = '<div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>';
             const sorted = Object.entries(counts).sort((a,b) => a[0].localeCompare(b[0]));
             
             const allSelectedBefore = !prevSelected || prevSelected === '';

@@ -110,7 +110,7 @@
                     </div>
                     <label style="padding-top: 8px;">Limit:</label>
                     <input type="number" id="animeDlLimit" value="50" min="0" style="width: 80px;">
-                    <button id="runBtn_anime_dl" class="action-btn" onclick="toggleWorker('anime_dl')">START</button>
+                    <button id="runBtn_anime_dl" class="action-btn" data-action="toggle-worker" data-arg="anime_dl">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_anime_dl" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -118,7 +118,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_anime_dl"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('anime_dl')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="anime_dl">Clear</button>
                     <div id="consoleLog_anime_dl" class="console-log"></div>
                 </div>
             </div>
@@ -139,7 +139,7 @@
                     <input type="text" id="eshuushuuUser" placeholder="Optional" style="width: 100px;">
                     <label style="padding-top: 8px;">Limit:</label>
                     <input type="number" id="eshuushuuLimit" value="50" min="0" style="width: 80px;">
-                    <button id="runBtn_eshuushuu" class="action-btn" onclick="toggleWorker('eshuushuu')">START</button>
+                    <button id="runBtn_eshuushuu" class="action-btn" data-action="toggle-worker" data-arg="eshuushuu">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_eshuushuu" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -147,7 +147,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_eshuushuu"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('eshuushuu')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="eshuushuu">Clear</button>
                     <div id="consoleLog_eshuushuu" class="console-log"></div>
                 </div>
             </div>
@@ -167,15 +167,15 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('nekosapiRatingDropdown')">All Ratings</button>
                         <div id="nekosapiRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="safe"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Suggestive</span><input type="checkbox" value="suggestive"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="borderline"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="explicit"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="safe"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Suggestive</span><input type="checkbox" value="suggestive"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="borderline"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="explicit"></div>
                         </div>
                         <input type="hidden" id="nekosapiRating" value="">
                     </div>
-                    <button id="runBtn_nekosapi" class="action-btn" onclick="toggleWorker('nekosapi')">START</button>
+                    <button id="runBtn_nekosapi" class="action-btn" data-action="toggle-worker" data-arg="nekosapi">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_nekosapi" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -183,7 +183,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekosapi"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('nekosapi')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="nekosapi">Clear</button>
                     <div id="consoleLog_nekosapi" class="console-log"></div>
                 </div>
             </div>
@@ -206,7 +206,7 @@
                         <option value="safe">Safe</option>
                         <option value="suggestive">Suggestive</option>
                     </select>
-                    <button id="runBtn_nekosia" class="action-btn" onclick="toggleWorker('nekosia')">START</button>
+                    <button id="runBtn_nekosia" class="action-btn" data-action="toggle-worker" data-arg="nekosia">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_nekosia" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -214,7 +214,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekosia"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('nekosia')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="nekosia">Clear</button>
                     <div id="consoleLog_nekosia" class="console-log"></div>
                 </div>
             </div>
@@ -248,18 +248,18 @@
 
                         <div class="settings-card">
                             <h3>Color Palette</h3>
-                            <div class="color-picker-wrapper"><input type="color" id="color_title" class="color-circle" oninput="updateLiveColor('title', this.value)"><span>Title Text</span></div>
-                            <div class="color-picker-wrapper"><input type="color" id="color_text" class="color-circle" oninput="updateLiveColor('text', this.value)"><span>General Text</span></div>
-                            <div class="color-picker-wrapper"><input type="color" id="color_accent" class="color-circle" oninput="updateLiveColor('accent', this.value)"><span>Accent Text</span></div>
-                            <div class="color-picker-wrapper"><input type="color" id="color_tab_text" class="color-circle" oninput="updateLiveColor('tab_text', this.value)"><span>Tab Names</span></div>
-                            <div class="color-picker-wrapper"><input type="color" id="color_tab_hover_bg" class="color-circle" oninput="updateLiveColor('tab_hover_bg', this.value)"><span>Tab Hover BG</span></div>
-                            <div class="color-picker-wrapper"><input type="color" id="color_tab_active_bg" class="color-circle" oninput="updateLiveColor('tab_active_bg', this.value)"><span>Tab Active BG</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_title" class="color-circle" data-action="live-color" data-arg="title"><span>Title Text</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_text" class="color-circle" data-action="live-color" data-arg="text"><span>General Text</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_accent" class="color-circle" data-action="live-color" data-arg="accent"><span>Accent Text</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_tab_text" class="color-circle" data-action="live-color" data-arg="tab_text"><span>Tab Names</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_tab_hover_bg" class="color-circle" data-action="live-color" data-arg="tab_hover_bg"><span>Tab Hover BG</span></div>
+                            <div class="color-picker-wrapper"><input type="color" id="color_tab_active_bg" class="color-circle" data-action="live-color" data-arg="tab_active_bg"><span>Tab Active BG</span></div>
 
                             <div style="display: flex; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color);">
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_bg" class="color-circle" oninput="updateLiveColor('btn_start_bg', this.value)"><span style="font-size: 11px; opacity: 0.8;">Start BG</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_text" class="color-circle" oninput="updateLiveColor('btn_start_text', this.value)"><span style="font-size: 11px; opacity: 0.8;">Start TXT</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_bg" class="color-circle" oninput="updateLiveColor('btn_stop_bg', this.value)"><span style="font-size: 11px; opacity: 0.8;">Stop BG</span></div>
-                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_text" class="color-circle" oninput="updateLiveColor('btn_stop_text', this.value)"><span style="font-size: 11px; opacity: 0.8;">Stop TXT</span></div>
+                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_bg" class="color-circle" data-action="live-color" data-arg="btn_start_bg"><span style="font-size: 11px; opacity: 0.8;">Start BG</span></div>
+                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_start_text" class="color-circle" data-action="live-color" data-arg="btn_start_text"><span style="font-size: 11px; opacity: 0.8;">Start TXT</span></div>
+                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_bg" class="color-circle" data-action="live-color" data-arg="btn_stop_bg"><span style="font-size: 11px; opacity: 0.8;">Stop BG</span></div>
+                                <div style="display: flex; flex-direction: column; align-items: center; gap: 5px;"><input type="color" id="color_btn_stop_text" class="color-circle" data-action="live-color" data-arg="btn_stop_text"><span style="font-size: 11px; opacity: 0.8;">Stop TXT</span></div>
                             </div>
 
                             <div style="margin-top: auto; padding-top: 20px; display: flex; gap: 10px; align-items: center;">
@@ -298,15 +298,15 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('danRatingDropdown')">All Ratings</button>
                         <div id="danRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:g"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:g"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                         </div>
                         <input type="hidden" id="danRating" value="">
                     </div>
-                    <button id="runBtn_dan" class="action-btn" onclick="toggleWorker('dan')">START</button>
+                    <button id="runBtn_dan" class="action-btn" data-action="toggle-worker" data-arg="dan">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
                     <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
@@ -316,7 +316,7 @@
                         <option value="videos">Videos Only</option>
                     </select>
                     <input type="checkbox" id="danExGif"> <label for="danExGif">Exclude GIF</label>
-                    <button class="clear-log-btn" style="top: 6px;" onclick="clearLog('dan')">Clear</button>
+                    <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="dan">Clear</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_dan" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -333,7 +333,7 @@
                     <div class="gallery-dropdown">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('sourceDropdown')">All Sources</button>
                         <div id="sourceDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
                         </div>
                     </div>
                     <input type="text" id="gallerySearch" placeholder='Search tags - commas separate, "tag" exact, -tag excludes' onkeydown="if(event.key==='Enter')loadGallery(1)">
@@ -352,20 +352,20 @@
                     <div class="gallery-dropdown">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('typeDropdown')">All Types</button>
                         <div id="typeDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Images</span><input type="checkbox" value="image"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>GIFs</span><input type="checkbox" value="gif"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Videos</span><input type="checkbox" value="video"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Images</span><input type="checkbox" value="image"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>GIFs</span><input type="checkbox" value="gif"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Videos</span><input type="checkbox" value="video"></div>
                         </div>
                     </div>
                     <div class="gallery-dropdown">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('ratingDropdown')">All Ratings</button>
                         <div id="ratingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="safe"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Sensitive</span><input type="checkbox" value="sensitive"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="questionable"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="explicit"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="safe"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Sensitive</span><input type="checkbox" value="sensitive"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="questionable"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="explicit"></div>
                         </div>
                     </div>
                     <button id="galleryBlurBtn" class="gallery-blur-btn active" onclick="toggleGalleryBlur()" title="Toggle NSFW blur protection"><svg class="blur-icon" width="18" height="18" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M12 3.3333466666666665h0.6666666666666666v0.6666666666666666c0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526 0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664v-0.6666666666666666h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664 0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664h-0.6666666666666666v-0.6666666666666666c0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664 -0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993v0.6666666666666666h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993 0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526Zm-7.333333333333333 1.3333333333333333V11.333333333333332c0 0.17679999999999998 0.07024 0.34639999999999993 0.19526666666666664 0.47139999999999993 0.12502 0.12506666666666666 0.2945933333333333 0.19526666666666664 0.47139999999999993 0.19526666666666664 0.17681333333333332 0 0.34637999999999997 -0.0702 0.47140666666666664 -0.19526666666666664C5.929766666666667 11.679733333333333 6 11.510133333333332 6 11.333333333333332V4.6666799999999995c0 -0.17680666666666667 -0.07023333333333333 -0.34637999999999997 -0.19526 -0.47139999999999993 -0.12502666666666667 -0.12502666666666667 -0.2945933333333333 -0.19526666666666664 -0.47140666666666664 -0.19526666666666664 -0.17680666666666667 0 -0.34637999999999997 0.07024 -0.47139999999999993 0.19526666666666664 -0.12502666666666667 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993Zm9.733333333333333 1.3333333333333333c-0.0858 0.017493333333333333 -0.16733333333333333 0.051719999999999995 -0.23986666666666667 0.10072666666666666 -0.0726 0.04900666666666667 -0.13479999999999998 0.11183333333333334 -0.18306666666666666 0.18488 -0.048333333333333325 0.07305333333333333 -0.08173333333333332 0.15490666666666666 -0.0984 0.24087999999999998 -0.016666666666666666 0.08597333333333332 -0.0162 0.17436666666666667 0.0013333333333333333 0.26016666666666666 0.26026666666666665 1.2641333333333333 0.106 2.578533333333333 -0.43993333333333334 3.7480666666666664 -0.5459333333333333 1.1694666666666667 -1.4544 2.131733333333333 -2.5906666666666665 2.7439999999999998 -1.1361999999999999 0.6122 -2.4395333333333333 0.8417333333333332 -3.716533333333333 0.6545333333333333 -1.2769933333333332 -0.18726666666666664 -2.4595866666666666 -0.7812666666666666 -3.3722199999999996 -1.6938666666666666 -0.9126333333333332 -0.9126666666666666 -1.5066533333333334 -2.0952666666666664 -1.6938866666666668 -3.3722666666666665 -0.1872333333333333 -1.277 0.042300000000000004 -2.580333333333333 0.6545333333333333 -3.71654 0.6122266666666667 -1.1362066666666666 1.57452 -2.044713333333333 2.7440266666666666 -2.590653333333333C6.634826666666666 2.014 7.949199999999999 1.8597199999999998 9.213333333333333 2.120013333333333c0.17679999999999998 0.035366666666666664 0.36039999999999994 -0.00096 0.5104666666666666 -0.10097999999999999 0.15 -0.10002 0.2542 -0.25554 0.2895333333333333 -0.43235333333333337 0.03533333333333333 -0.17680666666666667 -0.0009333333333333333 -0.3604266666666667 -0.10099999999999999 -0.5104533333333333 -0.09999999999999999 -0.15003333333333332 -0.2555333333333333 -0.25417999999999996 -0.4323333333333333 -0.2895466666666666 -0.48786666666666667 -0.0909 -0.9838666666666667 -0.13111133333333333 -1.48 -0.12 -1.4503933333333334 0 -2.86822 0.4300933333333333 -4.07418 1.2358933333333333 -1.20596 0.8057933333333334 -2.1458933333333334 1.9511066666666665 -2.7009333333333334 3.291093333333333 -0.55504 1.3399933333333334 -0.7002673333333332 2.8144666666666667 -0.4173066666666666 4.237 0.2829533333333333 1.4225333333333332 0.9813866666666666 2.7291999999999996 2.0069733333333333 3.7548 1.0255866666666666 1.0255999999999998 2.3322599999999998 1.7239999999999998 3.7547866666666665 2.0069999999999997 1.4225266666666665 0.2829333333333333 2.896993333333333 0.13773333333333332 4.2369933333333325 -0.41733333333333333s2.485333333333333 -1.495 3.2911333333333332 -2.7009333333333334C14.903266666666667 10.868266666666665 15.333333333333332 9.450399999999998 15.333333333333332 8c0.0013999999999999998 -0.4926 -0.04773333333333333 -0.9840666666666666 -0.14666666666666667 -1.4666533333333334 -0.015933333333333334 -0.087 -0.04906666666666666 -0.16996 -0.09746666666666666 -0.24403333333333332 -0.048333333333333325 -0.07407333333333332 -0.11093333333333333 -0.13778666666666667 -0.18413333333333332 -0.18742666666666666 -0.07319999999999999 -0.049633333333333335 -0.1556 -0.08420666666666667 -0.24226666666666666 -0.10169999999999998 -0.08673333333333333 -0.017486666666666664 -0.17606666666666665 -0.017546666666666665 -0.2628 -0.0001733333333333333Zm-7.066666666666666 0V6.666666666666666c0.0029333333333333334 0.49339999999999995 0.18813333333333332 0.9682666666666666 0.52 1.3333333333333333 -0.33186666666666664 0.3651333333333333 -0.5170666666666666 0.84 -0.52 1.3333333333333333v0.6666666666666666c0 0.5304666666666666 0.21073333333333333 1.0391333333333332 0.5858 1.4142000000000001C8.2942 11.789333333333333 8.802933333333332 12 9.333333333333332 12h0.6666666666666666c0.5304666666666666 0 1.0391333333333332 -0.21066666666666667 1.4142000000000001 -0.5858C11.789266666666666 11.039133333333334 12 10.530466666666666 12 10v-0.6666666666666666c-0.0029333333333333334 -0.4933333333333333 -0.18813333333333332 -0.9682 -0.52 -1.3333333333333333 0.33186666666666664 -0.36506666666666665 0.5170666666666666 -0.8399333333333333 0.52 -1.3333333333333333v-0.6666533333333333c0 -0.5304333333333333 -0.21073333333333333 -1.03914 -0.5858 -1.414213333333333 -0.37506666666666666 -0.37507333333333337 -0.8837333333333333 -0.5857866666666667 -1.4142000000000001 -0.5857866666666667h-0.6666666666666666c-0.5304 0 -1.0391333333333332 0.21071333333333334 -1.4142000000000001 0.5857866666666667C7.544066666666667 4.960873333333333 7.333333333333333 5.4695800000000006 7.333333333333333 6.0000133333333325ZM10.666666666666666 10c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 10.3464 8.666666666666666 10.1768 8.666666666666666 10v-0.6666666666666666c0 -0.17679999999999998 0.07026666666666666 -0.34633333333333327 0.19526666666666664 -0.47139999999999993 0.125 -0.125 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07026666666666666 0.47139999999999993 0.19526666666666664 0.125 0.12506666666666666 0.19526666666666664 0.2946 0.19526666666666664 0.47139999999999993v0.6666666666666666Zm0 -3.9999866666666666V6.666666666666666c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 7.013066666666667 8.666666666666666 6.843466666666666 8.666666666666666 6.666666666666666v-0.6666533333333333c0 -0.17680666666666667 0.07026666666666666 -0.34637999999999997 0.19526666666666664 -0.47139999999999993 0.125 -0.12502666666666667 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07024 0.47139999999999993 0.19526666666666664 0.125 0.12502 0.19526666666666664 0.2945933333333333 0.19526666666666664 0.47139999999999993Z"/></svg> <span>Blur NSFW</span></button>
@@ -411,15 +411,15 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('gelRatingDropdown')">All Ratings</button>
                         <div id="gelRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:g"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:g"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                         </div>
                         <input type="hidden" id="gelbooruRating" value="">
                     </div>
-                    <button id="runBtn_gelbooru" class="action-btn" onclick="toggleWorker('gelbooru')">START</button>
+                    <button id="runBtn_gelbooru" class="action-btn" data-action="toggle-worker" data-arg="gelbooru">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
                     <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
@@ -429,7 +429,7 @@
                         <option value="videos">Videos Only</option>
                     </select>
                     <input type="checkbox" id="gelNoAI"> <label for="gelNoAI">Exclude AI</label>
-                    <button class="clear-log-btn" style="top: 6px;" onclick="clearLog('gelbooru')">Clear</button>
+                    <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="gelbooru">Clear</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_gelbooru" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -457,21 +457,21 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('gsRatingDropdown')">All Ratings</button>
                         <div id="gsRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:g"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:g"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
                         </div>
                         <input type="hidden" id="gsbooruRating" value="">
                     </div>
-                    <button id="runBtn_gsbooru" class="action-btn" onclick="toggleWorker('gsbooru')">START</button>
+                    <button id="runBtn_gsbooru" class="action-btn" data-action="toggle-worker" data-arg="gsbooru">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_gsbooru" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_gsbooru">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_gsbooru"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('gsbooru')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="gsbooru">Clear</button>
                     <div id="consoleLog_gsbooru" class="console-log"></div>
                 </div>
             </div>
@@ -486,7 +486,7 @@
                         <div class="gallery-dropdown">
                             <button class="gallery-dropdown-btn" onclick="toggleDropdown('histSourceDropdown')">All Sources</button>
                             <div id="histSourceDropdown" class="gallery-dropdown-menu">
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>All</span><input type="checkbox" value="" checked></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>All</span><input type="checkbox" value="" checked></div>
                             </div>
                         </div>
                         <div class="gallery-dropdown">
@@ -499,11 +499,11 @@
                         <div class="gallery-dropdown">
                             <button class="gallery-dropdown-btn" onclick="toggleDropdown('histRatingDropdown')">All Ratings</button>
                             <div id="histRatingDropdown" class="gallery-dropdown-menu">
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>All</span><input type="checkbox" value="" checked></div>
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>Safe</span><input type="checkbox" value="safe"></div>
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>Sensitive</span><input type="checkbox" value="sensitive"></div>
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>Questionable</span><input type="checkbox" value="questionable"></div>
-                                <div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>NSFW</span><input type="checkbox" value="explicit"></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>All</span><input type="checkbox" value="" checked></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>Safe</span><input type="checkbox" value="safe"></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>Sensitive</span><input type="checkbox" value="sensitive"></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>Questionable</span><input type="checkbox" value="questionable"></div>
+                                <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>NSFW</span><input type="checkbox" value="explicit"></div>
                             </div>
                         </div>
                         <input type="text" id="historySearch" placeholder="Search tags" oninput="historySearchInput(this.value)" style="background: var(--input-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--text-color); outline: none; width: 220px; min-width: 180px; max-width: 320px; flex: 1;">
@@ -540,14 +540,14 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('konaRatingDropdown')">All Ratings</button>
                         <div id="konaRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                         </div>
                         <input type="hidden" id="konaRating" value="">
                     </div>
-                    <button id="runBtn_kona" class="action-btn" onclick="toggleWorker('kona')">START</button>
+                    <button id="runBtn_kona" class="action-btn" data-action="toggle-worker" data-arg="kona">START</button>
                 </div>
                 <div class="input-group" style="margin-top: 10px; font-size: 14px; position: relative; padding-right: 90px;">
                     <label style="color: var(--accent-color); font-weight: bold; margin-right: 10px;">Format:</label>
@@ -557,7 +557,7 @@
                         <option value="videos">Videos Only</option>
                     </select>
                     <input type="checkbox" id="konaExGif"> <label for="konaExGif">Exclude GIF</label>
-                    <button class="clear-log-btn" style="top: 6px;" onclick="clearLog('kona')">Clear</button>
+                    <button class="clear-log-btn" style="top: 6px;" data-action="clear-log" data-arg="kona">Clear</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_kona" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -585,7 +585,7 @@
                     </div>
                     <label>Amount:</label>
                     <input type="number" id="nekoAmount" value="20" min="0" style="width: 80px;">
-                    <button id="runBtn_neko" class="action-btn" onclick="toggleWorker('neko')">START</button>
+                    <button id="runBtn_neko" class="action-btn" data-action="toggle-worker" data-arg="neko">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_neko" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -593,7 +593,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_neko"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('neko')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="neko">Clear</button>
                     <div id="consoleLog_neko" class="console-log"></div>
                 </div>
             </div>
@@ -627,7 +627,7 @@
                     </select>
                     <label style="margin-left: 10px;">Amount:</label>
                     <input type="number" id="nekosLifeAmount" value="20" min="0" style="width: 80px;">
-                    <button id="runBtn_nekos_life" class="action-btn" onclick="toggleWorker('nekos_life')">START</button>
+                    <button id="runBtn_nekos_life" class="action-btn" data-action="toggle-worker" data-arg="nekos_life">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_nekos_life" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -635,7 +635,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_nekos_life"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('nekos_life')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="nekos_life">Clear</button>
                     <div id="consoleLog_nekos_life" class="console-log"></div>
                 </div>
             </div>
@@ -902,11 +902,11 @@
                             <div class="gallery-dropdown" id="watcherRatingBox" style="margin-right: 6px;">
                                 <button class="gallery-dropdown-btn" onclick="toggleDropdown('watcherRatingDropdown')">All Ratings</button>
                                 <div id="watcherRatingDropdown" class="gallery-dropdown-menu">
-                                    <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                                    <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:g"></div>
-                                    <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
-                                    <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                                    <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                                    <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                                    <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:g"></div>
+                                    <div class="dd-item" data-action="dropdown-check"><span>Sensitive</span><input type="checkbox" value="rating:s"></div>
+                                    <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                                    <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                                 </div>
                                 <input type="hidden" id="watcherGelRating" value="">
                             </div>
@@ -958,14 +958,14 @@
                         <option value="rating:r18g">R-18G</option>
                     </select>
                     <input type="checkbox" id="pixiv-exclude-ai" style="margin-left: 6px;"><label for="pixiv-exclude-ai">Exclude AI-generated</label>
-                    <button id="runBtn_pixiv" class="action-btn" onclick="toggleWorker('pixiv')">START</button>
+                    <button id="runBtn_pixiv" class="action-btn" data-action="toggle-worker" data-arg="pixiv">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_pixiv" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px;"><span><svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span><span id="dlText_pixiv">0%</span></div>
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_pixiv"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('pixiv')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="pixiv">Clear</button>
                     <div id="consoleLog_pixiv" class="console-log"></div>
                 </div>
             </div>
@@ -979,7 +979,7 @@
                         <div style="display:flex; flex-direction:column; flex:1; gap:4px;">
                             <div style="display:flex; gap:6px; position: relative; align-items: center;">
                                 <input type="text" id="rule34TagInput" autocomplete="off" placeholder="e.g. rem_blue_hair, -maid" style="flex:1; padding: 4px 8px; font-size: 13px;" onkeydown="if(event.key==='Enter') addRule34Tag()">
-                                <button id="runBtn_rule34" class="action-btn" onclick="toggleWorker('rule34')" style="padding: 4px 14px; font-size: 13px; height: 28px;">START</button>
+                                <button id="runBtn_rule34" class="action-btn" data-action="toggle-worker" data-arg="rule34" style="padding: 4px 14px; font-size: 13px; height: 28px;">START</button>
                                 <div id="rule34Autosuggest" class="autosuggest-dropdown" style="display:none; right: 0;"></div>
                             </div>
                             <div id="rule34TagsContainer" class="tag-visualizer" style="margin-top: 0;"></div>
@@ -1026,7 +1026,7 @@
                     <div style="display: flex; gap: 10px; margin-top: 10px; align-items: center;">
                         <label style="font-size: 13px;">Limit:</label>
                         <input type="number" id="rule34Limit" value="50" min="0" style="width: 70px; padding: 2px 6px; height: 26px; font-size: 13px;">
-                        <button class="clear-log-btn" style="position: static; margin-left: auto; top: auto; right: auto;" onclick="clearLog('rule34')">Clear</button>
+                        <button class="clear-log-btn" style="position: static; margin-left: auto; top: auto; right: auto;" data-action="clear-log" data-arg="rule34">Clear</button>
                     </div>
                 </div>
                 
@@ -1054,7 +1054,7 @@
                     </div>
                     <label style="padding-top: 8px;">Limit:</label>
                     <input type="number" id="safeLimit" value="50" min="0" style="width: 80px;">
-                    <button id="runBtn_safe" class="action-btn" onclick="toggleWorker('safe')">START</button>
+                    <button id="runBtn_safe" class="action-btn" data-action="toggle-worker" data-arg="safe">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_safe" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -1062,7 +1062,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_safe"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('safe')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="safe">Clear</button>
                     <div id="consoleLog_safe" class="console-log"></div>
                 </div>
             </div>
@@ -1083,16 +1083,16 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('sankakuRatingDropdown')">All Ratings</button>
                         <div id="sankakuRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                         </div>
                         <input type="hidden" id="sankakuRating" value="">
                     </div>
                     <input type="checkbox" id="sankakuHideBooks" style="margin-top: 8px;"> <label for="sankakuHideBooks" style="padding-top: 8px;">Hide Books/Pools</label>
                     <input type="checkbox" id="sankakuExcludeAi" style="margin-top: 8px;"> <label for="sankakuExcludeAi" style="padding-top: 8px;">Exclude AI</label>
-                    <button id="runBtn_sankaku" class="action-btn" onclick="toggleWorker('sankaku')">START</button>
+                    <button id="runBtn_sankaku" class="action-btn" data-action="toggle-worker" data-arg="sankaku">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_sankaku" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -1100,7 +1100,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_sankaku"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('sankaku')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="sankaku">Clear</button>
                     <div id="consoleLog_sankaku" class="console-log"></div>
                 </div>
             </div>
@@ -1113,7 +1113,7 @@
                     <input style="flex:1;" autocomplete="off" type="text" id="xTag" placeholder="e.g. @rem or x.com/rem">
                     <label style="padding-top: 8px;">Limit:</label>
                     <input type="number" id="xLimit" value="50" min="0" style="width: 80px;">
-                    <button id="runBtn_x" class="action-btn" onclick="toggleWorker('x')">START</button>
+                    <button id="runBtn_x" class="action-btn" data-action="toggle-worker" data-arg="x">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_x" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -1121,7 +1121,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_x"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('x')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="x">Clear</button>
                     <div id="consoleLog_x" class="console-log"></div>
                 </div>
             </div>
@@ -1142,14 +1142,14 @@
                     <div class="gallery-dropdown" style="margin-right: 6px;">
                         <button class="gallery-dropdown-btn" onclick="toggleDropdown('yandeRatingDropdown')">All Ratings</button>
                         <div id="yandeRatingDropdown" class="gallery-dropdown-menu">
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Safe</span><input type="checkbox" value="rating:s"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
-                            <div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Safe</span><input type="checkbox" value="rating:s"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>Questionable</span><input type="checkbox" value="rating:q"></div>
+                            <div class="dd-item" data-action="dropdown-check"><span>NSFW</span><input type="checkbox" value="rating:e"></div>
                         </div>
                         <input type="hidden" id="yandeRating" value="">
                     </div>
-                    <button id="runBtn_yande" class="action-btn" onclick="toggleWorker('yande')">START</button>
+                    <button id="runBtn_yande" class="action-btn" data-action="toggle-worker" data-arg="yande">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_yande" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -1157,7 +1157,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_yande"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('yande')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="yande">Clear</button>
                     <div id="consoleLog_yande" class="console-log"></div>
                 </div>
             </div>
@@ -1175,7 +1175,7 @@
                     </div>
                     <label style="padding-top: 8px;">Limit:</label>
                     <input type="number" id="zeroLimit" value="50" min="0" style="width: 80px;">
-                    <button id="runBtn_zero" class="action-btn" onclick="toggleWorker('zero')">START</button>
+                    <button id="runBtn_zero" class="action-btn" data-action="toggle-worker" data-arg="zero">START</button>
                 </div>
                 <div class="dual-progress-container" id="dualProgress_zero" style="display:none; flex-direction:column; gap:5px; margin-top:10px;">
                     
@@ -1183,7 +1183,7 @@
                     <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_zero"></div></div>
                 </div>
                 <div class="console-wrapper">
-                    <button class="clear-log-btn" onclick="clearLog('zero')">Clear</button>
+                    <button class="clear-log-btn" data-action="clear-log" data-arg="zero">Clear</button>
                     <div id="consoleLog_zero" class="console-log"></div>
                 </div>
             </div>

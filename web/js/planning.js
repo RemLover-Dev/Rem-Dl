@@ -140,9 +140,9 @@ function renderPlanSourceDropdown() {
     if (!menu) return;
     const all = !planSelSites.size || planningSites.every(s => planSelSites.has(s));
     menu.innerHTML =
-        `<div class="dd-item" onclick="toggleDropdownCheck(this, event); planOnSourceChange()"><span>All sources</span><input type="checkbox" value="" ${all ? "checked" : ""}></div>` +
+        `<div class="dd-item" data-action="dropdown-check" data-then="planOnSourceChange"><span>All sources</span><input type="checkbox" value="" ${all ? "checked" : ""}></div>` +
         planningSites.map(s =>
-            `<div class="dd-item" onclick="toggleDropdownCheck(this, event); planOnSourceChange()"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" data-plan-src="${escapeHtml(s)}" value="${escapeHtml(s)}" ${planSelSites.has(s) ? "checked" : ""}></div>`
+            `<div class="dd-item" data-action="dropdown-check" data-then="planOnSourceChange"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" data-plan-src="${escapeHtml(s)}" value="${escapeHtml(s)}" ${planSelSites.has(s) ? "checked" : ""}></div>`
         ).join("");
     const btn = document.getElementById("planSrcBtn");
     if (btn) {

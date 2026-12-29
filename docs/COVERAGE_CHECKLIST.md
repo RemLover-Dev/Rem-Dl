@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 287 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 289 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -71,6 +71,7 @@ Total: 287 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/web_security.py`
 - [ ] `database/tag_excludes.json`
 - [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
+- [x] `docs/CSP_INLINE_PLAN.md` (cycle 20, 2026-12-29)
 - [x] `docs/MARATHON_PROTOCOL.md` (cycle 12, 2026-12-29)
 - [x] `docs/RELEASE_NOTES.md` (cycle 11, 2026-12-29)
 - [x] `docs/UI_CONVENTIONS.md` (cycle 9, 2026-12-29)
@@ -159,6 +160,7 @@ Total: 287 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
 - [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)
+- [x] `test/test_cycle20_a11y_csp.py` (cycle 20, 2026-12-29)
 - [ ] `test/test_gallery_display_guards.py`
 - [ ] `test/test_hunt_fixes.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)

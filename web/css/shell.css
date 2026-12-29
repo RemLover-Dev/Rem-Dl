@@ -396,9 +396,6 @@ label:has(> input[type="radio"]) {
 }
 #Customize .wp-box:hover { transform: none; border-color: var(--title-color);
     background: color-mix(in srgb, var(--title-color) 12%, transparent); }
-@media (max-width: 980px) {
-    #Customize .settings-cards-grid { grid-template-columns: 1fr; }
-}
 
 /* ============================================================
    Modern UI pass: every surface/control follows the same
