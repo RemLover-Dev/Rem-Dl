@@ -2651,6 +2651,8 @@ function renderQueueChip(data) {
     const focusKey = ae && ae.closest && ae.closest(".queue-chip-row") ? {
         site: ae.closest(".queue-chip")?.dataset.site,
         kind: ae.classList.contains("queue-pos") ? "pos"
+            : ae.classList.contains("queue-bump") ? "bump"
+            : ae.classList.contains("queue-cancel") ? "cancel"
             : ae.classList.contains("queue-x") ? "x" : "chip",
         idx: ae.closest(".queue-item")?.dataset.siteIdx,
         val: ae.classList.contains("queue-pos") ? ae.value : null,
@@ -2781,14 +2783,14 @@ function renderQueueChip(data) {
             label.title = `${j.site}: ${j.tag}`;
 
             const x = document.createElement("button");
-            x.className = "queue-x";
+            x.className = "queue-x queue-cancel";
             x.title = "Cancel this request";
             x.setAttribute("aria-label", "Cancel " + displayTagList(j.tag, j.site));
             x.textContent = "✕";
             x.onclick = e => { e.stopPropagation(); socket.emit("queue_cancel", { site: j.site, index: n }); };
 
             const bump = document.createElement("button");
-            bump.className = "queue-x";
+            bump.className = "queue-x queue-bump";
             bump.title = "Start this one now (holds the running job)";
             bump.textContent = "▶";
             bump.setAttribute("aria-label", "Start " + displayTagList(j.tag, j.site) + " now");
@@ -2861,7 +2863,8 @@ function renderQueueChip(data) {
         let target = chip;
         if (chip && focusKey.kind !== "chip" && focusKey.idx !== undefined) {
             const row = chip.querySelector(`.queue-item[data-site-idx="${focusKey.idx}"]`);
-            target = row && row.querySelector(focusKey.kind === "pos" ? ".queue-pos" : ".queue-x");
+            target = (row && row.querySelector(focusKey.kind === "pos" ? ".queue-pos"
+                : focusKey.kind === "bump" ? ".queue-bump" : ".queue-cancel")) || chip;
         }
         if (target) {
             target.focus();
@@ -8318,7 +8321,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             xTag: 'x'
         };
         document.addEventListener("keydown", function(e) {
-            if (e.key !== "Enter") return;
+            if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
             const w = ENTER_TO_WORKER[e.target && e.target.id];
             if (w) { e.preventDefault(); startWorker(w); }
         });

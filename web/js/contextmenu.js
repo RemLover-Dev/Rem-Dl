@@ -183,7 +183,9 @@ document.addEventListener('keydown', e => {
     if (!_ctxMenus.length) return;
     const row = e.target.closest && e.target.closest('.ctx-item');
     if (e.key === 'Escape') {
-        e.preventDefault(); e.stopPropagation();
+        // stopImmediate: other document capture Escape handlers (select
+        // mode, tag selection) must not also fire on the same press
+        e.preventDefault(); e.stopImmediatePropagation();
         // Escape peels one submenu level at a time, then closes
         const deepest = _ctxMenus[_ctxMenus.length - 1];
         if (deepest._depth > 0) {

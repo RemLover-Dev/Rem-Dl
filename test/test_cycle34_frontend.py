@@ -28,7 +28,7 @@ def test_tag_chips_and_nekosapi_rows_keyboard():
     assert 'aria-label="Remove tag ' in SCRIPT
     assert "role=\"checkbox\"" in SCRIPT
     assert "aria-checked" in SCRIPT
-    assert "'chip-remove', 'nekosapi-toggle'" in UX
+    assert "nekosapi-toggle" in UX  # cycle35: single generic activation handler
     assert "nekosapiTagToggle(el, 1)" in UX  # Delete = exclude
 
 
@@ -44,7 +44,7 @@ def test_date_picker_keyboard_and_focus():
     assert 'setAttribute("aria-label", "Date and time filter")' in SCRIPT
     assert "keyboard users land on the selected day" in SCRIPT
     assert "re-render must not strand focus" in SCRIPT
-    assert "'hp-day', 'hp-month', 'hp-year', 'hp-view', 'open-history-picker'" in UX
+    assert "hp-day" in UX  # cycle35: activation via single generic handler
     assert "arrows walk the date grid" in UX
 
 

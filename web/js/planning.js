@@ -11,6 +11,7 @@ let planningDefaultSite = "gelbooru";
 let planningRenderCap = 50;
 let planBulkModal = null;
 let planBulkRows = [];
+let planBulkSourceText = null; // textarea text planBulkRows was normalized from
 const planSelSites = new Set(); // empty = all sources
 const planModalStack = []; // stacked modals: only the top one answers Escape
 let planLoadEpoch = 0; // only the newest load may apply; mutations bump it
@@ -187,9 +188,13 @@ function planTagsDisplay(tags) {
 function renderPlanSourceDropdown() {
     const menu = document.getElementById("planSrcDropdown");
     if (!menu) return;
-    // re-render must not drop keyboard focus to <body> mid-selection
-    const focusedSrc = menu.contains(document.activeElement)
-        ? document.activeElement.dataset.planSrc : undefined;
+    // re-render must not drop keyboard focus to <body> mid-selection;
+    // focus sits on the .dd-item div (ux.js single tab stop), data-plan-src
+    // lives on its checkbox, and All has none (-> "")
+    const focusedCb = menu.contains(document.activeElement)
+        ? document.activeElement.closest(".dd-item")?.querySelector('input[type="checkbox"]')
+        : null;
+    const focusedSrc = focusedCb ? (focusedCb.dataset.planSrc ?? "") : undefined;
     const all = !planSelSites.size || planningSites.every(s => planSelSites.has(s));
     menu.innerHTML =
         `<div class="dd-item" data-action="dropdown-check" data-then="planOnSourceChange"><span>All sources</span><input type="checkbox" value="" ${all ? "checked" : ""}></div>` +
@@ -207,7 +212,8 @@ function renderPlanSourceDropdown() {
         const cb = focusedSrc === ""
             ? menu.querySelector('input[value=""]')
             : menu.querySelector(`input[data-plan-src="${CSS.escape(focusedSrc)}"]`);
-        if (cb) cb.focus();
+        const item = cb && cb.closest(".dd-item");
+        if (item) { item.tabIndex = 0; item.focus(); }
     }
 }
 
@@ -467,10 +473,10 @@ function openPlanBulkModal() {
         planBulkModal.panel.querySelector("[data-plan-bulk-text]")?.focus();
         return;
     }
-    let draft = "", draftRows = null;
+    let draft = "", draftRows = null, draftSource = null;
     try {
         const raw = localStorage.getItem("planBulkDraft") || "";
-        try { const parsed = JSON.parse(raw); draft = parsed.text || ""; draftRows = parsed.rows || null; }
+        try { const parsed = JSON.parse(raw); draft = parsed.text || ""; draftRows = parsed.rows || null; draftSource = typeof parsed.source === "string" ? parsed.source : null; }
         catch { draft = raw; } // pre-cycle34 plain-text draft
     } catch { /* storage unreachable */ }
     const { panel, close } = planModal(
@@ -498,6 +504,7 @@ function openPlanBulkModal() {
     // draft survives tab close/crash, not only a polite Close click
     let draftTimer = null;
     panel.querySelector("[data-plan-bulk-text]").addEventListener("input", () => {
+        if (planBulkRows.length) planBulkCountdown(); // hide Import while text diverges
         clearTimeout(draftTimer);
         draftTimer = setTimeout(planSaveBulkDraft, 300);
     });
@@ -507,6 +514,7 @@ function openPlanBulkModal() {
     if (draftRows && draftRows.length) {
         // preview curation (site/tags/note/deleted edits) is draft too
         planBulkRows = draftRows;
+        planBulkSourceText = draftSource;
         renderPlanBulkPreview();
     }
 }
@@ -520,7 +528,7 @@ function planSaveBulkDraft(panel) {
         : planBulkEl("[data-plan-bulk-text]");
     try {
         if (el) localStorage.setItem("planBulkDraft",
-            JSON.stringify({ text: el.value, rows: planBulkRows }));
+            JSON.stringify({ text: el.value, rows: planBulkRows, source: planBulkSourceText }));
     } catch { /* ignore */ }
 }
 
@@ -557,6 +565,7 @@ async function planNormalize() {
             return;
         }
         planBulkRows = d.rows || [];
+        planBulkSourceText = text;
         if (Array.isArray(d.sites) && d.sites.length) planningSites = d.sites;
         planBulkCountdown();
         renderPlanBulkPreview();
@@ -575,15 +584,20 @@ function planFillable(row) {
 function planBulkCountdown() {
     const good = planBulkRows.filter(r => !r.deleted && planFillable(r));
     const dup = good.filter(r => r.exists || r.duplicate).length;
+    const textEl = planBulkEl("[data-plan-bulk-text]");
+    const stale = planBulkRows.length
+        && (planBulkSourceText === null || !textEl || textEl.value !== planBulkSourceText);
     const info = planBulkEl("[data-plan-bulk-info]");
     if (info) {
-        info.textContent = planBulkRows.length
+        info.textContent = stale
+            ? "Text changed since Normalize - press Normalize again to import."
+            : planBulkRows.length
             ? `${good.length} of ${planBulkRows.length} rows are ready${dup ? " - including " + dup + " duplicate flag(s)" : ""}`
             : "Nothing parsed - every line was dropped or is only warnings.";
     }
     const btn = planBulkEl("[data-plan-import]");
     if (btn) {
-        btn.style.display = good.length ? "inline-flex" : "none";
+        btn.style.display = good.length && !stale ? "inline-flex" : "none";
         btn.textContent = `Import ${good.length} entr${good.length === 1 ? "y" : "ies"}`;
     }
 }
@@ -603,6 +617,7 @@ function renderPlanBulkPreview() {
     if (!box) return;
     box.style.display = "flex";
     box.innerHTML = planBulkRows.map((row, n) => {
+        if (row.deleted) return ""; // deleted rows stay deleted across draft reopen
         const warns = row.warnings || [];
         const badges =
             (row.site && planFillable(row) && row.exists ? planWarnChip("already in list") : "") +
@@ -662,6 +677,11 @@ function renderPlanBulkPreview() {
 async function planImportSelected() {
     if (planBulkBusy) return;
     planSaveBulkDraft();
+    const textEl = planBulkEl("[data-plan-bulk-text]");
+    if (planBulkSourceText === null || !textEl || textEl.value !== planBulkSourceText) {
+        planBulkCountdown(); // stale preview must never import
+        return;
+    }
     const rows = planBulkRows.filter(r => !r.deleted && planFillable(r))
         .map(r => ({ site: r.site, tags: String(r.tags).trim(), rating: r.rating || "", note: r.note || "" }));
     if (!rows.length) return;
@@ -673,8 +693,10 @@ async function planImportSelected() {
         const skipped = d.skipped || 0;
         showToast(`Imported ${d.added || 0} entr${(d.added || 0) === 1 ? "y" : "ies"} (${skipped} skipped as duplicates/empty)`);
         planBulkRows = [];
-        try { localStorage.removeItem("planBulkDraft"); } catch { /* ignore */ }
+        planBulkSourceText = null;
         if (planBulkModal) { planBulkModal.close(); planBulkModal = null; }
+        // close() re-saves the draft via onClose; remove after it
+        try { localStorage.removeItem("planBulkDraft"); } catch { /* ignore */ }
         await loadPlanning();
     } catch (err) {
         showToast(err.message, { warn: true });

@@ -188,7 +188,7 @@
         'page-jump': ['click', el => pageJumpInput(el)],
         'toggle-source-box': ['click', el => toggleSourceBox(el)],
         'enter': ['keydown', (el, event) => {
-            if (event.key !== 'Enter') return;
+            if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
             if (el.dataset.prevent) event.preventDefault();
             const fn = Object.hasOwn(ENTER_ACTIONS, el.dataset.arg) ? ENTER_ACTIONS[el.dataset.arg] : null;
             if (typeof fn === 'function') fn(); // '__proto__' etc. are not entries
@@ -241,15 +241,13 @@
             if (next) { event.preventDefault(); next.focus(); }
             return;
         }
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (!['chip-remove', 'nekosapi-toggle', 'hp-day', 'hp-month', 'hp-year', 'hp-view', 'open-history-picker'].includes(act)) return;
-        if (el.tagName === 'BUTTON' || el.tagName === 'INPUT') return; // native
-        event.preventDefault();
-        el.click();
+        // Enter/Space activation lives in the generic handler below
+        // (labelAll section) — a second click() here double-toggled
+        // in-place rows (nekosapi) and open/closed the history picker.
     });
     let _longPressTimer = 0, _longPressAt = 0, _longPressEl = null;
     document.addEventListener('contextmenu', event => {
-        if (Date.now() - _longPressAt < 700) { event.preventDefault(); return; }
+        if (_longPressEl) { event.preventDefault(); return; }
         const el = event.target.closest?.('[data-ctx]');
         const fn = el && Object.hasOwn(CTX_ACTIONS, el.dataset.ctx) ? CTX_ACTIONS[el.dataset.ctx] : null;
         if (typeof fn === 'function') fn(el, event);
@@ -262,8 +260,10 @@
         const el = event.target.closest?.('[data-ctx]');
         if (!el) return;
         const x = event.clientX, y = event.clientY;
+        let fired = false;
         clearTimeout(_longPressTimer);
         _longPressTimer = setTimeout(() => {
+            fired = true;
             _longPressAt = Date.now();
             _longPressEl = el;
             const fn = Object.hasOwn(CTX_ACTIONS, el.dataset.ctx) ? CTX_ACTIONS[el.dataset.ctx] : null;
@@ -273,8 +273,15 @@
             });
         }, 500);
         const cancel = e => {
-            if (e.type === 'pointermove' && Math.hypot(e.clientX - x, e.clientY - y) < 10) return;
+            if (e.type === 'pointermove') {
+                if (Math.hypot(e.clientX - x, e.clientY - y) < 10) return;
+                clearTimeout(_longPressTimer); return; // keep pointerup: re-anchor below
+            }
             clearTimeout(_longPressTimer);
+            if (fired) { // swallow window runs from release, not from timer fire
+                _longPressAt = Date.now();
+                setTimeout(() => { if (_longPressEl === el) _longPressEl = null; }, 700);
+            }
             document.removeEventListener('pointermove', cancel);
             document.removeEventListener('pointerup', cancel);
             document.removeEventListener('pointercancel', cancel);
@@ -354,6 +361,7 @@
         });
     }
     document.addEventListener('keydown', event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         const el = event.target.closest?.('[data-action]');
         if (!el || /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
@@ -401,7 +409,7 @@
         });
         navFilter.addEventListener('keydown', event => {
             if (event.key === 'Escape') { navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
-            if (event.key === 'Enter') {
+            if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
                 const first = document.querySelector('.tab-buttons .tab-btn:not([hidden])');
                 if (first) first.click();
             }
