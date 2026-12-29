@@ -232,6 +232,22 @@
             if (next) { event.preventDefault(); next.focus(); }
             return;
         }
+        if (el.classList.contains('g-tag-pill')
+                && ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+            // Roving tabindex: one tab stop per pill group (viewer meta can
+            // hold 60+ pills); arrows walk the group, Enter/Space activate.
+            const pills = [...el.parentElement.querySelectorAll('.g-tag-pill[data-action]')];
+            const i = pills.indexOf(el);
+            const next = event.key === 'Home' ? pills[0]
+                : event.key === 'End' ? pills[pills.length - 1]
+                : pills[i + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1)];
+            if (next) {
+                event.preventDefault();
+                pills.forEach(p => { p.tabIndex = p === next ? 0 : -1; });
+                next.focus();
+            }
+            return;
+        }
         if ((act === 'hp-day' || act === 'hp-month' || act === 'hp-year')
                 && event.key.startsWith('Arrow')) {
             const cells = [...el.parentElement.querySelectorAll(`[data-action="${act}"]`)];
@@ -362,6 +378,20 @@
             } else if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
             labelControl(el);
         });
+        // Tag pills: roving tabindex so a 60-pill meta panel is one tab
+        // stop, not sixty (arrows move within the group, see keydown).
+        const pillGroups = new Map();
+        const pills = [...(root.querySelectorAll?.('.g-tag-pill[data-action]') || [])];
+        if (root.matches?.('.g-tag-pill[data-action]')) pills.unshift(root);
+        for (const pill of pills) {
+            const group = pillGroups.get(pill.parentElement) || [];
+            group.push(pill);
+            pillGroups.set(pill.parentElement, group);
+        }
+        for (const group of pillGroups.values()) {
+            const current = group.find(p => p.tabIndex === 0) || group[0];
+            group.forEach(p => { p.tabIndex = p === current ? 0 : -1; });
+        }
     }
     document.addEventListener('keydown', event => {
         if (event.isComposing || event.keyCode === 229) return;

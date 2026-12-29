@@ -716,6 +716,12 @@ input,select,textarea{max-width:100%}
 .ctx-item.disabled:focus{background:transparent;color:inherit}
 .gallery-video-ctrls:focus-within{opacity:1;pointer-events:auto}
 .gv-progress-wrap:focus-visible{outline:2px solid var(--title-color);outline-offset:2px;border-radius:4px}
+.g-tag-pill[data-action]:focus-visible{outline:2px solid var(--title-color);outline-offset:2px}
+@media (max-width:420px){
+ .gallery-video-ctrls{width:calc(100vw - 24px);gap:4px;padding:8px}
+ .gallery-video-ctrls .gv-progress-wrap{min-width:24px}
+ .gallery-video-ctrls .gv-time{font-size:11px}
+}
 @media (pointer:coarse){
  .gallery-video-ctrls button{width:44px;height:44px}
  .gv-progress-wrap{padding:16px 0}

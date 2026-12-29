@@ -287,7 +287,8 @@ def test_oauth_code_exchange(store, monkeypatch):
     r = client.post("/api/pixiv/exchange-cookie", json={
         "cookie": "https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback?state=x&code=THECODE"})
     body = r.get_json()
-    assert body["success"] and body["refresh_token"] == "NEW_TOK"
+    assert body["success"] and body["refresh_token"] == Rems_Dl._SETTINGS_MASK
+    assert body["refresh_token"] != "NEW_TOK"  # real token must not echo to the page
     assert saved["pixiv_refresh_token"] == "NEW_TOK"
     assert saved["pixiv_cookie"] == "old"  # code path must not clobber the cookie
 
