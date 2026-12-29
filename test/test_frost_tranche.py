@@ -36,3 +36,16 @@ def test_frost_corners_smooth():
     # under the 1px border arc.
     assert "--frost-hi:inset 0 1px 1px" in TRANCHE
     assert TRANCHE.count("background-clip:padding-box") >= 3
+
+
+def test_gallery_black_background_and_no_stray_low_priority():
+    # Gallery failed to load: a stray `if (lowPriority)` copied into
+    # pumpGalleryThumbnails (no such variable there) threw ReferenceError
+    # on every thumbnail pump. lowPriority belongs to preloadViewerRaster.
+    script = (Path(__file__).resolve().parents[1] / "web/js/script.js").read_text(encoding="utf-8")
+    pump = script.split("function pumpGalleryThumbnails()")[1].split("\nfunction ")[0]
+    assert "lowPriority" not in pump
+    preload = script.split("function preloadViewerRaster(url, lowPriority)")[1].split("\nfunction ")[0]
+    assert "image.fetchPriority = 'low'" in preload
+    # solid black gallery background restored (light theme keeps surface)
+    assert ".gallery-tab{background:#000}" in CSS

@@ -598,7 +598,9 @@ input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
 .custom-select .cs-item:hover,.custom-select .cs-item.active{background:color-mix(in srgb,var(--title-color) 16%,transparent);color:var(--text-color)}
 .gallery-root-item{color:var(--text-color)}
 .toast-item{background:var(--surface-2);color:var(--text-color);border:1px solid var(--line)}
-.gallery-tab{background:transparent}
+/* gallery sits on solid black again (Hanekawa 2026-12-29); light theme keeps its surface */
+.gallery-tab{background:#000}
+[data-theme="light"] .gallery-tab{background:var(--surface-2)}
 .gallery-select-bar{background:var(--surface-2);color:var(--text-color)}
 [data-theme="light"] .log-item.system{color:#1565a8}
 [data-theme="light"] #settingsDirtyMark{color:#9a6200}

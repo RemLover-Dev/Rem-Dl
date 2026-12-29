@@ -5647,9 +5647,8 @@ function pumpGalleryThumbnails() {
         const url = galleryThumbQueue.shift();
         galleryThumbActive++;
         const image = new Image();
-        if (lowPriority) { try { image.fetchPriority = 'low'; } catch (e) {} image.decoding = 'async'; }
         image.decoding = 'async';
-        image.fetchPriority = 'low';
+        try { image.fetchPriority = 'low'; } catch (e) {}
         const done = ok => {
             image.onload = image.onerror = null;
             if (ok) {
@@ -6848,6 +6847,7 @@ function preloadViewerRaster(url, lowPriority) {
         const image = new Image();
         record.cancel = () => resolve(null);
         record.image = image;
+        if (lowPriority) { try { image.fetchPriority = 'low'; } catch (e) {} image.decoding = 'async'; }
         image.onload = () => resolve(image);
         image.onerror = () => resolve(null);
         image.src = url;
