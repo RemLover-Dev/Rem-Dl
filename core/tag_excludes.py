@@ -49,7 +49,7 @@ def _clean(site, tags):
         raw = tag.strip().lstrip("-")
         # comma injects a positive term on comma sites; colon is metatag
         # syntax (rating:safe) — neither is a plain tag
-        if "," in raw or ":" in raw:
+        if "," in raw or (":" in raw and site not in _SPACE_TAGS):
             continue
         if site == "zero":
             tag = " ".join(raw.split())
@@ -84,7 +84,7 @@ def save(site, tags):
     if site not in SITES:
         return None, f"unknown site '{site}'"
     if isinstance(tags, (list, tuple)) and any(
-            isinstance(t, str) and ("," in t or ":" in t) for t in tags):
+            isinstance(t, str) and ("," in t or (":" in t and site not in _SPACE_TAGS)) for t in tags):
         return None, "excluded tags cannot contain ',' or ':'"
     tags = _clean(site, tags)
     cap = _cap(site)

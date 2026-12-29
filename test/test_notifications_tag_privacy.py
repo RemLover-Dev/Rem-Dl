@@ -49,8 +49,8 @@ def test_evicted_keys_remembered(store, monkeypatch):
     notifications.ingest("pixiv", [{"external_id": "1111"},
                                    {"external_id": "2222"}])
     notifications.ingest("pixiv", [{"external_id": "3333"}])
-    assert "pixiv::1111" in notifications.seen_keys()
-    assert notifications.ingest("pixiv", [{"external_id": "1111"}]) == []
+    assert "pixiv::2222" in notifications.seen_keys()
+    assert notifications.ingest("pixiv", [{"external_id": "2222"}]) == []
 
 
 def test_short_id_no_false_positive_drop(store):

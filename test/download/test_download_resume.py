@@ -46,7 +46,7 @@ class MockSession:
         self.responses = responses
         self.calls = []
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **kwargs):
         self.calls.append(dict(headers or {}))
         return self.responses.pop(0)
 

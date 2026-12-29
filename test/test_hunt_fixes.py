@@ -61,9 +61,12 @@ def test_validate_public_url_blocks_private_and_metadata():
             validate_public_url(url)
 
 
-def test_validate_public_url_fails_open_on_unresolvable_host():
-    # DNS failure must not block (proxies resolve remotely; connect fails later)
-    validate_public_url("https://nonexistent.invalid.example/x.jpg")
+def test_validate_public_url_fails_closed_on_unresolvable_host():
+    # direct (resolve=True): DNS failure blocks; behind a proxy names
+    # resolve remotely, so resolve=False must not gate on local DNS
+    with pytest.raises(ValueError):
+        validate_public_url("https://nonexistent.invalid.example/x.jpg")
+    validate_public_url("https://nonexistent.invalid.example/x.jpg", resolve=False)
 
 
 # --- F1: watcher chmods the pool DB ------------------------------------------

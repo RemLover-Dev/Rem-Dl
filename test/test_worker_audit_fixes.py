@@ -214,7 +214,7 @@ def test_pixiv_ugoira_closes_response(tmp_path, monkeypatch):
     resp = _Resp()
     w._api = SimpleNamespace(ugoira_meta=lambda wid: {
         "frames": [{"file": "0.png", "delay": 50}], "originalSrc": "https://x/z.zip"})
-    w.api_session = SimpleNamespace(get=lambda *a, **k: resp)
+    w.api_session = SimpleNamespace(get=lambda *a, **k: resp, proxies={"https": "http://proxy.invalid"})
     monkeypatch.setattr(pixiv_mod, "check_duplicate", lambda *a, **k: None)
 
     async def fake_finish(*a, **k):

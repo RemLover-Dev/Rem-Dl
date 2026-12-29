@@ -39,7 +39,7 @@ class MockSession:
         self.headers = {}
         self.responses = responses
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **kwargs):
         return self.responses.pop(0)
 
 

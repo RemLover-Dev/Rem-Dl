@@ -149,6 +149,8 @@ def ingest(source, entries):
                 continue
             known_keys.add(k)
             e = dict(entry)
+            if not isinstance(e.get("metadata"), dict):
+                e["metadata"] = {}
             e["source"] = source
             e["external_id"] = eid
             e["key"] = k

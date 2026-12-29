@@ -573,7 +573,7 @@ class TestPreDownload:
             async def __aexit__(self, *a): pass
         class S:
             headers = {}
-            def get(self, url, headers=None, timeout=None): return R()
+            def get(self, url, headers=None, timeout=None, **kwargs): return R()
         dl.session = S()
 
     def test_success_persists_claimed_and_streamed_hashes(self, tmp_path, monkeypatch, _store):
