@@ -27,7 +27,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/display_thumb.py` (deep-read, 2026-12-29)
 - [ ] `core/extension_downloader.py`
 - [ ] `core/extensions.py`
-- [ ] `core/folder_policy.py`
+- [x] `core/folder_policy.py`
 - [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
 - [ ] `core/jobs.py`
@@ -45,7 +45,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/md5_refetch.py`
 - [ ] `core/media_sandbox.py`
 - [ ] `core/media_worker.py`
-- [ ] `core/notifications.py`
+- [x] `core/notifications.py`
 - [ ] `core/pixiv_notify.py`
 - [ ] `core/planning_import.py`
 - [ ] `core/preview_cache.py`

@@ -76,7 +76,7 @@ def _scan(root):
 def _unique_path(path):
     base, ext = os.path.splitext(path)
     n = 2
-    while os.path.exists(path):
+    while os.path.lexists(path):  # a dangling symlink still occupies the name
         path = f"{base} ({n}){ext}"
         n += 1
     return path
@@ -92,13 +92,25 @@ def _merge_dir(src, dst):
     if os.path.islink(src) or os.path.islink(dst):
         raise OSError(f"refusing to merge through a symlink: {src} -> {dst}")
     moved = kept = 0
-    for dirpath, _dirnames, filenames in os.walk(src):
+    for dirpath, dirnames, filenames in os.walk(src):
         rel = os.path.relpath(dirpath, src)
         target = os.path.join(dst, rel) if rel != "." else dst
         os.makedirs(target, exist_ok=True)
+        # os.walk does not descend into symlinked dirs; move the link itself
+        # across instead of letting rmtree(src) silently delete it
+        for name in list(dirnames):
+            s_link = os.path.join(dirpath, name)
+            if os.path.islink(s_link):
+                dirnames.remove(name)
+                d_link = os.path.join(target, name)
+                if os.path.lexists(d_link):
+                    d_link = _unique_path(d_link)
+                    kept += 1
+                shutil.move(s_link, d_link)
+                moved += 1
         for name in filenames:
             s, d = os.path.join(dirpath, name), os.path.join(target, name)
-            if os.path.exists(d):
+            if os.path.lexists(d):
                 d = _unique_path(d)
                 kept += 1
             shutil.move(s, d)
@@ -153,7 +165,7 @@ def _rename_tree(root, folder_component):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.exists(dst):
                 if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dst)):
-                    tmp_dst = f"{src}__rems_tmp_{os.getpid()}"
+                    tmp_dst = _unique_path(f"{src}__rems_tmp_{os.getpid()}")
                     os.rename(src, tmp_dst)
                     os.rename(tmp_dst, dst)
                     renamed += 1
@@ -185,7 +197,11 @@ def _retitle_paths(root, folder_component):
     try:
         con.execute("PRAGMA busy_timeout=30000")
         rewritten = unresolved = 0
+        present = {r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
         for table in _PATH_TABLES:
+            if table not in present:
+                continue
             rows = con.execute(
                 f"SELECT rowid, filepath FROM {table} WHERE filepath IS NOT NULL").fetchall()
             updates = []

@@ -107,6 +107,8 @@ def _migrate_legacy_pixiv(raw):
             if not wid:
                 continue
             e = dict(it)
+            if not isinstance(e.get("metadata"), dict):
+                e["metadata"] = {}
             e["source"] = "pixiv"
             e["external_id"] = wid
             e["watcher_id"] = ""
@@ -115,10 +117,18 @@ def _migrate_legacy_pixiv(raw):
                 continue
             known_keys.add(e["key"])
             fresh.append(e)
-        seen = [_key("pixiv", s) for s in (legacy.get("seen") or [])
-                if s and _key("pixiv", s) not in known_keys]
+        seen = []
+        for s_ in legacy.get("seen") or []:
+            if isinstance(s_, (str, int)) and str(s_):
+                k = _key("pixiv", str(s_))
+                if k not in known_keys:
+                    known_keys.add(k)
+                    seen.append(k)
         if fresh:
-            raw["items"] = (fresh + raw["items"])[:MAX_ITEMS]
+            combined = fresh + raw["items"]
+            # evicted by the cap must land in seen, else they re-notify
+            seen = [i["key"] for i in combined[MAX_ITEMS:] if i.get("key")] + seen
+            raw["items"] = combined[:MAX_ITEMS]
         if seen:
             raw["seen"] = (seen + raw["seen"])[:MAX_SEEN]
         lc = legacy.get("last_check")
@@ -140,7 +150,9 @@ def ingest(source, entries):
         raw = _load()
         known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
-        for entry in entries:
+        for entry in entries or []:
+            if not isinstance(entry, dict):
+                continue
             eid = str(entry.get("external_id") or "")
             if not eid:
                 continue
@@ -190,8 +202,8 @@ def known(source):
     """external_ids already seen by a source (items + cleared/remembered)."""
     with _lock:
         raw = _load()
-        ids = {i.get("external_id") for i in raw["items"]
-               if i.get("source") == source}
+        ids = {i["external_id"] for i in raw["items"]
+               if i.get("source") == source and i.get("external_id")}
         prefix = source + ":"
         for k in raw["seen"]:
             if k.startswith(prefix) and k.count(":") >= 2:
@@ -232,19 +244,24 @@ def summary(source=None):
 def mark_read(source, keys=None):
     """keys=None → all of that source; otherwise matches item key or bare
     external_id (legacy callers pass work ids). Returns GLOBAL unread."""
+    if isinstance(keys, str):
+        keys = [keys]  # a bare key, never char-split into a set of letters
     if keys is not None and len(keys) == 0:
         # [] passed by mistake must not flip into "mark everything"
         return unread()
     with _lock:
         raw = _load()
         kset = set(keys) if keys else None
+        changed = False
         for i in raw["items"]:
             if source != "all" and i.get("source") != source:
                 continue
             if (kset is None or i.get("key") in kset
-                    or i.get("external_id") in kset):
+                    or i.get("external_id") in kset) and not i.get("read"):
                 i["read"] = True
-        _save(raw)
+                changed = True
+        if changed:  # polling mark_read must not rewrite the store each time
+            _save(raw)
     return unread()
 
 
@@ -312,9 +329,10 @@ def clear(source):
                     moved.append(i["key"])
             else:
                 keep.append(i)
-        raw["items"] = keep
-        raw["seen"] = (moved + raw["seen"])[:MAX_SEEN]
-        _save(raw)
+        if moved or len(keep) != len(raw["items"]):
+            raw["items"] = keep
+            raw["seen"] = (moved + raw["seen"])[:MAX_SEEN]
+            _save(raw)
 
 
 def last_check(source):
