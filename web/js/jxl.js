@@ -233,12 +233,13 @@
             if(modal.hidden)return;
             if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
             if(e.key==='Tab'){
-                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled);const index=elements.indexOf(document.activeElement);if(elements.length&&e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(elements.length&&!e.shiftKey&&(index===-1||index===elements.length-1)){elements[0].focus();e.preventDefault();}
+                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled&&getComputedStyle(n).display!=='none');const index=elements.indexOf(document.activeElement);if(elements.length&&e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(elements.length&&!e.shiftKey&&(index===-1||index===elements.length-1)){elements[0].focus();e.preventDefault();}
             }
-            if(e.target===canvas){const key=e.key.toLowerCase();if(key===' '){if(held===null){held=mode();$('jxlCompareMode').value='Original';modeChanged();}}else if(key==='f')fit();else if(key==='1')setZoom(1);else if(key==='+'||key==='=')setZoom(zoom*1.25);else if(key==='-')setZoom(zoom/1.25);else return;e.preventDefault();}
-            e.stopImmediatePropagation();
+            if(e.target===canvas){const key=e.key.toLowerCase();if(key===' '){if(held===null){held=mode();$('jxlCompareMode').value='Original';modeChanged();}}else if(key==='f')fit();else if(key==='1')setZoom(1);else if(key==='+'||key==='=')setZoom(zoom*1.25);else if(key==='-')setZoom(zoom/1.25);else return;e.preventDefault();e.stopImmediatePropagation();}
+            // other keys belong to modal controls (custom-select arrows/
+            // typeahead, button Space) — do not swallow them here
         },true);
-        document.addEventListener('keyup',e=>{if(!modal.hidden&&e.key===' '){release();e.preventDefault();e.stopImmediatePropagation();}},true);
+        document.addEventListener('keyup',e=>{if(!modal.hidden&&e.key===' '&&held!==null){release();if(e.target===canvas){e.preventDefault();e.stopImmediatePropagation();}}},true);
         const resized=()=>{if(!modal.hidden){if(fitting)fit();else{clamp();requestDraw();}}};
         if(window.ResizeObserver)new ResizeObserver(resized).observe(canvas.parentElement);else window.addEventListener('resize',resized);
         return {open,close};

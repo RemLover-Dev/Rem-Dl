@@ -71,6 +71,9 @@ applyPerformanceMode();
 // browsers have no window.pywebview, so we bail out and let their native key handle it
 document.addEventListener("keydown", function (e) {
     if (e.key.toLowerCase() !== String(uiConfig.fullscreen_key || "F11").toLowerCase() || !window.pywebview || !window.pywebview.api) return;
+    // a printable key assigned before this guard must not eat typing
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) && !/^F\d{1,2}$/.test(e.key)) return;
     e.preventDefault();
     window.pywebview.api.toggle_fullscreen();
 });
@@ -400,6 +403,13 @@ function captureFullscreenKey(e) {
     if (!capturingFullscreenKey) return true;
     e.preventDefault();
     if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return false;
+    // Escape/Tab/printables would break cancelling, focus order, typing
+    if (e.key === "Escape" || e.key === "Tab" || e.key.length === 1) {
+        capturingFullscreenKey = false;
+        e.target.value = uiConfig.fullscreen_key || "F11";
+        if (typeof showToast === "function") showToast("Pick a function or navigation key for fullscreen.", {warn:true});
+        return false;
+    }
     capturingFullscreenKey = false;
     const k = e.key.length === 1 && e.key.toLowerCase() !== e.key.toUpperCase() ? e.key.toUpperCase() : e.key;
     e.target.value = k;
@@ -2023,15 +2033,22 @@ function _pruneEnhancedSelects() {
         _enhancedSelects.delete(rec);
     }
 }
+function closeAllSelects(except) {
+    document.querySelectorAll('.custom-select.open').forEach(w => {
+        if (w === except) return;
+        w.classList.remove('open');
+        const tr = w.querySelector('.cs-trigger');
+        if (tr) tr.setAttribute('aria-expanded', 'false');
+    });
+}
 function enhanceAllSelects() {
     _pruneEnhancedSelects();
     if (!_selectCloseListeners) {
         _selectCloseListeners = true;
-        document.addEventListener('click', () =>
-            document.querySelectorAll('.custom-select.open').forEach(w => w.classList.remove('open')));
+        document.addEventListener('click', () => closeAllSelects());
         document.addEventListener('scroll', e =>
             document.querySelectorAll('.custom-select.open').forEach(w => {
-                if (!w.contains(e.target)) w.classList.remove('open');
+                if (!w.contains(e.target)) { w.classList.remove('open'); const tr = w.querySelector('.cs-trigger'); if (tr) tr.setAttribute('aria-expanded', 'false'); }
             }), true);
     }
     document.querySelectorAll('select').forEach(enhanceSelect);
@@ -2090,6 +2107,7 @@ function enhanceSelect(select) {
                 menu.querySelectorAll('.cs-item').forEach(i => i.classList.remove('active'));
                 item.classList.add('active');
                 wrap.classList.remove('open');
+                trigger.setAttribute('aria-expanded', 'false');
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             };
             menu.appendChild(item);
@@ -2109,6 +2127,7 @@ function enhanceSelect(select) {
         e.stopPropagation();
         if (select.disabled) { wrap.classList.remove('open'); return; }
         if (!wrap.classList.contains('open')) {
+            closeAllSelects(wrap);
             const r = trigger.getBoundingClientRect();
             menu.style.position = 'fixed';
             menu.style.minWidth = Math.max(r.width, 150) + 'px';
@@ -2117,8 +2136,14 @@ function enhanceSelect(select) {
             menu.style.left = '0px';
             menu.style.top = '0px';
             const probe = menu.getBoundingClientRect();
-            menu.style.left = (r.left - probe.left) + 'px';
-            menu.style.top = (r.bottom - probe.top + 4) + 'px';
+            // clamp/flip inside viewport: bottom/right triggers used to
+            // put items offscreen unreachable
+            const mw = menu.offsetWidth, mh = menu.offsetHeight;
+            let vx = Math.max(4, Math.min(r.left, window.innerWidth - mw - 4));
+            let vy = r.bottom + 4;
+            if (vy + mh > window.innerHeight - 4) vy = Math.max(4, r.top - mh - 4);
+            menu.style.left = (vx - probe.left) + 'px';
+            menu.style.top = (vy - probe.top) + 'px';
         } else {
             wrap.classList.remove('open');
             trigger.setAttribute('aria-expanded', 'false');
@@ -2133,7 +2158,7 @@ function enhanceSelect(select) {
         const items = kbItems(); if (!items.length) return;
         kbIndex = Math.max(0, Math.min(items.length - 1, i));
         items.forEach((it, j) => it.classList.toggle('kb-active', j === kbIndex));
-        items[kbIndex].scrollIntoView({ block: 'nearest' });
+        menu.scrollTop = Math.max(0, Math.min(menu.scrollTop, items[kbIndex].offsetTop)); if (items[kbIndex].offsetTop + items[kbIndex].offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = items[kbIndex].offsetTop + items[kbIndex].offsetHeight - menu.clientHeight;
     }
     function kbOpen() {
         if (!wrap.classList.contains('open')) trigger.click();
@@ -7977,7 +8002,8 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         updateSourceDropdown();
         container.scrollTop = prevScroll;
     }
-    function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); }
+    function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); }
+    function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); _syncDropdownAria(); }
     function onSourceChange() {
         const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
@@ -7996,7 +8022,16 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         loadGallery(1);
     }
     function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); loadGallery(1); }
-    document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); } });
+    document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); _syncDropdownAria(); } });
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        const open = document.querySelector('.gallery-dropdown-menu.open');
+        if (!open) return;
+        open.classList.remove('open'); _syncDropdownAria();
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]');
+        if (btn) btn.focus();
+        e.stopPropagation();
+    });
 
     // themed replacement for native confirm() (which ignores dark mode)
     function customConfirm(message, okLabel) {
@@ -8131,7 +8166,17 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         });
         document.querySelectorAll('input[type="number"]').forEach(function(el) {
             el.addEventListener("input", function() {
-                this.value = this.value.replace(/[^0-9]/g, "");
+                // fractional-step inputs (Anti-Ban Pause 0.5) keep their dot;
+                // stripping it silently turned 0.5 into 5
+                const step = parseFloat(this.step);
+                if (step && step % 1 !== 0) {
+                    let v = this.value.replace(/[^0-9.]/g, "");
+                    const dot = v.indexOf(".");
+                    if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");
+                    this.value = v;
+                } else {
+                    this.value = this.value.replace(/[^0-9]/g, "");
+                }
             });
         });
     });

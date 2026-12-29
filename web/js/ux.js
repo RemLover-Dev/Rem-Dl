@@ -383,9 +383,14 @@
         if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('.custom-confirm-overlay')) return;
         const viewer = document.getElementById('galleryViewer');
         if (viewer && getComputedStyle(viewer).display === 'flex') return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && (document.getElementById('Options') || {}).style?.display !== 'none') { event.preventDefault(); saveAllSettings(); }
+        const options = document.getElementById('Options');
+        // Options starts hidden via .u-hidden (inline ''), so inline-style
+        // check hijacked Ctrl+S on every tab; use computed display
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && options && getComputedStyle(options).display !== 'none') { event.preventDefault(); saveAllSettings(); }
         else if (!event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
-            if (event.key === '/') { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }
+            // '/' must not jump behind an open modal/popup/menu
+            const popupOpen = document.querySelector('.custom-confirm-overlay, .ctx-menu, .custom-select.open, .gallery-dropdown-menu.open, #jxlCompareModal:not([hidden])');
+            if (event.key === '/' && !popupOpen) { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }
         }
     });
 
