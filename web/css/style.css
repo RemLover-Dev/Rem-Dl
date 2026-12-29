@@ -678,7 +678,6 @@ select {
 select:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 1px var(--title-color); }
 select option { background: #0a0e17; color: #ffffff; font-weight: 500; }
 select option:hover, select option:checked { background: var(--title-color); color: #0a0a0a; }
-[data-theme="light"] select { color: #ffffff !important; background: #0a0e17 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%2300d2d3' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat right 12px center !important; border: 1px solid transparent !important; box-shadow: 0 0 0 1px var(--title-color) !important; }
 
 /* ===== CUSTOM SELECT (matches autosuggest dropdown) ===== */
 .custom-select { position: relative; display: inline-block; }

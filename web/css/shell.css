@@ -773,3 +773,14 @@ input,select,textarea{max-width:100%}
  .extension-actions{width:100%}
  .extension-actions .action-btn{flex:1}
 }
+
+/* cycle30: light selection/autosuggest contrast, popup height caps */
+[data-theme="light"] ::selection{color:#ffffff}
+[data-theme="light"] .autosuggest-item:hover,[data-theme="light"] .autosuggest-item.active{color:#ffffff}
+.gallery-dropdown-menu{max-height:min(70dvh,480px);overflow-y:auto}
+.cs-menu{max-height:min(250px,60dvh)}
+@media (pointer:coarse){
+ .tab-group-title{min-height:44px;display:flex;align-items:center}
+ .cs-item,.ctx-item{min-height:44px;display:flex;align-items:center}
+ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){min-height:44px}
+}
