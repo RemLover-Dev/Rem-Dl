@@ -449,7 +449,7 @@ function _wpUploaded(tabName, mode, result) {
     setTimeout(() => box.style.border = "", 1000);
 
     let activeTabBtn = document.querySelector(".tab-btn.active");
-    if (activeTabBtn && activeTabBtn.getAttribute("onclick").includes(`'${tabName}'`) && currentActiveTheme === mode) {
+    if (activeTabBtn && activeTabBtn.dataset.arg === tabName && currentActiveTheme === mode) {
         updateBackground(tabName);
     }
 }
@@ -2793,7 +2793,7 @@ function onNekoCatChange() {
     // "All" spells out every category of the current format so the payload
     // always carries an explicit list the worker can loop over
     hidden.value = ((allCheck && allCheck.checked) ? itemChecks : checked).map(c => c.value).join(' ');
-    const btn = document.querySelector('[onclick="toggleDropdown(\'nekoCatDropdown\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="nekoCatDropdown"]');
     if (btn) btn.textContent = getMultiLabel('nekoCatDropdown', 'All Categories');
 }
 
@@ -2915,7 +2915,7 @@ function openTab(tabName, btn) {
     for (let i = 0; i < buttons.length; i++) buttons[i].classList.remove("active");
 
     // btn is optional: programmatic jumps (e.g. notifications -> Pixiv) find it
-    if (!btn) btn = Array.from(buttons).find(b => (b.getAttribute("onclick") || "").includes("'" + tabName + "'"));
+    if (!btn) btn = Array.from(buttons).find(b => b.dataset.arg === tabName);
     document.getElementById(tabName).style.display = "flex";
     if (btn) btn.classList.add("active");
     updateBackground(tabName);
@@ -3268,7 +3268,7 @@ window.addEventListener("error", function(e) {
 function renderWorkerNavIcon(workerName) {
     const tab = (siteMap[workerName] || {}).tab;
     if (!tab) return;
-    const btn = Array.from(document.querySelectorAll('#group-downloaders .tab-btn')).find(el => (el.getAttribute('onclick') || '').includes("'" + tab + "'"));
+    const btn = Array.from(document.querySelectorAll('#group-downloaders .tab-btn')).find(el => el.dataset.arg === tab);
     if (!btn) return;
     let icon = btn.querySelector('.nav-dl-icon');
     if (workerRunning[workerName]) {
@@ -3660,7 +3660,7 @@ function historyRatingLabel(site, rating) {
 }
 function selectHistorySort(el, value) {
     historySort = value;
-    const btn = document.querySelector('[onclick="toggleDropdown(\'histSortDropdown\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histSortDropdown"]');
     if (btn) btn.textContent = el.textContent.trim();
     const menu = document.getElementById("histSortDropdown");
     if (menu) menu.classList.remove("open");
@@ -4047,9 +4047,9 @@ function renderHistory() {
         return terms.every(t => hay.includes(t));
     });
     if (historySort === "oldest") filtered.reverse();
-    const srcBtn = document.querySelector('[onclick="toggleDropdown(\'histSourceDropdown\')"]');
+    const srcBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histSourceDropdown"]');
     if (srcBtn) srcBtn.textContent = getMultiLabel("histSourceDropdown", "All Sources");
-    const ratBtn = document.querySelector('[onclick="toggleDropdown(\'histRatingDropdown\')"]');
+    const ratBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histRatingDropdown"]');
     if (ratBtn) ratBtn.textContent = getMultiLabel("histRatingDropdown", "All Ratings");
     const list = historyExpanded ? filtered : filtered.slice(0, 10);
     const wrap = document.getElementById("historyExpandWrap");
@@ -4217,9 +4217,9 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
         }
     }
     let mapping = siteMap[site] || { tab: "Safe", input: "safeTag" };
-    // ponytail: match the button's openTab target, not its label —
+    // ponytail: match the button's open-tab data-arg, not its label —
     // labels like "e-shuushuu" never contain the key "eshuushuu"
-    let btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => (el.getAttribute('onclick') || '').includes("'" + mapping.tab + "'"));
+    let btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => el.dataset.arg === mapping.tab);
     if(btn) openTab(mapping.tab, btn);
     if(mapping.input && site !== "zero" && site !== "rule34" && site !== "anime_dl" && site !== "dan" && site !== "gelbooru" && site !== "eshuushuu" && site !== "gsbooru" && site !== "kona" && site !== "nekosia" && site !== "safe" && site !== "sankaku" && site !== "yande" && site !== "pixiv") { let inputEl = document.getElementById(mapping.input); if(inputEl) inputEl.value = tag; }
     if ("hide_pools" in f) { const el = document.getElementById("sankakuHideBooks"); if (el) el.checked = !!f.hide_pools; }
@@ -4651,7 +4651,7 @@ function snapAloneMenu(menuId, defaultLabel) {
         menu.querySelectorAll('input[type="checkbox"]').forEach(c => { c.checked = (c === cb); });
     }
     // the label has to follow: with All hidden, that one checked item IS the filter
-    const btn = document.querySelector('[onclick="toggleDropdown(\'' + menuId + '\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + CSS.escape(menuId) + '"]');
     if (btn) btn.textContent = getMultiLabel(menuId, defaultLabel);
 }
 
@@ -4700,7 +4700,7 @@ function toggleDropdownCheck(el, event) {
 }
 
 function updateMultiRatingBtn(menuId) {
-    const btn = document.querySelector('[onclick="toggleDropdown(\'' + menuId + '\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + CSS.escape(menuId) + '"]');
     if (btn) btn.textContent = getMultiLabel(menuId, 'All Ratings');
 }
 
@@ -5287,11 +5287,11 @@ function resetGalleryFilters() {
     // restore any "All" item a snap hid (All is checked everywhere now → not alone)
     updateSourceDropdown();
     updateRatingDropdown();
-    const srcBtn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+    const srcBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
     if (srcBtn) srcBtn.textContent = 'All Sources';
-    const typeBtn = document.querySelector('[onclick="toggleDropdown(\'typeDropdown\')"]');
+    const typeBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="typeDropdown"]');
     if (typeBtn) typeBtn.textContent = 'All Types';
-    const ratingBtn = document.querySelector('[onclick="toggleDropdown(\'ratingDropdown\')"]');
+    const ratingBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="ratingDropdown"]');
     if (ratingBtn) ratingBtn.textContent = 'All Ratings';
 
     loadGallery(1);
@@ -7631,30 +7631,30 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
                 }
             }
         } catch (e) { if (seq === _siteFilterSeq) _lastSourceFilterKey = null; console.error("site filter load failed:", e); }
-        const btn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateSourceDropdown();
         container.scrollTop = prevScroll;
     }
     function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); }
     function onSourceChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateRatingDropdown();
         loadGallery(1);
     }
     function onRatingChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'ratingDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="ratingDropdown"]');
         if (btn) btn.textContent = getMultiLabel('ratingDropdown', 'All Ratings');
         updateSourceDropdown();
         loadGallery(1);
     }
     function onTypeChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'typeDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="typeDropdown"]');
         if (btn) btn.textContent = getMultiLabel('typeDropdown', 'All Types');
         loadGallery(1);
     }
-    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[onclick="toggleDropdown(\'sortDropdown\')"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); loadGallery(1); }
+    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); loadGallery(1); }
     document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); } });
 
     // themed replacement for native confirm() (which ignores dark mode)
@@ -7774,8 +7774,8 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
 
     document.addEventListener("DOMContentLoaded", function() {
         // ponytail: Enter in any tag box starts its worker — but only inputs
-        // WITHOUT their own add-tag-on-Enter handler (those inputs' inline
-        // onkeydown already runs, so mapping them here would do both)
+        // WITHOUT their own add-tag-on-Enter handler (those carry
+        // data-action="enter", so mapping them here would do both)
         const ENTER_TO_WORKER = {
             zeroTag: 'zero', danTag: 'dan',
             animeDlTag: 'anime_dl', pixivTag: 'pixiv',

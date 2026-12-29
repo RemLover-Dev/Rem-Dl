@@ -3,26 +3,59 @@
     'use strict';
     if (new URLSearchParams(window.location.hash.slice(1)).has('rems-token')) history.replaceState(null, '', window.location.pathname + window.location.search);
 
-    // Delegated actions (CSP migration, cycle 20): repetitive inline handlers
-    // became data-action/data-arg; dispatch is a fixed allowlist, never eval
-    // or window[dataset] lookup. Remaining inline handlers are inventoried in
-    // docs/CSP_INLINE_PLAN.md; script-src drops 'unsafe-inline' only when
-    // that inventory reaches zero.
+    // Delegated actions (CSP migration, cycles 20+22): inline handlers became
+    // data-action/data-arg; dispatch is a fixed allowlist keyed by action and
+    // event type, never eval or a window lookup by dataset value. Remaining
+    // inline handlers are inventoried in docs/CSP_INLINE_PLAN.md; script-src
+    // drops 'unsafe-inline' only when that inventory reaches zero.
+    const ENTER_ACTIONS = {
+        addEshuushuuTag: () => addEshuushuuTag(),
+        addNekosiaTag: () => addNekosiaTag(),
+        addGelbooruTag: () => addGelbooruTag(),
+        addGsbooruTag: () => addGsbooruTag(),
+        addKonaTag: () => addKonaTag(),
+        addWatcherTag: () => addWatcherTag(),
+        addRule34Tag: () => addRule34Tag(),
+        addSafeTag: () => addSafeTag(),
+        addSankakuTag: () => addSankakuTag(),
+        addYandeTag: () => addYandeTag(),
+        loadGallery: () => loadGallery(1),
+        addGalleryRoot: () => addGalleryRoot(),
+    };
     const ACTIONS = {
-        'dropdown-check': (el, event) => {
+        'dropdown-check': ['click', (el, event) => {
             toggleDropdownCheck(el, event);
             if (el.dataset.then === 'renderHistory') renderHistory();
             else if (el.dataset.then === 'planOnSourceChange') planOnSourceChange();
-        },
-        'toggle-worker': el => toggleWorker(el.dataset.arg),
-        'clear-log': el => clearLog(el.dataset.arg),
-        'live-color': el => updateLiveColor(el.dataset.arg, el.value),
+        }],
+        'toggle-worker': ['click', el => toggleWorker(el.dataset.arg)],
+        'clear-log': ['click', el => clearLog(el.dataset.arg)],
+        'live-color': ['input', el => updateLiveColor(el.dataset.arg, el.value)],
+        'open-tab': ['click', el => openTab(el.dataset.arg, el)],
+        'toggle-dropdown': ['click', el => {
+            toggleDropdown(el.dataset.arg);
+            if (el.dataset.then === 'loadGalleryRoots') loadGalleryRoots();
+        }],
+        'toggle-menu': ['click', el => toggleMenu(el.dataset.arg)],
+        'select-sort': ['click', el => selectSort(el, el.dataset.arg)],
+        'select-history-sort': ['click', el => selectHistorySort(el, el.dataset.arg)],
+        'open-history-picker': ['click', el => openHistoryPicker(el)],
+        'theme-mode': ['change', el => changeThemeMode(el.value)],
+        'surface-style': ['change', el => changeSurfaceStyle(el.value)],
+        'render-planning': ['input change', () => renderPlanning()],
+        'history-search': ['input', el => historySearchInput(el.value)],
+        'enter': ['keydown', (el, event) => {
+            if (event.key !== 'Enter') return;
+            if (el.dataset.prevent) event.preventDefault();
+            const fn = ENTER_ACTIONS[el.dataset.arg];
+            if (typeof fn === 'function') fn(); // '__proto__' etc. are not entries
+        }],
     };
-    for (const type of ['click', 'input']) {
+    for (const type of ['click', 'input', 'change', 'keydown']) {
         document.addEventListener(type, event => {
             const el = event.target.closest?.('[data-action]');
-            const fn = el && ACTIONS[el.dataset.action];
-            if (fn && (type === 'input') === (el.dataset.action === 'live-color')) fn(el, event);
+            const entry = el && ACTIONS[el.dataset.action];
+            if (Array.isArray(entry) && entry[0].split(' ').includes(type)) entry[1](el, event);
         });
     }
 

@@ -14,24 +14,39 @@ fixed allowlist dispatcher in web/js/ux.js (no eval, no `window[dataset]`):
 templates in script.js/planning.js. Index inline handlers: 225 -> 126
 (counting only `on*="..."` attributes; meta content excluded by the test).
 
+## Done (cycle 22, tranches 1+2)
+
+1. **Lookup-coupled (index.html):** `openTab('X', this)` x25 ->
+   `data-action="open-tab"`, `toggleDropdown('X')` x18 (incl. the
+   `galleryRootsMenu` + `loadGalleryRoots()` combo via `data-then`) ->
+   `data-action="toggle-dropdown"`. Every lookup that parsed the `onclick`
+   attribute (appearance.js active-tab background; script.js openTab fallback,
+   worker nav icon, history-jump, wallpaper upload, and all dropdown-button
+   label lookups) now matches `dataset.arg` or
+   `[data-action="toggle-dropdown"][data-arg="X"]`; a test pins that no
+   `getAttribute('onclick')` / `[onclick=` selector remains in web/js.
+2. **Simple value handlers (index.html):** `changeThemeMode(this.value)` x3,
+   `changeSurfaceStyle(this.value)` x3, `toggleMenu` x3, `selectSort` x2,
+   `selectHistorySort` x2, `openHistoryPicker` x2, `renderPlanning` x2
+   (input + change), `historySearchInput(this.value)`, and the
+   `if (event.key==='Enter') ...` keydown set x12 (ten add-tag inputs,
+   gallery search, gallery-root add with its `preventDefault` kept via
+   `data-prevent`). The dispatcher in web/js/ux.js is now keyed by event
+   type (click/input/change/keydown); Enter targets resolve through the
+   fixed `ENTER_ACTIONS` allowlist, never dataset interpolation.
+
+Index inline handlers: 126 -> 53.
+
 ## Remaining, in safe order
 
-1. **Lookup-coupled (index.html):** `openTab('X', this)` x25 and
-   `toggleDropdown('X')` x18. Other code finds these buttons by parsing the
-   `onclick` attribute (appearance.js, script.js tab/dropdown lookups).
-   Convert lookups to `[data-action="open-tab"][data-arg="X"]` first, in the
-   same commit as the attribute conversion, with a test pinning that no
-   `getAttribute('onclick')` remains.
-2. **Simple value handlers (index.html):** `changeThemeMode(this.value)`,
-   `changeSurfaceStyle(this.value)`, `toggleMenu`, `selectSort`,
-   `selectHistorySort`, `openHistoryPicker`, `renderPlanning`, and the
-   `if (event.key==='Enter') ...` keydown set — extend the allowlist with
-   `data-value`/`data-key` variants; never interpolate dataset into code.
 3. **Template-string handlers (script.js ~95, planning.js, viewer.js):**
    gallery cards/tags/context menus. These embed escaped user data
    (`escJs(...)`) inside handler code today; moving to `data-*` attributes
    plus delegation removes that escaping surface entirely — do it per
    surface (tags, cards, menus), keeping `escapeHtml` on attribute values.
+   The remaining 53 index.html handlers (viewer/selection/settings buttons,
+   fullscreen-key capture, misc one-off `onchange` selects) convert in the
+   same pass style — each is a plain named call with literal args.
 4. **Image `onerror`/`onload`:** replace with delegated capture-phase
    `error`/`load` listeners keyed by class, then delete the attributes.
 5. **Flip the CSP:** remove `'unsafe-inline'` from script-src in

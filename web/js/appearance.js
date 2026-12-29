@@ -72,8 +72,7 @@ function applyRenderTheme(themeStr) {
 
     let activeTabBtn = document.querySelector(".tab-btn.active");
     if (activeTabBtn) {
-        let tabMatch = (activeTabBtn.getAttribute("onclick") || "").match(/'([^']+)'/);
-        if (tabMatch) updateBackground(tabMatch[1]);
+        if (activeTabBtn.dataset.arg) updateBackground(activeTabBtn.dataset.arg);
     }
     if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
     else setTimeout(preloadWallpapers, 3000);
