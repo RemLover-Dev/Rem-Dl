@@ -431,10 +431,21 @@
         'pixivToken','pixivCookie',
         'xCookies','xUsername','autoJxlEnabled','autoJxlEffort',
         'verifyTls','apiTimeout','retryWait','antiBanPause','downloadRetries','reqRateLimit','dedupEnabled']);
+    // Settings tab button name carries dirty/JXL state (dots are aria-hidden)
+    window.__syncSettingsLabel = () => {
+        const dot = document.getElementById('jxlDot');
+        const btn = dot && dot.closest('button');
+        if (!btn) return;
+        const parts = ['Settings'];
+        if (dirty) parts.push('unsaved changes');
+        if (dot.style.display && dot.style.display !== 'none') parts.push('JPEG XL conversion running');
+        btn.setAttribute('aria-label', parts.join(', '));
+    };
     function setDirty(value) {
         dirty = value;
         const marker = document.getElementById('settingsDirtyMark');
         if (marker) marker.hidden = !value;
+        window.__syncSettingsLabel();
         if (status) status.textContent = value ? 'Unsaved changes' : 'All changes saved';
     }
     function edited(event) {
@@ -453,7 +464,7 @@
     window.RemUX = {
         settingsRevision: () => revision,
         settingsSaved: started => setDirty(revision !== started),
-        settingsFailed: () => { dirty = true; const m = document.getElementById('settingsDirtyMark'); if (m) m.hidden = false; if (status) status.textContent = 'Unsaved changes'; },
+        settingsFailed: () => { dirty = true; const m = document.getElementById('settingsDirtyMark'); if (m) m.hidden = false; window.__syncSettingsLabel(); if (status) status.textContent = 'Unsaved changes'; },
         hasUnsavedChanges: () => dirty
     };
 

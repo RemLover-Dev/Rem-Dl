@@ -44,7 +44,8 @@ def test_queue_chip_keyboard():
 
 def test_light_islands_and_touch_and_narrow():
     assert '[data-theme="light"] .gallery-toolbar select' in SHELL
-    assert '[data-theme="light"] select option' in SHELL
+    # cycle37: shell light-option rule was dead (style.css !important wins)
+    assert '[data-theme="light"] select option' not in SHELL
     assert ".queue-x{min-width:44px;min-height:44px}" in SHELL
     assert ".dl-params-grid{grid-template-columns:repeat(auto-fit" in SHELL
     assert 'class="dl-params-grid"' in INDEX

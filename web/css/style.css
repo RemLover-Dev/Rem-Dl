@@ -31,6 +31,8 @@
     --tab-active-bg: rgba(0, 122, 122, 0.12);
     --title-color: #004d4d;
     --accent-color: #a0008a;
+    --btn-start-bg: #004d4d;
+    --btn-start-text: #ffffff;
 
     --tab-text: #1a1a2e;
 }
@@ -238,8 +240,8 @@ input[type="text"], input[type="email"], input[type="number"], input[type="passw
 [data-theme="light"] input[type="number"],
 [data-theme="light"] input[type="password"],
 [data-theme="light"] select {
-    color: #1a1a2e !important;
-    background: rgba(255, 255, 255, 0.8) !important;
+    color: var(--text-color) !important;
+    background-color: rgba(255, 255, 255, 0.8) !important;
     border: 1px solid transparent !important;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3) !important;
 }
@@ -547,8 +549,6 @@ select {
     cursor: pointer;
 }
 select:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 1px var(--title-color); }
-select option { background: #0a0e17; color: #ffffff; font-weight: 500; }
-select option:hover, select option:checked { background: var(--title-color); color: #0a0a0a; }
 
 /* ===== CUSTOM SELECT (matches autosuggest dropdown) ===== */
 .custom-select { position: relative; display: inline-block; }
@@ -842,7 +842,7 @@ select option:hover, select option:checked { background: var(--title-color); col
 .gallery-select-count {
     font-size: 12px;
     font-weight: 700;
-    color: #2dd4bf;
+    color: var(--title-color);
     margin-right: 6px;
 }
 
@@ -880,24 +880,6 @@ select option:hover, select option:checked { background: var(--title-color); col
     object-fit: contain;
     object-position: center;
     pointer-events: none;
-}
-
-/* Card badges */
-.gallery-card-badge {
-    position: absolute;
-    font-size: 8px;
-    font-weight: 700;
-    line-height: 1;
-    padding: 2px 5px;
-    border-radius: 4px;
-    z-index: 3;
-    pointer-events: none;
-    letter-spacing: 0.3px;
-    text-transform: uppercase;
-    user-select: none;
-}
-.gallery-card-badge.rating {
-    display: none !important;
 }
 
 /* NSFW Blur Filter — one switch (blur-nsfw on <body>), same is-nsfw marker everywhere */
@@ -1444,7 +1426,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 
 /* CJK tags: avoid synthetic bold (blurry strokes) and give dense glyphs a bit more room */
 .v-tag, .g-tag-pill { font-synthesis: none; }
-.v-tag:lang(ja), .v-tag:lang(zh), .v-tag:lang(ko) { font-size: 12px; }
 
 /* blur stays off: this is what actually fixes the blink */
 .gallery-viewer {
@@ -1650,7 +1631,7 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 .gallery-root-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
 .gallery-root-item .gallery-root-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .gallery-root-item button { flex: none; }
-.gallery-root-badge { flex: none; font-size: 11px; font-style: normal; color: #2dd4bf; border: 1px solid rgba(45,212,191,.35); border-radius: 4px; padding: 1px 6px; }
+.gallery-root-badge { flex: none; font-size: 11px; font-style: normal; color: var(--title-color); border: 1px solid rgba(45,212,191,.35); border-radius: 4px; padding: 1px 6px; }
 .gallery-roots-empty { padding: 6px 8px; font-size: 12px; opacity: .75; }
 
 /* cycle24: visible keyboard focus */

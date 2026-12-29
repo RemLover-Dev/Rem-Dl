@@ -2195,6 +2195,12 @@ function enhanceSelect(select) {
     menu.setAttribute('role', 'listbox');
     const label = document.createElement('span');
     label.className = 'cs-label';
+    // native select ends up display:none: carry its <label>/aria-label
+    // purpose onto the trigger, or the name is only the selected value
+    const purpose = (select.id && document.querySelector(`label[for="${select.id}"]`)?.textContent.trim().replace(/:$/, ''))
+        || select.getAttribute('aria-label') || '';
+    const syncTriggerName = () => trigger.setAttribute('aria-label',
+        purpose ? `${purpose}: ${label.textContent}` : label.textContent);
     trigger.appendChild(label);
     select.parentNode.insertBefore(wrap, select);
     select.parentNode.removeChild(select);
@@ -2225,6 +2231,7 @@ function enhanceSelect(select) {
                 if (select.disabled) return;
                 select.value = opt.value;
                 label.textContent = opt.textContent;
+                syncTriggerName();
                 menu.querySelectorAll('.cs-item').forEach(i => i.classList.remove('active'));
                 item.classList.add('active');
                 wrap.classList.remove('open');
@@ -2234,6 +2241,7 @@ function enhanceSelect(select) {
             menu.appendChild(item);
         });
         if (label.textContent === '') label.textContent = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
+        syncTriggerName();
     }
     renderItems();
     // fixed-position open: an absolute menu inside a scrolling panel
@@ -3364,6 +3372,8 @@ const NOTIF_SOURCES = {
 function setNotifDot(n) {
     const d = document.getElementById("notifDot");
     if (d) d.style.display = n > 0 ? "inline-block" : "none";
+    const btn = d && d.closest("button");
+    if (btn) btn.setAttribute("aria-label", n > 0 ? `Notifications (${n} unread)` : "Notifications");
 }
 // startup: show the dot for unread that arrived before this page load
 fetch("/api/notifications").then(r => r.json()).then(d => setNotifDot((d && d.unread) || 0)).catch(() => {});
@@ -6092,14 +6102,6 @@ function renderGallery() {
         const selCls = gallerySelected.has(String(img.id)) ? ' selected' : '';
 
         const rating = getGalleryImageRating(img);
-        const isExplicit = rating === "explicit";
-        const isSensitive = rating === "sensitive";
-        const isQuestionable = rating === "questionable";
-
-        let ratingBadge = "";
-        if (isExplicit) ratingBadge = '<span class="gallery-card-badge rating nsfw">NSFW</span>';
-        else if (isSensitive) ratingBadge = '<span class="gallery-card-badge rating sensitive">SENSITIVE</span>';
-        else if (isQuestionable) ratingBadge = '<span class="gallery-card-badge rating questionable">16+</span>';
 
         const siteBadge = ''; // User requested: do not show site name on cards
         // which ratings blur is user-chosen in Settings (default explicit + questionable)
@@ -6108,7 +6110,7 @@ function renderGallery() {
         const favCls = img.favourite ? ' is-fav' : '';
         const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
 
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${ratingBadge}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
@@ -6344,7 +6346,7 @@ function updateSelectBar() {
     }
     // heart = favourite-only filter normally, bulk "favourite selected" in edit mode
     const favBtn = document.getElementById("galleryFavBtn");
-    if (favBtn) favBtn.title = gallerySelectMode ? "Favorite selected" : "Favorites only";
+    if (favBtn) { favBtn.title = gallerySelectMode ? "Favorite selected" : "Favorites only"; favBtn.setAttribute("aria-label", favBtn.title); }
     const grid = document.getElementById("galleryGrid");
     if (grid) grid.classList.toggle("select-mode", gallerySelectMode);
 }
@@ -7383,7 +7385,7 @@ function showViewerImage(revealDirect) {
         attachVideoStallRecovery(video);
     } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename); }
     else { clearViewerResource(); viewerImg.removeAttribute('src'); viewerImg.style.display = 'none'; commitViewerBlur(true); }
-    document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite);
+    { const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(img.favourite); f.setAttribute("aria-pressed", String(!!img.favourite)); }
 
     // === پنل اطلاعات و تگ‌ها پایین صفحه ===
     const metaPanel = document.getElementById("galleryViewerMeta");
@@ -7587,7 +7589,7 @@ function toggleViewerFav() {
         fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) })
         .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; }).then(data => {
             if (data.success) {
-                document.getElementById("galleryViewerFav").innerHTML = heartIcon(data.favourite);
+                { const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(data.favourite); f.setAttribute("aria-pressed", String(!!data.favourite)); }
                 const viewerPath = galleryPathFromUrl(viewerSingleUrl);
                 const h = typeof imageHistory !== "undefined" ? imageHistory.find(i => i.filepath === viewerPath) : null;
                 if (h) h.favourite = data.favourite;
@@ -7599,7 +7601,7 @@ function toggleViewerFav() {
     // adopt the server value — an optimistic flip desyncs on 404/500
     fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) })
         .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; })
-        .then(data => { img.favourite = data.favourite; document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite); })
+        .then(data => { img.favourite = data.favourite; const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(img.favourite); f.setAttribute("aria-pressed", String(!!img.favourite)); })
         .catch(e => { console.error("Fav toggle error:", e); showToast("Could not save favourite", { warn: true, icon: WARN_ICON }); });
 }
     let _copyBusy = false;
@@ -8365,6 +8367,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             }
     }
     function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); }
+    _syncDropdownAria();
     function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); _syncDropdownAria(); }
     function onSourceChange() {
         const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');

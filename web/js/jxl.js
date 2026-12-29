@@ -40,6 +40,7 @@
         // while the job is active even from another tab, so this stays live
         const dot = $('jxlDot');
         if (dot) dot.style.display = active(job) ? 'inline-block' : 'none';
+        window.__syncSettingsLabel?.();
         const done = (job.completed || 0) + (job.failed || 0);
         // in-flight encodes add a fractional step so the bar moves inside a file
         const inflight = job.progress || 0;

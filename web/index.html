@@ -22,21 +22,21 @@
         <nav class="tab-buttons" aria-label="Primary">
             <div class="brand">
                 <img class="brand-icon" src="icons/icon.png" alt="" width="34" height="34">
-                <span class="brand-text"><strong>Rems Dl</strong><small>image downloader</small></span>
+                <span class="brand-text"><h1>Rems Dl</h1><small>image downloader</small></span>
             </div>
             <div class="nav-filter">
                 <input type="search" id="navFilter" placeholder="Filter sources…" aria-label="Filter navigation" autocomplete="off">
             </div>
-            <div class="tab-group-title" data-action="toggle-menu" data-arg="group-menu" aria-expanded="true" aria-controls="group-menu">Menu <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
+            <div class="tab-group-title" tabindex="0" role="button" data-action="toggle-menu" data-arg="group-menu" aria-expanded="true" aria-controls="group-menu">Menu <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
             <div class="tab-group-content" id="group-menu">
                 <button class="tab-btn active" aria-current="page" data-action="open-tab" data-arg="Main" data-short="Ho" aria-label="Home" title="Home">Home</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="Gallery" data-short="Ga" aria-label="Gallery" title="Gallery">Gallery</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="History" data-short="Hi" aria-label="History" title="History">History</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="Planning" data-short="Pl" aria-label="Planning List" title="Planning List">Planning List</button>
-                <button class="tab-btn" data-action="open-tab" data-arg="Notifications" data-short="No" aria-label="Notifications" title="Notifications"><svg class="icon" viewBox="-0.5 -0.5 16 16" data-grid="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot u-hidden"></span></button>
+                <button class="tab-btn" data-action="open-tab" data-arg="Notifications" data-short="No" aria-label="Notifications" title="Notifications"><svg class="icon" viewBox="-0.5 -0.5 16 16" data-grid="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path stroke-width="1.25" d="M11.25 5A3.75 3.75 0 0 0 3.75 5c0 4.375 -1.875 5.625 -1.875 5.625h11.25s-1.875 -1.25 -1.875 -5.625"/><path stroke-width="1.25" d="M8.58125 13.125a1.25 1.25 0 0 1 -2.1625 0"/></svg><span id="notifDot" class="notif-dot u-hidden" aria-hidden="true"></span></button>
             </div>
             
-            <div class="tab-group-title" data-action="toggle-menu" data-arg="group-downloaders" aria-expanded="true" aria-controls="group-downloaders">Downloaders <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
+            <div class="tab-group-title" tabindex="0" role="button" data-action="toggle-menu" data-arg="group-downloaders" aria-expanded="true" aria-controls="group-downloaders">Downloaders <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
             <div class="tab-group-content" id="group-downloaders">
                 <button class="tab-btn" data-action="open-tab" data-arg="AnimeDL" data-short="AD" aria-label="Anime DL" title="Anime DL">Anime DL</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="Danbooru" data-short="Da" aria-label="Danbooru" title="Danbooru">Danbooru</button>
@@ -57,11 +57,11 @@
                 <button class="tab-btn" data-action="open-tab" data-arg="Zero" data-short="Ze" aria-label="Zerochan" title="Zerochan">Zerochan</button>
             </div>
             
-            <div class="tab-group-title" data-action="toggle-menu" data-arg="group-settings" aria-expanded="true" aria-controls="group-settings">Settings <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
+            <div class="tab-group-title" tabindex="0" role="button" data-action="toggle-menu" data-arg="group-settings" aria-expanded="true" aria-controls="group-settings">Settings <span class="chevron"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></div>
             <div class="tab-group-content" id="group-settings">
                 <button class="tab-btn" data-action="open-tab" data-arg="Customize" data-short="Cu" aria-label="Customize" title="Customize">Customize</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="TagExcludes" data-short="TE" aria-label="Tag Excludes" title="Permanent tag excludes">Tag Excludes</button>
-                <button class="tab-btn" data-action="open-tab" data-arg="Options" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot u-hidden" title="JPEG XL conversion running"></span><span id="settingsDirtyMark" hidden aria-label="Unsaved changes"> •</span></button>
+                <button class="tab-btn" data-action="open-tab" data-arg="Options" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot u-hidden" aria-hidden="true"></span><span id="settingsDirtyMark" hidden aria-hidden="true"> •</span></button>
             </div>
         </nav>
         <div class="glass-panel-content">
@@ -83,7 +83,7 @@
                         </div>
                         <div class="input-group u-mt8">
                             <label style="min-width: 100px;" for="proxyUrl">Proxy URL:</label>
-                            <input type="text" id="proxyUrl" value="http://127.0.0.1:10808" style="width: 280px;" title="Proxy as seen from the SERVER running Rems Dl - 127.0.0.1 here means the server's own loopback, not your PC's proxy">
+                            <input type="text" id="proxyUrl" autocomplete="off" spellcheck="false" value="http://127.0.0.1:10808" style="width: 280px;" title="Proxy as seen from the SERVER running Rems Dl - 127.0.0.1 here means the server's own loopback, not your PC's proxy">
                             <button class="action-btn" data-action="call" data-arg="saveProxySettings" style="margin-left: 10px;">Apply</button>
                         </div>
                     </div>
@@ -156,9 +156,9 @@
             <div id="NekosAPI" class="tab-content u-hidden">
                 <h2>NekosAPI Downloader</h2>
                 <div class="input-group">
-                    <label for="nekosapiTag">Tags:</label>
+                    <span id="nekosapiTagLabel">Tags:</span>
                     <div class="gallery-dropdown u-flex1-mr6">
-                        <button class="gallery-dropdown-btn" id="nekosapiTagDropdownBtn" data-action="toggle-dropdown" data-arg="nekosapiTagDropdown" style="width: 100%; display: flex; justify-content: space-between; align-items: center;"><span>Tags</span></button>
+                        <button class="gallery-dropdown-btn" id="nekosapiTagDropdownBtn" aria-labelledby="nekosapiTagLabel nekosapiTagDropdownBtn" data-action="toggle-dropdown" data-arg="nekosapiTagDropdown" style="width: 100%; display: flex; justify-content: space-between; align-items: center;"><span>Tags</span></button>
                         <div id="nekosapiTagDropdown" class="gallery-dropdown-menu dd-cols"></div>
                         <input type="hidden" id="nekosapiTag" value="">
                     </div>
@@ -265,7 +265,7 @@
                             <div style="margin-top: auto; padding-top: 20px; display: flex; gap: 10px; align-items: center;">
                                 <button class="action-btn" data-action="call" data-arg="saveColors">Save Colors</button>
                                 <button class="action-btn stop-btn" data-action="call" data-arg="resetColors">Reset</button>
-                                <span id="colorSaveStatus" style="font-size: 12px; color: var(--title-color);"></span>
+                                <span id="colorSaveStatus" role="status" aria-live="polite" style="font-size: 12px; color: var(--title-color);"></span>
                             </div>
                         </div>
 
@@ -275,7 +275,7 @@
                             <div style="margin-top: auto; padding-top: 20px; display: flex; gap: 10px; align-items: center;">
                                 <button class="action-btn" data-action="call" data-arg="saveWallpapersUI">Save Wallpapers</button>
                                 <button class="action-btn stop-btn" data-action="call" data-arg="resetWallpapersUI">Reset</button>
-                                <span id="wpSaveStatusUI" style="font-size: 12px; color: var(--title-color);"></span>
+                                <span id="wpSaveStatusUI" role="status" aria-live="polite" style="font-size: 12px; color: var(--title-color);"></span>
                             </div>
                         </div>
                     </div>
@@ -329,6 +329,7 @@
             </div>
 
             <div id="Gallery" class="tab-content gallery-tab u-hidden">
+                <h2 class="u-visually-hidden">Gallery</h2>
                 <div class="gallery-toolbar">
                     <div class="gallery-dropdown">
                         <button class="gallery-dropdown-btn" data-action="toggle-dropdown" data-arg="sourceDropdown">All Sources</button>
@@ -336,7 +337,7 @@
                             <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
                         </div>
                     </div>
-                    <input type="text" id="gallerySearch" placeholder='Search tags - commas separate, "tag" exact, -tag excludes' data-action="enter" data-arg="loadGallery">
+                    <input type="text" id="gallerySearch" autocomplete="off" placeholder='Search tags - commas separate, "tag" exact, -tag excludes' data-action="enter" data-arg="loadGallery">
                     <span id="galleryDateWrap" title="Filter by date and time" data-target="gallery" data-action="open-history-picker" tabindex="0" role="button" aria-label="Filter gallery by date and time" class="date-wrap">
                         <svg class="icon" viewBox="0 0 24 24" data-grid="24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                             <path d="M7.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M21.5 3h-2.75a0.25 0.25 0 0 1 -0.25 -0.25V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5a0.5 0.5 0 0 0 -0.5 -0.5H8.25A0.25 0.25 0 0 1 8 2.75V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5A0.5 0.5 0 0 0 4 3H2.5a2 2 0 0 0 -2 2v17a2 2 0 0 0 2 2h19a2 2 0 0 0 2 -2V5a2 2 0 0 0 -2 -2Zm0 18.5a0.5 0.5 0 0 1 -0.5 0.5H3a0.5 0.5 0 0 1 -0.5 -0.5v-12A0.5 0.5 0 0 1 3 9h18a0.5 0.5 0 0 1 0.5 0.5Z" fill="currentColor" fill-rule="evenodd"></path>
@@ -375,7 +376,7 @@
                         <button class="action-btn" data-action="toggle-dropdown" data-arg="galleryRootsMenu" data-then="loadGalleryRoots" title="Read the gallery from more folders (e.g. images parked on an HDD)" style="display:inline-flex; align-items:center; gap:6px;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-9L9 4H4zm0 6h16v8H4v-8z"/></svg> Folder</button>
                         <div id="galleryRootsMenu" class="gallery-dropdown-menu gallery-roots-menu">
                             <div class="gallery-roots-add">
-                                <input id="galleryRootInput" type="text" placeholder="Folder address (URI)" spellcheck="false" data-action="enter" data-arg="addGalleryRoot" data-prevent="1">
+                                <input id="galleryRootInput" type="text" autocomplete="off" placeholder="Folder address (URI)" spellcheck="false" data-action="enter" data-arg="addGalleryRoot" data-prevent="1">
                                 <button class="action-btn" type="button" data-action="call" data-arg="browseGalleryRoot" title="Pick a folder using the system file explorer">Browse…</button>
                                 <button class="action-btn" data-action="call" data-arg="addGalleryRoot">Add</button>
                             </div>
@@ -506,7 +507,7 @@
                                 <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>NSFW</span><input type="checkbox" value="explicit"></div>
                             </div>
                         </div>
-                        <input type="text" id="historySearch" placeholder="Search tags" data-action="history-search" style="background: var(--input-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--text-color); outline: none; width: 220px; min-width: 180px; max-width: 320px; flex: 1;">
+                        <input type="text" id="historySearch" autocomplete="off" placeholder="Search tags" data-action="history-search" style="background: var(--input-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--text-color); outline: none; width: 220px; min-width: 180px; max-width: 320px; flex: 1;">
                         <span id="historyDateWrap" title="Search by date and time" data-target="history" data-action="open-history-picker" tabindex="0" role="button" aria-label="Filter history by date and time" class="date-wrap">
                             <svg class="icon" viewBox="0 0 24 24" data-grid="24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                                 <path d="M7.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M21.5 3h-2.75a0.25 0.25 0 0 1 -0.25 -0.25V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5a0.5 0.5 0 0 0 -0.5 -0.5H8.25A0.25 0.25 0 0 1 8 2.75V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5A0.5 0.5 0 0 0 4 3H2.5a2 2 0 0 0 -2 2v17a2 2 0 0 0 2 2h19a2 2 0 0 0 2 -2V5a2 2 0 0 0 -2 -2Zm0 18.5a0.5 0.5 0 0 1 -0.5 0.5H3a0.5 0.5 0 0 1 -0.5 -0.5v-12A0.5 0.5 0 0 1 3 9h18a0.5 0.5 0 0 1 0.5 0.5Z" fill="currentColor" fill-rule="evenodd"></path>
@@ -577,9 +578,9 @@
                         <option value="Images">Images</option>
                         <option value="GIFs">GIFs</option>
                     </select>
-                    <label for="nekoCat">Category:</label>
+                    <span id="nekoCatLabel">Category:</span>
                     <div class="gallery-dropdown u-flex1-mr6">
-                        <button class="gallery-dropdown-btn u-w100" data-action="toggle-dropdown" data-arg="nekoCatDropdown">All Categories</button>
+                        <button class="gallery-dropdown-btn u-w100" id="nekoCatDropdownBtn" aria-labelledby="nekoCatLabel nekoCatDropdownBtn" data-action="toggle-dropdown" data-arg="nekoCatDropdown">All Categories</button>
                         <div id="nekoCatDropdown" class="gallery-dropdown-menu dd-cols"></div>
                         <input type="hidden" id="nekoCat" value="">
                     </div>
@@ -716,7 +717,7 @@
                             <div class="field-row cred-actions">
                                 <button class="action-btn" data-action="call" data-arg="startPixivLogin">Get login URL</button>
                                 <button class="action-btn" data-action="call" data-arg="exchangePixivCookie"><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg> Get token</button>
-                                <span id="pixivTokenStatus" style="font-size: 12px; color: var(--title-color);"></span>
+                                <span id="pixivTokenStatus" role="status" aria-live="polite" style="font-size: 12px; color: var(--title-color);"></span>
                             </div>
                             <div class="cred-help">
                                 Same flow as <code>gallery-dl oauth:pixiv</code>:<br>
@@ -760,7 +761,7 @@
                             <div class="field-row"><label for="performanceMode">Visual effects:</label><select id="performanceMode" data-action="call" data-arg="savePerformanceMode"><option value="lite">Lightweight (recommended)</option><option value="full">Full effects</option></select></div>
                             <p style="font-size:12px;opacity:0.8;margin:8px 0 18px;">Lightweight reduces decorative effects and background image memory. Image quality, rating blur and download features stay enabled.</p>
                             <h3>Keybinds</h3>
-                            <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
+                            <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly autocomplete="off" value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
                             <div class="field-row"><label for="viewerZoomStep">Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
                         </div>
 
@@ -853,7 +854,7 @@
                     </div>
                     <div class="input-group" style="align-items: center;">
                         <label style="padding-top: 0;" for="planSearch">Search:</label>
-                        <input style="flex: 1; min-width: 130px;" type="text" id="planSearch" placeholder="filter by tags / source / note" data-action="render-planning">
+                        <input style="flex: 1; min-width: 130px;" type="text" id="planSearch" autocomplete="off" placeholder="filter by tags / source / note" data-action="render-planning">
                         <div class="gallery-dropdown">
                             <button class="gallery-dropdown-btn" id="planSrcBtn" data-action="call" data-arg="planToggleMenu" data-arg2="planSrcDropdown">All sources</button>
                             <div id="planSrcDropdown" class="gallery-dropdown-menu" style="min-width: 190px; max-height: 300px; overflow-y: auto;"></div>
@@ -881,7 +882,7 @@
                             <button class="action-btn stop-btn" data-action="call" data-arg="clearNotifications">Clear</button>
                         </div>
                     </div>
-                    <div id="notifStatus" style="font-size: 12px; opacity: 0.7; margin-bottom: 12px;"></div>
+                    <div id="notifStatus" role="status" aria-live="polite" style="font-size: 12px; opacity: 0.7; margin-bottom: 12px;"></div>
                     <div id="gelWatcherPanel" style="margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border-color);">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <h3 id="watcherPanelTitle" style="font-size: 15px; margin-bottom: 0;">Tag Watchers</h3>
@@ -961,7 +962,7 @@
                     </select>
 
                     <label for="pixivTag">Value:</label>
-                    <input type="text" id="pixivTag" placeholder="User ID or Tag" style="width: 180px;">
+                    <input type="text" id="pixivTag" autocomplete="off" spellcheck="false" placeholder="User ID or Tag" style="width: 180px;">
                     <label for="pixivLimit">Limit:</label>
                     <input class="u-w80" type="number" id="pixivLimit" value="50" min="0">
                     <select id="pixivRating" style="width: 120px;">
@@ -1028,7 +1029,7 @@
                             </select>
                         </div>
                         <div class="input-group" style="margin-top: 0; display: flex; align-items: center; gap: 6px; font-size: 12px;">
-                            <label style="min-width: 60px; font-size: 13px;" for="exGif">Exclude:</label>
+                            <span style="min-width: 60px; font-size: 13px;">Exclude:</span>
                             <input type="checkbox" id="exGif"><label for="exGif">GIF</label>
                             <input type="checkbox" id="exComic"><label for="exComic">Comic</label>
                             <input type="checkbox" id="ex3D"><label for="ex3D">3D</label>
