@@ -46,8 +46,6 @@
         exchangePixivCookie: () => exchangePixivCookie(),
         importXCookie: () => importXCookie(),
         savePerformanceMode: () => savePerformanceMode(),
-        startFullscreenKeyCapture: () => startFullscreenKeyCapture(),
-        cancelFullscreenKeyCapture: () => cancelFullscreenKeyCapture(),
         saveViewerZoomStep: () => saveViewerZoomStep(),
         saveAllSettings: () => saveAllSettings(),
         loadTagExcludes: () => loadTagExcludes(),
@@ -74,7 +72,6 @@
         planToggleMenu: el => planToggleMenu(el.dataset.arg2),
         toggleGifExclusion: el => toggleGifExclusion(el.dataset.arg2, el.dataset.arg3),
         viewerNav: el => viewerNav(Number(el.dataset.arg2)),
-        captureFullscreenKey: (el, event) => captureFullscreenKey(event),
     };
     const CHIP_REMOVERS = {
         removeRule34Tag: t => removeRule34Tag(t),

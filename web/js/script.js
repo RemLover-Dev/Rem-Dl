@@ -850,7 +850,9 @@ function flushPendingThumbs() {
     if (fps.length) fetch("/api/gallery/warm_thumbs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filepaths: fps }) }).catch(() => {});
     list.forEach(i => {
         if (!i.isConnected || !i.dataset.ob) return;
-        i.onerror = () => thumbRetry(i);
+        // no i.onerror here: ux.js's delegated capture-phase error handler
+        // already calls thumbRetry for data-img="thumb" — assigning both
+        // double-incremented the retry ladder
         i.src = i.dataset.ob.split('?')[0] + '?r=' + Date.now();
     });
 }
@@ -1020,7 +1022,7 @@ function renderRule34Tags() {
 
     let hasNegative = currentRule34Tags.some(function(t) { return t.startsWith('-'); });
     if (hasNegative) {
-        if (methodSelect) { methodSelect.value = "and"; methodSelect.disabled = true; }
+        if (methodSelect) { if (methodSelect.value !== "and") setSelectValue(methodSelect, "and"); methodSelect.disabled = true; }
     } else {
         if (methodSelect) methodSelect.disabled = false;
     }
@@ -1674,7 +1676,7 @@ function initAutosuggest(cfg) {
                 items[activeIndex].scrollIntoView({ block: "nearest" });
             }
         }
-        function close() { clearTimeout(timer); timer = null; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
+        function close() { clearTimeout(timer); timer = null; activeIndex = -1; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
         input.addEventListener("input", function() {
             clearTimeout(timer);
@@ -1684,7 +1686,7 @@ function initAutosuggest(cfg) {
             let isNegative = val.startsWith('-');
             let queryVal = isNegative ? val.substring(1) : val;
             if (!queryVal) {
-                if (cfg.showSubtags) { cfg.showSubtags(dropdown, input); return; }
+                if (cfg.showSubtags) { activeIndex = -1; cfg.showSubtags(dropdown, input); return; }
                 close();
                 return;
             }
@@ -2034,6 +2036,9 @@ function enhanceSelect(select) {
     trigger.className = 'cs-trigger';
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
+    // the native select is display:none, so its disabled state must be
+    // mirrored on the trigger or a disabled control stays clickable
+    trigger.disabled = select.disabled;
     const menu = document.createElement('div');
     menu.className = 'cs-menu';
     menu.setAttribute('role', 'listbox');
@@ -2063,6 +2068,7 @@ function enhanceSelect(select) {
                 label.textContent = opt.textContent;
             }
             item.onclick = () => {
+                if (select.disabled) return;
                 select.value = opt.value;
                 label.textContent = opt.textContent;
                 menu.querySelectorAll('.cs-item').forEach(i => i.classList.remove('active'));
@@ -2085,11 +2091,13 @@ function enhanceSelect(select) {
     // probe lands the menu under the trigger in every engine.
     trigger.onclick = (e) => {
         e.stopPropagation();
+        if (select.disabled) { wrap.classList.remove('open'); return; }
         if (!wrap.classList.contains('open')) {
             const r = trigger.getBoundingClientRect();
             menu.style.position = 'fixed';
             menu.style.minWidth = Math.max(r.width, 150) + 'px';
             wrap.classList.add('open');
+            trigger.setAttribute('aria-expanded', 'true');
             menu.style.left = '0px';
             menu.style.top = '0px';
             const probe = menu.getBoundingClientRect();
@@ -2097,6 +2105,7 @@ function enhanceSelect(select) {
             menu.style.top = (r.bottom - probe.top + 4) + 'px';
         } else {
             wrap.classList.remove('open');
+            trigger.setAttribute('aria-expanded', 'false');
         }
     };
     // cycle28: keyboard operation — arrows/Home/End move a kb-active
@@ -2160,7 +2169,16 @@ function enhanceSelect(select) {
             if (!select.isConnected) { _pruneEnhancedSelects(); return; }
             wrap.style.display = select.style.display === 'none' ? 'none' : '';
         });
-        styleMo.observe(select, { attributes: true, attributeFilter: ['style'] });
+        styleMo.observe(select, { attributes: true, attributeFilter: ['style', 'disabled'] });
+        const disabledMo = new MutationObserver(() => {
+            trigger.disabled = select.disabled;
+            if (select.disabled) {
+                wrap.classList.remove('open');
+                trigger.setAttribute('aria-expanded', 'false');
+            }
+        });
+        disabledMo.observe(select, { attributes: true, attributeFilter: ['disabled'] });
+        observers.push(disabledMo);
         observers.push(mo, styleMo);
     }
     _enhancedSelects.add({ select, observers });
@@ -5989,7 +6007,10 @@ document.addEventListener('keydown', function(e) {
     if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
     if (isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (_viewerKeyCooldown && _pageKeys.has(e.key)) return;
+    if (_viewerKeyCooldown && _pageKeys.has(e.key)) {
+        if (e.repeat) return;
+        _viewerKeyCooldown = false;  // fresh press after close: not a repeat
+    }
     let page = null;
     const k = e.key.toLowerCase();
     if (e.key === 'ArrowRight' || k === 'd') page = currentGalleryPage + 1;

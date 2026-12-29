@@ -37,11 +37,6 @@ except Exception:
 
 import ctypes
 
-try:
-    _libc = ctypes.CDLL("libc.so.6")
-except OSError:
-    _libc = None  # Windows/macOS: no malloc_trim, arenas are not the issue there
-
 if sys.platform == "win32":
     try:
         # Set explicit AppUserModelID so Windows taskbar shows the app icon instead of Python's
@@ -105,7 +100,6 @@ BASE_DIR = app_base_dir()
 os.makedirs(BASE_DIR, exist_ok=True)
 STATIC_FOLDER = web_directory()
 
-APP_NAME = "Rems Dl"
 DOWNLOAD_DIR_NAME = "Rems Dl"
 LEGACY_DOWNLOAD_DIR_NAME = "Rem God"
 MASTER_FOLDER = os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME)
@@ -728,7 +722,7 @@ def folder_manager():
     global MASTER_FOLDER
     if request.method == "POST":
         folder = (_json_dict() or {}).get("folder", "")
-        if not folder:
+        if not isinstance(folder, str) or not folder:
             return jsonify({"error": "empty"}), 400
         # Validate and constrain user-controlled folder path: must be an
         # existing absolute directory and live under the user's home root
@@ -974,7 +968,7 @@ def browse_file():
     if not _local_desktop_request():
         return jsonify({"error": "The file picker runs on the server machine — paste the path instead"}), 501
     kind = (_json_dict() or {}).get("kind", "images")
-    if kind not in _PICK_FILTERS:
+    if not isinstance(kind, str) or kind not in _PICK_FILTERS:
         return jsonify({"error": "unknown kind"}), 400
     if not (sys.platform.startswith("linux") and
             "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()):
@@ -1587,7 +1581,8 @@ def pixiv_exchange_cookie():
             session = _pixiv_session()
 
         refresh_token, err = _pixiv_token_post(session, code, verifier)
-        _PIXIV_OAUTH.update(verifier="", at=0.0)  # one-time: consume after exchange
+        if _PIXIV_OAUTH.get("verifier") == verifier:
+            _PIXIV_OAUTH.update(verifier="", at=0.0)  # one-time: consume after exchange
         if err:
             return jsonify({"success": False, "error": err}), 400
         if not refresh_token:
@@ -2668,7 +2663,9 @@ def _parse_dim_terms(search):
         dim = "height" if m.group(2).lower() == "h" else "width"
         ops = [o for o in (m.group(3), m.group(5)) if o]
         op = "=" if not ops else ("<" if "<" in ops[0] else ">")
-        conds.append((dim, op, int(m.group(4)), neg))
+        # cap before int(): a 5000-digit token trips Python's int digit
+        # limit (ValueError -> 500); no real dimension needs >9 digits
+        conds.append((dim, op, int(m.group(4)[:9]), neg))
         return " "
     return conds, _DIM_TOKEN.sub(_grab, search)
 
@@ -2767,12 +2764,14 @@ def get_gallery():
     # O(1); only moved/legacy rows pay for a canonical path lookup (a
     # realpath per row cost ~300ms+ per request at 30k images).
     walk_paths = fp_cache.get("__paths__")
-    for img in images:
+    for i, img in enumerate(images):
         if walk_paths is not None and img.get("filepath") in walk_paths:
             continue
         cached = _filepath_cache_lookup(fp_cache, img)
         if cached and img.get("filepath") != cached:
-            img["filepath"] = cached
+            # replace the row in the local list only — img is a resident
+            # dict shared with concurrent save/delete/favourite paths
+            images[i] = {**img, "filepath": cached}
     images = [i for i in images if i.get("filepath")]
     images = _filter_gallery(images, search, site_filters, fav_only,
                              type_filters, rating_filters)
@@ -2932,8 +2931,9 @@ def check_extension_update():
     try:
         from core.extension_downloader import check_for_updates
         data = _json_dict() or {}
-        ext_id = (data.get("id") or "").strip()
-        repo = (data.get("repo") or "").strip()
+        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        repo = data.get("repo") if isinstance(data.get("repo"), str) else ""
+        ext_id, repo = ext_id.strip(), repo.strip()
         if not ext_id or not repo:
             return jsonify({"success": False, "error": "Missing extension ID or repository"}), 400
 
@@ -4764,8 +4764,32 @@ def _safe_int(value, default=0):
         return default
 
 def _queue_entry(job):
-    return {"site": job.get("worker", "?"),
-            "tag": (job.get("tag") or job.get("category") or "").strip() or "?"}
+    # total: a malformed job must never crash queue emission — one poisoned
+    # entry used to break every later connect/queue op until restart
+    tag = job.get("tag") or job.get("category") or ""
+    return {"site": job.get("worker") if isinstance(job.get("worker"), str) else "?",
+            "tag": tag.strip() if isinstance(tag, str) and tag.strip() else "?"}
+
+
+def _normalize_job(data):
+    """Socket-boundary type guard; False = drop the job entirely.
+
+    queue_add/start_worker append before _queue_entry runs, so a non-str
+    worker/tag/category used to poison the queue (crash on append, then
+    crash again on every _emit_queue_state). Workers downstream also
+    .strip() tag and treat net_config as a dict."""
+    if not isinstance(data.get("worker"), str) or not data["worker"]:
+        return False
+    for key in ("tag", "category", "user_id"):
+        if key in data and not isinstance(data[key], str):
+            return False
+    if "net_config" in data and not isinstance(data["net_config"], dict):
+        data["net_config"] = {}
+    if "exclusions" in data:
+        exc = data["exclusions"]
+        data["exclusions"] = [e for e in exc if isinstance(e, str)] \
+            if isinstance(exc, list) else []
+    return True
 
 
 def _drop_excluded_tags(job):
@@ -4844,7 +4868,10 @@ def _dispatch_worker(data):
     """Run one download job to completion (blocking — called inside its own thread)."""
     worker = data.get("worker")
     net_config = data.get("net_config", {})
-    tag = data.get("tag", data.get("category", "")).strip()
+    if not isinstance(net_config, dict):
+        net_config = {}
+    _tag = data.get("tag", data.get("category", ""))
+    tag = _tag.strip() if isinstance(_tag, str) else ""
 
     if tag:
         try:
@@ -4954,6 +4981,8 @@ def _socket_dict(data):
 @socketio.on("start_worker")
 def handle_start_worker(data):
     data = _socket_dict(data)
+    if not _normalize_job(data):
+        return
     _drop_excluded_tags(data)
     site = data.get("worker")
     has_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
@@ -5005,6 +5034,8 @@ def handle_start_worker(data):
 @socketio.on("queue_add")
 def handle_queue_add(data):
     data = _socket_dict(data)
+    if not _normalize_job(data):
+        return
     site = data.get("worker")
     if not site or not any(data.get(k) for k in ("tag", "category", "user_id")):
         return
@@ -5044,6 +5075,8 @@ def handle_stop_worker(data):
 @socketio.on("queue_move")
 def handle_queue_move(data):
     data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     # ponytail: index-based ops, single-client trust — no per-entry ids
     site = data.get("site")
     with QUEUE_LOCK:
@@ -5058,6 +5091,8 @@ def handle_queue_move(data):
 @socketio.on("queue_cancel")
 def handle_queue_cancel(data):
     data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     site = data.get("site")
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.get(site) or []
@@ -5071,6 +5106,8 @@ def handle_queue_cancel(data):
 @socketio.on("queue_bump")
 def handle_queue_bump(data):
     data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     # double-click / drop-on-running: hold this site's running job (back to
     # the front of its queue), start the picked one immediately
     site = data.get("site")
