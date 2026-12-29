@@ -1442,6 +1442,10 @@ function tagExcludeValues(site) {
 
 function loadTagExcludes() {
     const site = tagExcludeSiteId();
+    const box = document.getElementById("tagExcludeChips");
+    if (box) { box.innerHTML = '<span class="tag-exclude-empty">Loading…</span>'; box.style.pointerEvents = 'none'; box.style.opacity = '.55'; }
+    const addBtn = document.querySelector('[data-arg="addTagExclude"]');
+    if (addBtn) addBtn.disabled = true;
     const seq = ++_tagExcludeSeq;
     return _queueTagExclude(async function() {
         let tags;
@@ -1462,6 +1466,9 @@ function loadTagExcludes() {
 function renderTagExcludeChips() {
     const box = document.getElementById("tagExcludeChips");
     if (!box) return;
+    box.style.pointerEvents = ''; box.style.opacity = '';
+    const addBtn2 = document.querySelector('[data-arg="addTagExclude"]');
+    if (addBtn2) addBtn2.disabled = false;
     const site = tagExcludeSiteId();
     const cap = TAG_EXCLUDE_MAX[site];
     const hint = document.getElementById("tagExcludeHint");
@@ -1469,11 +1476,11 @@ function renderTagExcludeChips() {
         ? `${TAG_EXCLUDE_LABELS[site] || site} free accounts allow at most ${cap} excluded tags (3-tag search limit).`
         : `These tags are excluded from every download on ${TAG_EXCLUDE_LABELS[site] || site}.`;
     if (!tagExcludeTags.length) {
-        box.innerHTML = '<span style="opacity:0.6; font-size:12px;">No excluded tags for this site yet.</span>';
+        box.innerHTML = '<span class="tag-exclude-empty">No excluded tags for this site yet.</span>';
         return;
     }
     box.innerHTML = tagExcludeTags.map(function(t) {
-        return '<span class="v-tag warning" data-action="remove-tag-exclude" data-arg="' + escapeHtml(t) + '" style="cursor:pointer;" title="Click to remove">− ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
+        return '<span class="v-tag warning" data-action="remove-tag-exclude" data-arg="' + escapeHtml(t) + '" tabindex="0" role="button" aria-label="Remove excluded tag ' + escapeHtml(t) + '" title="Click to remove">' + ICON_X + ' ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
     }).join('');
 }
 

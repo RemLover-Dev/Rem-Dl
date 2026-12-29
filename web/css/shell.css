@@ -920,3 +920,15 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
  .gallery-viewer-top-btn.zoom-label{left:16px;right:auto;margin:0}
  .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{top:20px;right:16px}
 }
+
+/* log cards + tag excludes fixes */
+.console-log{padding-top:48px}
+.clear-log-btn{background:var(--surface-2)!important;border:1px solid var(--line)!important;color:var(--text-color)}
+.img-card-tags{max-height:calc(2*1.3em + 4px);overflow-wrap:anywhere;min-width:0}
+.tag-exclude-empty{background:none!important;border:none!important;padding:4px 2px!important;opacity:.6;font-size:12px}
+#tagExcludeChips{min-height:30px}
+.v-tag{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:.3em}
+.v-tag:hover{filter:brightness(1.15)}
+.v-tag:focus-visible{outline:2px solid var(--title-color);outline-offset:1px}
+@media (pointer:coarse){.v-tag{min-height:40px}}
+.custom-select .cs-trigger::after{opacity:.55}
