@@ -22,7 +22,7 @@
         <nav class="tab-buttons" aria-label="Primary">
             <div class="brand">
                 <img class="brand-icon" src="icons/icon.png" alt="" width="34" height="34">
-                <span class="brand-text"><h1>Rems Dl</h1><small>image downloader</small></span>
+                <div class="brand-text"><h1>Rems Dl</h1><small>image downloader</small></div>
             </div>
             <div class="nav-filter">
                 <input type="search" id="navFilter" placeholder="Filter sources…" aria-label="Filter navigation" autocomplete="off">
@@ -71,8 +71,8 @@
                 <div class="options-scroll">
                     <h2>System Setup</h2>
                     <div class="input-group">
-                        <label>Master Folder:</label>
-                        <span id="folderDisplay" style="color: var(--accent-color); flex-grow: 1; font-family: 'Source Code Pro', 'DejaVu Sans Mono', monospace; -webkit-font-smoothing: antialiased;">Loading...</span>
+                        <label id="masterFolderLabel">Master Folder:</label>
+                        <span id="folderDisplay" style="color: var(--accent-color); flex-grow: 1; font-family: 'Source Code Pro', 'DejaVu Sans Mono', monospace; -webkit-font-smoothing: antialiased;" aria-labelledby="masterFolderLabel">Loading...</span>
                         <button class="action-btn" data-action="call" data-arg="browseFolder">Browse</button>
                     </div>
 
@@ -103,7 +103,7 @@
                     <label class="u-pt8" for="animeDlTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="animeDlTag" placeholder="e.g. rem">
+                            <input class="u-flex1" autocomplete="off" type="text" id="animeDlTag" placeholder="e.g. rem" spellcheck="false" autocapitalize="none">
                             <div id="animeDlAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="animeDlTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -130,13 +130,13 @@
                     <label class="u-pt8" for="eshuushuuTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" type="text" id="eshuushuuTag" placeholder="e.g. rem" autocomplete="off" data-action="enter" data-arg="addEshuushuuTag">
+                            <input class="u-flex1" type="text" id="eshuushuuTag" placeholder="e.g. rem" autocomplete="off" data-action="enter" data-arg="addEshuushuuTag" spellcheck="false" autocapitalize="none">
                             <div id="eshuushuuAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="eshuushuuTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
                     <label class="u-pt8" for="eshuushuuUser">User ID:</label>
-                    <input type="text" id="eshuushuuUser" placeholder="Optional" style="width: 100px;">
+                    <input type="text" id="eshuushuuUser" placeholder="Optional" style="width: 100px;" autocomplete="off" spellcheck="false" autocapitalize="none">
                     <label class="u-pt8" for="eshuushuuLimit">Limit:</label>
                     <input class="u-w80" type="number" id="eshuushuuLimit" value="50" min="0">
                     <button id="runBtn_eshuushuu" class="action-btn" data-action="toggle-worker" data-arg="eshuushuu" aria-label="Start E-Shuushuu download">START</button>
@@ -160,7 +160,7 @@
                     <div class="gallery-dropdown u-flex1-mr6">
                         <button class="gallery-dropdown-btn" id="nekosapiTagDropdownBtn" aria-labelledby="nekosapiTagLabel nekosapiTagDropdownBtn" data-action="toggle-dropdown" data-arg="nekosapiTagDropdown" style="width: 100%; display: flex; justify-content: space-between; align-items: center;"><span>Tags</span></button>
                         <div id="nekosapiTagDropdown" class="gallery-dropdown-menu dd-cols"></div>
-                        <input type="hidden" id="nekosapiTag" value="">
+                        <input type="hidden" id="nekosapiTag" value="" spellcheck="false" autocapitalize="none" autocomplete="off">
                     </div>
                     <label for="nekosapiLimit">Limit:</label>
                     <input class="u-w80" type="number" id="nekosapiLimit" value="50" min="0">
@@ -195,14 +195,14 @@
                     <label class="u-pt8" for="nekosiaTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" type="text" id="nekosiaTag" placeholder="e.g. maid" autocomplete="off" data-action="enter" data-arg="addNekosiaTag">
+                            <input class="u-flex1" type="text" id="nekosiaTag" placeholder="e.g. maid" autocomplete="off" data-action="enter" data-arg="addNekosiaTag" spellcheck="false" autocapitalize="none">
                             <div id="nekosiaAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="nekosiaTagsContainer" class="tag-visualizer u-mt0"></div>
                     </div>
                     <label class="u-pt8" for="nekosiaLimit">Limit:</label>
                     <input class="u-w80" type="number" id="nekosiaLimit" value="50" min="0">
-                    <select id="nekosiaRating" style="width: 130px;">
+                    <select id="nekosiaRating" style="width: 130px;" aria-label="Nekosia rating">
                         <option value="safe">Safe</option>
                         <option value="suggestive">Suggestive</option>
                     </select>
@@ -228,16 +228,16 @@
                         <div class="settings-card" style="grid-column: 1 / -1;">
                             <h3>Appearance Mode</h3>
                             <div class="field-row">
-                                <label>Theme Mode:</label>
-                                <div class="theme-mode-group">
+                                <label id="themeModeGroupLabel">Theme Mode:</label>
+                                <div class="theme-mode-group" role="group" aria-labelledby="themeModeGroupLabel">
                                     <label><input type="radio" name="themeMode" value="dark" data-action="theme-mode"><span>Dark</span></label>
                                     <label><input type="radio" name="themeMode" value="light" data-action="theme-mode"><span>Light</span></label>
                                     <label><input type="radio" name="themeMode" value="system" data-action="theme-mode"><span>System Auto</span></label>
                                 </div>
                             </div>
                             <div class="field-row">
-                                <label>Surface Style:</label>
-                                <div class="theme-mode-group">
+                                <label id="surfaceStyleGroupLabel">Surface Style:</label>
+                                <div class="theme-mode-group" role="group" aria-labelledby="surfaceStyleGroupLabel">
                                     <label><input type="radio" name="surfaceStyle" value="frost" data-action="surface-style"><span>Frost</span></label>
                                     <label><input type="radio" name="surfaceStyle" value="glass" data-action="surface-style"><span>Glass</span></label>
                                     <label><input type="radio" name="surfaceStyle" value="solid" data-action="surface-style"><span>Solid</span></label>
@@ -288,7 +288,7 @@
                     <label class="u-pt8" for="danTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="danTag" placeholder="e.g. rem_blue_hair, 1girl">
+                            <input class="u-flex1" autocomplete="off" type="text" id="danTag" placeholder="e.g. rem_blue_hair, 1girl" spellcheck="false" autocapitalize="none">
                             <div id="danAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="danTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -337,7 +337,7 @@
                             <div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>
                         </div>
                     </div>
-                    <input type="text" id="gallerySearch" autocomplete="off" placeholder='Search tags - commas separate, "tag" exact, -tag excludes' data-action="enter" data-arg="loadGallery">
+                    <input type="text" id="gallerySearch" autocomplete="off" placeholder='Search tags - commas separate, "tag" exact, -tag excludes' data-action="enter" data-arg="loadGallery" aria-label="Search gallery tags">
                     <span id="galleryDateWrap" title="Filter by date and time" data-target="gallery" data-action="open-history-picker" tabindex="0" role="button" aria-label="Filter gallery by date and time" class="date-wrap">
                         <svg class="icon" viewBox="0 0 24 24" data-grid="24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                             <path d="M7.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M21.5 3h-2.75a0.25 0.25 0 0 1 -0.25 -0.25V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5a0.5 0.5 0 0 0 -0.5 -0.5H8.25A0.25 0.25 0 0 1 8 2.75V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5A0.5 0.5 0 0 0 4 3H2.5a2 2 0 0 0 -2 2v17a2 2 0 0 0 2 2h19a2 2 0 0 0 2 -2V5a2 2 0 0 0 -2 -2Zm0 18.5a0.5 0.5 0 0 1 -0.5 0.5H3a0.5 0.5 0 0 1 -0.5 -0.5v-12A0.5 0.5 0 0 1 3 9h18a0.5 0.5 0 0 1 0.5 0.5Z" fill="currentColor" fill-rule="evenodd"></path>
@@ -370,13 +370,13 @@
                         </div>
                     </div>
                     <button id="galleryBlurBtn" class="gallery-blur-btn active" aria-pressed="true" data-action="call" data-arg="toggleGalleryBlur" title="Toggle NSFW blur protection"><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3.3333466666666665h0.6666666666666666v0.6666666666666666c0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526 0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664v-0.6666666666666666h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 -0.07023333333333333 0.47139999999999993 -0.19526 0.125 -0.12502666666666667 0.19526666666666664 -0.2945933333333333 0.19526666666666664 -0.47140666666666664 0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664h-0.6666666666666666v-0.6666666666666666c0 -0.17680666666666667 -0.07026666666666666 -0.34637999999999997 -0.19526666666666664 -0.47139999999999993 -0.125 -0.12502666666666667 -0.2946 -0.19526666666666664 -0.47139999999999993 -0.19526666666666664 -0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993v0.6666666666666666h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 0.07024 -0.47139999999999993 0.19526666666666664 -0.125 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993 0 0.17681333333333332 0.07026666666666666 0.34637999999999997 0.19526666666666664 0.47140666666666664 0.125 0.12502666666666667 0.2946 0.19526 0.47139999999999993 0.19526Zm-7.333333333333333 1.3333333333333333V11.333333333333332c0 0.17679999999999998 0.07024 0.34639999999999993 0.19526666666666664 0.47139999999999993 0.12502 0.12506666666666666 0.2945933333333333 0.19526666666666664 0.47139999999999993 0.19526666666666664 0.17681333333333332 0 0.34637999999999997 -0.0702 0.47140666666666664 -0.19526666666666664C5.929766666666667 11.679733333333333 6 11.510133333333332 6 11.333333333333332V4.6666799999999995c0 -0.17680666666666667 -0.07023333333333333 -0.34637999999999997 -0.19526 -0.47139999999999993 -0.12502666666666667 -0.12502666666666667 -0.2945933333333333 -0.19526666666666664 -0.47140666666666664 -0.19526666666666664 -0.17680666666666667 0 -0.34637999999999997 0.07024 -0.47139999999999993 0.19526666666666664 -0.12502666666666667 0.12502 -0.19526666666666664 0.2945933333333333 -0.19526666666666664 0.47139999999999993Zm9.733333333333333 1.3333333333333333c-0.0858 0.017493333333333333 -0.16733333333333333 0.051719999999999995 -0.23986666666666667 0.10072666666666666 -0.0726 0.04900666666666667 -0.13479999999999998 0.11183333333333334 -0.18306666666666666 0.18488 -0.048333333333333325 0.07305333333333333 -0.08173333333333332 0.15490666666666666 -0.0984 0.24087999999999998 -0.016666666666666666 0.08597333333333332 -0.0162 0.17436666666666667 0.0013333333333333333 0.26016666666666666 0.26026666666666665 1.2641333333333333 0.106 2.578533333333333 -0.43993333333333334 3.7480666666666664 -0.5459333333333333 1.1694666666666667 -1.4544 2.131733333333333 -2.5906666666666665 2.7439999999999998 -1.1361999999999999 0.6122 -2.4395333333333333 0.8417333333333332 -3.716533333333333 0.6545333333333333 -1.2769933333333332 -0.18726666666666664 -2.4595866666666666 -0.7812666666666666 -3.3722199999999996 -1.6938666666666666 -0.9126333333333332 -0.9126666666666666 -1.5066533333333334 -2.0952666666666664 -1.6938866666666668 -3.3722666666666665 -0.1872333333333333 -1.277 0.042300000000000004 -2.580333333333333 0.6545333333333333 -3.71654 0.6122266666666667 -1.1362066666666666 1.57452 -2.044713333333333 2.7440266666666666 -2.590653333333333C6.634826666666666 2.014 7.949199999999999 1.8597199999999998 9.213333333333333 2.120013333333333c0.17679999999999998 0.035366666666666664 0.36039999999999994 -0.00096 0.5104666666666666 -0.10097999999999999 0.15 -0.10002 0.2542 -0.25554 0.2895333333333333 -0.43235333333333337 0.03533333333333333 -0.17680666666666667 -0.0009333333333333333 -0.3604266666666667 -0.10099999999999999 -0.5104533333333333 -0.09999999999999999 -0.15003333333333332 -0.2555333333333333 -0.25417999999999996 -0.4323333333333333 -0.2895466666666666 -0.48786666666666667 -0.0909 -0.9838666666666667 -0.13111133333333333 -1.48 -0.12 -1.4503933333333334 0 -2.86822 0.4300933333333333 -4.07418 1.2358933333333333 -1.20596 0.8057933333333334 -2.1458933333333334 1.9511066666666665 -2.7009333333333334 3.291093333333333 -0.55504 1.3399933333333334 -0.7002673333333332 2.8144666666666667 -0.4173066666666666 4.237 0.2829533333333333 1.4225333333333332 0.9813866666666666 2.7291999999999996 2.0069733333333333 3.7548 1.0255866666666666 1.0255999999999998 2.3322599999999998 1.7239999999999998 3.7547866666666665 2.0069999999999997 1.4225266666666665 0.2829333333333333 2.896993333333333 0.13773333333333332 4.2369933333333325 -0.41733333333333333s2.485333333333333 -1.495 3.2911333333333332 -2.7009333333333334C14.903266666666667 10.868266666666665 15.333333333333332 9.450399999999998 15.333333333333332 8c0.0013999999999999998 -0.4926 -0.04773333333333333 -0.9840666666666666 -0.14666666666666667 -1.4666533333333334 -0.015933333333333334 -0.087 -0.04906666666666666 -0.16996 -0.09746666666666666 -0.24403333333333332 -0.048333333333333325 -0.07407333333333332 -0.11093333333333333 -0.13778666666666667 -0.18413333333333332 -0.18742666666666666 -0.07319999999999999 -0.049633333333333335 -0.1556 -0.08420666666666667 -0.24226666666666666 -0.10169999999999998 -0.08673333333333333 -0.017486666666666664 -0.17606666666666665 -0.017546666666666665 -0.2628 -0.0001733333333333333Zm-7.066666666666666 0V6.666666666666666c0.0029333333333333334 0.49339999999999995 0.18813333333333332 0.9682666666666666 0.52 1.3333333333333333 -0.33186666666666664 0.3651333333333333 -0.5170666666666666 0.84 -0.52 1.3333333333333333v0.6666666666666666c0 0.5304666666666666 0.21073333333333333 1.0391333333333332 0.5858 1.4142000000000001C8.2942 11.789333333333333 8.802933333333332 12 9.333333333333332 12h0.6666666666666666c0.5304666666666666 0 1.0391333333333332 -0.21066666666666667 1.4142000000000001 -0.5858C11.789266666666666 11.039133333333334 12 10.530466666666666 12 10v-0.6666666666666666c-0.0029333333333333334 -0.4933333333333333 -0.18813333333333332 -0.9682 -0.52 -1.3333333333333333 0.33186666666666664 -0.36506666666666665 0.5170666666666666 -0.8399333333333333 0.52 -1.3333333333333333v-0.6666533333333333c0 -0.5304333333333333 -0.21073333333333333 -1.03914 -0.5858 -1.414213333333333 -0.37506666666666666 -0.37507333333333337 -0.8837333333333333 -0.5857866666666667 -1.4142000000000001 -0.5857866666666667h-0.6666666666666666c-0.5304 0 -1.0391333333333332 0.21071333333333334 -1.4142000000000001 0.5857866666666667C7.544066666666667 4.960873333333333 7.333333333333333 5.4695800000000006 7.333333333333333 6.0000133333333325ZM10.666666666666666 10c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 10.3464 8.666666666666666 10.1768 8.666666666666666 10v-0.6666666666666666c0 -0.17679999999999998 0.07026666666666666 -0.34633333333333327 0.19526666666666664 -0.47139999999999993 0.125 -0.125 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07026666666666666 0.47139999999999993 0.19526666666666664 0.125 0.12506666666666666 0.19526666666666664 0.2946 0.19526666666666664 0.47139999999999993v0.6666666666666666Zm0 -3.9999866666666666V6.666666666666666c0 0.17679999999999998 -0.07026666666666666 0.34639999999999993 -0.19526666666666664 0.47139999999999993 -0.125 0.12506666666666666 -0.2946 0.19526666666666664 -0.47139999999999993 0.19526666666666664h-0.6666666666666666c-0.17679999999999998 0 -0.34639999999999993 -0.0702 -0.47139999999999993 -0.19526666666666664C8.736933333333333 7.013066666666667 8.666666666666666 6.843466666666666 8.666666666666666 6.666666666666666v-0.6666533333333333c0 -0.17680666666666667 0.07026666666666666 -0.34637999999999997 0.19526666666666664 -0.47139999999999993 0.125 -0.12502666666666667 0.2946 -0.19526666666666664 0.47139999999999993 -0.19526666666666664h0.6666666666666666c0.17679999999999998 0 0.34639999999999993 0.07024 0.47139999999999993 0.19526666666666664 0.125 0.12502 0.19526666666666664 0.2945933333333333 0.19526666666666664 0.47139999999999993Z"/></svg> <span>Blur NSFW</span></button>
-                    <button id="galleryFavBtn" class="gallery-fav-btn" aria-pressed="false" data-action="call" data-arg="onGalleryFavBtn" title="Favorites only"><svg class="icon" viewBox="-1 -1 18 18" data-grid="18" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
-                    <button class="action-btn" data-action="call" data-arg="rescanGallery" title="Scan download folder for new images" style="display:inline-flex; align-items:center; gap:6px;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3c2.4856 0.0001 4.735 1.00787 6.3633 2.63574l0.9297 -0.92871c0.6299 -0.62982 1.7069 -0.18374 1.707 0.70703V9c0 0.55228 -0.4477 1 -1 1h-3.5859c-0.8908 -0.00012 -1.3369 -1.07709 -0.7071 -1.70703l1.2422 -1.24317C15.6821 5.78291 13.9319 5.0001 12 5c-3.86582 0.0002 -7 3.13413 -7 7 0 3.8659 3.13418 6.9998 7 7 3.5687 -0.0002 6.5158 -2.6721 6.9463 -6.124 0.0685 -0.5479 0.5683 -0.9365 1.1162 -0.8682 0.5477 0.0687 0.9364 0.5684 0.8682 1.1162C20.3768 17.5644 16.5901 20.9998 12 21c-4.97039 -0.0002 -9 -4.0296 -9 -9 0 -4.97044 4.02961 -8.9998 9 -9"></path></svg></button>
+                    <button id="galleryFavBtn" class="gallery-fav-btn" aria-pressed="false" data-action="call" data-arg="onGalleryFavBtn" title="Favorites only" aria-label="Favorites only"><svg class="icon" viewBox="-1 -1 18 18" data-grid="18" aria-hidden="true" focusable="false"><path fill="currentColor" stroke="none" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
+                    <button class="action-btn" data-action="call" data-arg="rescanGallery" title="Scan download folder for new images" style="display:inline-flex; align-items:center; gap:6px;" aria-label="Scan download folder for new images"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3c2.4856 0.0001 4.735 1.00787 6.3633 2.63574l0.9297 -0.92871c0.6299 -0.62982 1.7069 -0.18374 1.707 0.70703V9c0 0.55228 -0.4477 1 -1 1h-3.5859c-0.8908 -0.00012 -1.3369 -1.07709 -0.7071 -1.70703l1.2422 -1.24317C15.6821 5.78291 13.9319 5.0001 12 5c-3.86582 0.0002 -7 3.13413 -7 7 0 3.8659 3.13418 6.9998 7 7 3.5687 -0.0002 6.5158 -2.6721 6.9463 -6.124 0.0685 -0.5479 0.5683 -0.9365 1.1162 -0.8682 0.5477 0.0687 0.9364 0.5684 0.8682 1.1162C20.3768 17.5644 16.5901 20.9998 12 21c-4.97039 -0.0002 -9 -4.0296 -9 -9 0 -4.97044 4.02961 -8.9998 9 -9"></path></svg></button>
                     <div class="gallery-dropdown">
                         <button class="action-btn" data-action="toggle-dropdown" data-arg="galleryRootsMenu" data-then="loadGalleryRoots" title="Read the gallery from more folders (e.g. images parked on an HDD)" style="display:inline-flex; align-items:center; gap:6px;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 4C2.9 4 2 4.9 2 6v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-9L9 4H4zm0 6h16v8H4v-8z"/></svg> Folder</button>
                         <div id="galleryRootsMenu" class="gallery-dropdown-menu gallery-roots-menu">
                             <div class="gallery-roots-add">
-                                <input id="galleryRootInput" type="text" autocomplete="off" placeholder="Folder address (URI)" spellcheck="false" data-action="enter" data-arg="addGalleryRoot" data-prevent="1">
+                                <input id="galleryRootInput" type="text" autocomplete="off" placeholder="Folder address (URI)" spellcheck="false" data-action="enter" data-arg="addGalleryRoot" data-prevent="1" aria-label="Gallery folder address">
                                 <button class="action-btn" type="button" data-action="call" data-arg="browseGalleryRoot" title="Pick a folder using the system file explorer">Browse…</button>
                                 <button class="action-btn" data-action="call" data-arg="addGalleryRoot">Add</button>
                             </div>
@@ -402,7 +402,7 @@
                     <label class="u-pt9" for="gelbooruTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="gelbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGelbooruTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="gelbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGelbooruTag" spellcheck="false" autocapitalize="none">
                             <div id="gelbooruAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="gelbooruTagsContainer" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
@@ -448,7 +448,7 @@
                     <label class="u-pt8" for="gsbooruTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="gsbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGsbooruTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="gsbooruTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addGsbooruTag" spellcheck="false" autocapitalize="none">
                             <div id="gsbooruAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="gsbooruTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -507,7 +507,7 @@
                                 <div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>NSFW</span><input type="checkbox" value="explicit"></div>
                             </div>
                         </div>
-                        <input type="text" id="historySearch" autocomplete="off" placeholder="Search tags" data-action="history-search" style="background: var(--input-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--text-color); outline: none; width: 220px; min-width: 180px; max-width: 320px; flex: 1;">
+                        <input type="text" id="historySearch" autocomplete="off" placeholder="Search tags" data-action="history-search" style="background: var(--input-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--text-color); outline: none; width: 220px; min-width: 180px; max-width: 320px; flex: 1;" aria-label="Search history tags">
                         <span id="historyDateWrap" title="Search by date and time" data-target="history" data-action="open-history-picker" tabindex="0" role="button" aria-label="Filter history by date and time" class="date-wrap">
                             <svg class="icon" viewBox="0 0 24 24" data-grid="24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                                 <path d="M7.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 10.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 14.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M7.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M12.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M17.5 18.5h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0 -2Z M21.5 3h-2.75a0.25 0.25 0 0 1 -0.25 -0.25V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5a0.5 0.5 0 0 0 -0.5 -0.5H8.25A0.25 0.25 0 0 1 8 2.75V1a1 1 0 0 0 -2 0v4.75a0.75 0.75 0 0 1 -1.5 0V3.5A0.5 0.5 0 0 0 4 3H2.5a2 2 0 0 0 -2 2v17a2 2 0 0 0 2 2h19a2 2 0 0 0 2 -2V5a2 2 0 0 0 -2 -2Zm0 18.5a0.5 0.5 0 0 1 -0.5 0.5H3a0.5 0.5 0 0 1 -0.5 -0.5v-12A0.5 0.5 0 0 1 3 9h18a0.5 0.5 0 0 1 0.5 0.5Z" fill="currentColor" fill-rule="evenodd"></path>
@@ -531,7 +531,7 @@
                     <label class="u-pt8" for="konaTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="konaTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addKonaTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="konaTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addKonaTag" spellcheck="false" autocapitalize="none">
                             <div id="konaAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="konaTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -681,14 +681,14 @@
 
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Danbooru Credentials</h3>
-                            <div class="field-row"><label for="danLogin">Username:</label><input class="u-flex1" type="text" id="danLogin" placeholder="Danbooru Username"></div>
+                            <div class="field-row"><label for="danLogin">Username:</label><input class="u-flex1" type="text" id="danLogin" placeholder="Danbooru Username" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
                             <div class="field-row"><label for="danApiKey">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="danApiKey" placeholder="Danbooru API Key"></div>
                             <div class="cred-help">danbooru.donmai.us → My Account → API Key. Note: free Member accounts still cap at 3 search tags.</div>
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Gelbooru Credentials</h3>
                             <div class="field-row"><label for="gelKey">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="gelKey" placeholder="Gelbooru API Key"></div>
-                            <div class="field-row"><label for="gelUid">User ID:</label><input class="u-flex1" type="text" id="gelUid" placeholder="Gelbooru User ID"></div>
+                            <div class="field-row"><label for="gelUid">User ID:</label><input class="u-flex1" type="text" id="gelUid" placeholder="Gelbooru User ID" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="numeric"></div>
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Gsbooru Credentials</h3>
@@ -697,17 +697,17 @@
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Konachan Credentials</h3>
-                            <div class="field-row"><label for="konaLogin">Username:</label><input class="u-flex1" type="text" id="konaLogin" placeholder="Konachan Username"></div>
+                            <div class="field-row"><label for="konaLogin">Username:</label><input class="u-flex1" type="text" id="konaLogin" placeholder="Konachan Username" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
                             <div class="field-row"><label for="konaPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="konaPassword" placeholder="Password"></div>
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Rule34 Credentials</h3>
                             <div class="field-row"><label for="r34Key">API Key:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="r34Key" placeholder="Rule34 API Key"></div>
-                            <div class="field-row"><label for="r34Uid">User ID:</label><input class="u-flex1" type="text" id="r34Uid" placeholder="Rule34 User ID"></div>
+                            <div class="field-row"><label for="r34Uid">User ID:</label><input class="u-flex1" type="text" id="r34Uid" placeholder="Rule34 User ID" autocomplete="off" spellcheck="false" autocapitalize="none" inputmode="numeric"></div>
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Sankaku Credentials</h3>
-                            <div class="field-row"><label for="sankaLogin">Login:</label><input class="u-flex1" type="text" id="sankaLogin" placeholder="Email / Username"></div>
+                            <div class="field-row"><label for="sankaLogin">Login:</label><input class="u-flex1" type="text" id="sankaLogin" placeholder="Email / Username" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
                             <div class="field-row"><label for="sankaPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="sankaPassword" placeholder="Password"></div>
                         </div>
                         <div class="settings-card cred-card">
@@ -730,7 +730,7 @@
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  X (Twitter) Credentials</h3>
                             <div class="field-row"><label for="xCookies">Cookies:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="xCookies" placeholder="cookies.txt path or auth_token=...; ct0=..."></div>
-                            <div class="field-row"><label for="xUsername">Username:</label><input class="u-flex1" type="text" id="xUsername" placeholder="X_USERNAME"></div>
+                            <div class="field-row"><label for="xUsername">Username:</label><input class="u-flex1" type="text" id="xUsername" placeholder="X_USERNAME" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
                             <div class="field-row cred-actions">
                                 <button class="action-btn" data-action="call" data-arg="importXCookie">Import cookie file</button>
                                 <input type="file" id="xCookieFile" accept=".txt,.json" data-action="call" data-arg="xCookieFileChosen" class="u-hidden">
@@ -740,7 +740,7 @@
                         </div>
                         <div class="settings-card cred-card">
                             <h3><svg class="icon" viewBox="0 0 16 16" data-grid="16" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M10.5 11c3.0375 0 5.5 -2.4625 5.5 -5.5S13.5375 0 10.5 0 5 2.4625 5 5.5c0 0.584375 0.090625 1.15 0.259375 1.678125L0.21875 12.21875c-0.140625 0.140625 -0.21875 0.33125 -0.21875 0.53125v2.5c0 0.415625 0.334375 0.75 0.75 0.75h2.5c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.415625 0 0.75 -0.334375 0.75 -0.75v-1.25h1.25c0.2 0 0.390625 -0.078125 0.53125 -0.21875l1.040625 -1.040625c0.528125 0.16875 1.09375 0.259375 1.678125 0.259375zm1.25 -8a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 1 1 0 -2.5z"/></svg>  Zerochan Credentials</h3>
-                            <div class="field-row"><label for="zeroLogin">Username:</label><input class="u-flex1" type="text" id="zeroLogin" placeholder="Zerochan Username"></div>
+                            <div class="field-row"><label for="zeroLogin">Username:</label><input class="u-flex1" type="text" id="zeroLogin" placeholder="Zerochan Username" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
                             <div class="field-row"><label for="zeroPassword">Password:</label><input class="u-flex1" type="password" autocomplete="off" spellcheck="false" id="zeroPassword" placeholder="Zerochan Password"></div>
                         </div>
 
@@ -826,7 +826,7 @@
                         <label class="u-pt9" for="tagExcludeInput">Exclude tag:</label>
                         <div style="flex: 1; min-width: min(220px,100%); display: flex; flex-direction: column; gap: 4px;">
                             <div style="display: flex; gap: 6px; position: relative;">
-                                <input class="u-flex1" autocomplete="off" type="text" id="tagExcludeInput" placeholder="e.g. guro, 1boy">
+                                <input class="u-flex1" autocomplete="off" type="text" id="tagExcludeInput" placeholder="e.g. guro, 1boy" spellcheck="false" autocapitalize="none">
                                 <div id="tagExcludeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                             </div>
                             <div id="tagExcludeChips" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
@@ -859,7 +859,7 @@
                             <button class="gallery-dropdown-btn" id="planSrcBtn" data-action="call" data-arg="planToggleMenu" data-arg2="planSrcDropdown">All sources</button>
                             <div id="planSrcDropdown" class="gallery-dropdown-menu" style="min-width: 190px; max-height: 300px; overflow-y: auto;"></div>
                         </div>
-                        <select id="planStatusFilter" data-action="render-planning" style="width: 150px;">
+                        <select id="planStatusFilter" data-action="render-planning" style="width: 150px;" aria-label="Plan status filter">
                             <option value="">All statuses</option>
                             <option value="pending">Pending</option>
                             <option value="completed">Completed</option>
@@ -908,7 +908,7 @@
                             <label class="u-pt9" id="watcherTagLabel" for="watcherTag">Watch tags:</label>
                             <div class="u-flex1 u-col-gap4">
                                 <div class="u-row-gap6-rel">
-                                    <input class="u-flex1" autocomplete="off" type="text" id="watcherTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addWatcherTag">
+                                    <input class="u-flex1" autocomplete="off" type="text" id="watcherTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addWatcherTag" spellcheck="false" autocapitalize="none">
                                     <div id="watcherAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                                 </div>
                                 <div id="watcherTagsContainer" class="tag-visualizer" style="margin-top: 0; align-items: center;"></div>
@@ -951,7 +951,7 @@
                         <option value="ranking">Ranking</option>
                     </select>
 
-                    <select id="pixivRankingMode" class="u-hidden u-w175">
+                    <select id="pixivRankingMode" class="u-hidden u-w175" aria-label="Pixiv ranking mode">
                         <option value="day">Daily</option>
                         <option value="week">Weekly</option>
                         <option value="month">Monthly</option>
@@ -962,10 +962,10 @@
                     </select>
 
                     <label for="pixivTag">Value:</label>
-                    <input type="text" id="pixivTag" autocomplete="off" spellcheck="false" placeholder="User ID or Tag" style="width: 180px;">
+                    <input type="text" id="pixivTag" autocomplete="off" spellcheck="false" placeholder="User ID or Tag" style="width: 180px;" autocapitalize="none">
                     <label for="pixivLimit">Limit:</label>
                     <input class="u-w80" type="number" id="pixivLimit" value="50" min="0">
-                    <select id="pixivRating" style="width: 120px;">
+                    <select id="pixivRating" style="width: 120px;" aria-label="Pixiv rating">
                         <option value="">All Ratings</option>
                         <option value="rating:g">Safe</option>
                         <option value="rating:r18">R-18</option>
@@ -992,7 +992,7 @@
                         <label style="min-width: 60px; padding-top: 4px; font-size: 13px;" for="rule34TagInput">Tags:</label>
                         <div style="display:flex; flex-direction:column; flex:1; gap:4px;">
                             <div style="display:flex; gap:6px; position: relative; align-items: center;">
-                                <input type="text" id="rule34TagInput" autocomplete="off" placeholder="e.g. rem_blue_hair, -maid" style="flex:1; padding: 4px 8px; font-size: 13px;" data-action="enter" data-arg="addRule34Tag">
+                                <input type="text" id="rule34TagInput" autocomplete="off" placeholder="e.g. rem_blue_hair, -maid" style="flex:1; padding: 4px 8px; font-size: 13px;" data-action="enter" data-arg="addRule34Tag" spellcheck="false" autocapitalize="none">
                                 <button id="runBtn_rule34" class="action-btn" data-action="toggle-worker" data-arg="rule34" aria-label="Start Rule34 download" style="padding: 4px 14px; font-size: 13px; height: 28px;">START</button>
                                 <div id="rule34Autosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                             </div>
@@ -1014,7 +1014,7 @@
                                 <option value="id">Newest (ID)</option>
                                 <option value="score">Score</option>
                             </select>
-                            <select id="rule34SortOrder" style="margin-left: 6px; padding: 2px 22px 2px 6px; font-size: 12px; height: 26px;">
+                            <select id="rule34SortOrder" style="margin-left: 6px; padding: 2px 22px 2px 6px; font-size: 12px; height: 26px;" aria-label="Rule34 sort order">
                                 <option value="desc">Desc</option>
                                 <option value="asc">Asc</option>
                             </select>
@@ -1061,7 +1061,7 @@
                     <label class="u-pt8" for="safeTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="safeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSafeTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="safeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSafeTag" spellcheck="false" autocapitalize="none">
                             <div id="safeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="safeTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -1087,7 +1087,7 @@
                     <label class="u-pt8" for="sankakuTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="sankakuTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSankakuTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="sankakuTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addSankakuTag" spellcheck="false" autocapitalize="none">
                             <div id="sankakuAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="sankakuTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -1124,7 +1124,7 @@
                 <h2>X (Twitter) Downloader</h2>
                 <div class="input-group u-ai-start">
                     <label class="u-pt8" for="xTag">Username:</label>
-                    <input class="u-flex1" autocomplete="off" type="text" id="xTag" placeholder="e.g. @rem or x.com/rem">
+                    <input class="u-flex1" autocomplete="off" type="text" id="xTag" placeholder="e.g. @rem or x.com/rem" spellcheck="false" autocapitalize="none">
                     <label class="u-pt8" for="xLimit">Limit:</label>
                     <input class="u-w80" type="number" id="xLimit" value="50" min="0">
                     <button id="runBtn_x" class="action-btn" data-action="toggle-worker" data-arg="x" aria-label="Start X (Twitter) download">START</button>
@@ -1146,7 +1146,7 @@
                     <label class="u-pt8" for="yandeTag">Tags:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="yandeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addYandeTag">
+                            <input class="u-flex1" autocomplete="off" type="text" id="yandeTag" placeholder="e.g. rem_blue_hair, 1girl" data-action="enter" data-arg="addYandeTag" spellcheck="false" autocapitalize="none">
                             <div id="yandeAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="yandeTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -1182,7 +1182,7 @@
                     <label class="u-pt8" for="zeroTag">Tag Name:</label>
                     <div class="u-flex1 u-col-gap4">
                         <div class="u-row-gap6-rel">
-                            <input class="u-flex1" autocomplete="off" type="text" id="zeroTag" placeholder="e.g. Rem (Re:Zero)">
+                            <input class="u-flex1" autocomplete="off" type="text" id="zeroTag" placeholder="e.g. Rem (Re:Zero)" spellcheck="false" autocapitalize="none">
                             <div id="zeroAutosuggest" class="autosuggest-dropdown u-hidden u-right0"></div>
                         </div>
                         <div id="zeroTagsContainer" class="tag-visualizer u-mt0"></div>
@@ -1208,16 +1208,16 @@
 
     <!-- gallery viewer lives at body level so previews work from any tab -->
     <div id="galleryViewer" class="gallery-viewer u-hidden" role="dialog" aria-modal="true" aria-label="Image viewer" tabindex="-1">
-        <button class="gallery-viewer-top-btn close" data-action="call" data-arg="closeGalleryViewer" title="Close (Esc)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
-        <button class="gallery-viewer-top-btn fav" id="galleryViewerFav" data-action="call" data-arg="toggleViewerFav" title="Favourite"><svg class="icon" viewBox="-1 -1 18 18" data-grid="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
-        <button id="galleryViewerCopy" class="gallery-viewer-top-btn copy" data-action="call" data-arg="copyViewerImage" title="Copy to Clipboard"><svg class="icon" viewBox="0 0 48 48" data-grid="48" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M17.5535 0.678504C19.0646 0.585621 21.2133 0.5 23.9996 0.5c2.7865 0 4.9354 0.085632 6.4467 0.178522 0.9153 0.056262 1.7297 0.431898 2.3401 1.013578 0.0486 -0.00131 0.0976 -0.00087 0.1469 0.00138 1.9679 0.08977 3.6262 0.20096 4.975 0.31121 3.5231 0.288 6.2657 3.00338 6.5533 6.54187C44.7266 11.8067 45 16.9901 45 24.501c0 7.5109 -0.2734 12.6943 -0.5384 15.9544 -0.2876 3.5385 -3.0302 6.2539 -6.5533 6.5419 -3.0518 0.2494 -7.6879 0.5037 -13.9083 0.5037 -6.2204 0 -10.8565 -0.2543 -13.9083 -0.5037 -3.52314 -0.288 -6.26573 -3.0034 -6.55333 -6.5419C3.2734 37.1953 3 32.0119 3 24.501c0 -7.5109 0.2734 -12.6943 0.53837 -15.95444 0.2876 -3.53848 3.03019 -6.25387 6.55333 -6.54187 1.3488 -0.11025 3.0071 -0.22144 4.9748 -0.3112 0.0494 -0.00225 0.0983 -0.00269 0.1469 -0.00139 0.6104 -0.58168 1.4247 -0.957331 2.3401 -1.013596ZM14.1563 5.74299c-1.4462 0.07621 -2.6925 0.16289 -3.7387 0.24841 -1.58575 0.12962 -2.76472 1.30856 -2.89238 2.8792C7.26992 12.0117 7 17.0863 7 24.501c0 7.4146 0.26992 12.4892 0.52522 15.6304 0.12766 1.5706 1.30663 2.7496 2.89238 2.8792 2.9437 0.2406 7.4711 0.4904 13.5824 0.4904s10.6387 -0.2498 13.5824 -0.4904c1.5858 -0.1296 2.7647 -1.3086 2.8924 -2.8792 0.2553 -3.1412 0.5252 -8.2158 0.5252 -15.6304 0 -7.4147 -0.2699 -12.4893 -0.5252 -15.6304 -0.1277 -1.57064 -1.3067 -2.74958 -2.8924 -2.8792 -1.0463 -0.08553 -2.2925 -0.1722 -3.7389 -0.24841 -0.0339 0.44693 -0.0705 0.86533 -0.1069 1.24504 -0.1654 1.72545 -1.4854 3.11107 -3.2524 3.26737 -1.4089 0.1246 -3.5319 0.2446 -6.4846 0.2446 -2.9525 0 -5.0753 -0.1199 -6.4841 -0.2446 -1.7669 -0.1563 -3.0868 -1.54188 -3.2522 -3.26725 -0.0364 -0.37974 -0.073 -0.79818 -0.107 -1.24516Z" clip-rule="evenodd"></path></svg></button>
-        <button class="gallery-viewer-top-btn trash" data-action="call" data-arg="deleteViewerImage" title="Delete Image"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15.2188 0c0.2229 0.0000058603 0.4394 0.0747674 0.6152 0.211914 0.1757 0.137143 0.3013 0.328695 0.3555 0.544922L16.6182 3H24v2h-3v16c0 0.7957 -0.3163 1.5585 -0.8789 2.1211S18.7957 24 18 24H6c-0.79565 0 -1.55849 -0.3163 -2.12109 -0.8789C3.3163 22.5585 3 21.7957 3 21V5H0V3h7.38184L7.81055 0.756836c0.05418 -0.216227 0.17973 -0.407779 0.35547 -0.544922C8.34176 0.0747674 8.55833 0.0000058603 8.78125 0zM8 19h2V8H8zm6 -11v11h2V8z"></path></svg></button>
-        <button class="gallery-viewer-top-btn focus-mode" data-action="call" data-arg="toggleFocusMode" title="Focus Mode (Hide UI)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M23.5732 12.5617c0.236 -0.3372 0.2356 -0.7865 -0.0004 -1.1237 -0.2781 -0.3962 -0.5848 -0.7717 -0.8971 -1.1411 -0.5656 -0.66919 -1.3855 -1.56284 -2.4035 -2.45918 -2.005 -1.76541 -4.926 -3.6717 -8.2731 -3.6717 -3.34714 0 -6.26813 1.90629 -8.27313 3.6717 -1.01798 0.89634 -1.83794 1.78999 -2.40354 2.45918 -0.31211 0.3692 -0.619318 0.7458 -0.897435 1.1416 -0.234715 0.3353 -0.232652 0.7917 0.00217 1.1262 0.2783 0.3946 0.583705 0.77 0.895265 1.1386 0.5656 0.6692 1.38556 1.5628 2.40354 2.4592 2.005 1.7654 4.92599 3.6717 8.27313 3.6717 3.3471 0 6.2681 -1.9063 8.2731 -3.6717 1.018 -0.8964 1.8379 -1.79 2.4035 -2.4592 0.312 -0.3691 0.6187 -0.7447 0.8966 -1.1404zm-8.1467 -0.5616c0 1.8929 -1.5345 3.4274 -3.4274 3.4274s-3.42744 -1.5345 -3.42744 -3.4274 1.53454 -3.42741 3.42744 -3.42741 3.4274 1.53451 3.4274 3.42741" clip-rule="evenodd"></path></svg></button>
+        <button class="gallery-viewer-top-btn close" data-action="call" data-arg="closeGalleryViewer" title="Close (Esc)" aria-label="Close (Esc)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <button class="gallery-viewer-top-btn fav" id="galleryViewerFav" data-action="call" data-arg="toggleViewerFav" title="Favourite" aria-label="Favourite"><svg class="icon" viewBox="-1 -1 18 18" data-grid="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="M16 5c0 -2.20914 -1.7909 -4 -4 -4 -2.20914 0 -4 1.79086 -4 4 0 -2.20914 -1.79086 -4 -4 -4S0 2.79086 0 5c0 6.5 8 10 8 10s8 -3.5 8 -10Z"/></svg></button>
+        <button id="galleryViewerCopy" class="gallery-viewer-top-btn copy" data-action="call" data-arg="copyViewerImage" title="Copy to Clipboard" aria-label="Copy to Clipboard"><svg class="icon" viewBox="0 0 48 48" data-grid="48" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M17.5535 0.678504C19.0646 0.585621 21.2133 0.5 23.9996 0.5c2.7865 0 4.9354 0.085632 6.4467 0.178522 0.9153 0.056262 1.7297 0.431898 2.3401 1.013578 0.0486 -0.00131 0.0976 -0.00087 0.1469 0.00138 1.9679 0.08977 3.6262 0.20096 4.975 0.31121 3.5231 0.288 6.2657 3.00338 6.5533 6.54187C44.7266 11.8067 45 16.9901 45 24.501c0 7.5109 -0.2734 12.6943 -0.5384 15.9544 -0.2876 3.5385 -3.0302 6.2539 -6.5533 6.5419 -3.0518 0.2494 -7.6879 0.5037 -13.9083 0.5037 -6.2204 0 -10.8565 -0.2543 -13.9083 -0.5037 -3.52314 -0.288 -6.26573 -3.0034 -6.55333 -6.5419C3.2734 37.1953 3 32.0119 3 24.501c0 -7.5109 0.2734 -12.6943 0.53837 -15.95444 0.2876 -3.53848 3.03019 -6.25387 6.55333 -6.54187 1.3488 -0.11025 3.0071 -0.22144 4.9748 -0.3112 0.0494 -0.00225 0.0983 -0.00269 0.1469 -0.00139 0.6104 -0.58168 1.4247 -0.957331 2.3401 -1.013596ZM14.1563 5.74299c-1.4462 0.07621 -2.6925 0.16289 -3.7387 0.24841 -1.58575 0.12962 -2.76472 1.30856 -2.89238 2.8792C7.26992 12.0117 7 17.0863 7 24.501c0 7.4146 0.26992 12.4892 0.52522 15.6304 0.12766 1.5706 1.30663 2.7496 2.89238 2.8792 2.9437 0.2406 7.4711 0.4904 13.5824 0.4904s10.6387 -0.2498 13.5824 -0.4904c1.5858 -0.1296 2.7647 -1.3086 2.8924 -2.8792 0.2553 -3.1412 0.5252 -8.2158 0.5252 -15.6304 0 -7.4147 -0.2699 -12.4893 -0.5252 -15.6304 -0.1277 -1.57064 -1.3067 -2.74958 -2.8924 -2.8792 -1.0463 -0.08553 -2.2925 -0.1722 -3.7389 -0.24841 -0.0339 0.44693 -0.0705 0.86533 -0.1069 1.24504 -0.1654 1.72545 -1.4854 3.11107 -3.2524 3.26737 -1.4089 0.1246 -3.5319 0.2446 -6.4846 0.2446 -2.9525 0 -5.0753 -0.1199 -6.4841 -0.2446 -1.7669 -0.1563 -3.0868 -1.54188 -3.2522 -3.26725 -0.0364 -0.37974 -0.073 -0.79818 -0.107 -1.24516Z" clip-rule="evenodd"></path></svg></button>
+        <button class="gallery-viewer-top-btn trash" data-action="call" data-arg="deleteViewerImage" title="Delete Image" aria-label="Delete Image"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15.2188 0c0.2229 0.0000058603 0.4394 0.0747674 0.6152 0.211914 0.1757 0.137143 0.3013 0.328695 0.3555 0.544922L16.6182 3H24v2h-3v16c0 0.7957 -0.3163 1.5585 -0.8789 2.1211S18.7957 24 18 24H6c-0.79565 0 -1.55849 -0.3163 -2.12109 -0.8789C3.3163 22.5585 3 21.7957 3 21V5H0V3h7.38184L7.81055 0.756836c0.05418 -0.216227 0.17973 -0.407779 0.35547 -0.544922C8.34176 0.0747674 8.55833 0.0000058603 8.78125 0zM8 19h2V8H8zm6 -11v11h2V8z"></path></svg></button>
+        <button class="gallery-viewer-top-btn focus-mode" data-action="call" data-arg="toggleFocusMode" title="Focus Mode (Hide UI)" aria-label="Focus Mode (Hide UI)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M23.5732 12.5617c0.236 -0.3372 0.2356 -0.7865 -0.0004 -1.1237 -0.2781 -0.3962 -0.5848 -0.7717 -0.8971 -1.1411 -0.5656 -0.66919 -1.3855 -1.56284 -2.4035 -2.45918 -2.005 -1.76541 -4.926 -3.6717 -8.2731 -3.6717 -3.34714 0 -6.26813 1.90629 -8.27313 3.6717 -1.01798 0.89634 -1.83794 1.78999 -2.40354 2.45918 -0.31211 0.3692 -0.619318 0.7458 -0.897435 1.1416 -0.234715 0.3353 -0.232652 0.7917 0.00217 1.1262 0.2783 0.3946 0.583705 0.77 0.895265 1.1386 0.5656 0.6692 1.38556 1.5628 2.40354 2.4592 2.005 1.7654 4.92599 3.6717 8.27313 3.6717 3.3471 0 6.2681 -1.9063 8.2731 -3.6717 1.018 -0.8964 1.8379 -1.79 2.4035 -2.4592 0.312 -0.3691 0.6187 -0.7447 0.8966 -1.1404zm-8.1467 -0.5616c0 1.8929 -1.5345 3.4274 -3.4274 3.4274s-3.42744 -1.5345 -3.42744 -3.4274 1.53454 -3.42741 3.42744 -3.42741 3.4274 1.53451 3.4274 3.42741" clip-rule="evenodd"></path></svg></button>
 
         <span class="gallery-viewer-top-btn zoom-label" id="galleryViewerZoom">100%</span>
 
-        <button class="gallery-viewer-nav prev" data-action="call" data-arg="viewerNav" data-arg2="-1" title="Previous (←)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
-        <button class="gallery-viewer-nav next" data-action="call" data-arg="viewerNav" data-arg2="1" title="Next (→)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
+        <button class="gallery-viewer-nav prev" data-action="call" data-arg="viewerNav" data-arg2="-1" title="Previous (←)" aria-label="Previous (←)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="gallery-viewer-nav next" data-action="call" data-arg="viewerNav" data-arg2="1" title="Next (→)" aria-label="Next (→)"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
 
         <img id="galleryViewerImg" alt="" class="u-hidden">
         <canvas id="galleryViewerCanvas" class="u-hidden"></canvas>
@@ -1246,5 +1246,6 @@
         </section>
     </div>
     <script defer src="js/jxl.js"></script>
+    <noscript><p style="padding:24px">Rems Dl needs JavaScript enabled.</p></noscript>
 </body>
 </html>

@@ -337,8 +337,9 @@ document.addEventListener('keydown', e => {
     if (typeof _escBail === 'function' && _escBail(e)) return;
     // Escape peels one layer: viewer/modal/menu/select-mode first.
     const viewer = document.getElementById('galleryViewer');
+    if (e.target.closest && e.target.closest('.gallery-page-jump, #navFilter')) return;
     if ((viewer && getComputedStyle(viewer).display !== 'none') ||
-        document.querySelector('.ctx-menu, .custom-confirm-overlay') ||
+        document.querySelector('.ctx-menu, .custom-confirm-overlay, #jxlCompareModal:not([hidden])') ||
         (typeof _topEscLayerOpen === 'function' && _topEscLayerOpen()) ||
         (typeof gallerySelectMode !== 'undefined' && gallerySelectMode)) return;
     e.preventDefault(); e.stopImmediatePropagation();

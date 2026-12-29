@@ -29,12 +29,12 @@ def test_layered_escape_guards():
     # nav filter only eats Escape when it has text to clear
     assert "event.key === 'Escape' && navFilter.value" in UX
     # queue position edit does not also close the queue list
-    assert "pos.value = String(n + 1); pos.blur();" in SCRIPT
+    assert "pos.value = String(n + 1); chip.focus();" in SCRIPT  # cycle45: blur stranded focus on body
     assert SCRIPT.count("e.stopPropagation(); pos.value") == 1
 
 
 def test_context_menu_focus():
-    assert "_ctxInvoker.focus({ preventScroll: true })" in CTX
+    assert "target.focus({ preventScroll: true })" in CTX  # cycle45: pre-focus restore
     assert "_ctxInvoker.tabIndex = -1;" in CTX
     assert "const stranded = _ctxMenus.find" in CTX
     assert "closeContextMenu(false);" in CTX  # click-away natural focus

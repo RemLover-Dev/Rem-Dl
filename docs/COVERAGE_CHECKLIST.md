@@ -70,7 +70,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/watchers/x_twitter.py`
 - [ ] `core/watchers/yande.py`
 - [ ] `core/watchers/zerochan.py`
-- [x] `core/web_security.py` — cycle 43 deep-read (auth throttle/origin/CSP)
+- [x] `core/web_security.py` — cycle 43 deep-read; cycle 45 log-flood dedup + cookie Max-Age
 - [x] `database/tag_excludes.json` — cycle 43 structure check
 - [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
 - [x] `docs/CSP_INLINE_PLAN.md` (cycle 20, 2026-12-29)
@@ -193,6 +193,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle42_frontend.py` — cycle 42 (layered Escape, ctx focus, select activedescendant, date-picker trap)
 - [x] `test/test_cycle43_hardening.py` — cycle 43 (privacy/ui_config/web_security/tools/rating dedup)
 - [x] `test/test_cycle44_hardening.py` — cycle 44 (atomic_io/runtime_paths + JS pins)
+- [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
 - [ ] `test/test_extensions_quarantine.py`
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
@@ -259,7 +260,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/icons/star.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/trash.svg` (cycles 2-8, 2026-12-29)
 - [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
-- [x] `web/index.html` (cycle 2/3, 2026-12-29)
+- [x] `web/index.html` — cycle 45 full re-audit (1250 lines; aria/hygiene/siteMap)
 - [x] `web/js/appearance.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line, 2026-12-29)
@@ -269,7 +270,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/js/selection.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 15 deep line-by-line, 2026-12-29)
 - [x] `web/js/viewer.js` (cycle 15 deep line-by-line, 2026-12-29)
-- [x] `web/vendor/fonts.css` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts.css` — cycle 45 (unicode-range; latin-ext was shadowed)
 - [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)
 - [x] `web/vendor/fonts/Inter-latin-ext-0.woff2` (cycles 2-8, 2026-12-29)

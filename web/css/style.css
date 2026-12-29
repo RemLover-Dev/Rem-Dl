@@ -1298,7 +1298,7 @@ body { transition: color 0.3s ease; }
 .sel-band { position: fixed; left: 0; top: 0; z-index: 20000; pointer-events: none; border: 1px dashed var(--title-color); background: rgba(0, 210, 211, 0.12); border-radius: 3px; will-change: transform, width, height; }
 
 /* Right-click menus — file-manager style: flat list, submenus cascade right */
-.ctx-menu { position: fixed; z-index: 5000; min-width: 170px; max-width: min(340px, 92vw); max-height: calc(100vh - 16px); overflow-y: auto; background: #141824; border-radius: 6px; padding: 4px 0; font-size: 13px; color: #ccc; user-select: none; box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.25), 0 12px 30px rgba(0, 0, 0, 0.5); }
+.ctx-menu { position: fixed; z-index: 10020; min-width: 170px; max-width: min(340px, 92vw); max-height: calc(100vh - 16px); overflow-y: auto; background: #141824; border-radius: 6px; padding: 4px 0; font-size: 13px; color: #ccc; user-select: none; box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.25), 0 12px 30px rgba(0, 0, 0, 0.5); }
 .ctx-item { display: flex; align-items: center; gap: 10px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .ctx-item > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .ctx-item:hover { background: rgba(45, 212, 191, 0.12); color: #fff; }

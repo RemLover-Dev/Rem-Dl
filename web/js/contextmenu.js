@@ -8,6 +8,7 @@ const QUEUE_SITE_KEYS = ["dan", "gelbooru", "gsbooru", "kona", "yande", "safe", 
 let _ctxMenus = [];
 let _ctxCloseTimer = 0;
 let _ctxInvoker = null;   // element to refocus when the menu closes
+let _ctxPreFocus = null;  // focus before a pointer open stole it
 let _ctxKeyboard = false; // keyboard-driven: pointer leaving must not close it
 function closeContextMenu(restoreFocus) {
     if (_ctxCloseTimer) { clearTimeout(_ctxCloseTimer); _ctxCloseTimer = 0; }
@@ -16,8 +17,14 @@ function closeContextMenu(restoreFocus) {
     _ctxMenus = [];
     _ctxKeyboard = false;
     document.querySelectorAll('.gallery-viewer-meta.menu-pin').forEach(m => m.classList.remove('menu-pin'));
-    if (restoreFocus !== false && hadFocus && _ctxInvoker && _ctxInvoker.isConnected) _ctxInvoker.focus({ preventScroll: true });
+    if (_ctxInvoker) _ctxInvoker.removeAttribute('aria-expanded');
+    // 'pre': hover-away/wheel dismissal of a pointer-opened menu gives
+    // focus back to wherever it was (e.g. a search input), not the card
+    const target = restoreFocus === 'pre' ? _ctxPreFocus : _ctxInvoker;
+    if (restoreFocus !== false && hadFocus && target && target !== document.body && target.isConnected)
+        target.focus({ preventScroll: true });
     _ctxInvoker = null;
+    _ctxPreFocus = null;
 }
 // right-click must not focus the pill: the browser scrolls a focused element
 // into view, which shoved the viewer's tag box down as the menu opened
@@ -42,7 +49,7 @@ document.addEventListener('mouseover', e => {
         return;
     }
     if (_ctxCloseTimer) return;
-    _ctxCloseTimer = setTimeout(() => { _ctxCloseTimer = 0; closeContextMenu(); }, 150);
+    _ctxCloseTimer = setTimeout(() => { _ctxCloseTimer = 0; if (!_ctxKeyboard) closeContextMenu('pre'); }, 150);
 }, true);
 function _ctxCloseDeeper(depth) {
     // hovering another row tears down the submenu holding focus:
@@ -53,7 +60,7 @@ function _ctxCloseDeeper(depth) {
         if (m._depth > depth) { m.remove(); return false; }
         return true;
     });
-    if (parentRow && parentRow.isConnected) _ctxFocus(parentRow);
+    if (parentRow && parentRow.isConnected) _ctxFocus(parentRow, _ctxKeyboard);
     document.querySelectorAll('.ctx-item[aria-expanded="true"]').forEach(r => {
         if (r._depth >= depth) r.setAttribute('aria-expanded', 'false');
     });
@@ -61,9 +68,12 @@ function _ctxCloseDeeper(depth) {
 function _ctxItems(menu) {
     return [...menu.querySelectorAll(':scope > .ctx-item:not(.disabled)')];
 }
-function _ctxFocus(row) {
+function _ctxFocus(row, keyboard) {
     if (!row) return;
-    _ctxKeyboard = true;
+    // hover teardown refocusing the parent row must not flip a pointer
+    // menu into keyboard mode (it then never auto-closes on mouse-away)
+    _ctxKeyboard = keyboard !== false;
+    if (_ctxCloseTimer) { clearTimeout(_ctxCloseTimer); _ctxCloseTimer = 0; }
     row.focus();
 }
 function _ctxOpenSub(row, focusFirst) {
@@ -145,7 +155,10 @@ function showContextMenu(e, items) {
     e.stopPropagation();
     const invoker = document.activeElement;
     const keyboardOpen = !e.clientX && !e.clientY;
+    const prevPre = _ctxPreFocus;
     closeContextMenu(false);
+    _ctxPreFocus = keyboardOpen ? null
+        : (invoker && invoker.closest && invoker.closest('.ctx-menu') ? prevPre : invoker);
     // keyboard open: restore to what had focus. Pointer open: restore to
     // the clicked control, not whatever unrelated field had focus before
     _ctxInvoker = keyboardOpen
@@ -155,6 +168,10 @@ function showContextMenu(e, items) {
     // make the invoker programmatically focusable or restore is a no-op
     if (_ctxInvoker && _ctxInvoker.tabIndex < 0 && !_ctxInvoker.hasAttribute('tabindex'))
         _ctxInvoker.tabIndex = -1;
+    if (_ctxInvoker) {
+        _ctxInvoker.setAttribute('aria-haspopup', 'menu');
+        _ctxInvoker.setAttribute('aria-expanded', 'true');
+    }
     const menu = _buildContextMenu(items, 0);
     menu.style.left = '0px';
     menu.style.top = '0px';
@@ -184,12 +201,23 @@ function showContextMenu(e, items) {
 }
 document.addEventListener('mousedown', e => {
     // click-away: let the mousedown's natural focus win instead of
-    // restoring the invoker and then being overridden to <body>
-    if (_ctxMenus.length && !(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu(false);
+    // restoring the invoker and then being overridden to <body>. The
+    // click that follows is swallowed once — dismissing a menu must not
+    // also activate whatever was underneath it (Delete, a card, a tab).
+    if (_ctxMenus.length && !(e.target.closest && e.target.closest('.ctx-menu'))) {
+        closeContextMenu(false);
+        if (e.button !== 0) return;
+        const swallow = ev => {
+            document.removeEventListener('click', swallow, true);
+            if (ev.detail !== 0 && !(ev.target.closest && ev.target.closest('.ctx-menu'))) { ev.preventDefault(); ev.stopPropagation(); }
+        };
+        document.addEventListener('click', swallow, true);
+        setTimeout(() => document.removeEventListener('click', swallow, true), 500);
+    }
 }, true);
 // wheel, not scroll: background panes (log consoles, gallery autoscroll) fire
 // scroll events on their own and would tear the menu down mid-hover
-document.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu(); }, { capture: true, passive: true });
+document.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu('pre'); }, { capture: true, passive: true });
 document.addEventListener('keydown', e => {
     if (!_ctxMenus.length) return;
     const row = e.target.closest && e.target.closest('.ctx-item');
@@ -410,7 +438,8 @@ function multiTagContextMenu(e) {
 // bulk menu, not just on a selected pill/card. Capture phase so the element's
 // own inline oncontextmenu never runs.
 document.addEventListener('contextmenu', e => {
-    if (e.target.closest && e.target.closest('.ctx-menu, input, textarea, select')) return;
+    if (e.target.closest && e.target.closest('.ctx-menu')) { e.preventDefault(); return; }
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
     if (!(e.target.closest && e.target.closest('#Gallery, #History, .gallery-viewer-meta, #galleryViewer'))) return;
     if (document.querySelector('.tag-sel-on') && multiTagContextMenu(e)) {
         e.preventDefault(); e.stopPropagation(); return;

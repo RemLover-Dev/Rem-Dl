@@ -335,6 +335,13 @@ class _KeepAliveHandler(WSGIRequestHandler):
         # Don't advertise the exact framework/runtime on every response.
         return "RemsDl"
 
+    def log_request(self, code="-", size="-"):
+        # cycle 45: werkzeug's default per-request access log (auto-INFO
+        # on stderr) floods stdout/Docker json-file unbounded — every
+        # thumbnail, poll and unauthenticated probe. Blocked/auth events
+        # log through AccessGuard's dedup helper; log_error stays.
+        pass
+
 _BROWSER_FALLBACK = False
 
 shutdown_timer = None

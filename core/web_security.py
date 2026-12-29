@@ -97,6 +97,12 @@ class AccessGuard:
         self._auth_fails = {}
         self._auth_last = {}
         self._auth_lock = threading.Lock()
+        # cycle 45: blocked/auth-fail log lines are unauthenticated-
+        # reachable and echo attacker headers — dedup per kind (never per
+        # IP/header value: the attacker varies those to bypass or to grow
+        # the dict) so a flood writes one line a minute, not one a request
+        self._log_state = {}
+        self._log_lock = threading.Lock()
         # A different name per process/port avoids collisions between app instances.
         self.cookie_name = 'rems_' + secrets.token_hex(8)
         self.hosts: set[str] = set(hosts or ('localhost', '127.0.0.1', '::1'))
@@ -135,6 +141,23 @@ class AccessGuard:
     def launch_url(self, url):
         return url + '#rems-token=' + quote(self.token, safe='')
 
+    def _log_blocked(self, kind, detail):
+        """First hit per kind per 60s logs immediately (misconfiguration
+        stays diagnosable); repeats only bump a suppressed counter that
+        the next emitted line reports. Detail is redacted + truncated:
+        a ~64KB header must not become a ~64KB log line."""
+        now = time.time()
+        with self._log_lock:
+            last, suppressed = self._log_state.get(kind, (0.0, 0))
+            if now - last < 60:
+                self._log_state[kind] = (last, suppressed + 1)
+                return
+            self._log_state[kind] = (now, 0)
+        from core.privacy import redact as _redact
+        text = _redact(str(detail))[:200]
+        suffix = f" (+{suppressed} similar suppressed)" if suppressed else ""
+        print(f"[AccessGuard] {text}{suffix}")
+
     def _valid(self, value, expected):
         return isinstance(value, str) and bool(value) and \
             hmac.compare_digest(value.encode(), expected.encode())
@@ -158,6 +181,9 @@ class AccessGuard:
             if remaining > 0:
                 time.sleep(min(remaining, 1.0))
         if not self._valid(candidate, self.token):
+            self._log_blocked('auth-fail',
+                              f"failed sign-in attempt from {client_ip} "
+                              f"(fail #{fails + 1})")
             if fails >= 5 and remaining > 0:
                 blocked = Response('Too many attempts', status=429)
                 # int() truncates a sub-second window to 0, which let
@@ -185,8 +211,12 @@ class AccessGuard:
         _o = urlsplit(req.headers.get('Origin') or '')
         secure = req.scheme == 'https' or (
             _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
+        # 30-day Max-Age: server-side validity is process-life either way,
+        # a browser-session cookie only forced token re-entry after every
+        # browser restart (or was silently resurrected by session-restore)
         response.set_cookie(self.cookie_name, self.cookie_value, httponly=True,
                             samesite='Strict', secure=secure,
+                            max_age=30 * 24 * 3600,
                             path=self.base_path or '/')
         return respond(response)
 
@@ -264,8 +294,9 @@ class AccessGuard:
         try:
             host = urlsplit('//' + req.host).hostname
             if not host or not self._host_allowed(host):
-                print(f"[AccessGuard] blocked request: Host header {req.host!r} is not in the allowed list "
-                      f"(REMS_ALLOWED_HOSTS={','.join(sorted(self.hosts)) or 'defaults only'})")
+                self._log_blocked('host',
+                                  f"blocked request: Host header {req.host!r} is not in the allowed list "
+                                  f"(REMS_ALLOWED_HOSTS={','.join(sorted(self.hosts)) or 'defaults only'})")
                 return respond(Response('Untrusted host', status=403))
             origin = req.headers.get('Origin')
             if origin:
@@ -297,8 +328,9 @@ class AccessGuard:
                     or (not _loopback and o.scheme == 'https'
                         and origin_host == _host_name))
                 if not _match:
-                    print(f"[AccessGuard] blocked request: Origin header {origin!r} does not match "
-                          f"Host {req.host!r}")
+                    self._log_blocked('origin',
+                                      f"blocked request: Origin header {origin!r} does not match "
+                                      f"Host {req.host!r}")
                     return respond(Response('Cross-origin requests are forbidden', status=403))
             if req.headers.get('Sec-Fetch-Site') == 'cross-site' and not (
                     req.method == 'GET'
@@ -306,10 +338,10 @@ class AccessGuard:
                     and req.headers.get('Sec-Fetch-Dest') == 'document'):
                 # top-level navigation (link from chat/email) still reaches
                 # the login page; subresource/fetch CSRF stays blocked
-                from core.privacy import redact as _redact
-                print("[AccessGuard] blocked request: Sec-Fetch-Site: cross-site "
-                      f"(Origin={req.headers.get('Origin')!r}, "
-                      f"Referer={_redact(req.headers.get('Referer'))!r})")
+                self._log_blocked('sec-fetch',
+                                  "blocked request: Sec-Fetch-Site: cross-site "
+                                  f"(Origin={req.headers.get('Origin')!r}, "
+                                  f"Referer={req.headers.get('Referer')!r})")
                 return respond(Response('Cross-site requests are forbidden', status=403))
         except ValueError:
             return respond(Response('Invalid host', status=400))

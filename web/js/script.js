@@ -178,10 +178,36 @@ function markHistRowsAnimated(rows) {
 // autosuggest, color popover, date picker, queue list) is open — one
 // press peels exactly one layer
 function _topEscLayerOpen() {
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-select.open, .color-pop, .hp-picker, .queue-list[style*="block"]')) return true;
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-select.open, .color-pop, .hp-picker, .queue-list[style*="block"], #jxlCompareModal:not([hidden])')) return true;
     return [...document.querySelectorAll('.autosuggest-item')].some(i => i.offsetParent !== null);
 }
 function _escBail(e) { return e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey; }
+// innerHTML re-renders (gallery/history/favorites) replace the focused
+// node and strand keyboard focus on <body> — snapshot identity before,
+// restore the equivalent node after, only if focus actually fell to body
+function _focusSnapshot(container) {
+    const ae = document.activeElement;
+    if (!ae || !container || !container.contains(ae)) return null;
+    const host = ae.closest ? ae.closest('.gallery-card, [data-ctx], [data-sel-tag]') : null;
+    if (!host) return null;
+    return { id: host.dataset.id || '', ctx: host.dataset.ctx || '',
+             arg: host.dataset.arg || '', arg2: host.dataset.arg2 || '',
+             selTag: host.dataset.selTag || '', selSite: host.dataset.selSite || '',
+             action: ae.dataset ? (ae.dataset.action || '') : '' };
+}
+function _focusRestore(container, snap) {
+    if (!snap || !container || document.activeElement !== document.body) return;
+    const hosts = [...container.querySelectorAll('.gallery-card, [data-ctx], [data-sel-tag]')];
+    const host = hosts.find(h =>
+        (snap.id && h.dataset.id === snap.id) ||
+        (snap.ctx && h.dataset.ctx === snap.ctx && h.dataset.arg === snap.arg && h.dataset.arg2 === snap.arg2) ||
+        (snap.selTag && h.dataset.selTag === snap.selTag && h.dataset.selSite === snap.selSite));
+    if (!host) return;
+    const inner = snap.action ? host.querySelector(`[data-action="${CSS.escape(snap.action)}"]`) : null;
+    const target = inner || host;
+    if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+}
 function escapeHtml(str) {
     return String(str)
         .replace(/&/g, "&amp;")
@@ -477,16 +503,18 @@ function cancelFullscreenKeyCapture() {
     if (!capturingFullscreenKey) return;
     capturingFullscreenKey = false;
     const inp = document.getElementById("fullscreenKey");
-    if (inp) inp.value = uiConfig.fullscreen_key || "F11";
+    if (inp) { inp.value = uiConfig.fullscreen_key || "F11"; inp.placeholder = "Click to change"; }
 }
 function captureFullscreenKey(e) {
     if (!capturingFullscreenKey) return true;
     e.preventDefault();
     if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return false;
-    // Escape/Tab/printables would break cancelling, focus order, typing
-    if (e.key === "Escape" || e.key === "Tab" || e.key.length === 1) {
+    // only function/navigation keys: Escape/Tab/printables break
+    // cancelling, focus order, typing; arrows page the gallery
+    if (!/^(F\d{1,2}|Home|End|PageUp|PageDown|Insert|Delete|Pause|ScrollLock)$/.test(e.key)) {
         capturingFullscreenKey = false;
         e.target.value = uiConfig.fullscreen_key || "F11";
+        e.target.placeholder = "Click to change";
         if (typeof showToast === "function") showToast("Pick a function or navigation key for fullscreen.", {warn:true});
         return false;
     }
@@ -762,7 +790,7 @@ const WORKER_TO_TAB = {
 };
 
 // worker name -> sidebar tab target + primary tag input (history jumps, nav icons)
-const siteMap = { "zero": { tab: "Zero", input: "zeroTag" }, "neko": { tab: "Neko", input: null }, "nekos_life":{ tab: "NekosLife", input: null }, "safe": { tab: "Safe", input: "safeTag" }, "gelbooru": { tab: "Gelbooru", input: "gelbooruTag" }, "gsbooru": { tab: "Gsbooru", input: "gsbooruTag" }, "yande": { tab: "Yande", input: "yandeTag" }, "kona": { tab: "Kona", input: "konaTag" }, "dan": { tab: "Danbooru", input: "danTag" }, "rule34": { tab: "Rule34", input: "rule34Tag" }, "sankaku": { tab: "Sankaku", input: "sankakuTag" }, "anime_dl": { tab: "AnimeDL", input: "animeDlTag" }, "pixiv": { tab: "Pixiv", input: "pixivTag" }, "eshuushuu": { tab: "EShuushuu", input: "eshuushuuTag" }, "nekosapi": { tab: "NekosAPI", input: "nekosapiTag" }, "nekosia": { tab: "Nekosia", input: "nekosiaTag" }, "x": { tab: "X", input: "xTag" } };
+const siteMap = { "zero": { tab: "Zero", input: "zeroTag" }, "neko": { tab: "Neko", input: null }, "nekos_life":{ tab: "NekosLife", input: null }, "safe": { tab: "Safe", input: "safeTag" }, "gelbooru": { tab: "Gelbooru", input: "gelbooruTag" }, "gsbooru": { tab: "Gsbooru", input: "gsbooruTag" }, "yande": { tab: "Yande", input: "yandeTag" }, "kona": { tab: "Kona", input: "konaTag" }, "dan": { tab: "Danbooru", input: "danTag" }, "rule34": { tab: "Rule34", input: "rule34TagInput" }, "sankaku": { tab: "Sankaku", input: "sankakuTag" }, "anime_dl": { tab: "AnimeDL", input: "animeDlTag" }, "pixiv": { tab: "Pixiv", input: "pixivTag" }, "eshuushuu": { tab: "EShuushuu", input: "eshuushuuTag" }, "nekosapi": { tab: "NekosAPI", input: "nekosapiTag" }, "nekosia": { tab: "Nekosia", input: "nekosiaTag" }, "x": { tab: "X", input: "xTag" } };
 
 // ponytail: one green check for every end-of-run box — SVG, not an emoji
 const CHECK_SVG = `<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M7.96405.431215c-.10711-.328136-.45996-.5073077-.78809-.4001899-.32814.1071179-.50731.4599609-.40019.7880979.30408.931507.26406 1.941167-.11279 2.845677-.13275.31863.01793.68455.33656.8173.31863.13275.68455-.01793.8173-.33656.49188-1.18062.54412-2.49848.14721-3.714325ZM10.1206 2.56112c.3419-.04754.6575.19109.7051.53298.0915.65842-.0608 1.32759-.4282 1.88155-.1908.28764-.57871.36615-.86636.17534-.28764-.1908-.36615-.57866-.17534-.86631.1989-.29985.28133-.66206.23178-1.01845-.04753-.34189.19109-.65758.53302-.70511Zm.2309 3.74936c.6464-.14677 1.3242-.04928 1.903.27371.3014.16821.4094.54892.2412.85034s-.5489.40941-.8504.24121c-.3093-.17263-.6715-.22473-1.017-.14629-.3366.07643-.67144-.13448-.74788-.47109-.07643-.33661.13448-.67144.47108-.74788Zm1.6484-3.06049c0-.55229.4477-1 1-1s1 .44771 1 1c0 .55228-.4477 1-1 1s-1-.44772-1-1Zm-8.20286.66477c.28698-.07383.58794-.07401.875-.00053s.55092.21826.76712.42089l.01163.01126 4.19 4.19.00498.00498-.00004.00004c.20465.2105.35306.4691.43157.75199.0785.2829.0845.581.0176.86681-.0669.2859-.2047.5503-.40063.769-.19488.2174-.44106.3827-.7161.4806l-6.6763 2.4886-.00761.0029-.00003-.0001c-.3018.107-.62746.1275-.94032.0594s-.600501-.2222-.830541-.4449C.293328 13.293.130021 13.0105.0518304 12.7s-.0681611-.6366.0289612-.9417c.0023914-.0075.0049602-.015.0077042-.0224L2.5652 5.0648c.09213-.27758.25201-.52787.46524-.72821.21595-.2029.47963-.348.7666-.42183Z"/></svg>`;
@@ -900,7 +928,7 @@ function capConsole(cb, max) {
     while (cb.children.length > max) cb.removeChild(cb.firstChild);
 }
 // ponytail: single source of truth — logToConsole and clearLog shared this map verbatim
-const CONSOLE_BOX_MAP = { "main": "consoleLog_main", "neko": "consoleLog_neko", "nekos_life": "consoleLog_nekos_life", "zero": "consoleLog_zero", "safe": "consoleLog_safe", "rule34": "consoleLog_rule34", "gelbooru": "consoleLog_gelbooru", "gsbooru": "consoleLog_gsbooru", "yande": "consoleLog_yande", "kona": "consoleLog_kona", "dan": "consoleLog_dan", "sankaku": "consoleLog_sankaku", "anime_dl": "consoleLog_anime_dl", "pixiv": "consoleLog_pixiv", "eshuushuu": "consoleLog_eshuushuu", "nekosapi": "consoleLog_nekosapi", "nekosia": "consoleLog_nekosia", "x": "consoleLog_x" };
+const CONSOLE_BOX_MAP = { "neko": "consoleLog_neko", "nekos_life": "consoleLog_nekos_life", "zero": "consoleLog_zero", "safe": "consoleLog_safe", "rule34": "consoleLog_rule34", "gelbooru": "consoleLog_gelbooru", "gsbooru": "consoleLog_gsbooru", "yande": "consoleLog_yande", "kona": "consoleLog_kona", "dan": "consoleLog_dan", "sankaku": "consoleLog_sankaku", "anime_dl": "consoleLog_anime_dl", "pixiv": "consoleLog_pixiv", "eshuushuu": "consoleLog_eshuushuu", "nekosapi": "consoleLog_nekosapi", "nekosia": "consoleLog_nekosia", "x": "consoleLog_x" };
 // ponytail: hide image filenames in log/toast text — names still drive thumbs & actions
 function hideFileNames(s) {
     return String(s).replace(/\b[\w\-.]+(?:[/\\][\w\-.]+)*\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|webm|mov|avi|mkv)\b/gi, "image").replace(/\s{2,}/g, " ").trim();
@@ -962,8 +990,10 @@ function flushPendingThumbs() {
 }
 function logToConsole(tabID, msg) {
     let boxMap = CONSOLE_BOX_MAP;
-    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "consoleLog_main");
-    if (!cb) return;
+    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "");
+    // no consoleLog_main element exists: an unmapped worker's line used
+    // to vanish silently — surface it as a toast instead
+    if (!cb) { if (typeof showToast === "function") showToast(hideFileNames(String(msg))); return; }
 
     let raw = String(msg);
 
@@ -2384,6 +2414,7 @@ function enhanceSelect(select) {
             kbClose();
             if (item) item.click();
         } else if (e.key === 'Escape' && open) {
+            if (_escBail(e)) return;
             e.preventDefault(); e.stopPropagation();
             kbClose();
         } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2903,8 +2934,8 @@ function renderQueueChip(data) {
             };
             pos.onchange = commitPos;
             pos.onkeydown = e => {
-                if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); }
-                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); pos.value = String(n + 1); pos.blur(); }
+                if (e.key === "Enter") { e.preventDefault(); commitPos(); chip.focus(); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); pos.value = String(n + 1); chip.focus(); }
             };
 
             const label = document.createElement("span");
@@ -3617,7 +3648,7 @@ function toggleMenu(groupId) {
 
 function clearLog(tabID) {
     let boxMap = CONSOLE_BOX_MAP;
-    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "consoleLog_main");
+    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "");
     if (cb) cb.innerHTML = "";
 }
 
@@ -4439,7 +4470,7 @@ function openHistoryPicker(btn) {
     };
     hp.onDoc = (e) => { if (!el.contains(e.target) && !btn.contains(e.target)) historyPickerClose(); };
     hp.onKey = (e) => {
-        if (e.key === "Escape") { if (_escBail(e)) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
+        if (e.key === "Escape") { if (_escBail(e)) return; if (document.querySelector('.custom-confirm-overlay, .ctx-menu')) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
         else if (e.key === "Tab") {
             // trap Tab inside the picker; i===-1 recaptures focus that a
             // re-render stranded on <body>
@@ -4736,7 +4767,9 @@ function renderHistory() {
             htmlStr += `<div class="hist-item" data-ctx="tag-ctx" data-arg="${escapeHtml(item.tag)}" data-arg2="${escapeHtml(item.site)}" data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site || '')}" style="display: flex; justify-content: space-between; align-items: center; background: var(--input-bg); padding: 8px 12px; border-radius: 6px; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color);"><div><span style="color: var(--accent-color); font-size: 11px; text-transform: uppercase; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--accent-color); padding: 2px 5px; border-radius: 4px; margin-right: 10px;">${escapeHtml(siteLabel(item.site))}</span><span class="hist-tag" style="font-size: 14px; color: var(--text-color);">${escapeHtml(displayTagList(item.tag.replace(/^[a-z_]+:/i, "").replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim(), item.site))}</span>${ratingBadge}${timeSpan}</div><div class="hist-actions" style="display: flex; gap: 8px;"><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color);" data-action="queue-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}" data-arg4="${item.exclude_ai ? "true" : "false"}" data-arg5="${escapeHtml((item.filters && Object.keys(item.filters).length) ? JSON.stringify(item.filters) : '')}"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: ${heartBg}; border: 1px solid transparent; box-shadow: 0 0 0 1px ${heartColor}; color: ${heartColor};" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}">${heartBtn}</button><button class="action-btn stop-btn" style="padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;" data-action="remove-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
         });
     }
+    const _fs = _focusSnapshot(ui);
     ui.innerHTML = htmlStr;
+    _focusRestore(ui, _fs);
     jumpScroll(ui.parentElement, currentScroll);
 }
 
@@ -4747,10 +4780,12 @@ function renderFavorites() {
         ui.innerHTML = "<p style='color: var(--text-color); opacity: 0.7; font-size: 12px;'>Click the heart icon in the History tab to add favorites.</p>";
         return;
     }
+    const _fs = _focusSnapshot(ui);
     // array + one innerHTML: `ui.innerHTML +=` in a loop re-parses the whole list per item
     ui.innerHTML = favoriteTags.map(item =>
         `<div data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site)}" style="background: var(--tab-active-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); padding: 5px 10px; border-radius: 20px; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: 0.2s;"><span data-action="jump-site" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="cursor: pointer; display: flex; align-items: center; gap: 5px; flex: 1; color: var(--text-color);"><span>${heartIcon(true)}</span><span style="color: var(--title-color); font-weight: bold; font-size: 10px; text-transform: uppercase;">[${escapeHtml(siteLabel(item.site))}]</span><span>${escapeHtml(cleanTagDisplay(item.tag.replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim()))}</span></span><button data-stop="1" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 12px; padding: 0 0 0 5px; line-height: 1;">${ICON_X}</button></div>`
     ).join("");
+    _focusRestore(ui, _fs);
 }
 
 let _favoriteSeq = 0;
@@ -6213,7 +6248,9 @@ function renderGallery() {
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
     // Tab returns and unchanged background refreshes keep decoded thumbnail
     // nodes alive rather than tearing them down and re-triggering lazy loads.
+    const _fs = _focusSnapshot(grid);
     commitGalleryMarkup(grid, html);
+    _focusRestore(grid, _fs);
     applyGalleryLayout(galleryState.layout);
     renderGalleryPagination(page);
 }
@@ -6284,7 +6321,7 @@ function pageJumpInput(btn) {
     input.addEventListener('keydown', e => {
         e.stopPropagation();
         if (e.key === 'Enter') go();
-        else if (e.key === 'Escape') { done = true; input.blur(); renderGallery(); }
+        else if (e.key === 'Escape') { done = true; input.blur(); renderGallery(); document.querySelector('[data-action="page-jump"]')?.focus({ preventScroll: true }); }
     });
     input.addEventListener('blur', go);
 }
@@ -6586,6 +6623,8 @@ async function selectDelete() {
 
 document.addEventListener('keydown', function(e) {
     if (e.key !== 'Escape' || !gallerySelectMode || _escBail(e)) return;
+    if (capturingFullscreenKey) return;
+    if (e.target.closest && e.target.closest('.gallery-page-jump, #navFilter')) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
     if (document.querySelector('.custom-confirm-overlay, .ctx-menu')) return;
@@ -6612,7 +6651,8 @@ document.addEventListener('keydown', function(e) {
     if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
+    if (e.defaultPrevented) return;
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop, .custom-select.open, #jxlCompareModal:not([hidden])')) return;
     if (isTypingTarget(e.target)) return;
     const grid = document.getElementById('galleryGrid');
     if (!grid) return;
@@ -6675,7 +6715,8 @@ document.addEventListener('keydown', function(e) {
     if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
+    if (e.defaultPrevented) return;
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop, .custom-select.open, #jxlCompareModal:not([hidden])')) return;
     if (isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (_viewerKeyCooldown && _pageKeys.has(e.key)) {
@@ -7002,6 +7043,7 @@ function preloadViewerRaster(url, lowPriority) {
 }
 function loadViewerRaster(url, filename) {
     const viewerImg = document.getElementById("galleryViewerImg");
+    if (viewerImg) viewerImg.alt = filename || "image";
     // ponytail: single owner — abort the previous load, drop its Blob, revoke its URL
     clearViewerResource();
     viewerStageFresh = false;
@@ -7344,6 +7386,7 @@ function showViewerImage(revealDirect) {
     const viewerImg = document.getElementById("galleryViewerImg");
     const img = galleryState.images[viewerIndex];
     if (!img) return closeGalleryViewer();
+    viewerImg.alt = img.filename || "image";
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(getGalleryImageRating(img), revealDirect);
     teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
@@ -8515,14 +8558,15 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
     function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); _syncDropdownAria(); btn.focus(); loadGallery(1); }
     document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); _syncDropdownAria(); } });
     document.addEventListener('keydown', function(e) {
-        if (e.key !== 'Escape') return;
+        if (e.key !== 'Escape' || _escBail(e)) return;
         const open = document.querySelector('.gallery-dropdown-menu.open');
         if (!open) return;
         e.preventDefault();
+        const focusInside = open.contains(document.activeElement) || document.activeElement === document.body;
         open.classList.remove('open'); _syncDropdownAria();
         const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]')
             || (open.id === 'planSrcDropdown' ? document.getElementById('planSrcBtn') : null);
-        if (btn) btn.focus();
+        if (btn && focusInside) btn.focus();
         e.stopPropagation();
     });
 
@@ -8685,7 +8729,7 @@ document.addEventListener("keydown", function (e) {
     if (!viewer || displayOf(viewer) !== "flex") return;
     if (e.key && e.key.toLowerCase() === String(uiConfig.fullscreen_key || "F11").toLowerCase()) return;
     const t = e.target;
-    if (t && t.closest && (t.closest("#galleryViewer") || t.closest(".custom-confirm-overlay"))) return;
+    if (t && t.closest && (t.closest("#galleryViewer") || t.closest(".custom-confirm-overlay, .color-pop, .custom-select.open, .hp-picker, .ctx-menu"))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
 }, true);
@@ -8718,7 +8762,7 @@ document.addEventListener("keydown", function (e) {
 
         const viewer = document.getElementById("galleryViewer");
         if (viewer && displayOf(viewer) === "flex") return;
-        if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open")) return;
+        if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open, .custom-select.open, .hp-picker, .color-pop, .ctx-menu, #jxlCompareModal:not([hidden])")) return;
 
         // Prefer the panel containing the focused control (e.g. the sidebar).
         // If focus is on the document body, use the currently visible tab.

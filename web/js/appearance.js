@@ -112,8 +112,11 @@ document.addEventListener('DOMContentLoaded',()=>{
    hex.addEventListener('change',()=>{let v=hex.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v)){[h,s,l]=_hexToHsl(v);alpha=1;range.value=l;apply();}else hex.value=_hslToHex(h,s,l).toUpperCase();});
    draw();hex.value=_hslToHex(h,s,l).toUpperCase();sw.style.background=btn.value;
    pop._closePop=restore=>{const hadFocus=pop.contains(document.activeElement);pop.remove();document.removeEventListener('pointerdown',pop._close);document.removeEventListener('keydown',pop._esc,true);btn.setAttribute('aria-expanded','false');if(restore&&hadFocus)btn.focus();};
-   pop._close=e=>{if(!pop.contains(e.target)&&e.target!==btn)pop._closePop(true);};
-   pop._esc=e=>{if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;if(document.querySelector('.custom-confirm-overlay'))return;e.preventDefault();e.stopImmediatePropagation();pop._closePop(true);if(!pop.isConnected&&document.activeElement===document.body)btn.focus();}};
+   pop._close=e=>{if(!pop.contains(e.target)&&e.target!==btn)pop._closePop(false);};
+   // Tab/focus leaving the pop closes it — otherwise it floats over other
+   // layers (viewer) where the viewer key guard makes it un-Escapeable
+   pop.addEventListener('focusout',e=>{if(e.relatedTarget&&!pop.contains(e.relatedTarget)&&e.relatedTarget!==btn)pop._closePop(false);});
+   pop._esc=e=>{if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;if(document.querySelector('.custom-confirm-overlay, .custom-select.open, .hp-picker, .gallery-dropdown-menu.open, .ctx-menu'))return;e.preventDefault();e.stopImmediatePropagation();pop._closePop(true);if(!pop.isConnected&&document.activeElement===document.body)btn.focus();}};
    document.addEventListener('keydown',pop._esc,true);
    setTimeout(()=>{if(pop.isConnected)document.addEventListener('pointerdown',pop._close);},0);
    hex.focus({preventScroll:true});

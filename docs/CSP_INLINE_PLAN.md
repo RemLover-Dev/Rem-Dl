@@ -73,3 +73,7 @@ reads inline display as state — needs class-based state rework:
 tabs/autosuggest/dual-progress first), ~80 singleton patterns, 177
 `style=` in JS template strings, and the login page `<style>` element
 (hash or externalize). Only then can `style-src 'unsafe-inline'` drop.
+
+Cycle 45 recount: index.html `style="` is now 129 (ratchet ≤141 in
+test/test_cycle27_frontend.py) — later tranches landed without updating
+the numbers above; treat 129 as current, the tranche-1 figures as history.
