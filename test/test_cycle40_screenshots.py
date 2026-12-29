@@ -6,6 +6,6 @@ def test_all():
  assert '.nav-dl-icon{color:#22c55e' in css
  assert '.field-row input[type="checkbox"]' in css and 'flex:none!important' in css
  assert '#ff9ff3' in css
- assert 'blur(30px) brightness(.52) saturate(.82)' in css
+ assert 'blur(18px) brightness(1) saturate(1)!important' in css and 'brightness(.52)' not in css
  assert 'color-wheel-btn' in app and 'Hex color code' in app
  assert "addDanTagName(_typed)" in js

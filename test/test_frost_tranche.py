@@ -22,8 +22,8 @@ def test_frost_smooth_no_wavy_double_blur():
     # large surfaces backdrop-blurred again at saturate(150%) under a
     # diagonal gradient. One blur at the wallpaper layer only, flat
     # tint on large surfaces, no transform scale, noise dither.
-    assert "inset:-56px;transform:none" in TRANCHE
-    assert "filter:blur(20px) brightness(.68) saturate(1.08)" in TRANCHE
+    assert "inset:0;transform:none;opacity:1" in TRANCHE
+    assert "filter:blur(18px) brightness(1) saturate(1)" in TRANCHE
     assert "blur(16px) saturate(150%)" not in TRANCHE
     assert "background:linear-gradient(150deg" not in TRANCHE
     assert "feTurbulence" in TRANCHE  # anti-banding dither

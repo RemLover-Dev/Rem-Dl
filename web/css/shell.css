@@ -751,9 +751,9 @@ input,select,textarea{max-width:100%}
    viewport, no dark frame), blurred once at low saturation, and large
    surfaces are a flat tint with no backdrop-filter of their own.
    A faint static noise dither breaks up any remaining 8-bit banding. */
-:root[data-surface="frost"] .wp-bg{inset:-56px;transform:none;
- filter:blur(20px) brightness(.68) saturate(1.08)}
-:root[data-surface="glass"] .wp-bg{inset:-24px;transform:none}
+:root[data-surface="frost"] .wp-bg{inset:0;transform:none;opacity:1;
+ filter:blur(18px) brightness(1) saturate(1)}
+:root[data-surface="glass"] .wp-bg{inset:0;transform:none}
 :root[data-surface="frost"] .wp-bg::after{content:"";position:absolute;inset:0;
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
  opacity:.028;pointer-events:none}
@@ -1008,10 +1008,13 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 .dl-params-grid input{height:var(--ctl-h)!important}
 input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 0 2px color-mix(in srgb,#ff9ff3 55%,transparent)}
 [data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
-:root[data-surface="frost"] .wp-bg{filter:blur(30px) brightness(.52) saturate(.82)!important}
-:root[data-surface="frost"] .wp-bg::after{display:none!important}
-:root[data-surface="frost"] .glass-panel-content{background:rgba(5,8,14,.22)!important}
-:root[data-surface="frost"] .settings-card,:root[data-surface="frost"] .console-wrapper,:root[data-surface="frost"] .tab-buttons{background:rgba(10,14,22,.62)!important}
+/* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
+   no crop/zoom from negative inset or scale); waves/banding are killed
+   by an un-blurred noise dither overlay, not by dimming. The dither
+   lives on body::after because a child of .wp-bg would be blurred by
+   the wallpaper filter itself. */
+:root[data-surface="frost"] .wp-bg{inset:0!important;transform:none!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important}
+:root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%)!important;-webkit-backdrop-filter:blur(16px) saturate(100%)!important}
 :root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:0 8px 30px rgba(224,82,82,.42)!important;background-clip:padding-box!important}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
