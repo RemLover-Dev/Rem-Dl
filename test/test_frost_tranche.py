@@ -20,3 +20,19 @@ def test_gallery_toolbar_and_customize_join_material():
     assert ".gallery-toolbar" in TRANCHE
     assert '#Customize .theme-mode-group input[type="radio"]' in TRANCHE
     assert "appearance:none" in TRANCHE
+
+
+def test_segmented_radio_dot_is_scaling_pseudo_not_gradient():
+    # Hard-stop radial gradients do not interpolate under transition:all,
+    # and the base sheet's box-shadow ring stacked into a triple ring.
+    assert 'input[type="radio"]::after' in TRANCHE
+    assert "transform:scale(0)" in TRANCHE and "transform:scale(1)" in TRANCHE
+    assert "radial-gradient(circle,var(--title-color) 0 5px" not in TRANCHE
+
+
+def test_frost_corners_smooth():
+    # Blurred inset highlight (hard 0-blur line steps along the arc) and
+    # translucent backgrounds clipped to padding-box so they do not paint
+    # under the 1px border arc.
+    assert "--frost-hi:inset 0 1px 1px" in TRANCHE
+    assert TRANCHE.count("background-clip:padding-box") >= 3
