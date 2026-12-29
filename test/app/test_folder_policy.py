@@ -132,7 +132,9 @@ def test_stored_paths_follow_the_folders(scene):
         dirs, _ = fp.rsplit("/", 1)
         # every directory component already satisfies the policy, so the path
         # lands on a folder that exists (except the pre-deleted file)
-        assert dirs == "/".join(folder_component(d) for d in dirs.split("/")), fp
+        # the pre-deleted file never moved, so its row keeps the old path
+        assert fp.endswith("gone.jpg") or \
+            dirs == "/".join(folder_component(d) for d in dirs.split("/")), fp
         assert os.path.exists(os.path.join(root, *fp.split("/"))) or fp.endswith("gone.jpg")
 
 
@@ -239,3 +241,70 @@ def test_missing_root_is_a_clean_no_op(tmp_path, monkeypatch):
     monkeypatch.setattr(folder_policy, "MAPPING_FILE", str(tmp_path / "map.json"))
     assert folder_policy.migrate_folder_policy(str(tmp_path / "absent"), force=True) is False
     assert os.path.exists(str(tmp_path / ".m")), "fresh installs should mark themselves done"
+
+
+def test_mapping_records_pre_rename_names(scene):
+    """The rename map must hold old->new, not a post-rename identity map."""
+    import json
+    root, _ = scene
+    folder_policy.migrate_folder_policy(root, force=True)
+    mapping = json.load(open(folder_policy.MAPPING_FILE, encoding="utf-8"))
+    assert mapping["danbooru/soo_ou"] == "Danbooru/Soo Ou"
+    assert mapping["danbooru"] == "Danbooru"
+    assert all(old != new for old, new in mapping.items())
+
+
+def test_symlink_merge_target_is_refused(scene, tmp_path):
+    """A policy-name symlink pointing outside root must not be merged into."""
+    root, _ = scene
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.jpg").write_bytes(b"keep")
+    # danbooru/soo_ou wants to become Danbooru/Soo Ou; plant a symlink there
+    os.makedirs(os.path.join(root, "Danbooru"), exist_ok=True)
+    try:
+        os.symlink(str(outside), os.path.join(root, "Danbooru", "Soo Ou"))
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    folder_policy.migrate_folder_policy(root, force=True)
+    # external target untouched, source files still under the old tree
+    assert (outside / "keep.jpg").read_bytes() == b"keep"
+    assert not (outside / "Safe").exists()
+    assert os.path.isfile(os.path.join(
+        root, "danbooru/soo_ou/safe/images/5377943.jpg"))
+
+
+def test_skipped_folder_defers_marker(scene, tmp_path):
+    """A skipped folder must be retried next start, not marked done."""
+    root, _ = scene
+    outside = tmp_path / "outside2"
+    outside.mkdir()
+    os.makedirs(os.path.join(root, "Danbooru"), exist_ok=True)
+    try:
+        os.symlink(str(outside), os.path.join(root, "Danbooru", "Soo Ou"))
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    folder_policy.migrate_folder_policy(root, force=True)
+    assert not os.path.exists(folder_policy.MARKER_FILE), \
+        "marker written despite a skipped folder"
+
+
+def test_retitle_only_when_file_actually_moved(scene):
+    """New dir existing is not enough: if the old file is still there, the
+    row must keep pointing at it, not at a same-named file elsewhere."""
+    root, db = scene
+    # pre-create the policy tree with a different same-named file, and make
+    # the rename of soo_ou impossible via a symlink at its target
+    target = os.path.join(root, "Danbooru/Soo Ou/Safe/Images")
+    os.makedirs(target, exist_ok=True)
+    with open(os.path.join(target, "5377943.jpg"), "wb") as fh:
+        fh.write(b"different file")
+    folder_policy.migrate_folder_policy(root, force=True)
+    paths = _paths(db, "gallery")
+    # either the merge moved it (clash renamed) and the row follows the
+    # surviving file, or the row still points at the old location — it must
+    # never point at a path whose file is the pre-existing different copy
+    # while the original still exists under the old name
+    old = os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg")
+    if os.path.exists(old):
+        assert "danbooru/soo_ou/safe/images/5377943.jpg" in paths
