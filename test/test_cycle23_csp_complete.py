@@ -22,8 +22,8 @@ def test_zero_inline_handlers_in_web():
 
 def test_no_inline_script_blocks():
     html = (ROOT / "web/index.html").read_text(encoding="utf-8")
-    for tag in re.findall(r"<script[^>]*>", html):
-        assert "src=" in tag, tag
+    for tag in re.findall(r"<script[^>]*>", html, re.IGNORECASE):
+        assert re.search(r"\bsrc\s*=", tag, re.IGNORECASE), tag
 
 
 def test_script_src_has_no_unsafe_inline():
