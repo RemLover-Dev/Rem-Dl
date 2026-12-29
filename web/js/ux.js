@@ -134,7 +134,18 @@
         'pick-wp': ['click', el => pickWpBox(el.dataset.arg, el.dataset.arg2)],
         'upload-wp': ['change', el => uploadWpBox(el.dataset.arg, el.dataset.arg2, el)],
         'open-full': ['click', el => openFullImage(el.dataset.arg, el.dataset.arg2, el)],
-        'chip-remove': ['click', el => { const fn = Object.hasOwn(CHIP_REMOVERS, el.dataset.arg) ? CHIP_REMOVERS[el.dataset.arg] : null; if (typeof fn === 'function') fn(el.dataset.arg2); }],
+        'chip-remove': ['click', el => {
+            const fn = Object.hasOwn(CHIP_REMOVERS, el.dataset.arg) ? CHIP_REMOVERS[el.dataset.arg] : null;
+            if (typeof fn !== 'function') return;
+            const box = el.parentElement;
+            const idx = box ? [...box.querySelectorAll('[data-action="chip-remove"]')].indexOf(el) : -1;
+            const hadFocus = document.activeElement === el;
+            fn(el.dataset.arg2);
+            if (hadFocus && box && box.isConnected) {
+                const chips = box.querySelectorAll('[data-action="chip-remove"]');
+                (chips[Math.min(idx, chips.length - 1)] || box.closest('.tab-content')?.querySelector('input[type="text"]'))?.focus();
+            }
+        }],
         'nekosapi-toggle': ['click', el => nekosapiTagToggle(el, 0)],
         'watcher-edit': ['click', el => editGelWatcher(el.dataset.arg)],
         'watcher-toggle': ['click', el => toggleGelWatcher(el.dataset.arg, el.dataset.arg2 === 'true')],
@@ -195,6 +206,31 @@
             if (Array.isArray(entry) && entry[0].split(' ').includes(type)) entry[1](el, event);
         }, type === 'blur');
     }
+    // Enter/Space activate the span/div button-likes (tag chips, nekosapi
+    // rows, date-picker cells); Delete on a nekosapi row = exclude (the
+    // right-click path); arrows walk the date grid
+    document.addEventListener('keydown', event => {
+        const el = event.target.closest?.('[data-action]');
+        if (!el) return;
+        const act = el.dataset.action;
+        if (act === 'nekosapi-toggle' && (event.key === 'Delete' || event.key === 'Backspace')) {
+            event.preventDefault(); nekosapiTagToggle(el, 1); return;
+        }
+        if ((act === 'hp-day' || act === 'hp-month' || act === 'hp-year')
+                && event.key.startsWith('Arrow')) {
+            const cells = [...el.parentElement.querySelectorAll(`[data-action="${act}"]`)];
+            const cols = act === 'hp-day' ? 7 : act === 'hp-month' ? 3 : 4;
+            const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[event.key];
+            const next = cells[cells.indexOf(el) + step];
+            if (next) { event.preventDefault(); next.focus(); }
+            return;
+        }
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (!['chip-remove', 'nekosapi-toggle', 'hp-day', 'hp-month', 'hp-year', 'hp-view', 'open-history-picker'].includes(act)) return;
+        if (el.tagName === 'BUTTON' || el.tagName === 'INPUT') return; // native
+        event.preventDefault();
+        el.click();
+    });
     let _longPressTimer = 0, _longPressAt = 0, _longPressEl = null;
     document.addEventListener('contextmenu', event => {
         if (Date.now() - _longPressAt < 700) { event.preventDefault(); return; }

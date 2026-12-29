@@ -1090,7 +1090,7 @@ function renderTagChips(container, tags, subTags, removeName, opts) {
         const text = isNeg ? t.substring(1) : t;
         const cls = isNeg ? negClass : (idx === 0 ? firstClass : (subTags && subTags.has(t) ? subClass : neutralClass));
         const icon = isNeg ? '− ' : (idx === 0 ? firstIcon : otherIcon);
-        return '<span class="v-tag ' + cls + '" data-action="chip-remove" data-arg="' + escapeHtml(removeName) + '" data-arg2="' + escapeHtml(t) + '" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
+        return '<span class="v-tag ' + cls + '" data-action="chip-remove" data-arg="' + escapeHtml(removeName) + '" data-arg2="' + escapeHtml(t) + '" tabindex="0" role="button" aria-label="Remove tag ' + escapeHtml(cleanTagDisplay(text)) + '" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
     }).join('');
 }
 function makeChips(name) {
@@ -1142,7 +1142,7 @@ function renderNekosapiTagDropdown() {
     }).map(function(t) {
         let exc = currentNekosapiTags.includes('-' + t);
         let inc = currentNekosapiTags.includes(t);
-        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escapeHtml(t) + '" data-action="nekosapi-toggle" data-ctx="nekosapi-toggle"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1"' + (inc ? ' checked' : '') + '></div>';
+        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escapeHtml(t) + '" data-action="nekosapi-toggle" data-ctx="nekosapi-toggle" tabindex="0" role="checkbox" aria-checked="' + (exc ? 'mixed' : String(inc)) + '" aria-label="' + escapeHtml(cleanTagDisplay(t)) + (exc ? ' (excluded)' : '') + '" title="Enter/Space: include · Delete: exclude"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1" aria-hidden="true"' + (inc ? ' checked' : '') + '></div>';
     }).join('');
 }
 
@@ -1159,6 +1159,7 @@ function nekosapiTagToggle(el, isRight) {
     const exc = !!next && next[0] === '-';
     el.classList.toggle('dd-excl', exc);
     el.querySelector('input').checked = !!next && !exc;
+    el.setAttribute('aria-checked', exc ? 'mixed' : String(!!next));
     let hidden = document.getElementById("nekosapiTag");
     if (hidden) hidden.value = currentNekosapiTags.join(" ");
     return false;
@@ -1680,6 +1681,39 @@ async function showZeroSubtags(dropdown, input) {
     dropdown.style.display = "block";
 }
 
+// combobox ARIA for both suggest engines + subtag lists: one observer
+// keeps role/ids/aria-expanded truthful however the rows were rendered
+function setupComboboxAria(input, dropdown) {
+    if (!input || !dropdown || input.dataset.comboboxAria) return;
+    input.dataset.comboboxAria = "1";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", dropdown.id);
+    dropdown.setAttribute("role", "listbox");
+    const sync = () => {
+        const items = dropdown.querySelectorAll(".autosuggest-item");
+        items.forEach((it, i) => {
+            it.id = dropdown.id + "-opt-" + i;
+            it.setAttribute("role", "option");
+            it.setAttribute("aria-selected", String(it.classList.contains("active")));
+        });
+        const open = dropdown.style.display === "block" && items.length > 0;
+        input.setAttribute("aria-expanded", String(open));
+        if (!open) input.removeAttribute("aria-activedescendant");
+    };
+    new MutationObserver(sync).observe(dropdown,
+        { childList: true, attributes: true, attributeFilter: ["style", "class"], subtree: true });
+    sync();
+}
+function suggestActiveDescendant(input, items, activeIndex) {
+    items.forEach((it, i) => it.setAttribute("aria-selected", String(i === activeIndex)));
+    if (activeIndex > -1 && items[activeIndex]) {
+        if (!items[activeIndex].id) items[activeIndex].id = input.id + "-opt-" + activeIndex;
+        input.setAttribute("aria-activedescendant", items[activeIndex].id);
+    } else input.removeAttribute("aria-activedescendant");
+}
+
 // --- Autosuggest: one engine, five tag boxes -------------------------------
 // debounce + in-flight-seq guard + keyboard nav + click-away; each site only
 // supplies its deltas (endpoint, pick behavior, subtag hook, item shaping)
@@ -1690,6 +1724,7 @@ function initAutosuggest(cfg) {
         let input = document.getElementById(cfg.inputId);
         let dropdown = document.getElementById(cfg.dropdownId);
         if (!input || !dropdown) return;
+        setupComboboxAria(input, dropdown);
         input.removeAttribute("onkeydown");
 
         function setActive(items) {
@@ -1698,6 +1733,7 @@ function initAutosuggest(cfg) {
                 items[activeIndex].classList.add("active");
                 items[activeIndex].scrollIntoView({ block: "nearest" });
             }
+            suggestActiveDescendant(input, [...items], activeIndex);
         }
         function close() { clearTimeout(timer); timer = null; activeIndex = -1; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
@@ -1772,6 +1808,10 @@ function initAutosuggest(cfg) {
                 } else if (e.key === "ArrowUp") {
                     activeIndex--;
                     if (activeIndex < 0) activeIndex = items.length - 1;
+                    setActive(items);
+                    e.preventDefault();
+                } else if (e.key === "Home" || e.key === "End") {
+                    activeIndex = e.key === "Home" ? 0 : items.length - 1;
                     setActive(items);
                     e.preventDefault();
                 } else if (e.key === "Enter") {
@@ -2244,6 +2284,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
     let input = document.getElementById(inputId);
     let dropdown = document.getElementById(dropdownId);
     if (!input || !dropdown) return;
+    setupComboboxAria(input, dropdown);
 
     let suggestTimer = null;
     let activeIndex = -1;
@@ -2347,6 +2388,10 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 if (activeIndex < 0) activeIndex = items.length - 1;
                 updateSuggestActive(items);
                 e.preventDefault();
+            } else if (e.key === "Home" || e.key === "End") {
+                activeIndex = e.key === "Home" ? 0 : items.length - 1;
+                updateSuggestActive(items);
+                e.preventDefault();
             } else if (e.key === "Enter") {
                 e.preventDefault();
                 if (activeIndex > -1 && items[activeIndex]) {
@@ -2356,6 +2401,10 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                     if (typeof enterFn === "function") enterFn();
                 }
             } else if (e.key === "Escape") {
+                // bump seq + reset: a late response must not reopen a
+                // list the user just dismissed
+                _nextSuggestSeq(input);
+                activeIndex = -1;
                 dropdown.style.display = "none";
             }
         } else if (e.key === "Enter" && typeof enterFn === "function") {
@@ -2372,6 +2421,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
             items[activeIndex].classList.add("active");
             items[activeIndex].scrollIntoView({ block: "nearest" });
         }
+        suggestActiveDescendant(input, [...items], activeIndex);
     }
 }
 
@@ -2576,6 +2626,17 @@ function renderQueueChip(data) {
     const actBySite = {};
     actives.forEach(a => (actBySite[a.site] = actBySite[a.site] || []).push(a));
     if (openQueueSite && !bySite[openQueueSite]) openQueueSite = null;
+    // rebuild destroys the focused chip/pos/x on every queue update —
+    // remember identity and hand focus to its replacement below
+    const ae = document.activeElement;
+    const focusKey = ae && ae.closest && ae.closest(".queue-chip-row") ? {
+        site: ae.closest(".queue-chip")?.dataset.site,
+        kind: ae.classList.contains("queue-pos") ? "pos"
+            : ae.classList.contains("queue-x") ? "x" : "chip",
+        idx: ae.closest(".queue-item")?.dataset.siteIdx,
+        val: ae.classList.contains("queue-pos") ? ae.value : null,
+        sel: ae.classList.contains("queue-pos") ? ae.selectionStart : null,
+    } : null;
     // the pill lives inside the worker's own tab — clear all, rebuild per worker
     document.querySelectorAll(".queue-chip-row").forEach(r => {
         const t = r.closest(".tab-content");
@@ -2747,6 +2808,22 @@ function renderQueueChip(data) {
         else tab.prepend(pillRow);
         tab.classList.add("has-queue");
     });
+    if (focusKey && focusKey.site) {
+        const chip = document.querySelector(`.queue-chip[data-site="${CSS.escape(focusKey.site)}"]`);
+        let target = chip;
+        if (chip && focusKey.kind !== "chip" && focusKey.idx !== undefined) {
+            const row = chip.querySelector(`.queue-item[data-site-idx="${focusKey.idx}"]`);
+            target = row && row.querySelector(focusKey.kind === "pos" ? ".queue-pos" : ".queue-x");
+        }
+        if (target) {
+            target.focus();
+            // a half-typed priority must survive the rebuild too
+            if (focusKey.kind === "pos" && focusKey.val !== null && target.value !== focusKey.val) {
+                target.value = focusKey.val;
+                try { target.setSelectionRange(focusKey.sel, focusKey.sel); } catch { /* number input */ }
+            }
+        }
+    }
 }
 
 function toggleQueueList(ev) {
@@ -4053,17 +4130,27 @@ const HP_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 let hp = null;
 function historyPickerClose() {
     if (!hp) return;
+    const btn = hp.btn, target = hp.target, hadFocus = hp.el.contains(document.activeElement);
     hp.el.remove();
     document.removeEventListener("mousedown", hp.onDoc, true);
     document.removeEventListener("keydown", hp.onKey, true);
     window.removeEventListener("resize", hp.onResize);
     hp = null;
+    if (hadFocus && btn && btn.isConnected) {
+        // opener may sit in a hidden tab (gallery vs history share the
+        // picker) — fall back to the visible picker button for this target
+        const visible = btn.offsetParent !== null ? btn
+            : document.querySelector(`[data-action="open-history-picker"][data-target="${target}"]`);
+        (visible && visible.offsetParent !== null ? visible : btn).focus();
+    }
 }
 function openHistoryPicker(btn) {
     if (hp) { historyPickerClose(); return; }
     const target = btn.dataset.target || "history";
     const now = new Date();
     const el = document.createElement("div");
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", "Date and time filter");
     el.style.cssText = "position: fixed; z-index: 9999; width: 232px; padding: 10px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); color: var(--text-color); font-size: 13px;";
     document.body.appendChild(el);
     // anchor to the button; re-run on resize so maximizing mid-open keeps it placed
@@ -4095,9 +4182,13 @@ function openHistoryPicker(btn) {
     renderHistoryPicker();
     // re-clamp with the real measured height (renderHistoryPicker sized el)
     place();
+    // keyboard users land on the selected day, not back on the button
+    el.querySelector('[data-action="hp-day"][aria-pressed="true"]')?.focus();
 }
 function renderHistoryPicker() {
     const s = hp;
+    const focusAct = s.el.contains(document.activeElement)
+        ? { a: document.activeElement.dataset.action, arg: document.activeElement.dataset.arg } : null;
     const active = s.target === "gallery" ? galleryDateFilter : historyDateFilter;
     const first = new Date(s.vy, s.vm, 1).getDay();
     const n = new Date(s.vy, s.vm + 1, 0).getDate();
@@ -4109,14 +4200,14 @@ function renderHistoryPicker() {
         const sel = s.sel && s.sel.y === s.vy && s.sel.mo === s.vm && s.sel.d === d;
         const today = d === now.getDate() && s.vm === now.getMonth() && s.vy === now.getFullYear();
         const future = isFutureDay(d);
-        days += `<span ${future ? "" : `data-action="hp-day" data-arg="${d}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
+        days += `<span ${future ? `aria-disabled="true"` : `data-action="hp-day" data-arg="${d}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${HP_MONTHS[s.vm]} ${d}, ${s.vy}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
     }
     const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     const navBtn = "background: transparent; border: 1px solid var(--border-color); color: inherit; border-radius: 4px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 1;";
     const selStyle = "appearance: none; -webkit-appearance: none; min-width: 0; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 2px; font-size: 12px; width: 44px; text-align: center; flex: none;";
     let body = `<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 11px; opacity: .6; margin-bottom: 4px;">${HP_DAYS.map(x => `<span>${x}</span>`).join("")}</div><div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">${days}</div>`;
     const pickCell = (label, cls, pickAction, pickArg, cur, future) =>
-        `<span ${future ? "" : `data-action="${pickAction}" data-arg="${pickArg}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
+        `<span ${future ? `aria-disabled="true"` : `data-action="${pickAction}" data-arg="${pickArg}" tabindex="0" role="button" aria-pressed="${cur}" aria-label="${label}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
     if (s.view === "months") {
         body = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;">` +
             HP_MONTHS.map((name, m) => pickCell(name, null, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
@@ -4126,26 +4217,34 @@ function renderHistoryPicker() {
     }
     s.el.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-            <button data-action="hp-nav-year" data-arg="-1" style="${navBtn}">&laquo;</button>
-            <b data-action="hp-view" data-arg="years" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
-            <button data-action="hp-nav-year" data-arg="1" style="${navBtn}">&raquo;</button>
+            <button data-action="hp-nav-year" data-arg="-1" aria-label="Previous year" style="${navBtn}">&laquo;</button>
+            <b data-action="hp-view" data-arg="years" tabindex="0" role="button" aria-label="Pick year, currently ${s.vy}" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
+            <button data-action="hp-nav-year" data-arg="1" aria-label="Next year" style="${navBtn}">&raquo;</button>
         </div>
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <button data-action="hp-nav" data-arg="-1" style="${navBtn}">&lsaquo;</button>
-            <span data-action="hp-view" data-arg="months" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
-            <button data-action="hp-nav" data-arg="1" style="${navBtn}">&rsaquo;</button>
+            <button data-action="hp-nav" data-arg="-1" aria-label="Previous month" style="${navBtn}">&lsaquo;</button>
+            <span data-action="hp-view" data-arg="months" tabindex="0" role="button" aria-label="Pick month, currently ${HP_MONTHS[s.vm]}" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
+            <button data-action="hp-nav" data-arg="1" aria-label="Next month" style="${navBtn}">&rsaquo;</button>
         </div>
         ${body}
         <div style="display: flex; align-items: center; gap: 6px; margin-top: 10px;">
             <span style="opacity: .7;">Time</span>
-            <input type="text" value="${esc(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Hour" value="${esc(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
             <span style="opacity: .7;">:</span>
-            <input type="text" value="${esc(s.mi)}" data-action="hp-live-min" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Minute" value="${esc(s.mi)}" data-action="hp-live-min" style="${selStyle}">
         </div>
         <div style=" display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px;">
             ${active ? `<button data-action="hp-clear" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
             <button data-action="hp-apply" ${s.sel ? "" : "disabled"} style="background: var(--accent-color); color: #fff; border: none; border-radius: 5px; padding: 5px 14px; font-size: 12px; cursor: ${s.sel ? "pointer" : "default"}; opacity: ${s.sel ? 1 : .4};">Search</button>
         </div>`;
+    if (focusAct && focusAct.a) {
+        // same control if it still exists (day picked, month nav), else
+        // the selected day — re-render must not strand focus on <body>
+        const same = focusAct.arg !== undefined
+            ? s.el.querySelector(`[data-action="${focusAct.a}"][data-arg="${focusAct.arg}"]`)
+            : s.el.querySelector(`[data-action="${focusAct.a}"]`);
+        (same || s.el.querySelector('[data-action="hp-day"][aria-pressed="true"]'))?.focus();
+    }
 }
 function hpNav(dir) {
     const s = hp, now = new Date();

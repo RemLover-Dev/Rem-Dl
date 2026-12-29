@@ -181,6 +181,9 @@ function planTagsDisplay(tags) {
 function renderPlanSourceDropdown() {
     const menu = document.getElementById("planSrcDropdown");
     if (!menu) return;
+    // re-render must not drop keyboard focus to <body> mid-selection
+    const focusedSrc = menu.contains(document.activeElement)
+        ? document.activeElement.dataset.planSrc : undefined;
     const all = !planSelSites.size || planningSites.every(s => planSelSites.has(s));
     menu.innerHTML =
         `<div class="dd-item" data-action="dropdown-check" data-then="planOnSourceChange"><span>All sources</span><input type="checkbox" value="" ${all ? "checked" : ""}></div>` +
@@ -193,6 +196,12 @@ function renderPlanSourceDropdown() {
         btn.textContent = all ? "All sources ▾"
             : n === 1 ? siteLabel([...planSelSites][0]) + " ▾"
             : n + " sources ▾";
+    }
+    if (focusedSrc !== undefined) {
+        const cb = focusedSrc === ""
+            ? menu.querySelector('input[value=""]')
+            : menu.querySelector(`input[data-plan-src="${CSS.escape(focusedSrc)}"]`);
+        if (cb) cb.focus();
     }
 }
 
@@ -227,6 +236,9 @@ function getPlanEntry(id) {
 function renderPlanning() {
     const box = document.getElementById("planList");
     if (!box) return;
+    const focusBtn = box.contains(document.activeElement) && document.activeElement.dataset.act
+        ? { act: document.activeElement.dataset.act,
+            id: document.activeElement.closest(".plan-item")?.dataset.id } : null;
     const shownAll = planFilterList();
     const shown = shownAll.slice(0, planningRenderCap);
     const hidden = shownAll.length - shown.length;
@@ -274,6 +286,14 @@ function renderPlanning() {
         else if (act === "edit") openPlanEntryModal(getPlanEntry(id) || undefined);
         else if (act === "delete") deletePlanEntry(id);
     }));
+    if (focusBtn && focusBtn.id) {
+        // same entry's same button, else the toggle of the row that took
+        // its place — never silently drop focus after toggle/delete
+        const target = box.querySelector(
+            `.plan-item[data-id="${CSS.escape(focusBtn.id)}"] [data-act="${focusBtn.act}"]`)
+            || box.querySelector(".plan-item [data-act=\"toggle\"]");
+        if (target) target.focus();
+    }
 }
 
 function planShowMore() { planningRenderCap = planningEntries.length + 1; renderPlanning(); }
@@ -461,6 +481,12 @@ function openPlanBulkModal() {
         e => { if (e.key === "Escape") { e.preventDefault(); planSaveBulkDraft(); close(); } },
         () => { if (planBulkModal && planBulkModal.panel === panel) planBulkModal = null; });
     panel.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", planSaveBulkDraft));
+    // draft survives tab close/crash, not only a polite Close click
+    let draftTimer = null;
+    panel.querySelector("[data-plan-bulk-text]").addEventListener("input", () => {
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(planSaveBulkDraft, 300);
+    });
     panel.querySelector("[data-plan-normalize]").addEventListener("click", planNormalize);
     panel.querySelector("[data-plan-import]").addEventListener("click", planImportSelected);
     planBulkModal = { panel, close };
@@ -476,6 +502,14 @@ function planSaveBulkDraft() {
 }
 
 let planBulkBusy = false;
+function planBulkSetBusy(busy) {
+    planBulkBusy = busy;
+    const panel = planBulkModal && planBulkModal.panel;
+    if (!panel) return;
+    panel.querySelectorAll("[data-plan-normalize], [data-plan-import], [data-plan-bulk-text], [data-plan-bulk-preview] input, [data-plan-bulk-preview] select, [data-plan-bulk-preview] button")
+        .forEach(el => { el.disabled = busy; });
+    panel.setAttribute("aria-busy", String(busy));
+}
 async function planNormalize() {
     if (planBulkBusy) return;
     const textEl = planBulkEl("[data-plan-bulk-text]");
@@ -486,9 +520,17 @@ async function planNormalize() {
         if (info) info.textContent = "Paste something first.";
         return;
     }
-    planBulkBusy = true;
+    planBulkSetBusy(true);
     try {
         const d = await planFetch("/api/planning/normalize", { json: JSON.stringify({ text }) });
+        // text edited while normalizing (textarea is disabled now, but a
+        // paste via keyboard shortcut race / autofill can still land):
+        // rows must match the visible text or Import imports a stale paste
+        if (textEl.value !== text) {
+            const info = planBulkEl("[data-plan-bulk-info]");
+            if (info) info.textContent = "Text changed while normalizing - press Normalize again.";
+            return;
+        }
         planBulkRows = d.rows || [];
         if (Array.isArray(d.sites) && d.sites.length) planningSites = d.sites;
         planBulkCountdown();
@@ -496,7 +538,7 @@ async function planNormalize() {
     } catch (err) {
         showToast(err.message, { warn: true });
     } finally {
-        planBulkBusy = false;
+        planBulkSetBusy(false);
     }
 }
 
@@ -591,7 +633,7 @@ async function planImportSelected() {
     const rows = planBulkRows.filter(r => !r.deleted && planFillable(r))
         .map(r => ({ site: r.site, tags: String(r.tags).trim(), rating: r.rating || "", note: r.note || "" }));
     if (!rows.length) return;
-    planBulkBusy = true;
+    planBulkSetBusy(true);
     try {
         const d = await planFetch("/api/planning/import", { json: JSON.stringify({ rows }) });
         const skipped = d.skipped || 0;
@@ -602,6 +644,6 @@ async function planImportSelected() {
     } catch (err) {
         showToast(err.message, { warn: true });
     } finally {
-        planBulkBusy = false;
+        planBulkSetBusy(false);
     }
 }
