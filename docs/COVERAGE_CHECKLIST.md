@@ -188,24 +188,24 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `web/css/jxl.css`
 - [x] `web/css/shell.css`
 - [x] `web/css/style.css`
-- [ ] `web/icons/18-Plus--Streamline-Unicons.svg`
-- [ ] `web/icons/Floppy-Disk--Streamline-Core.svg`
-- [ ] `web/icons/arrow-right.svg`
-- [ ] `web/icons/check.svg`
-- [ ] `web/icons/clipboard.svg`
-- [ ] `web/icons/eye.svg`
-- [ ] `web/icons/gear.svg`
-- [ ] `web/icons/heart.svg`
-- [ ] `web/icons/icon.ico`
-- [ ] `web/icons/icon.png`
-- [ ] `web/icons/information-circle.svg`
-- [ ] `web/icons/key.svg`
-- [ ] `web/icons/party.svg`
-- [ ] `web/icons/refresh.svg`
-- [ ] `web/icons/rocket.svg`
-- [ ] `web/icons/star.svg`
-- [ ] `web/icons/trash.svg`
-- [ ] `web/icons/warning.svg`
+- [x] `web/icons/18-Plus--Streamline-Unicons.svg`
+- [x] `web/icons/Floppy-Disk--Streamline-Core.svg`
+- [x] `web/icons/arrow-right.svg`
+- [x] `web/icons/check.svg`
+- [x] `web/icons/clipboard.svg`
+- [x] `web/icons/eye.svg`
+- [x] `web/icons/gear.svg`
+- [x] `web/icons/heart.svg`
+- [x] `web/icons/icon.ico`
+- [x] `web/icons/icon.png`
+- [x] `web/icons/information-circle.svg`
+- [x] `web/icons/key.svg`
+- [x] `web/icons/party.svg`
+- [x] `web/icons/refresh.svg`
+- [x] `web/icons/rocket.svg`
+- [x] `web/icons/star.svg`
+- [x] `web/icons/trash.svg`
+- [x] `web/icons/warning.svg`
 - [x] `web/index.html` (cycle 2/3, 2026-12-29)
 - [x] `web/js/appearance.js` (cycle 4, 2026-12-29)
 - [x] `web/js/contextmenu.js` (cycle 5, 2026-12-29)
@@ -216,56 +216,56 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `web/js/selection.js` (cycle 5, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 4, 2026-12-29)
 - [x] `web/js/viewer.js` (cycle 5, 2026-12-29)
-- [ ] `web/vendor/fonts.css`
-- [ ] `web/vendor/fonts/AppSymbols.woff2`
-- [ ] `web/vendor/fonts/Inter-latin-1.woff2`
-- [ ] `web/vendor/fonts/Inter-latin-ext-0.woff2`
-- [ ] `web/vendor/fonts/SourceCodePro-latin-3.woff2`
-- [ ] `web/vendor/fonts/SourceCodePro-latin-ext-2.woff2`
-- [ ] `web/vendor/socket.io.min.js`
-- [ ] `web/wallpaper/CREDITS.md`
-- [ ] `web/wallpaper/Rem_AnimeDl_d.jpg`
-- [ ] `web/wallpaper/Rem_AnimeDl_l.jpg`
-- [ ] `web/wallpaper/Rem_EShuushuu_d.jpg`
-- [ ] `web/wallpaper/Rem_EShuushuu_l.jpg`
-- [ ] `web/wallpaper/Rem_Gallery_d.jpg`
-- [ ] `web/wallpaper/Rem_Gallery_l.jpg`
-- [ ] `web/wallpaper/Rem_Gsbooru_d.jpg`
-- [ ] `web/wallpaper/Rem_Gsbooru_l.jpg`
-- [ ] `web/wallpaper/Rem_Kona_d.jpg`
-- [ ] `web/wallpaper/Rem_Kona_l.jpg`
-- [ ] `web/wallpaper/Rem_NekosAPI_d.jpg`
-- [ ] `web/wallpaper/Rem_NekosAPI_l.jpg`
-- [ ] `web/wallpaper/Rem_Nekosia_d.jpg`
-- [ ] `web/wallpaper/Rem_Nekosia_l.jpg`
-- [ ] `web/wallpaper/Rem_Pixiv_d.jpg`
-- [ ] `web/wallpaper/Rem_Pixiv_l.jpg`
-- [ ] `web/wallpaper/Rem_Sankaku_d.jpg`
-- [ ] `web/wallpaper/Rem_Sankaku_l.jpg`
-- [ ] `web/wallpaper/Rem_custom_d.png`
-- [ ] `web/wallpaper/Rem_custom_l.png`
-- [ ] `web/wallpaper/Rem_danbooru_d.jpg`
-- [ ] `web/wallpaper/Rem_danbooru_l.jpg`
-- [ ] `web/wallpaper/Rem_gelbooru_d.png`
-- [ ] `web/wallpaper/Rem_gelbooru_l.png`
-- [ ] `web/wallpaper/Rem_history_d.png`
-- [ ] `web/wallpaper/Rem_history_l.png`
-- [ ] `web/wallpaper/Rem_main_d.png`
-- [ ] `web/wallpaper/Rem_main_l.png`
-- [ ] `web/wallpaper/Rem_neko_d.png`
-- [ ] `web/wallpaper/Rem_neko_l.png`
-- [ ] `web/wallpaper/Rem_nekolife_d.png`
-- [ ] `web/wallpaper/Rem_nekolife_l.png`
-- [ ] `web/wallpaper/Rem_option_d.png`
-- [ ] `web/wallpaper/Rem_option_l.png`
-- [ ] `web/wallpaper/Rem_rule34_d.png`
-- [ ] `web/wallpaper/Rem_rule34_l.png`
-- [ ] `web/wallpaper/Rem_safe_d.png`
-- [ ] `web/wallpaper/Rem_safe_l.png`
-- [ ] `web/wallpaper/Rem_yande_d.png`
-- [ ] `web/wallpaper/Rem_yande_l.png`
-- [ ] `web/wallpaper/Rem_zero_d.png`
-- [ ] `web/wallpaper/Rem_zero_l.png`
+- [x] `web/vendor/fonts.css`
+- [x] `web/vendor/fonts/AppSymbols.woff2`
+- [x] `web/vendor/fonts/Inter-latin-1.woff2`
+- [x] `web/vendor/fonts/Inter-latin-ext-0.woff2`
+- [x] `web/vendor/fonts/SourceCodePro-latin-3.woff2`
+- [x] `web/vendor/fonts/SourceCodePro-latin-ext-2.woff2`
+- [x] `web/vendor/socket.io.min.js`
+- [x] `web/wallpaper/CREDITS.md`
+- [x] `web/wallpaper/Rem_AnimeDl_d.jpg`
+- [x] `web/wallpaper/Rem_AnimeDl_l.jpg`
+- [x] `web/wallpaper/Rem_EShuushuu_d.jpg`
+- [x] `web/wallpaper/Rem_EShuushuu_l.jpg`
+- [x] `web/wallpaper/Rem_Gallery_d.jpg`
+- [x] `web/wallpaper/Rem_Gallery_l.jpg`
+- [x] `web/wallpaper/Rem_Gsbooru_d.jpg`
+- [x] `web/wallpaper/Rem_Gsbooru_l.jpg`
+- [x] `web/wallpaper/Rem_Kona_d.jpg`
+- [x] `web/wallpaper/Rem_Kona_l.jpg`
+- [x] `web/wallpaper/Rem_NekosAPI_d.jpg`
+- [x] `web/wallpaper/Rem_NekosAPI_l.jpg`
+- [x] `web/wallpaper/Rem_Nekosia_d.jpg`
+- [x] `web/wallpaper/Rem_Nekosia_l.jpg`
+- [x] `web/wallpaper/Rem_Pixiv_d.jpg`
+- [x] `web/wallpaper/Rem_Pixiv_l.jpg`
+- [x] `web/wallpaper/Rem_Sankaku_d.jpg`
+- [x] `web/wallpaper/Rem_Sankaku_l.jpg`
+- [x] `web/wallpaper/Rem_custom_d.png`
+- [x] `web/wallpaper/Rem_custom_l.png`
+- [x] `web/wallpaper/Rem_danbooru_d.jpg`
+- [x] `web/wallpaper/Rem_danbooru_l.jpg`
+- [x] `web/wallpaper/Rem_gelbooru_d.png`
+- [x] `web/wallpaper/Rem_gelbooru_l.png`
+- [x] `web/wallpaper/Rem_history_d.png`
+- [x] `web/wallpaper/Rem_history_l.png`
+- [x] `web/wallpaper/Rem_main_d.png`
+- [x] `web/wallpaper/Rem_main_l.png`
+- [x] `web/wallpaper/Rem_neko_d.png`
+- [x] `web/wallpaper/Rem_neko_l.png`
+- [x] `web/wallpaper/Rem_nekolife_d.png`
+- [x] `web/wallpaper/Rem_nekolife_l.png`
+- [x] `web/wallpaper/Rem_option_d.png`
+- [x] `web/wallpaper/Rem_option_l.png`
+- [x] `web/wallpaper/Rem_rule34_d.png`
+- [x] `web/wallpaper/Rem_rule34_l.png`
+- [x] `web/wallpaper/Rem_safe_d.png`
+- [x] `web/wallpaper/Rem_safe_l.png`
+- [x] `web/wallpaper/Rem_yande_d.png`
+- [x] `web/wallpaper/Rem_yande_l.png`
+- [x] `web/wallpaper/Rem_zero_d.png`
+- [x] `web/wallpaper/Rem_zero_l.png`
 - [ ] `workers/__init__.py`
 - [ ] `workers/anime_dl.py`
 - [ ] `workers/danbooru.py`

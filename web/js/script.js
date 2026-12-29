@@ -680,7 +680,7 @@ function updateProgressBar(worker, msg) {
         const jobs = m ? m[1] : "", d = m && m[2] ? m[2] : "0", f = m && m[3] ? m[3] : "0", z = m && m[4] ? m[4] : "";
         let endText = `${CHECK_SVG} Queue finished: ${jobs} tasks - ${d} downloaded`;
         if (f !== "0") endText += `, <span style="color: #e74c3c;">${f} failed</span>`;
-        if (z) endText += ` (${z})`;
+        if (z) endText += ` (${escapeHtml(z)})`;
         endText += ` ${CHECK_SVG}`;
         container.innerHTML = `<div style="text-align:center; padding: 20px 0; font-size: 17px; font-weight: bold; color: #2ecc71; text-shadow: 0 0 10px rgba(46, 204, 113, 0.5);">${endText}</div>`;
         return;

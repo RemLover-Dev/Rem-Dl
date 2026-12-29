@@ -154,3 +154,21 @@ def test_cycle6_jxl_and_gpu_lanczos():
     body = gpu.split("function ensureMid", 1)[1].split("\n    }", 1)[0]
     # size cached only after FBO completeness is proven
     assert body.index("FRAMEBUFFER_COMPLETE") < body.index("fboW = dw")
+
+
+def test_cycle8_shipped_assets_match_references():
+    # Cycle 8 (icons/vendor/wallpaper): defaults are referenced by name in
+    # script.js, not index.html, so a renamed wallpaper/font/icon broke at
+    # runtime only. Pin every shipped reference in CI.
+    script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    defaults = set(re.findall(r'"(Rem_[^"]+\.(?:jpg|png))"', script))
+    assert defaults, "no wallpaper defaults found in script.js"
+    missing = [n for n in sorted(defaults)
+               if not (ROOT / "web" / "wallpaper" / n).exists()]
+    assert not missing, f"wallpaper defaults missing on disk: {missing}"
+    fonts_css = (ROOT / "web" / "vendor" / "fonts.css").read_text(encoding="utf-8")
+    for ref in re.findall(r"url\('([^']+)'\)", fonts_css):
+        assert (ROOT / "web" / "vendor" / ref).exists(), f"font missing: {ref}"
+    for svg in (ROOT / "web" / "icons").glob("*.svg"):
+        text = svg.read_text(encoding="utf-8", errors="strict")
+        assert "<svg" in text and "<script" not in text.lower(), svg.name
