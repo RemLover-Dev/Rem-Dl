@@ -735,7 +735,6 @@ input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
  background-position:calc(100% - 18px) 55%,calc(100% - 12px) 55%;
  background-size:6px 6px;background-repeat:no-repeat}
 textarea{border-radius:var(--ctl-r)}
-.action-btn,.gallery-dropdown-btn{padding:0 18px;font-size:13.5px;font-weight:650}
 :root[data-surface="frost"] .action-btn{
  background:linear-gradient(180deg,color-mix(in srgb,var(--btn-start-bg) 88%,#fff),var(--btn-start-bg))!important;
  border:1px solid color-mix(in srgb,var(--btn-start-bg) 62%,#ffffff)!important;color:var(--btn-start-text)!important;

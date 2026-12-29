@@ -104,13 +104,21 @@ function planModal(inner, escHandler, onClose) {
         if (!(planModalStack[planModalStack.length - 1] === entry)) return;
         if (e.key === "Escape") {
             // an open custom-select menu inside the modal eats Escape first
+            if (typeof _escBail === 'function' && _escBail(e)) return;
             const openSel = panel.querySelector(".custom-select.open");
             if (openSel) {
-                e.preventDefault(); e.stopPropagation();
-                openSel.classList.remove("open");
-                openSel.querySelector(".cs-trigger")?.setAttribute("aria-expanded", "false");
+                e.preventDefault(); e.stopImmediatePropagation();
+                if (openSel._csClose) openSel._csClose();
+                else {
+                    openSel.classList.remove("open");
+                    const tr = openSel.querySelector(".cs-trigger");
+                    if (tr) { tr.setAttribute("aria-expanded", "false"); tr.removeAttribute("aria-activedescendant"); }
+                }
                 return;
             }
+            // top modal owns this Escape: later-registered capture
+            // handlers (confirm/history opened above) must not also fire
+            e.preventDefault(); e.stopImmediatePropagation();
         }
         if (e.key === "Tab") {
             const items = focusables();

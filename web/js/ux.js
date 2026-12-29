@@ -450,7 +450,7 @@
             }
         });
         navFilter.addEventListener('keydown', event => {
-            if (event.key === 'Escape') { navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
+            if (event.key === 'Escape' && navFilter.value) { event.preventDefault(); event.stopPropagation(); navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
             if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
                 const first = document.querySelector('.tab-buttons .tab-btn:not([hidden])');
                 if (first) first.click();

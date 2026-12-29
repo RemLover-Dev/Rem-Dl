@@ -190,6 +190,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle40_screenshots.py`
 - [x] `test/test_cycle40_frontend.py`
 - [x] `test/test_cycle41_frontend.py` — cycle 41 (lite scroll/rollback, labelAll root, dropdown/planning focus, color-wheel cache, glass+lite)
+- [x] `test/test_cycle42_frontend.py` — cycle 42 (layered Escape, ctx focus, select activedescendant, date-picker trap)
 - [ ] `test/test_extensions_quarantine.py`
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

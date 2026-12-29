@@ -331,11 +331,14 @@ document.addEventListener('keydown', e => {
         }
     }
     if (e.key !== 'Escape' || !document.querySelector('.tag-sel-on')) return;
+    if (typeof _escBail === 'function' && _escBail(e)) return;
     // Escape peels one layer: viewer/modal/menu/select-mode first.
     const viewer = document.getElementById('galleryViewer');
     if ((viewer && getComputedStyle(viewer).display !== 'none') ||
-        document.querySelector('.ctx-menu, .custom-confirm-overlay, .gallery-dropdown-menu.open, .custom-select.open') ||
+        document.querySelector('.ctx-menu, .custom-confirm-overlay') ||
+        (typeof _topEscLayerOpen === 'function' && _topEscLayerOpen()) ||
         (typeof gallerySelectMode !== 'undefined' && gallerySelectMode)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
     tagSelClear();
 }, true);
 

@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    // remove the old popover AND its document close listener (re-clicking
    // the same button used to stack one listener per reopen)
    const oldPop=document.querySelector('.color-pop');
-   if(oldPop){if(oldPop._close)document.removeEventListener('pointerdown',oldPop._close);oldPop.remove();}
+   if(oldPop){if(oldPop._close)document.removeEventListener('pointerdown',oldPop._close);if(oldPop._esc)document.removeEventListener('keydown',oldPop._esc,true);oldPop.remove();}
    let[h,s,l]=_hexToHsl(btn.value||'#00d2d3');
    const pop=document.createElement('div');pop.className='color-pop';
    pop.innerHTML='<canvas width="180" height="180"></canvas><input type="range" min="0" max="100" aria-label="Lightness"><div class="hexrow"><span class="swatch"></span><input aria-label="Hex color code" spellcheck="false"></div>';
@@ -120,7 +120,9 @@ document.addEventListener('DOMContentLoaded',()=>{
    range.addEventListener('input',()=>{l=+range.value;apply();});
    hex.addEventListener('change',()=>{let v=hex.value.trim();if(!v.startsWith('#'))v='#'+v;if(/^#[0-9a-f]{6}$/i.test(v)){[h,s,l]=_hexToHsl(v);range.value=l;apply();}else hex.value=btn.value.toUpperCase();});
    draw();hex.value=(btn.value||'').toUpperCase();sw.style.background=btn.value;
-   pop._close=e=>{if(!pop.contains(e.target)&&e.target!==btn){pop.remove();document.removeEventListener('pointerdown',pop._close);}};
+   pop._close=e=>{if(!pop.contains(e.target)&&e.target!==btn){pop.remove();document.removeEventListener('pointerdown',pop._close);document.removeEventListener('keydown',pop._esc,true);}};
+   pop._esc=e=>{if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;e.preventDefault();e.stopImmediatePropagation();pop.remove();document.removeEventListener('pointerdown',pop._close);document.removeEventListener('keydown',pop._esc,true);btn.focus();}};
+   document.addEventListener('keydown',pop._esc,true);
    setTimeout(()=>document.addEventListener('pointerdown',pop._close),0);
   });
  });

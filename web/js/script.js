@@ -173,6 +173,15 @@ function markHistRowsAnimated(rows) {
     if (!ui || ui.offsetParent === null) return; // hidden tab: animation hasn't played yet
     rows.forEach(img => _histAnimated.add(histRowKey(img)));
 }
+// layered Escape: capture-phase layer handlers (select-mode, viewer, tag
+// selection) must yield when a higher layer (dropdown, custom-select,
+// autosuggest, color popover, date picker, queue list) is open — one
+// press peels exactly one layer
+function _topEscLayerOpen() {
+    if (document.querySelector('.gallery-dropdown-menu.open, .custom-select.open, .color-pop, .hp-picker, .queue-list[style*="block"]')) return true;
+    return [...document.querySelectorAll('.autosuggest-item')].some(i => i.offsetParent !== null);
+}
+function _escBail(e) { return e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey; }
 function escapeHtml(str) {
     return String(str)
         .replace(/&/g, "&amp;")
@@ -1939,6 +1948,7 @@ function initAutosuggest(cfg) {
                         cfg.enter();
                     }
                 } else if (e.key === "Escape") {
+                    e.preventDefault(); e.stopPropagation();
                     close();
                 }
             } else {
@@ -2194,11 +2204,15 @@ function _pruneEnhancedSelects() {
 function closeAllSelects(except) {
     document.querySelectorAll('.custom-select.open').forEach(w => {
         if (w === except) return;
-        w.classList.remove('open');
-        const tr = w.querySelector('.cs-trigger');
-        if (tr) tr.setAttribute('aria-expanded', 'false');
+        if (w._csClose) w._csClose();
+        else {
+            w.classList.remove('open');
+            const tr = w.querySelector('.cs-trigger');
+            if (tr) { tr.setAttribute('aria-expanded', 'false'); tr.removeAttribute('aria-activedescendant'); }
+        }
     });
 }
+let _csUid = 0;
 function enhanceAllSelects() {
     _pruneEnhancedSelects();
     if (!_selectCloseListeners) {
@@ -2206,7 +2220,7 @@ function enhanceAllSelects() {
         document.addEventListener('click', () => closeAllSelects());
         document.addEventListener('scroll', e =>
             document.querySelectorAll('.custom-select.open').forEach(w => {
-                if (!w.contains(e.target)) { w.classList.remove('open'); const tr = w.querySelector('.cs-trigger'); if (tr) tr.setAttribute('aria-expanded', 'false'); }
+                if (!w.contains(e.target)) { if (w._csClose) w._csClose(); else { w.classList.remove('open'); const tr = w.querySelector('.cs-trigger'); if (tr) { tr.setAttribute('aria-expanded', 'false'); tr.removeAttribute('aria-activedescendant'); } } }
             }), true);
     }
     document.querySelectorAll('select').forEach(enhanceSelect);
@@ -2222,6 +2236,7 @@ function enhanceSelect(select) {
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'cs-trigger';
+    trigger.setAttribute('role', 'combobox');
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
     // the native select is display:none, so its disabled state must be
@@ -2230,6 +2245,8 @@ function enhanceSelect(select) {
     const menu = document.createElement('div');
     menu.className = 'cs-menu';
     menu.setAttribute('role', 'listbox');
+    menu.id = select.id ? select.id + '-listbox' : 'cs-listbox-' + (++_csUid);
+    trigger.setAttribute('aria-controls', menu.id);
     const label = document.createElement('span');
     label.className = 'cs-label';
     // native select ends up display:none: carry its <label>/aria-label
@@ -2253,34 +2270,39 @@ function enhanceSelect(select) {
     if (wasHidden) wrap.style.display = 'none';
     if (select.style.width) trigger.style.width = select.style.width;
 
+    let kbIndex = -1, typeBuf = '', typeTimer = null;
     function renderItems() {
         menu.innerHTML = '';
-        [...select.options].forEach(opt => {
+        [...select.options].forEach((opt, i) => {
             const item = document.createElement('div');
             item.className = 'cs-item';
+            item.id = menu.id + '-opt-' + i;
             item.setAttribute('role', 'option');
             item.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+            if (opt.disabled) { item.setAttribute('aria-disabled', 'true'); item.classList.add('disabled'); }
             item.textContent = opt.textContent;
             if (opt.selected) {
                 item.classList.add('active');
                 label.textContent = opt.textContent;
             }
+            item.onpointerenter = () => { if (!opt.disabled) kbHighlight(i); };
             item.onclick = () => {
-                if (select.disabled) return;
+                if (select.disabled || opt.disabled) return;
                 select.value = opt.value;
                 label.textContent = opt.textContent;
                 syncTriggerName();
                 menu.querySelectorAll('.cs-item').forEach(i => { i.classList.remove('active'); i.setAttribute('aria-selected', 'false'); });
                 item.classList.add('active');
                 item.setAttribute('aria-selected', 'true');
-                wrap.classList.remove('open');
-                trigger.setAttribute('aria-expanded', 'false');
+                kbClose();
+                trigger.focus();
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             };
             menu.appendChild(item);
         });
         if (label.textContent === '') label.textContent = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
         syncTriggerName();
+        if (wrap.classList.contains('open') && kbIndex >= 0) kbHighlight(kbIndex);
     }
     renderItems();
     // fixed-position open: an absolute menu inside a scrolling panel
@@ -2312,20 +2334,24 @@ function enhanceSelect(select) {
             if (vy + mh > window.innerHeight - 4) vy = Math.max(4, r.top - mh - 4);
             menu.style.left = (vx - probe.left) + 'px';
             menu.style.top = (vy - probe.top) + 'px';
+            kbHighlight(Math.max(0, select.selectedIndex));
         } else {
-            wrap.classList.remove('open');
-            trigger.setAttribute('aria-expanded', 'false');
+            kbClose();
         }
     };
     // cycle28: keyboard operation — arrows/Home/End move a kb-active
     // highlight (opening the menu if closed), Enter/Space commits it,
     // Escape closes without changing, printable keys typeahead.
-    let kbIndex = -1, typeBuf = '', typeTimer = null;
     function kbItems() { return [...menu.querySelectorAll('.cs-item')]; }
     function kbHighlight(i) {
         const items = kbItems(); if (!items.length) return;
         kbIndex = Math.max(0, Math.min(items.length - 1, i));
+        // step over disabled options in the direction of travel
+        const dir = i >= kbIndex ? 1 : -1;
+        while (items[kbIndex] && items[kbIndex].getAttribute('aria-disabled') === 'true'
+               && kbIndex + dir >= 0 && kbIndex + dir < items.length) kbIndex += dir;
         items.forEach((it, j) => it.classList.toggle('kb-active', j === kbIndex));
+        if (items[kbIndex]) trigger.setAttribute('aria-activedescendant', items[kbIndex].id);
         menu.scrollTop = Math.max(0, Math.min(menu.scrollTop, items[kbIndex].offsetTop)); if (items[kbIndex].offsetTop + items[kbIndex].offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = items[kbIndex].offsetTop + items[kbIndex].offsetHeight - menu.clientHeight;
     }
     function kbOpen() {
@@ -2336,11 +2362,16 @@ function enhanceSelect(select) {
     function kbClose() {
         wrap.classList.remove('open');
         trigger.setAttribute('aria-expanded', 'false');
+        trigger.removeAttribute('aria-activedescendant');
         kbItems().forEach(it => it.classList.remove('kb-active'));
         kbIndex = -1;
     }
+    wrap._csClose = kbClose;
+    // option mousedown must not blur the trigger (focus stays for AT)
+    menu.addEventListener('mousedown', e => { if (e.target.closest('.cs-item')) e.preventDefault(); });
     trigger.addEventListener('keydown', e => {
         const open = wrap.classList.contains('open');
+        if (e.key === 'Tab' && open) { kbClose(); return; }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             if (!open) kbOpen();
@@ -2381,10 +2412,7 @@ function enhanceSelect(select) {
         styleMo.observe(select, { attributes: true, attributeFilter: ['style'] });
         const disabledMo = new MutationObserver(() => {
             trigger.disabled = select.disabled;
-            if (select.disabled) {
-                wrap.classList.remove('open');
-                trigger.setAttribute('aria-expanded', 'false');
-            }
+            if (select.disabled) kbClose();
         });
         disabledMo.observe(select, { attributes: true, attributeFilter: ['disabled'] });
         observers.push(disabledMo);
@@ -2510,6 +2538,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                     if (typeof enterFn === "function") enterFn();
                 }
             } else if (e.key === "Escape") {
+                e.preventDefault(); e.stopPropagation();
                 // bump seq + reset: a late response must not reopen a
                 // list the user just dismissed
                 _nextSuggestSeq(input);
@@ -2877,7 +2906,7 @@ function renderQueueChip(data) {
             pos.onchange = commitPos;
             pos.onkeydown = e => {
                 if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); }
-                else if (e.key === "Escape") { e.preventDefault(); pos.value = String(n + 1); pos.blur(); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); pos.value = String(n + 1); pos.blur(); }
             };
 
             const label = document.createElement("span");
@@ -4363,6 +4392,7 @@ let hp = null;
 function historyPickerClose() {
     if (!hp) return;
     const btn = hp.btn, target = hp.target, hadFocus = hp.el.contains(document.activeElement);
+    if (btn) btn.setAttribute("aria-expanded", "false");
     hp.el.remove();
     document.removeEventListener("mousedown", hp.onDoc, true);
     document.removeEventListener("keydown", hp.onKey, true);
@@ -4381,8 +4411,12 @@ function openHistoryPicker(btn) {
     const target = btn.dataset.target || "history";
     const now = new Date();
     const el = document.createElement("div");
+    el.className = "hp-picker";
     el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
     el.setAttribute("aria-label", "Date and time filter");
+    btn.setAttribute("aria-haspopup", "dialog");
+    btn.setAttribute("aria-expanded", "true");
     el.style.cssText = "position: fixed; z-index: 9999; width: 232px; padding: 10px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); color: var(--text-color); font-size: 13px;";
     document.body.appendChild(el);
     // anchor to the button; re-run on resize so maximizing mid-open keeps it placed
@@ -4407,7 +4441,17 @@ function openHistoryPicker(btn) {
     };
     hp.onDoc = (e) => { if (!el.contains(e.target) && !btn.contains(e.target)) historyPickerClose(); };
     hp.onKey = (e) => {
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); historyPickerClose(); }
+        if (e.key === "Escape") { if (_escBail(e)) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
+        else if (e.key === "Tab") {
+            // trap Tab inside the picker; i===-1 recaptures focus that a
+            // re-render stranded on <body>
+            const items = [...el.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+                .filter(n => n.offsetParent !== null);
+            if (!items.length) { e.preventDefault(); return; }
+            const i = items.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+            else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+        }
         else if (e.key === "Enter" && e.target.matches?.("[data-action^='hp-live']")) { e.preventDefault(); hpApply(); }
     };
     hp.onResize = place;
@@ -4437,18 +4481,17 @@ function renderHistoryPicker() {
         const future = isFutureDay(d);
         days += `<span ${future ? `aria-disabled="true"` : `data-action="hp-day" data-arg="${d}" tabindex="0" role="button" aria-pressed="${sel}" aria-label="${HP_MONTHS[s.vm]} ${d}, ${s.vy}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
     }
-    const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     const navBtn = "background: transparent; border: 1px solid var(--border-color); color: inherit; border-radius: 4px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 1;";
     const selStyle = "appearance: none; -webkit-appearance: none; min-width: 0; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 2px; font-size: 12px; width: 44px; text-align: center; flex: none;";
     let body = `<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 11px; opacity: .6; margin-bottom: 4px;">${HP_DAYS.map(x => `<span>${x}</span>`).join("")}</div><div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">${days}</div>`;
-    const pickCell = (label, cls, pickAction, pickArg, cur, future) =>
+    const pickCell = (label, pickAction, pickArg, cur, future) =>
         `<span ${future ? `aria-disabled="true"` : `data-action="${pickAction}" data-arg="${pickArg}" tabindex="0" role="button" aria-pressed="${cur}" aria-label="${label}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
     if (s.view === "months") {
         body = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;">` +
-            HP_MONTHS.map((name, m) => pickCell(name, null, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
+            HP_MONTHS.map((name, m) => pickCell(name, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
     } else if (s.view === "years") {
         body = `<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;">` +
-            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, null, 'hp-year', y, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
+            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, 'hp-year', y, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
     }
     s.el.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
@@ -4464,9 +4507,9 @@ function renderHistoryPicker() {
         ${body}
         <div style="display: flex; align-items: center; gap: 6px; margin-top: 10px;">
             <span style="opacity: .7;">Time</span>
-            <input type="text" inputmode="numeric" aria-label="Hour" value="${esc(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Hour" value="${escapeHtml(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
             <span style="opacity: .7;">:</span>
-            <input type="text" inputmode="numeric" aria-label="Minute" value="${esc(s.mi)}" data-action="hp-live-min" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Minute" value="${escapeHtml(s.mi)}" data-action="hp-live-min" style="${selStyle}">
         </div>
         <div style=" display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px;">
             ${active ? `<button data-action="hp-clear" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
@@ -4478,7 +4521,8 @@ function renderHistoryPicker() {
         const same = focusAct.arg !== undefined
             ? s.el.querySelector(`[data-action="${focusAct.a}"][data-arg="${focusAct.arg}"]`)
             : s.el.querySelector(`[data-action="${focusAct.a}"]`);
-        (same || s.el.querySelector('[data-action="hp-day"][aria-pressed="true"]'))?.focus();
+        (same || s.el.querySelector('[data-action="hp-day"][aria-pressed="true"]')
+            || s.el.querySelector('[data-action="hp-view"][data-arg="months"]'))?.focus();
     }
 }
 function hpNav(dir) {
@@ -6544,11 +6588,12 @@ async function selectDelete() {
 }
 
 document.addEventListener('keydown', function(e) {
-    if (e.key !== 'Escape' || !gallerySelectMode) return;
+    if (e.key !== 'Escape' || !gallerySelectMode || _escBail(e)) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
-    e.preventDefault();
+    if (document.querySelector('.custom-confirm-overlay, .ctx-menu')) return;
+    if (_topEscLayerOpen()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
     exitSelectMode();
 }, true);
 
@@ -8073,6 +8118,7 @@ function toggleViewerFav() {
         const viewer = document.getElementById("galleryViewer");
         if (displayOf(viewer) !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
         if (document.querySelector('.ctx-menu')) return; // menu owns keys while open
+        if (e.key === 'Escape' && (_escBail(e) || _topEscLayerOpen())) return;
 
         if (e.key === 'Tab') {
             // trap Tab inside the dialog: visible controls only
@@ -8084,6 +8130,7 @@ function toggleViewerFav() {
             else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
         }
         else if (e.key === 'Escape') {
+            e.preventDefault(); e.stopImmediatePropagation();
             if (viewer.classList.contains("focus")) {
                 viewer.classList.remove("focus");
                 syncFocusCursor();
@@ -8474,6 +8521,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         if (e.key !== 'Escape') return;
         const open = document.querySelector('.gallery-dropdown-menu.open');
         if (!open) return;
+        e.preventDefault();
         open.classList.remove('open'); _syncDropdownAria();
         const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]')
             || (open.id === 'planSrcDropdown' ? document.getElementById('planSrcBtn') : null);
@@ -8506,7 +8554,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             ov.querySelector("#cfCancel").onclick = () => done(false);
             ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
             const esc = (e) => {
-                if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
+                if (e.key === "Escape") { if (_escBail(e)) return; e.preventDefault(); e.stopImmediatePropagation(); done(false); }
                 else if (e.key === "Tab") {
                     e.preventDefault();
                     const next = document.activeElement === ov.querySelector('#cfOk') ? '#cfCancel' : '#cfOk';

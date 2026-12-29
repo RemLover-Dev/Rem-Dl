@@ -16,7 +16,7 @@ function closeContextMenu(restoreFocus) {
     _ctxMenus = [];
     _ctxKeyboard = false;
     document.querySelectorAll('.gallery-viewer-meta.menu-pin').forEach(m => m.classList.remove('menu-pin'));
-    if (restoreFocus !== false && hadFocus && _ctxInvoker && _ctxInvoker.isConnected) _ctxInvoker.focus();
+    if (restoreFocus !== false && hadFocus && _ctxInvoker && _ctxInvoker.isConnected) _ctxInvoker.focus({ preventScroll: true });
     _ctxInvoker = null;
 }
 // right-click must not focus the pill: the browser scrolls a focused element
@@ -45,10 +45,15 @@ document.addEventListener('mouseover', e => {
     _ctxCloseTimer = setTimeout(() => { _ctxCloseTimer = 0; closeContextMenu(); }, 150);
 }, true);
 function _ctxCloseDeeper(depth) {
+    // hovering another row tears down the submenu holding focus:
+    // refocus its parent row instead of stranding focus on <body>
+    const stranded = _ctxMenus.find(m => m._depth > depth && m.contains(document.activeElement));
+    const parentRow = stranded && stranded._parentRow;
     _ctxMenus = _ctxMenus.filter(m => {
         if (m._depth > depth) { m.remove(); return false; }
         return true;
     });
+    if (parentRow && parentRow.isConnected) _ctxFocus(parentRow);
     document.querySelectorAll('.ctx-item[aria-expanded="true"]').forEach(r => {
         if (r._depth >= depth) r.setAttribute('aria-expanded', 'false');
     });
@@ -146,6 +151,10 @@ function showContextMenu(e, items) {
     _ctxInvoker = keyboardOpen
         ? (invoker && invoker !== document.body ? invoker : null)
         : (e.target && e.target.closest ? e.target.closest('[data-ctx], [tabindex], button, a, input, select, textarea') : null);
+    // several data-ctx hosts (history rows, log tags) aren't focusable:
+    // make the invoker programmatically focusable or restore is a no-op
+    if (_ctxInvoker && _ctxInvoker.tabIndex < 0 && !_ctxInvoker.hasAttribute('tabindex'))
+        _ctxInvoker.tabIndex = -1;
     const menu = _buildContextMenu(items, 0);
     menu.style.left = '0px';
     menu.style.top = '0px';
@@ -174,7 +183,9 @@ function showContextMenu(e, items) {
     if (first) first.focus({ preventScroll: true });
 }
 document.addEventListener('mousedown', e => {
-    if (_ctxMenus.length && !(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu();
+    // click-away: let the mousedown's natural focus win instead of
+    // restoring the invoker and then being overridden to <body>
+    if (_ctxMenus.length && !(e.target.closest && e.target.closest('.ctx-menu'))) closeContextMenu(false);
 }, true);
 // wheel, not scroll: background panes (log consoles, gallery autoscroll) fire
 // scroll events on their own and would tear the menu down mid-hover
@@ -183,6 +194,7 @@ document.addEventListener('keydown', e => {
     if (!_ctxMenus.length) return;
     const row = e.target.closest && e.target.closest('.ctx-item');
     if (e.key === 'Escape') {
+        if (typeof _escBail === 'function' && _escBail(e)) return;
         // stopImmediate: other document capture Escape handlers (select
         // mode, tag selection) must not also fire on the same press
         e.preventDefault(); e.stopImmediatePropagation();
@@ -219,6 +231,10 @@ document.addEventListener('keydown', e => {
         _ctxActivate(row);
     } else if (e.key === 'Tab') {
         closeContextMenu();
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const hit = items.find((it, j) => j > i && it.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase()))
+            || items.find(it => it.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase()));
+        if (hit) { e.preventDefault(); _ctxFocus(hit); }
     }
 }, true);
 
