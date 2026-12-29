@@ -354,6 +354,8 @@ def _make_display_copy(full):
             else:
                 _prune_generated_caches()
                 return cache_path
+    if not media_sandbox.inprocess_decode_allowed():
+        return None  # sandbox failed: do not decode hostile bytes in-process
     if dims and not _inprocess_decode_allowed(dims[0], dims[1]):
         return None  # over the pixel cap: child paths failed, do not decode here
     try:
@@ -843,6 +845,10 @@ def _generate_thumb_bytes(full):
                 os.unlink(tmp)
             except OSError:
                 pass
+        if not media_sandbox.inprocess_decode_allowed():
+            raise RuntimeError(
+                "media sandbox failed; in-process decode refused "
+                "(set REM_DL_ALLOW_INPROCESS_DECODE=1 to opt in)")
         return _pillow_thumb_local()
 
     def _pillow_thumb_local():
