@@ -2063,7 +2063,10 @@ function enhanceSelect(select) {
     wrap.appendChild(trigger);
     wrap.appendChild(select);
     wrap.appendChild(menu);
-    select.style.display = 'none';
+    // native node hidden by CSS (.custom-select > select); do NOT set
+    // inline display:none here — styleMo below mirrors inline display
+    // to the wrap, so forcing it made any later style/disabled toggle
+    // hide the whole control
     select.dataset.enhanced = '1';
     if (wasHidden) wrap.style.display = 'none';
     if (select.style.width) trigger.style.width = select.style.width;
@@ -2182,7 +2185,7 @@ function enhanceSelect(select) {
             if (!select.isConnected) { _pruneEnhancedSelects(); return; }
             wrap.style.display = select.style.display === 'none' ? 'none' : '';
         });
-        styleMo.observe(select, { attributes: true, attributeFilter: ['style', 'disabled'] });
+        styleMo.observe(select, { attributes: true, attributeFilter: ['style'] });
         const disabledMo = new MutationObserver(() => {
             trigger.disabled = select.disabled;
             if (select.disabled) {

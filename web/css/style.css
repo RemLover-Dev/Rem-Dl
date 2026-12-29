@@ -98,11 +98,6 @@ label, span {
     color: var(--text-color);
 }
 
-h2 {
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--title-color);
-}
 
 /* ===== RIGHT SIDEBAR TABS ===== */
 .tab-buttons {
@@ -252,9 +247,6 @@ input[type="number"].queue-pos {
     width: 100%;
     margin-bottom: 4px;
 }
-.tab-btn:hover { background: var(--tab-hover-bg); }
-.tab-btn.active { background: var(--tab-active-bg); color: var(--title-color); font-weight: 600; box-shadow: inset 3px 0 0 var(--title-color); }
-.tab-btn:active { transform: scale(0.98); }
 .notif-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff4757; margin-left: 3px; vertical-align: top; box-shadow: 0 0 4px rgba(255, 71, 87, 0.85); }
 .notif-list { display: flex; flex-direction: column; gap: 10px; }
 /* planning rows: toggle button is display-hidden (reflows so tags slide into
@@ -279,8 +271,6 @@ input[type="number"].queue-pos {
 .tab-content[style*="display: block"], .tab-content[style*="display:flex"] { display: flex !important; }
 /* reserve the queue pill's row under the tab title; when the pill appears it
    fills this gap instead of shoving the tag box and everything below down */
-.tab-content > h2 { margin-bottom: 32px; }
-.tab-content.has-queue > h2 { margin-bottom: 0; }
 
 /* ===== INPUTS & LIGHT MODE FIX ===== */
 .input-group { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
@@ -647,7 +637,6 @@ input[type="checkbox"] {
 /* keep label text vertically centred on its checkbox: an empty inline-block
    sits its baseline on the bottom edge (box rides high vs. the text), and the
    label's font line-box is taller than the 16px box */
-input[type="checkbox"] { vertical-align: middle; }
 input[type="checkbox"] + label { line-height: 16px; vertical-align: middle; }
 label:has(> input[type="checkbox"]) { line-height: 16px; }
 input[type="checkbox"]:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 2px var(--title-color); }

@@ -154,7 +154,6 @@ input[type="checkbox"] { accent-color: var(--title-color); }
 *::-webkit-scrollbar-track { background: transparent; }
 
 @media (max-width: 860px) {
-    .tab-buttons { width: 196px; max-width: 196px; }
     .glass-panel-content { padding: 18px 16px 14px; }
 }
 @media (max-width: 640px) {
@@ -197,21 +196,10 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     border-color: color-mix(in srgb, #ffffff 14%, var(--line));
     box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent), var(--shadow);
 }
-:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
-:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
-:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper {
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-}
 :root[data-surface="frost"]:not([data-effects="full"]) .image-card-log,
 :root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container {
     backdrop-filter: none; -webkit-backdrop-filter: none;
     background: color-mix(in srgb, var(--surface) 82%, transparent);
-}
-[data-theme="light"]:root[data-surface="frost"] .tab-buttons,
-[data-theme="light"]:root[data-surface="frost"] .settings-card,
-[data-theme="light"]:root[data-surface="frost"] .console-wrapper {
-    background: color-mix(in srgb, #ffffff 55%, transparent);
 }
 
 /* ---- glass: clearer, more transparent, classic ---- */
@@ -251,37 +239,6 @@ input[type="checkbox"] { accent-color: var(--title-color); }
 /* ---- frost, properly: milky translucent everywhere, not just sidebar.
    Reference look: bright diffused backdrop, soft white haze, controls
    sitting in the same material instead of solid blocks on top. ---- */
-:root[data-surface="frost"] .glass-panel-content {
-    background: linear-gradient(180deg,
-        color-mix(in srgb, var(--bg) 12%, transparent),
-        color-mix(in srgb, var(--bg) 24%, transparent));
-}
-:root[data-surface="frost"] .tab-buttons,
-:root[data-surface="frost"] .settings-card,
-:root[data-surface="frost"] .dual-progress-container,
-:root[data-surface="frost"] .console-wrapper,
-:root[data-surface="frost"] .image-card-log,
-:root[data-surface="frost"] .autosuggest-dropdown,
-:root[data-surface="frost"] .gallery-dropdown-menu {
-    background: linear-gradient(135deg,
-        color-mix(in srgb, #ffffff 16%, transparent),
-        color-mix(in srgb, var(--surface) 34%, transparent) 55%,
-        color-mix(in srgb, #ffffff 8%, transparent));
-    backdrop-filter: blur(28px) saturate(180%) brightness(1.12);
-    -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.12);
-    border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent),
-                inset 0 -1px 0 color-mix(in srgb, #ffffff 6%, transparent),
-                0 12px 40px rgba(0, 0, 0, 0.30);
-}
-:root[data-surface="frost"]:not([data-effects="full"]) .tab-buttons,
-:root[data-surface="frost"]:not([data-effects="full"]) .settings-card,
-:root[data-surface="frost"]:not([data-effects="full"]) .console-wrapper,
-:root[data-surface="frost"]:not([data-effects="full"]) .dual-progress-container,
-:root[data-surface="frost"]:not([data-effects="full"]) .image-card-log {
-    backdrop-filter: blur(20px) saturate(170%) brightness(1.10);
-    -webkit-backdrop-filter: blur(20px) saturate(170%) brightness(1.10);
-}
 /* controls in the same material */
 :root[data-surface="frost"] input[type="text"],
 :root[data-surface="frost"] input[type="email"],
@@ -575,7 +532,6 @@ select {
 
 /* gallery fills the window: bigger thumbs, no dead margins */
 #galleryGrid { width: 100%; }
-.gallery-tab, #Gallery { max-width: none !important; width: 100%; }
 .gallery-toolbar { width: 100%; }
 .gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
 
@@ -590,7 +546,6 @@ select {
 }
 
 /* no empty corners: content fills edge to edge */
-.glass-panel-content { padding: 14px 16px 12px !important; }
 #Gallery { height: 100%; }
 #galleryGrid { align-content: start; }
 
