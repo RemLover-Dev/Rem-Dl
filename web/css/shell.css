@@ -663,5 +663,6 @@ input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
  .tab-btn{min-height:44px}
  .tab-btn::first-letter{font-size:0}
  .tab-btn::before{content:attr(data-short);font-size:13px;font-weight:700}
+ .tab-btn svg{display:none} /* data-short label replaces icon+text on the rail */
  .tab-group-content.collapsed{max-height:none;opacity:1;visibility:visible}
 }

@@ -196,7 +196,7 @@ def test_cycle12_deep_audit_invariants():
     # regressions that a skim missed so they cannot silently return.
     script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
     # wallpaper file input inside clickable box must not re-trigger pickWpBox
-    assert script.count('onclick="event.stopPropagation()" onchange="uploadWpBox') == 2
+    assert script.count('data-stop="1" data-action="upload-wp"') == 2  # cycle 23 delegation
     # withBase idempotent (no /base/base), stripBase boundary-safe
     assert 'p.startsWith(BASE + "/")' in script
     # thumbnail retry counter is never reset by its own timer (bounded)

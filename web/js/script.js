@@ -301,11 +301,10 @@ function renderCategorizedTags(tagsInput, clickable, img) {
             if (seenTags.has(dedupeKey)) return;
             seenTags.add(dedupeKey);
             let cls = getTagCategoryClass(cat);
-            let safeT = escJs(t);
-            const ctxAttr = ` oncontextmenu="tagContextMenu(event,'${safeT}','${escJs((img && img.site) || "")}')"`;
+            const ctxAttr = ` data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml((img && img.site) || "")}"`;
             const selAttr = ` data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml((img && img.site) || "")}"`;
             if (clickable) {
-                html += `<span class="g-tag-pill ${cls}" onclick="searchGalleryTag('${safeT}')"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
+                html += `<span class="g-tag-pill ${cls}" data-action="search-tag"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             } else {
                 html += `<span class="g-tag-pill ${cls}"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             }
@@ -314,7 +313,7 @@ function renderCategorizedTags(tagsInput, clickable, img) {
     // pixel dims trail the tag pills (-1 sentinel rows hide; click filters)
     const dw = Number(img && img.width), dh = Number(img && img.height);
     if (dw > 0 && dh > 0) {
-        html += `<span class="g-tag-pill tag-dims" data-sel-dims="${dw}x${dh}" onclick="searchGalleryDims(${dw}, ${dh})" oncontextmenu="dimsContextMenu(event, ${dw}, ${dh})">${dw}&times;${dh}</span>`;
+        html += `<span class="g-tag-pill tag-dims" data-sel-dims="${dw}x${dh}" data-action="search-dims" data-ctx="dims-ctx" data-arg="${dw}" data-arg2="${dh}" >${dw}&times;${dh}</span>`;
     }
     return html;
 }
@@ -433,8 +432,8 @@ function renderWallpaperGrid() {
         <div style="display: flex; flex-direction: column; gap: 5px;">
         <span style="color: var(--text-color); font-size: 13px; font-weight: bold;">${escapeHtml(siteLabel(tab))}</span>
         <div style="display: flex; gap: 10px;">
-        <div class="wp-box dark-mode" onclick="pickWpBox('${escJs(tab)}', 'dark')">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="uploadWpBox('${escJs(tab)}', 'dark', this)"></div>
-        <div class="wp-box light-mode" onclick="pickWpBox('${escJs(tab)}', 'light')">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="uploadWpBox('${escJs(tab)}', 'light', this)"></div>
+        <div class="wp-box dark-mode" data-action="pick-wp" data-arg="${escapeHtml(tab)}" data-arg2="dark">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" data-stop="1" data-action="upload-wp" data-arg="${escapeHtml(tab)}" data-arg2="dark"></div>
+        <div class="wp-box light-mode" data-action="pick-wp" data-arg="${escapeHtml(tab)}" data-arg2="light">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" data-stop="1" data-action="upload-wp" data-arg="${escapeHtml(tab)}" data-arg2="light"></div>
         </div>
         </div>
         `;
@@ -891,12 +890,12 @@ function logToConsole(tabID, msg) {
             });
             let artistNames = cats.artist || [];
             delete cats.artist;
-            var logArtistBadge = artistNames.map(a => `<span onclick="searchGalleryTag('${escJs(a)}')" oncontextmenu="tagContextMenu(event,'${escJs(a)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(a)}" data-sel-site="${escapeHtml(tabID)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(a))}</span>`).join('');
+            var logArtistBadge = artistNames.map(a => `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(a)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(a)}" data-sel-site="${escapeHtml(tabID)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(a))}</span>`).join('');
             // ponytail: log cards show plain tag text — only the artist keeps a colored badge
-            tagsHtml = `<span style="color: var(--text-color); opacity: 0.85;">` + Object.values(cats).flat().map(t => `<span style="cursor:pointer;" onclick="searchGalleryTag('${escJs(t)}')" oncontextmenu="tagContextMenu(event,'${escJs(t)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>`;
+            tagsHtml = `<span style="color: var(--text-color); opacity: 0.85;">` + Object.values(cats).flat().map(t => `<span style="cursor:pointer;" data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>`;
         } else {
             var logArtistBadge = "";
-            tagsHtml = (tagsStr && tagsStr !== "No tags") ? `<span style="color: var(--text-color); opacity: 0.85;">` + tagsStr.split(', ').map(t => `<span style="cursor:pointer;" onclick="searchGalleryTag('${escJs(t)}')" oncontextmenu="tagContextMenu(event,'${escJs(t)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>` : "No tags";
+            tagsHtml = (tagsStr && tagsStr !== "No tags") ? `<span style="color: var(--text-color); opacity: 0.85;">` + tagsStr.split(', ').map(t => `<span style="cursor:pointer;" data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>` : "No tags";
         }
         // filenames may contain spaces (anime_dl: "Tag Name_123.jpg") — the
         // token after "Downloaded" truncates there and the viewer's tag-box
@@ -939,16 +938,16 @@ function logToConsole(tabID, msg) {
         if (logRating) card.dataset.rating = logRating;
         if (ratingBlurred(logRating)) card.classList.add("is-nsfw");
         let thumbSrc = withBase('/api/gallery/thumb/' + pathUrlStr);
-        let safeFn = escJs(fn);
+        let safeFn = escapeHtml(fn);
         const logHoverKind = isVideo ? 'video' : (ext === 'gif' ? 'gif' : '');
         const logFullU = fullImageUrl(pathUrlStr, fn);
         const logHoverU = logHoverKind === 'video' ? previewImageUrl(pathUrlStr, fn) : logFullU;
-        const logHoverAttr = logHoverKind ? ` data-hover="${logHoverKind}" data-hover-src="${logHoverU}" data-thumb="${thumbSrc}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
+        const logHoverAttr = logHoverKind ? ` data-hover="${logHoverKind}" data-hover-src="${logHoverU}" data-thumb="${thumbSrc}"` : '';
 
         card.innerHTML = `
         <div class="img-card-left"${logHoverAttr}>
         <!-- استفاده از Date.now برای جلوگیری از باگ لود شدن -->
-        <img src="${thumbSrc}" data-ofi="${pathUrlStr}" onclick="openFullImage('${pathUrlStr}', '${safeFn}', this)" data-fb="${fallbackSrc}" onerror="thumbRetry(this)" onload="thumbLoaded(this)" style="cursor: pointer;">${isVideo ? '<span class="gallery-card-play"></span>' : ''}
+        <img src="${thumbSrc}" data-ofi="${pathUrlStr}" data-action="open-full" data-arg="${pathUrlStr}" data-arg2="${safeFn}" data-fb="${fallbackSrc}" data-img="thumb" style="cursor: pointer;">${isVideo ? '<span class="gallery-card-play"></span>' : ''}
         </div>
         <div class="img-card-right">
         <div class="img-card-title" style="display:flex;align-items:center;gap:8px;opacity:1;padding:2px;"><span style="display:inline-flex;gap:6px;flex-shrink:0;">${logArtistBadge}</span></div>
@@ -1066,7 +1065,7 @@ function renderTagChips(container, tags, subTags, removeName, opts) {
         const text = isNeg ? t.substring(1) : t;
         const cls = isNeg ? negClass : (idx === 0 ? firstClass : (subTags && subTags.has(t) ? subClass : neutralClass));
         const icon = isNeg ? '− ' : (idx === 0 ? firstIcon : otherIcon);
-        return '<span class="v-tag ' + cls + '" onclick="' + removeName + '(\'' + escJs(t) + '\')" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
+        return '<span class="v-tag ' + cls + '" data-action="chip-remove" data-arg="' + escapeHtml(removeName) + '" data-arg2="' + escapeHtml(t) + '" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
     }).join('');
 }
 function makeChips(name) {
@@ -1118,7 +1117,7 @@ function renderNekosapiTagDropdown() {
     }).map(function(t) {
         let exc = currentNekosapiTags.includes('-' + t);
         let inc = currentNekosapiTags.includes(t);
-        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escJs(t) + '" onclick="nekosapiTagToggle(this, 0)" oncontextmenu="return nekosapiTagToggle(this, 1)"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1"' + (inc ? ' checked' : '') + '></div>';
+        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escapeHtml(t) + '" data-action="nekosapi-toggle" data-ctx="nekosapi-toggle"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1"' + (inc ? ' checked' : '') + '></div>';
     }).join('');
 }
 
@@ -1240,9 +1239,9 @@ function renderGelWatcherList() {
                 <div style="font-size:11px; opacity:0.7;">${escapeHtml(site)} · ${escapeHtml(ratings)} · checked ${last} · every ${w.interval_minutes} min</div>
                 ${err}${pending}
             </div>
-            <button class="action-btn" onclick="editGelWatcher('${escJs(w.watcher_id)}')">Edit</button>
-            <button class="action-btn" onclick="toggleGelWatcher('${escJs(w.watcher_id)}', ${!w.enabled})">${w.enabled ? "Disable" : "Enable"}</button>
-            <button class="action-btn stop-btn" onclick="deleteGelWatcher('${escJs(w.watcher_id)}')" title="Delete watcher" style="display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="action-btn" data-action="watcher-edit" data-arg="${escapeHtml(w.watcher_id)}">Edit</button>
+            <button class="action-btn" data-action="watcher-toggle" data-arg="${escapeHtml(w.watcher_id)}" data-arg2="${!w.enabled}">${w.enabled ? "Disable" : "Enable"}</button>
+            <button class="action-btn stop-btn" data-action="watcher-delete" data-arg="${escapeHtml(w.watcher_id)}" title="Delete watcher" style="display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>`;
     }).join("");
 }
@@ -1423,7 +1422,7 @@ function renderTagExcludeChips() {
         return;
     }
     box.innerHTML = tagExcludeTags.map(function(t) {
-        return '<span class="v-tag warning" onclick="removeTagExclude(\'' + escJs(t) + '\')" style="cursor:pointer;" title="Click to remove">− ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
+        return '<span class="v-tag warning" data-action="remove-tag-exclude" data-arg="' + escapeHtml(t) + '" style="cursor:pointer;" title="Click to remove">− ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
     }).join('');
 }
 
@@ -3103,7 +3102,7 @@ function notifCardShell(n, idx, body, flashTitle) {
     return `
         <div class="image-card-log" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
             ${body}
-            <button onclick="flashNotif(${idx})" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
+            <button data-action="flash-notif" data-arg="${idx}" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
         </div>`;
 }
 
@@ -3115,11 +3114,11 @@ function pixivNotifCard(n, idx) {
     const thumb = n.thumb ? `/api/pixiv/notif_thumb?url=${encodeURIComponent(n.thumb)}` : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" onerror="this.onerror=null; this.src=this.dataset.fb;" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
+                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
                 <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
-                <div>${artistId ? `<span onclick="pixivGotoArtist('${escJs(artistId)}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
+                <div>${artistId ? `<span data-action="pixiv-artist" data-arg="${escapeHtml(artistId)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
                 <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + escapeHtml(date) : ""}</div>
             </div>`, "Open this artist in the Pixiv downloader");
 }
@@ -3135,7 +3134,7 @@ function notifTagRow(m, titleClean) {
         .filter(t => !titleBits.has(cleanTagDisplay(t).toLowerCase()));
     if (!tags.length) return "";
     const pills = tags.map(t =>
-        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" onclick="searchGalleryTag('${escJs(t)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
+        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" data-action="search-tag" data-arg="${escapeHtml(t)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
     ).join(' ');
     return `<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 60px; overflow: hidden;">${pills}</div>`;
 }
@@ -3152,7 +3151,7 @@ function booruNotifCard(n, idx, key) {
     const thumb = n.thumb ? (src.thumbRoute ? src.thumbRoute + "?url=" + encodeURIComponent(n.thumb) : escapeHtml(n.thumb)) : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" onerror="this.onerror=null; this.src=this.dataset.fb;" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
+                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
                 <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
@@ -3243,7 +3242,7 @@ function showToast(msg, opts) {
     let toast = document.createElement("div");
     toast.className = "toast-item" + (opts.warn ? " warn" : "");
     if (opts.key) toast.dataset.toastKey = opts.key;
-    toast.innerHTML = `<div class="toast-icon">${opts.icon || '<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z"/></svg>'}</div><div class="toast-body"><span class="toast-title">${escapeHtml(msg)}</span></div><button class="toast-dismiss" aria-label="Dismiss notification" onclick="this.parentElement.remove()">✕</button>`;
+    toast.innerHTML = `<div class="toast-icon">${opts.icon || '<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z"/></svg>'}</div><div class="toast-body"><span class="toast-title">${escapeHtml(msg)}</span></div><button class="toast-dismiss" aria-label="Dismiss notification" data-action="toast-dismiss">✕</button>`;
     container.appendChild(toast);
     // ponytail: warnings (e.g. copy fallback) stay until dismissed; info toasts fade
     if (!opts.sticky) setTimeout(() => { if (!toast.parentElement) return; toast.classList.add("fade-out"); setTimeout(() => toast.remove(), 350); }, 4000);
@@ -3831,42 +3830,42 @@ function renderHistoryPicker() {
         const sel = s.sel && s.sel.y === s.vy && s.sel.mo === s.vm && s.sel.d === d;
         const today = d === now.getDate() && s.vm === now.getMonth() && s.vy === now.getFullYear();
         const future = isFutureDay(d);
-        days += `<span ${future ? "" : `onclick="hpPickDay(${d})"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
+        days += `<span ${future ? "" : `data-action="hp-day" data-arg="${d}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
     }
     const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     const navBtn = "background: transparent; border: 1px solid var(--border-color); color: inherit; border-radius: 4px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 1;";
     const selStyle = "appearance: none; -webkit-appearance: none; min-width: 0; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 2px; font-size: 12px; width: 44px; text-align: center; flex: none;";
     let body = `<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 11px; opacity: .6; margin-bottom: 4px;">${HP_DAYS.map(x => `<span>${x}</span>`).join("")}</div><div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">${days}</div>`;
-    const pickCell = (label, cls, onpick, cur, future) =>
-        `<span ${future ? "" : `onclick="${onpick}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
+    const pickCell = (label, cls, pickAction, pickArg, cur, future) =>
+        `<span ${future ? "" : `data-action="${pickAction}" data-arg="${pickArg}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
     if (s.view === "months") {
         body = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;">` +
-            HP_MONTHS.map((name, m) => pickCell(name, null, `hpPickMonth(${m})`, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
+            HP_MONTHS.map((name, m) => pickCell(name, null, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
     } else if (s.view === "years") {
         body = `<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;">` +
-            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, null, `hpPickYear(${y})`, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
+            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, null, 'hp-year', y, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
     }
     s.el.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-            <button onclick="hpNavYear(-1)" style="${navBtn}">&laquo;</button>
-            <b onclick="hpToggleView('years')" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
-            <button onclick="hpNavYear(1)" style="${navBtn}">&raquo;</button>
+            <button data-action="hp-nav-year" data-arg="-1" style="${navBtn}">&laquo;</button>
+            <b data-action="hp-view" data-arg="years" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
+            <button data-action="hp-nav-year" data-arg="1" style="${navBtn}">&raquo;</button>
         </div>
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <button onclick="hpNav(-1)" style="${navBtn}">&lsaquo;</button>
-            <span onclick="hpToggleView('months')" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
-            <button onclick="hpNav(1)" style="${navBtn}">&rsaquo;</button>
+            <button data-action="hp-nav" data-arg="-1" style="${navBtn}">&lsaquo;</button>
+            <span data-action="hp-view" data-arg="months" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
+            <button data-action="hp-nav" data-arg="1" style="${navBtn}">&rsaquo;</button>
         </div>
         ${body}
         <div style="display: flex; align-items: center; gap: 6px; margin-top: 10px;">
             <span style="opacity: .7;">Time</span>
-            <input type="text" value="${esc(s.hi)}" oninput="hpLiveHour(this)" onchange="hpSetHour(this.value)" style="${selStyle}">
+            <input type="text" value="${esc(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
             <span style="opacity: .7;">:</span>
-            <input type="text" value="${esc(s.mi)}" oninput="hpLiveMin(this)" onchange="hpSetMin(this.value)" style="${selStyle}">
+            <input type="text" value="${esc(s.mi)}" data-action="hp-live-min" style="${selStyle}">
         </div>
         <div style=" display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px;">
-            ${active ? `<button onclick="hpClear()" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
-            <button onclick="hpApply()" ${s.sel ? "" : "disabled"} style="background: var(--accent-color); color: #fff; border: none; border-radius: 5px; padding: 5px 14px; font-size: 12px; cursor: ${s.sel ? "pointer" : "default"}; opacity: ${s.sel ? 1 : .4};">Search</button>
+            ${active ? `<button data-action="hp-clear" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
+            <button data-action="hp-apply" ${s.sel ? "" : "disabled"} style="background: var(--accent-color); color: #fff; border: none; border-radius: 5px; padding: 5px 14px; font-size: 12px; cursor: ${s.sel ? "pointer" : "default"}; opacity: ${s.sel ? 1 : .4};">Search</button>
         </div>`;
 }
 function hpNav(dir) {
@@ -4054,7 +4053,7 @@ function renderHistory() {
     const list = historyExpanded ? filtered : filtered.slice(0, 10);
     const wrap = document.getElementById("historyExpandWrap");
     if (wrap) wrap.innerHTML = filtered.length > 10
-        ? `<button class="action-btn" style="padding: 4px 10px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); color: var(--title-color);" onclick="toggleHistoryExpanded()">${historyExpanded ? "Show Less" : `Show All (${filtered.length})`}</button>`
+        ? `<button class="action-btn" style="padding: 4px 10px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); color: var(--title-color);" data-action="toggle-history-expanded">${historyExpanded ? "Show Less" : `Show All (${filtered.length})`}</button>`
         : "";
     let htmlStr = "";
     if (historyTags.length === 0) {
@@ -4074,7 +4073,7 @@ function renderHistory() {
                 const when = d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
                 timeSpan = `<span class="hist-time" title="${when}" style="font-size: 11px; color: var(--text-color); margin-left: 10px; white-space: nowrap;">${when}</span>`;
             }
-            htmlStr += `<div class="hist-item" oncontextmenu="tagContextMenu(event,'${escJs(item.tag)}','${escJs(item.site)}')" data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site || '')}" style="display: flex; justify-content: space-between; align-items: center; background: var(--input-bg); padding: 8px 12px; border-radius: 6px; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color);"><div><span style="color: var(--accent-color); font-size: 11px; text-transform: uppercase; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--accent-color); padding: 2px 5px; border-radius: 4px; margin-right: 10px;">${escapeHtml(siteLabel(item.site))}</span><span class="hist-tag" style="font-size: 14px; color: var(--text-color);">${escapeHtml(displayTagList(item.tag.replace(/^[a-z_]+:/i, "").replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim(), item.site))}</span>${ratingBadge}${timeSpan}</div><div class="hist-actions" style="display: flex; gap: 8px;"><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color);" onclick="queueHistoryEntry('${escJs(item.site)}', '${escJs(item.tag)}', '${escJs(item.rating || '')}', ${item.exclude_ai ? "true" : "false"}${(item.filters && Object.keys(item.filters).length) ? `, '${escJs(JSON.stringify(item.filters))}'` : ""})"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: ${heartBg}; border: 1px solid transparent; box-shadow: 0 0 0 1px ${heartColor}; color: ${heartColor};" onclick="toggleFavorite('${escJs(item.site)}', '${escJs(item.tag)}')">${heartBtn}</button><button class="action-btn stop-btn" style="padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;" onclick="removeFromHistory('${escJs(item.site)}', '${escJs(item.tag)}', '${escJs(item.rating || '')}')"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
+            htmlStr += `<div class="hist-item" data-ctx="tag-ctx" data-arg="${escapeHtml(item.tag)}" data-arg2="${escapeHtml(item.site)}" data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site || '')}" style="display: flex; justify-content: space-between; align-items: center; background: var(--input-bg); padding: 8px 12px; border-radius: 6px; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color);"><div><span style="color: var(--accent-color); font-size: 11px; text-transform: uppercase; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--accent-color); padding: 2px 5px; border-radius: 4px; margin-right: 10px;">${escapeHtml(siteLabel(item.site))}</span><span class="hist-tag" style="font-size: 14px; color: var(--text-color);">${escapeHtml(displayTagList(item.tag.replace(/^[a-z_]+:/i, "").replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim(), item.site))}</span>${ratingBadge}${timeSpan}</div><div class="hist-actions" style="display: flex; gap: 8px;"><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color);" data-action="queue-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}" data-arg4="${item.exclude_ai ? "true" : "false"}" data-arg5="${escapeHtml((item.filters && Object.keys(item.filters).length) ? JSON.stringify(item.filters) : '')}"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: ${heartBg}; border: 1px solid transparent; box-shadow: 0 0 0 1px ${heartColor}; color: ${heartColor};" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}">${heartBtn}</button><button class="action-btn stop-btn" style="padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;" data-action="remove-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
         });
     }
     ui.innerHTML = htmlStr;
@@ -4090,7 +4089,7 @@ function renderFavorites() {
     }
     // array + one innerHTML: `ui.innerHTML +=` in a loop re-parses the whole list per item
     ui.innerHTML = favoriteTags.map(item =>
-        `<div data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site)}" style="background: var(--tab-active-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); padding: 5px 10px; border-radius: 20px; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: 0.2s;"><span onclick="jumpToSite('${escJs(item.site)}', '${escJs(item.tag)}')" style="cursor: pointer; display: flex; align-items: center; gap: 5px; flex: 1; color: var(--text-color);"><span>${heartIcon(true)}</span><span style="color: var(--title-color); font-weight: bold; font-size: 10px; text-transform: uppercase;">[${escapeHtml(siteLabel(item.site))}]</span><span>${escapeHtml(cleanTagDisplay(item.tag.replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim()))}</span></span><button onclick="event.stopPropagation(); toggleFavorite('${escJs(item.site)}', '${escJs(item.tag)}')" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 12px; padding: 0 0 0 5px; line-height: 1;">✕</button></div>`
+        `<div data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site)}" style="background: var(--tab-active-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); padding: 5px 10px; border-radius: 20px; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: 0.2s;"><span data-action="jump-site" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="cursor: pointer; display: flex; align-items: center; gap: 5px; flex: 1; color: var(--text-color);"><span>${heartIcon(true)}</span><span style="color: var(--title-color); font-weight: bold; font-size: 10px; text-transform: uppercase;">[${escapeHtml(siteLabel(item.site))}]</span><span>${escapeHtml(cleanTagDisplay(item.tag.replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim()))}</span></span><button data-stop="1" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 12px; padding: 0 0 0 5px; line-height: 1;">✕</button></div>`
     ).join("");
 }
 
@@ -4341,23 +4340,23 @@ function historyRowHtml(img) {
     }
 
     let thumbUrl = getSafeThumbUrl(img.filepath, img.filename);
-    let safeFn = escJs(img.filename || "");
+    let safeFn = escapeHtml(img.filename || "");
     let fallbackSrc = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%231a1c29' rx='8'/><g transform='translate(31,31) scale(2.714)'><path fill='%23888888' fill-rule='evenodd' clip-rule='evenodd' d='M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z'/></g></svg>`;
     let safeFp = (img.filepath || "").replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/'/g, "%27");
     let siteBadge = `<span style="background: #ff9ff3; color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase;">${escapeHtml(siteLabel(img.site))}</span>`;
     let artistName = (img.tags?.artist || [])[0] || "";
-    let artistHtml = artistName ? `<span onclick="searchGalleryTag('${escJs(artistName)}')" oncontextmenu="tagContextMenu(event,'${escJs(artistName)}','${escJs(img.site || "")}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
+    let artistHtml = artistName ? `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(artistName)}" data-arg2="${escapeHtml(img.site || "")}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
 
     const hExt = (img.filename || '').split('.').pop().toLowerCase();
     const hHoverKind = ['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(hExt) ? 'video' : (hExt === 'gif' ? 'gif' : '');
     const hHoverSrc = hHoverKind === 'video' ? previewImageUrl(safeFp, img.filename) : fullImageUrl(safeFp, img.filename);
-    const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
+    const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}"` : '';
     return `
     <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-rating="${histRating}" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
-    <button onclick="removeImageHistory(${Number(img.history_id) || 0})" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
-    <button onclick="toggleImageHistoryFav('${escJs(img.filepath || "")}', this)" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
+    <button data-action="remove-image-history" data-arg="${Number(img.history_id) || 0}" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
+    <button data-action="toggle-image-history-fav" data-arg="${escapeHtml(img.filepath || "")}" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
     <div class="img-card-left"${hHoverAttr} style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-    <img src="${thumbUrl}" loading="lazy" decoding="async" data-fb="${fallbackSrc}" data-ofi="${safeFp}" onerror="this.onerror=null; this.src=this.dataset.fb;" oncontextmenu="historyImageContextMenu(event,'${safeFp}')" onclick="openFullImage('${safeFp}', '${safeFn}', this)" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer;">${hHoverKind === 'video' ? '<span class="gallery-card-play"></span>' : ''}
+    <img src="${thumbUrl}" loading="lazy" decoding="async" data-fb="${fallbackSrc}" data-ofi="${safeFp}" data-img="fb" data-ctx="history-image-ctx" data-action="open-full" data-arg="${safeFp}" data-arg2="${safeFn}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer;">${hHoverKind === 'video' ? '<span class="gallery-card-play"></span>' : ''}
     </div>
     <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 25px;">
     <div class="img-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: 14px; color: #fff; font-weight: bold; padding: 2px; opacity:1;">${artistHtml} ${siteBadge} ${ratingHtml}</div>
@@ -5432,7 +5431,7 @@ function renderGallery() {
             <div style="font-size: 36px; opacity: 0.6;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.5;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg></div>
             <div style="font-size: 16px; font-weight: 600; opacity: 0.95;">${safeHint}</div>
             <div style="font-size: 13px; opacity: 0.65; max-width: 480px; line-height: 1.5;">${safeDetail}</div>
-            <button class="action-btn" onclick="resetGalleryFilters()" style="margin-top: 8px; padding: 6px 18px; font-size: 13px; cursor: pointer;">Reset All Filters</button>
+            <button class="action-btn" data-action="reset-gallery-filters" style="margin-top: 8px; padding: 6px 18px; font-size: 13px; cursor: pointer;">Reset All Filters</button>
         </div>`;
         if (!jumpFocused) pagination.innerHTML = '';
         return;
@@ -5480,11 +5479,11 @@ function renderGallery() {
         // decoding a raw path corrupts filenames that literally contain %XX
         // (gelbooru saves URL-encoded titles) — hover then 404s and never plays
         const fullU = fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename);
-        const imgTag = `<img src="${galleryPagingFast ? 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' : src}" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.display='none'">`;
+        const imgTag = `<img src="${galleryPagingFast ? 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' : src}" loading="lazy" decoding="async" data-img="hide">`;
         const playOverlay = isVideo ? '<span class="gallery-card-play"></span>'  : '';
         const hoverKind = isVideo ? 'video' : (ext === 'gif' ? 'gif' : '');
         const hoverU = hoverKind === 'video' ? previewImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename) : fullU;
-        const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
+        const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}"` : '';
         const prefetchAttr = isVideo ? '' : ` data-full="${fullU}"`;
         const selCls = gallerySelected.has(String(img.id)) ? ' selected' : '';
 
@@ -5503,9 +5502,9 @@ function renderGallery() {
         const isBlurTarget = ratingBlurred(rating);
         const nsfwClass = isBlurTarget ? ' is-nsfw' : '';
         const favCls = img.favourite ? ' is-fav' : '';
-        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} onclick="event.stopPropagation(); galleryCardSelectClick('${escJs(img.id)}', this.checked)">`;
+        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
 
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" onclick="openGalleryViewer('${escJs(img.id)}')" oncontextmenu="galleryCardContextmenu(event,'${escJs(img.id)}')"${prefetchAttr}${hoverAttr}>${playOverlay}${ratingBadge}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" onclick="event.stopPropagation();toggleGalleryFav('${escJs(img.id)}')">${heartIcon(img.favourite)}</button></div>`;
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${ratingBadge}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
@@ -5528,15 +5527,15 @@ function renderGalleryPagination(page) {
     let pHtml = '';
     // ponytail: reuseBuffered — page turns render the prefetched block
     // instantly instead of wiping it first; filters/search still invalidate
-    if (page > 2) pHtml += '<button onclick="loadGallery(1, false, true)">«</button>';
-    if (page > 1) pHtml += '<button onclick="loadGallery('+(page-1)+', false, true)">‹</button>';
+    if (page > 2) pHtml += '<button data-action="load-gallery" data-arg="1">«</button>';
+    if (page > 1) pHtml += '<button data-action="load-gallery" data-arg="'+(page-1)+'">‹</button>';
     const range = paginationRange(page, total_pages);
     range.forEach(p => {
-        if (p === 0 || p === -1) { pHtml += `<button onclick="pageJumpInput(this)" title="Go to page…">…</button>`; return; }
-        pHtml += `<button onclick="loadGallery(${p}, false, true)" ${p===page?'class="active"':''}>${p}</button>`;
+        if (p === 0 || p === -1) { pHtml += `<button data-action="page-jump" title="Go to page…">…</button>`; return; }
+        pHtml += `<button data-action="load-gallery" data-arg="${p}" ${p===page?'class="active"':''}>${p}</button>`;
     });
-    if (page < total_pages) pHtml += '<button onclick="loadGallery('+(page+1)+', false, true)">›</button>';
-    if (page < total_pages - 1) pHtml += '<button onclick="loadGallery('+total_pages+', false, true)">»</button>';
+    if (page < total_pages) pHtml += '<button data-action="load-gallery" data-arg="'+(page+1)+'">›</button>';
+    if (page < total_pages - 1) pHtml += '<button data-action="load-gallery" data-arg="'+total_pages+'">»</button>';
     pHtml += countPill;
     if (!jumpFocused) pagination.innerHTML = pHtml;
     updateSelectBar();
@@ -6515,12 +6514,12 @@ function viewerMetaHtml(img, tagsClickable) {
         .filter(Boolean).map(siteLabel);
     let siteBadge;
     if (_srcLabels.length > 1) {
-        siteBadge = `<span data-collapsed="${_srcLabels.length} sources" data-list="${escapeHtml(_srcLabels.join(', '))}" data-open="0" onclick="toggleSourceBox(this)" title="Click to show all sources" style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; cursor: pointer;">${_srcLabels.length} sources</span>`;
+        siteBadge = `<span data-collapsed="${_srcLabels.length} sources" data-list="${escapeHtml(_srcLabels.join(', '))}" data-open="0" data-action="toggle-source-box" title="Click to show all sources" style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; cursor: pointer;">${_srcLabels.length} sources</span>`;
     } else {
         siteBadge = `<span style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase;">${escapeHtml(_srcLabels[0] || siteLabel(img.site))}</span>`;
     }
     let artistName = (img.tags?.artist || [])[0] || "";
-    let artistHtml = artistName ? `<span onclick="searchGalleryTag('${escJs(artistName)}')" oncontextmenu="tagContextMenu(event,'${escJs(artistName)}','${escJs(img.site || "")}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
+    let artistHtml = artistName ? `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(artistName)}" data-arg2="${escapeHtml(img.site || "")}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
 
     return `
     <div class="g-meta-header">

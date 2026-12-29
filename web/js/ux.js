@@ -3,11 +3,11 @@
     'use strict';
     if (new URLSearchParams(window.location.hash.slice(1)).has('rems-token')) history.replaceState(null, '', window.location.pathname + window.location.search);
 
-    // Delegated actions (CSP migration, cycles 20+22): inline handlers became
-    // data-action/data-arg; dispatch is a fixed allowlist keyed by action and
-    // event type, never eval or a window lookup by dataset value. Remaining
-    // inline handlers are inventoried in docs/CSP_INLINE_PLAN.md; script-src
-    // drops 'unsafe-inline' only when that inventory reaches zero.
+    // Delegated actions (CSP migration, cycles 20+22+23): inline handlers
+    // became data-action/data-arg (data-ctx for contextmenu); dispatch is a
+    // fixed allowlist keyed by action and event type, never eval or a
+    // window lookup by dataset value. Inventory is zero (cycle 23), so
+    // script-src no longer needs 'unsafe-inline'.
     const ENTER_ACTIONS = {
         addEshuushuuTag: () => addEshuushuuTag(),
         addNekosiaTag: () => addNekosiaTag(),
@@ -21,6 +21,75 @@
         addYandeTag: () => addYandeTag(),
         loadGallery: () => loadGallery(1),
         addGalleryRoot: () => addGalleryRoot(),
+    };
+    const CALL_ACTIONS = {
+        browseFolder: () => browseFolder(),
+        saveProxySettings: () => saveProxySettings(),
+        saveColors: () => saveColors(),
+        resetColors: () => resetColors(),
+        saveWallpapersUI: () => saveWallpapersUI(),
+        resetWallpapersUI: () => resetWallpapersUI(),
+        toggleGalleryBlur: () => toggleGalleryBlur(),
+        onGalleryFavBtn: () => onGalleryFavBtn(),
+        rescanGallery: () => rescanGallery(),
+        addGalleryRoot: () => addGalleryRoot(),
+        selectAllCurrentPage: () => selectAllCurrentPage(),
+        clearSelection: () => clearSelection(),
+        selectCopy: () => selectCopy(),
+        selectDelete: () => selectDelete(),
+        exitSelectMode: () => exitSelectMode(),
+        clearHistory: () => clearHistory(),
+        clearImageHistory: () => clearImageHistory(),
+        updateNekoDropdown: () => updateNekoDropdown(),
+        updateNekosLifeFormat: () => updateNekosLifeFormat(),
+        startPixivLogin: () => startPixivLogin(),
+        exchangePixivCookie: () => exchangePixivCookie(),
+        importXCookie: () => importXCookie(),
+        savePerformanceMode: () => savePerformanceMode(),
+        startFullscreenKeyCapture: () => startFullscreenKeyCapture(),
+        cancelFullscreenKeyCapture: () => cancelFullscreenKeyCapture(),
+        saveViewerZoomStep: () => saveViewerZoomStep(),
+        saveAllSettings: () => saveAllSettings(),
+        loadTagExcludes: () => loadTagExcludes(),
+        addTagExclude: () => addTagExclude(),
+        openPlanEntryModal: () => openPlanEntryModal(),
+        openPlanBulkModal: () => openPlanBulkModal(),
+        planningListDedupe: () => planningListDedupe(),
+        clearPlanningCompleted: () => clearPlanningCompleted(),
+        clearPlanningAll: () => clearPlanningAll(),
+        planShowMore: () => planShowMore(),
+        clearNotifications: () => clearNotifications(),
+        checkGelWatchersNow: () => checkGelWatchersNow(),
+        saveGelWatcher: () => saveGelWatcher(),
+        cancelGelWatcherEdit: () => cancelGelWatcherEdit(),
+        updatePixivMode: () => updatePixivMode(),
+        closeGalleryViewer: () => closeGalleryViewer(),
+        toggleViewerFav: () => toggleViewerFav(),
+        copyViewerImage: () => copyViewerImage(),
+        deleteViewerImage: () => deleteViewerImage(),
+        toggleFocusMode: () => toggleFocusMode(),
+        browseGalleryRoot: (el, event) => browseGalleryRoot(event),
+        xCookieFileChosen: el => xCookieFileChosen(el),
+        onWatcherSourceChange: el => onWatcherSourceChange(el),
+        planToggleMenu: el => planToggleMenu(el.dataset.arg2),
+        toggleGifExclusion: el => toggleGifExclusion(el.dataset.arg2, el.dataset.arg3),
+        viewerNav: el => viewerNav(Number(el.dataset.arg2)),
+        captureFullscreenKey: (el, event) => captureFullscreenKey(event),
+    };
+    const CHIP_REMOVERS = {
+        removeRule34Tag: t => removeRule34Tag(t),
+        removeWatcherTag: t => removeWatcherTag(t),
+        removeZerochanTag: t => removeZerochanTag(t),
+        removeAnimeDlTag: t => removeAnimeDlTag(t),
+        removeDanTag: t => removeDanTag(t),
+        'gelbooruChips.remove': t => gelbooruChips.remove(t),
+        'eshuushuuChips.remove': t => eshuushuuChips.remove(t),
+        'gsbooruChips.remove': t => gsbooruChips.remove(t),
+        'konaChips.remove': t => konaChips.remove(t),
+        'nekosiaChips.remove': t => nekosiaChips.remove(t),
+        'safeChips.remove': t => safeChips.remove(t),
+        'sankakuChips.remove': t => sankakuChips.remove(t),
+        'yandeChips.remove': t => yandeChips.remove(t),
     };
     const ACTIONS = {
         'dropdown-check': ['click', (el, event) => {
@@ -44,6 +113,48 @@
         'surface-style': ['change', el => changeSurfaceStyle(el.value)],
         'render-planning': ['input change', () => renderPlanning()],
         'history-search': ['input', el => historySearchInput(el.value)],
+        'call': ['click change keydown blur', (el, event) => {
+            const fn = CALL_ACTIONS[el.dataset.arg];
+            if (typeof fn === 'function') fn(el, event);
+        }],
+        'search-tag': ['click', el => searchGalleryTag(el.dataset.arg)],
+        'search-dims': ['click', el => searchGalleryDims(Number(el.dataset.arg), Number(el.dataset.arg2))],
+        'pick-wp': ['click', el => pickWpBox(el.dataset.arg, el.dataset.arg2)],
+        'upload-wp': ['change', el => uploadWpBox(el.dataset.arg, el.dataset.arg2, el)],
+        'open-full': ['click', el => openFullImage(el.dataset.arg, el.dataset.arg2, el)],
+        'chip-remove': ['click', el => { const fn = CHIP_REMOVERS[el.dataset.arg]; if (typeof fn === 'function') fn(el.dataset.arg2); }],
+        'nekosapi-toggle': ['click', el => nekosapiTagToggle(el, 0)],
+        'watcher-edit': ['click', el => editGelWatcher(el.dataset.arg)],
+        'watcher-toggle': ['click', el => toggleGelWatcher(el.dataset.arg, el.dataset.arg2 === 'true')],
+        'watcher-delete': ['click', el => deleteGelWatcher(el.dataset.arg)],
+        'remove-tag-exclude': ['click', el => removeTagExclude(el.dataset.arg)],
+        'flash-notif': ['click', el => flashNotif(Number(el.dataset.arg))],
+        'pixiv-artist': ['click', el => pixivGotoArtist(el.dataset.arg)],
+        'toast-dismiss': ['click', el => el.parentElement.remove()],
+        'hp-day': ['click', el => hpPickDay(Number(el.dataset.arg))],
+        'hp-month': ['click', el => hpPickMonth(Number(el.dataset.arg))],
+        'hp-year': ['click', el => hpPickYear(Number(el.dataset.arg))],
+        'hp-nav-year': ['click', el => hpNavYear(Number(el.dataset.arg))],
+        'hp-nav': ['click', el => hpNav(Number(el.dataset.arg))],
+        'hp-view': ['click', el => hpToggleView(el.dataset.arg)],
+        'hp-live-hour': ['input change', (el, event) => event.type === 'input' ? hpLiveHour(el) : hpSetHour(el.value)],
+        'hp-live-min': ['input change', (el, event) => event.type === 'input' ? hpLiveMin(el) : hpSetMin(el.value)],
+        'hp-clear': ['click', () => hpClear()],
+        'hp-apply': ['click', () => hpApply()],
+        'toggle-history-expanded': ['click', () => toggleHistoryExpanded()],
+        'queue-history': ['click', el => queueHistoryEntry(el.dataset.arg, el.dataset.arg2, el.dataset.arg3, el.dataset.arg4 === 'true', el.dataset.arg5 || undefined)],
+        'toggle-favorite': ['click', el => toggleFavorite(el.dataset.arg, el.dataset.arg2)],
+        'remove-history': ['click', el => removeFromHistory(el.dataset.arg, el.dataset.arg2, el.dataset.arg3)],
+        'jump-site': ['click', el => jumpToSite(el.dataset.arg, el.dataset.arg2)],
+        'remove-image-history': ['click', el => removeImageHistory(Number(el.dataset.arg))],
+        'toggle-image-history-fav': ['click', el => toggleImageHistoryFav(el.dataset.arg, el)],
+        'reset-gallery-filters': ['click', () => resetGalleryFilters()],
+        'gallery-card-select': ['click', el => galleryCardSelectClick(el.dataset.arg, el.checked)],
+        'open-gallery-viewer': ['click', el => openGalleryViewer(el.dataset.arg)],
+        'gallery-fav': ['click', el => toggleGalleryFav(el.dataset.arg)],
+        'load-gallery': ['click', el => loadGallery(Number(el.dataset.arg), false, true)],
+        'page-jump': ['click', el => pageJumpInput(el)],
+        'toggle-source-box': ['click', el => toggleSourceBox(el)],
         'enter': ['keydown', (el, event) => {
             if (event.key !== 'Enter') return;
             if (el.dataset.prevent) event.preventDefault();
@@ -51,13 +162,49 @@
             if (typeof fn === 'function') fn(); // '__proto__' etc. are not entries
         }],
     };
-    for (const type of ['click', 'input', 'change', 'keydown']) {
+    const CTX_ACTIONS = {
+        'tag-ctx': (el, event) => tagContextMenu(event, el.dataset.arg, el.dataset.arg2),
+        'dims-ctx': (el, event) => dimsContextMenu(event, Number(el.dataset.arg), Number(el.dataset.arg2)),
+        'nekosapi-toggle': (el, event) => { event.preventDefault(); nekosapiTagToggle(el, 1); },
+        'history-image-ctx': (el, event) => historyImageContextMenu(event, el.dataset.arg),
+        'gallery-card-ctx': (el, event) => galleryCardContextmenu(event, el.dataset.arg),
+    };
+    for (const type of ['click', 'input', 'change', 'keydown', 'blur']) {
         document.addEventListener(type, event => {
+            const stopEl = event.target.closest?.('[data-stop]');
             const el = event.target.closest?.('[data-action]');
+            if (stopEl && stopEl !== el) { event.stopPropagation(); return; }
+            if (stopEl) event.stopPropagation();
             const entry = el && ACTIONS[el.dataset.action];
             if (Array.isArray(entry) && entry[0].split(' ').includes(type)) entry[1](el, event);
+        }, type === 'blur');
+    }
+    document.addEventListener('contextmenu', event => {
+        const el = event.target.closest?.('[data-ctx]');
+        const fn = el && CTX_ACTIONS[el.dataset.ctx];
+        if (typeof fn === 'function') fn(el, event);
+    });
+    // Hover previews (was onmouseenter/onmouseleave): mouseover/out with a
+    // relatedTarget containment check simulates enter/leave per card.
+    for (const [type, on] of [['mouseover', 1], ['mouseout', 0]]) {
+        document.addEventListener(type, event => {
+            const el = event.target.closest?.('[data-hover]');
+            if (!el || (event.relatedTarget && el.contains(event.relatedTarget))) return;
+            galleryHoverPreview(el, on);
         });
     }
+    // Image error/load don't bubble: capture phase (was onerror/onload).
+    document.addEventListener('error', event => {
+        const el = event.target;
+        if (!el.dataset || !el.dataset.img) return;
+        if (el.dataset.img === 'thumb') thumbRetry(el);
+        else if (el.dataset.img === 'fb' && el.dataset.fb && el.src !== el.dataset.fb) el.src = el.dataset.fb;
+        else if (el.dataset.img === 'hide') el.style.display = 'none';
+    }, true);
+    document.addEventListener('load', event => {
+        const el = event.target;
+        if (el.dataset && el.dataset.img === 'thumb') thumbLoaded(el);
+    }, true);
 
     // Accessible names for controls that ship without one (~144 unlabeled):
     // derive from wrapping/for label, placeholder, title, visible text, then

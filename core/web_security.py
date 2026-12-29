@@ -1,4 +1,6 @@
 """Access control outside Flask, so Engine.IO receives the same protection."""
+import base64
+import hashlib
 import hmac
 import os
 import secrets
@@ -86,6 +88,10 @@ class AccessGuard:
             if hn:
                 self._host_names.add(hn)
         self.base_path = normalize_base_path(os.environ.get('REMS_BASE_PATH'))
+        # cycle 23: script-src dropped 'unsafe-inline'; the login page's one
+        # inline script is allowed by exact hash instead
+        _login_js = LOGIN_PAGE.replace('__REMS_BASE__', self.base_path).split('<script>', 1)[1].split('</script>', 1)[0]
+        self._login_script_hash = "'sha256-" + base64.b64encode(hashlib.sha256(_login_js.encode()).digest()).decode() + "'"
 
     @staticmethod
     def _hostname(value):
@@ -121,7 +127,8 @@ class AccessGuard:
             # the desktop window needs 'unsafe-eval'; real browsers (headless
             # mode) never do and stay strict. The desktop UA is pinned by
             # pywebview.start(user_agent=...) in Rems_Dl.py.
-            _script_src = "'self' 'unsafe-inline'"
+            # cycle 23: zero inline handlers remain, so no 'unsafe-inline'
+            _script_src = "'self' " + self._login_script_hash
             # unsafe-eval only for the authenticated desktop session: the
             # User-Agent alone is client-controlled and proves nothing.
             _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')

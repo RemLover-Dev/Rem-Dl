@@ -3,7 +3,10 @@
 .jxl-tools .jxl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .jxl-path { flex: 1 1 280px; min-width: 0; }
 .jxl-options { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-.jxl-options label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.jxl-options label { display: flex; gap: 8px; align-items: center; font-size: 13px; max-width: 100%; }
+.jxl-options select { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.jxl-options .custom-select { min-width: 0; flex: 1 1 auto; }
+.jxl-options .cs-trigger { width: 100%; box-sizing: border-box; }
 .jxl-options input[type=number] { width: 75px; }
 .jxl-tools progress { width: 100%; accent-color: var(--accent-color); }
 .jxl-output, .jxl-status { overflow-wrap: anywhere; font-size: 13px; }

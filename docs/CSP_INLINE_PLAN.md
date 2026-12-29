@@ -37,21 +37,27 @@ templates in script.js/planning.js. Index inline handlers: 225 -> 126
 
 Index inline handlers: 126 -> 53.
 
-## Remaining, in safe order
+## Done (cycle 23, tranches 3+4 + flip)
 
-3. **Template-string handlers (script.js ~95, planning.js, viewer.js):**
-   gallery cards/tags/context menus. These embed escaped user data
-   (`escJs(...)`) inside handler code today; moving to `data-*` attributes
-   plus delegation removes that escaping surface entirely — do it per
-   surface (tags, cards, menus), keeping `escapeHtml` on attribute values.
-   The remaining 53 index.html handlers (viewer/selection/settings buttons,
-   fullscreen-key capture, misc one-off `onchange` selects) convert in the
-   same pass style — each is a plain named call with literal args.
-4. **Image `onerror`/`onload`:** replace with delegated capture-phase
-   `error`/`load` listeners keyed by class, then delete the attributes.
-5. **Flip the CSP:** remove `'unsafe-inline'` from script-src in
-   core/web_security.py (Rem/Lord side), keep `style-src 'unsafe-inline'`
-   until inline `style=` attributes are also gone (separate effort), and
-   add a test asserting zero `on*=` attributes in web/ and no
-   `'unsafe-inline'` in script-src. Verify in a real browser: every tab,
-   dropdown, gallery card, viewer, and settings control.
+3. **Template-string handlers:** all gallery cards/tags/context menus,
+   history, notifications, watcher rows, tag chips, history picker,
+   pagination, wallpaper boxes and toasts converted to
+   `data-action`/`data-arg*` (+ `data-ctx` for contextmenu, `data-stop`
+   for stopPropagation, capture-phase `data-img` for image error/load,
+   mouseover/out containment for hover previews). User data now travels
+   in `escapeHtml`-escaped attribute values, never inside handler code;
+   the `escJs(...)`-in-handler surface is gone. The remaining 53
+   index.html handlers became `data-action="call"` resolved through the
+   fixed `CALL_ACTIONS` allowlist in web/js/ux.js.
+4. **Image `onerror`/`onload`:** delegated capture-phase listeners keyed
+   by `data-img` (thumb retry/load, fallback src, hide).
+5. **CSP flipped:** `'unsafe-inline'` removed from script-src in
+   core/web_security.py. The login page's one inline script is allowed
+   by exact `sha256-` hash (computed per base path), so sign-in still
+   works; `style-src 'unsafe-inline'` remains until inline `style=`
+   attributes are gone (separate effort). Pinned by
+   test/test_cycle23_csp_complete.py (zero `on*=` attributes in web/,
+   no inline script blocks, every used data-action has a dispatcher
+   entry). Verified in a real browser (desktop + mobile screenshots,
+   Gallery/Options/Planning/History, no CSP console errors, blur
+   filter intact).

@@ -143,7 +143,8 @@ def test_csp_restricts_to_self_with_inline_compat():
     r = client.get("/api/private", headers={"Authorization": f"Bearer {token}"})
     csp = r.headers.get("Content-Security-Policy", "")
     assert "default-src 'self'" in csp
-    assert "script-src 'self' 'unsafe-inline'" in csp  # inline onclick handlers remain
+    assert "script-src 'self' 'sha256-" in csp  # login script by hash only
+    assert "'unsafe-inline'" not in csp.split("style-src")[0]  # cycle 23: handlers delegated
     assert "frame-ancestors 'none'" in csp
     assert "img-src 'self' data: blob:" in csp
     assert "'unsafe-eval'" not in csp  # browsers stay strict
