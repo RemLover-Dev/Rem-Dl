@@ -67,3 +67,18 @@ def test_progressbars_and_unique_worker_button_names():
     clears = re.findall(r'aria-label="Clear ([^"]+) log"', html)
     assert len(starts) == len(set(starts)) >= 16
     assert len(clears) == len(set(clears)) >= 16
+
+
+def test_reset_ring_red_family_glow_kept_and_pending_submit_state():
+    # Reset surroundings: border/ring red-family, no white-mixed border or
+    # white frost highlight; the outer red glow itself is kept as-is.
+    stop = TRANCHE.split('.stop-btn{', 1)[1].split('}', 1)[0]
+    assert "border:1px solid rgba(224,82,82,.78)!important" in stop
+    assert "#ffffff" not in stop and "var(--frost-hi)" not in stop
+    assert "0 8px 30px rgba(224,82,82,.42)!important" in stop
+    assert "background-clip:padding-box!important" in stop
+    # pending START/Add-to-queue ack is visible, not a silent ignored click
+    js = (Path(__file__).resolve().parents[1] / "web/js/script.js").read_text(encoding="utf-8")
+    assert "function _setWorkerSubmitPending" in js
+    assert js.count("_setWorkerSubmitPending(workerName, false)") == 2
+    assert 'btn.setAttribute("aria-busy", "true")' in js

@@ -3703,6 +3703,22 @@ function clearSubmittedTags(workerName) {
 // and would replay a stale START on reconnect, and clearing staged tags
 // before the server accepts loses them on any rejection/disconnect.
 const _pendingWorkerSubmits = new Set();
+function _setWorkerSubmitPending(workerName, pending) {
+    // visible pending state while the ack is in flight: a second click was
+    // already ignored by the guard, but silently — button still read START
+    for (const id of ["runBtn_" + workerName, "queueAdd_" + workerName]) {
+        const btn = document.getElementById(id);
+        if (!btn) continue;
+        btn.disabled = pending;
+        if (pending) btn.setAttribute("aria-busy", "true");
+        else btn.removeAttribute("aria-busy");
+    }
+    const run = document.getElementById("runBtn_" + workerName);
+    if (run && pending) run.textContent = "START\u2026";
+    const add = document.getElementById("queueAdd_" + workerName);
+    if (add) add.textContent = pending ? "Adding\u2026" : "Add to queue";
+    if (!pending) renderRunBtn(workerName);
+}
 function _submittedFormStamp(workerName) {
     const payload = buildWorkerPayload(workerName, true) || {};
     const btn = document.getElementById("runBtn_" + workerName);
@@ -3722,6 +3738,7 @@ function emitWorkerJob(event, payload, workerName, opts) {
         return false;
     }
     _pendingWorkerSubmits.add(pendingKey);
+    _setWorkerSubmitPending(workerName, true);
     const stamp = opts.clearTags ? _submittedFormStamp(workerName) : null;
     let settled = false;
     const fail = message => {
@@ -3729,6 +3746,7 @@ function emitWorkerJob(event, payload, workerName, opts) {
         settled = true;
         clearTimeout(timer);
         _pendingWorkerSubmits.delete(pendingKey);
+        _setWorkerSubmitPending(workerName, false);
         showToast(message, { warn: true, icon: WARN_ICON });
         logToConsole(workerName, "Error: " + message);
     };
@@ -3743,6 +3761,7 @@ function emitWorkerJob(event, payload, workerName, opts) {
         settled = true;
         clearTimeout(timer);
         _pendingWorkerSubmits.delete(pendingKey);
+        _setWorkerSubmitPending(workerName, false);
         // only clear the exact form that was submitted — tags typed while
         // the ack was in flight are not part of this job
         if (opts.clearTags && _submittedFormStamp(workerName) === stamp) {
