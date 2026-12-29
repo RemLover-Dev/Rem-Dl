@@ -1917,3 +1917,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 .gallery-root-item button { flex: none; }
 .gallery-root-badge { flex: none; font-size: 11px; font-style: normal; color: #2dd4bf; border: 1px solid rgba(45,212,191,.35); border-radius: 4px; padding: 1px 6px; }
 .gallery-roots-empty { padding: 6px 8px; font-size: 12px; opacity: .75; }
+
+/* cycle24: visible keyboard focus */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #2dd4bf !important; outline-offset: 2px; }

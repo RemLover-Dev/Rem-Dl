@@ -737,6 +737,10 @@ def _generate_thumb_bytes(full):
     if contained is None:
         raise RuntimeError(f"Refusing to thumbnail untrusted path: {full!r}")
     full = contained
+    # bare startswith: CodeQL path/command barrier at the sinks below
+    root = _allowed_base(full)
+    if root is None or not full.startswith(root + os.sep):
+        raise RuntimeError(f"Refusing to thumbnail untrusted path: {full!r}")
     no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     ext = os.path.splitext(full)[1].lower()
     if ext in _cfg["ext_video"]:
@@ -865,7 +869,8 @@ def _decode_gate(full):
     # Path trust boundary: decodes are the expensive/unsafe operation, so
     # refuse anything outside the master + extra gallery roots outright.
     real = _contained_path(full)
-    if real is None:
+    root = _allowed_base(real) if real else None
+    if real is None or root is None or not real.startswith(root + os.sep):
         raise OSError(f"Refusing to decode untrusted path: {full!r}")
     try:
         big = os.path.getsize(real) > _BIG_SOURCE_BYTES
