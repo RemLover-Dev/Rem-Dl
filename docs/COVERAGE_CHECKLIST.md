@@ -185,9 +185,9 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [ ] `tools/benchmarks/benchmark_search.py`
 - [ ] `tools/benchmarks/benchmark_thumbnail_cache.py`
 - [ ] `tools/check_environment.py`
-- [ ] `web/css/jxl.css`
-- [ ] `web/css/shell.css`
-- [ ] `web/css/style.css`
+- [x] `web/css/jxl.css`
+- [x] `web/css/shell.css`
+- [x] `web/css/style.css`
 - [ ] `web/icons/18-Plus--Streamline-Unicons.svg`
 - [ ] `web/icons/Floppy-Disk--Streamline-Core.svg`
 - [ ] `web/icons/arrow-right.svg`
@@ -212,7 +212,7 @@ Total: 280 files. Cycle 2 (2026-12-29): regenerated via git ls-files (was 278, m
 - [x] `web/js/gpu-lanczos.js` (cycle 6, 2026-12-29)
 - [x] `web/js/jxl.js` (cycle 6, 2026-12-29)
 - [x] `web/js/planning.js` (cycle 2/3, 2026-12-29)
-- [ ] `web/js/script.js`
+- [x] `web/js/script.js`
 - [x] `web/js/selection.js` (cycle 5, 2026-12-29)
 - [x] `web/js/ux.js` (cycle 4, 2026-12-29)
 - [x] `web/js/viewer.js` (cycle 5, 2026-12-29)

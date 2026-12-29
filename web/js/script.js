@@ -215,7 +215,7 @@ function classifyRating(pLow, siteLower) {
 }
 
 function escJs(s) {
-    return escapeHtml(String(s == null ? "" : s).replace(/\\/g, '\\\\').replace(/"/g, '&quot;').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+    return escapeHtml(String(s == null ? "" : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
 }
 // ponytail: focusing any limit box selects its value — one handler, every worker
 let _selBox = null, _selAt = 0;
@@ -5053,6 +5053,7 @@ async function loadGallery(page, remeasured, reuseBuffered = false) {
     }
     try {
         let resp = await fetch(`/api/gallery?${params}`, { signal: _abortGalleryFetch() });
+        if (!resp.ok) throw new Error('gallery HTTP ' + resp.status);
         const data = await resp.json();
         if (reqId !== galleryReqId) return;
         // A size change only needs new data when the page capacity changed.
@@ -5100,6 +5101,7 @@ async function loadGalleryPage(page, callback) {
     applyDateParams(params, galleryDateFilter);
     try {
         let resp = await fetch(`/api/gallery?${params}`, { signal: _abortGalleryFetch() });
+        if (!resp.ok) throw new Error('gallery HTTP ' + resp.status);
         const data = await resp.json();
         if (reqId !== galleryReqId) return;
         const liveLayout = measureGalleryLayout();

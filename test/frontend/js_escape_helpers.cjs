@@ -47,6 +47,8 @@ for (const evil of ["x');alert(1);//", `a"b\\c\nd<e>`, "';fetch('/api/extensions
   ok(!escJs(evil).includes("<"), `escJs encodes <: ${JSON.stringify(evil)}`);
 }
 
+eq(escJs(`a"b&c`), "a&quot;b&amp;c", "escJs does not double-escape quote/amp");
+
 // cleanTagDisplay: pretty-printing rules the UI/tests rely on
 eq(cleanTagDisplay("hello_world"), "Hello world", "underscores become spaces, first letter capitalized");
 eq(cleanTagDisplay(">_<"), ">_<", "emoticon tags keep their form");
