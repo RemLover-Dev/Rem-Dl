@@ -70,7 +70,7 @@ UX = (ROOT / "web/js/ux.js").read_text(encoding="utf-8")
 
 def test_enhanced_select_disabled_mirrored():
     assert "trigger.disabled = select.disabled" in SCRIPT
-    assert "if (select.disabled) return;" in SCRIPT
+    assert "if (select.disabled || opt.disabled) return;" in SCRIPT
     assert 'setSelectValue(methodSelect, "and")' in SCRIPT
 
 
