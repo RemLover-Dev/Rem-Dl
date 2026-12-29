@@ -52,3 +52,18 @@ def test_gallery_black_background_and_no_stray_low_priority():
     assert "image.fetchPriority = 'low'" in preload
     # solid black gallery background restored (light theme keeps surface)
     assert ".gallery-tab{background:#000}" in CSS
+
+
+def test_progressbars_and_unique_worker_button_names():
+    import pathlib, re
+    root = pathlib.Path(__file__).resolve().parent.parent
+    html = (root / "web/index.html").read_text(encoding="utf-8")
+    js = (root / "web/js/script.js").read_text(encoding="utf-8")
+    # every static download fill is a progressbar; JS keeps valuenow in sync
+    assert html.count('role="progressbar"') == html.count('class="progress-bar-fill dl-fill"')
+    assert "function setProgressFill" in js and 'aria-valuenow' in js
+    # no duplicate bare START/Clear accessible names across worker tabs
+    starts = re.findall(r'aria-label="Start ([^"]+) download"', html)
+    clears = re.findall(r'aria-label="Clear ([^"]+) log"', html)
+    assert len(starts) == len(set(starts)) >= 16
+    assert len(clears) == len(set(clears)) >= 16
