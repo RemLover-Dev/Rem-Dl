@@ -24,6 +24,26 @@ def _restore_env():
     os.environ.update(_ENV_SNAPSHOT)
 
 
+_SHARED_STATE_DICTS = (
+    "_PENDING_PUBLISH", "_PUBLISHING", "_BATCH_STATS",
+    "_CONVERT_STATE", "_CONVERT_CURRENT", "_CONVERT_ETA",
+)
+
+
+@pytest.fixture(autouse=True)
+def _reset_shared_state():
+    """core.shared keeps process-wide mutable state (deferred publish specs,
+    batch stats, conversion progress). A test that seeds a held spec and
+    finishes before the publish reaper fires used to leak it into later
+    tests, where the reaper could publish it mid-test — order-dependent
+    flakes. Start and end every test with that state empty."""
+    for name in _SHARED_STATE_DICTS:
+        getattr(core.shared, name).clear()
+    yield
+    for name in _SHARED_STATE_DICTS:
+        getattr(core.shared, name).clear()
+
+
 @pytest.fixture(autouse=True)
 def _reset_rate_pace():
     """Tests share core.shared's process-wide rate budget — start each one
