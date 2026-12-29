@@ -276,8 +276,10 @@ let _viewerLanczosWorker = null;
 let _viewerLanczosWorkerUrl = null;
 let _viewerLanczosJobId = 0;
 let _viewerLanczosWorkerBlocked = false;
+let _viewerLanczosWorkerBusy = 0; // jobId in flight; a queued stale job delays the current image
 function terminateViewerLanczosWorker() {
     _viewerLanczosJobId++;
+    _viewerLanczosWorkerBusy = 0;
     if (_viewerLanczosWorker) {
         try { _viewerLanczosWorker.terminate(); } catch (e) {}
         _viewerLanczosWorker = null;
@@ -356,10 +358,16 @@ function viewerPrepareFitRaster(image, width, height) {
         g.drawImage(image, 0, 0);
         const pixels = g.getImageData(0, 0, sw, sh).data;
         input.width = input.height = 1;
+        // A worker runs queued messages in order: posting behind a stale
+        // job makes the current image wait for a resize nobody will see.
+        // Kill and recreate instead so only the newest job ever runs.
+        if (_viewerLanczosWorker && _viewerLanczosWorkerBusy) terminateViewerLanczosWorker();
         const worker = ensureViewerLanczosWorker();
         if (worker) {
+            _viewerLanczosWorkerBusy = jobId;
             worker.onmessage = e => {
                 if (!e.data || e.data.jobId !== jobId) return;
+                _viewerLanczosWorkerBusy = 0;
                 try { finish(new Uint8ClampedArray(e.data.pixels)); }
                 catch (error) { fail(error); }
             };

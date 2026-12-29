@@ -82,3 +82,9 @@ def test_reset_ring_red_family_glow_kept_and_pending_submit_state():
     assert "function _setWorkerSubmitPending" in js
     assert js.count("_setWorkerSubmitPending(workerName, false)") == 2
     assert 'btn.setAttribute("aria-busy", "true")' in js
+
+
+def test_stale_lanczos_worker_job_never_queues_ahead_of_current():
+    js = (Path(__file__).resolve().parents[1] / "web/js/viewer.js").read_text(encoding="utf-8")
+    assert "_viewerLanczosWorkerBusy = jobId" in js
+    assert "if (_viewerLanczosWorker && _viewerLanczosWorkerBusy) terminateViewerLanczosWorker();" in js
