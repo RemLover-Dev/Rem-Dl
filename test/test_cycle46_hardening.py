@@ -86,3 +86,70 @@ def test_retitle_paths_missing_table_is_not_fatal(tmp_path, monkeypatch):
     con.commit(); con.close()  # no image_history table
     monkeypatch.setattr(folder_policy, "GALLERY_DB_FILE", str(db))
     assert folder_policy._retitle_paths(str(tmp_path), lambda n: n) == (0, 0)
+
+
+def test_failed_save_leaves_no_phantom_cache(store, monkeypatch):
+    """A _save failure must not leave the in-place mutation in the cache:
+    the watcher would dedup against an item that never reached disk."""
+    notifications.ingest("pixiv", [{"external_id": "1"}])
+    real_save = notifications.DatabaseManager.save_json
+    failing = {"on": True}
+
+    def flaky_save(path, data):
+        if failing["on"]:
+            raise OSError("disk full")
+        return real_save(path, data)
+
+    monkeypatch.setattr(notifications.DatabaseManager, "save_json", flaky_save)
+    with pytest.raises(OSError):
+        notifications.ingest("pixiv", [{"external_id": "2"}])
+    failing["on"] = False
+    # phantom item is gone, and re-ingesting it is not deduped away
+    assert [i["external_id"] for i in notifications.items("pixiv")] == ["1"]
+    fresh = notifications.ingest("pixiv", [{"external_id": "2"}])
+    assert [e["external_id"] for e in fresh] == ["2"]
+
+
+def test_failed_legacy_migration_retries_on_next_access(store, monkeypatch):
+    (store / "legacy.json").write_text(json.dumps({
+        "items": [{"work_id": 7}], "seen": []}))
+    real_save = notifications.DatabaseManager.save_json
+    failing = {"on": True}
+
+    def flaky_save(path, data):
+        if failing["on"]:
+            raise OSError("disk full")
+        return real_save(path, data)
+
+    monkeypatch.setattr(notifications.DatabaseManager, "save_json", flaky_save)
+    with pytest.raises(OSError):
+        notifications.items("pixiv")
+    assert notifications._migration_done is False
+    assert (store / "legacy.json").exists()
+    failing["on"] = False
+    assert [i["external_id"] for i in notifications.items("pixiv")] == ["7"]
+    assert notifications._migration_done is True
+    assert not (store / "legacy.json").exists()
+
+
+def test_merge_dir_nested_symlink_target_not_adopted(tmp_path):
+    """dst/sub/deep is a symlink to a dir outside the root: merging it
+    must suffix, never move files through the link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    (src / "sub" / "deep").mkdir(parents=True)
+    dst.mkdir()
+    (src / "sub" / "a.txt").write_text("a")
+    (src / "sub" / "deep" / "b.txt").write_text("b")
+    (dst / "sub").mkdir()
+    os.symlink(outside, dst / "sub" / "deep")
+    moved, kept, failed, _deduped, _moves = folder_policy._merge_dir(
+        str(src), str(dst))
+    assert (moved, failed) == (2, 0)
+    assert kept >= 1
+    assert list(outside.iterdir()) == []          # nothing escaped the root
+    assert os.path.islink(dst / "sub" / "deep")   # link itself untouched
+    assert (dst / "sub" / "a.txt").read_text() == "a"
+    assert (dst / "sub" / "deep (2)" / "b.txt").read_text() == "b"
+    assert not src.exists()

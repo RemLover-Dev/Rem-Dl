@@ -251,7 +251,12 @@ def _merge_dir(src, dst):
                 moves.append((s_dir, d_link))
             else:
                 child_target = os.path.join(target, name)
-                if os.path.lexists(child_target) and not os.path.isdir(child_target):
+                # isdir() follows links, so a symlink-to-dir target would
+                # be adopted as the merge destination and files would move
+                # outside the download root — suffix it like a file clash
+                if os.path.islink(child_target) or (
+                        os.path.lexists(child_target)
+                        and not os.path.isdir(child_target)):
                     child_target = _unique_path(child_target)
                     kept += 1
                 dir_map[child_rel] = child_target

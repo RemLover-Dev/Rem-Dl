@@ -3892,7 +3892,9 @@ def gallery_thumb(filepath):
         # fallback submits so a stray request still generates)
         job = _queue_thumb_warm(full)
         if job is not None:
-            job.result()
+            # bounded wait: a hung decode must not wedge this request
+            # thread forever — the except below serves the original
+            job.result(timeout=30)
         # generation may have produced a different suffix (.png for alpha)
         # than the pre-hint want — re-derive rather than trust the stale path
         want, mime = _thumb_want(full)

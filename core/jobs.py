@@ -3,6 +3,27 @@
 import time
 from concurrent.futures import Future
 
+_MISSING = object()
+
+
+def _hung(future, max_age, now):
+    """True when a *running* job has exceeded max_age.
+
+    Queue time does not count: a job still waiting for a pool worker
+    (``_rems_started`` is None, stamped only when ``run()`` begins) is
+    not hung no matter how long it queued — evicting it would run the
+    same work twice. A foreign future with no stamps at all gets its
+    clock started now rather than being treated as young forever.
+    """
+    if future.done() or max_age is None:
+        return False
+    started = getattr(future, "_rems_started", _MISSING)
+    if started is _MISSING:
+        if getattr(future, "_rems_reserved", _MISSING) is _MISSING:
+            future._rems_started = now
+        return False
+    return started is not None and now - started >= max_age
+
 
 def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
                   max_age=600):
@@ -17,34 +38,43 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
 
     A non-positive cap rejects optional work, as before. If ``pool.submit``
     raises, the reservation is removed and the exception propagates, so the
-    key is never wedged by a job that never started. A job still
-    unfinished after ``max_age`` seconds is treated as hung: its slot
-    is evicted on the next submit for the same key.
+    key is never wedged by a job that never started. A job still running
+    ``max_age`` seconds after it *started* (queue time excluded) is treated
+    as hung: before the cap check, every hung slot — not just this key's —
+    is swept, so hung jobs under other keys cannot wedge the cap forever.
+    Evicted futures are cancelled only after ``lock`` is released:
+    ``cancel()`` runs done-callbacks synchronously, and those callbacks
+    take ``lock``, which deadlocks a plain (non-reentrant) registry lock.
     """
+    evicted = []
     with lock:
         future = pending.get(key)
-        if future is not None:
-            if future.done():
-                return future  # result ready; callback cleans the slot
-            started = getattr(future, "_rems_started", None)
-            if started is None:
-                # Foreign future without a stamp: start its clock now
-                # rather than treating it as young forever.
-                future._rems_started = time.monotonic()
-                return future
-            if max_age is None or time.monotonic() - started < max_age:
-                return future
-            # Hung (or finished-but-not-cleaned) job: evict the slot so
-            # the key and the pending cap are not wedged forever. The
-            # old job cannot be killed, but its done-callback is
-            # identity-checked and will not pop the replacement.
-            pending.pop(key, None)
-            future.cancel()
+        if future is not None and not _hung(future, max_age,
+                                            time.monotonic()):
+            return future  # done, queued, or young: share it
+        now = time.monotonic()
+        for other_key, other in list(pending.items()):
+            if _hung(other, max_age, now):
+                # Hung job: evict the slot so the key and the pending cap
+                # are not wedged forever. The old job cannot be killed,
+                # but its done-callback is identity-checked and will not
+                # pop the replacement.
+                pending.pop(other_key, None)
+                evicted.append(other)
         if max_pending is not None and len(pending) >= max_pending:
-            return None
-        future = Future()
-        future._rems_started = time.monotonic()
-        pending[key] = future
+            future = None
+        else:
+            future = Future()
+            # reservation and start are separate stamps: only the start
+            # stamp (set in run()) feeds the hung check
+            future._rems_reserved = now
+            future._rems_started = None
+            pending[key] = future
+
+    for old in evicted:
+        old.cancel()  # outside the lock: callbacks take it (see above)
+    if future is None:
+        return None
 
     def finished(completed):
         with lock:
@@ -56,6 +86,7 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
     def run():
         if not future.set_running_or_notify_cancel():
             return
+        future._rems_started = time.monotonic()
         try:
             result = function(key)
         except BaseException as exc:  # noqa: BLE001 - mirror Future semantics

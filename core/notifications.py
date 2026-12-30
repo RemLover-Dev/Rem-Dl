@@ -55,7 +55,17 @@ def _key(source, external_id, watcher_id=""):
 
 
 def _save(raw):
-    DatabaseManager.save_json(NOTIF_FILE, raw)
+    try:
+        DatabaseManager.save_json(NOTIF_FILE, raw)
+    except BaseException:
+        # Callers mutate the cached dict in place before saving, so a
+        # failed write leaves phantom state in the cache: the watcher
+        # would dedup against items that never reached disk and its
+        # checkpoint would advance past notifications lost on restart.
+        # Drop the cache so the next load re-reads what is on disk.
+        _cache["raw"] = None
+        _cache["key"] = None
+        raise
     _cache["raw"] = raw
     _cache["key"] = _stat_key()
 
@@ -86,8 +96,11 @@ def _load():
                              if isinstance(v, (int, float))} \
             if isinstance(lc, dict) else {}
         if not _migration_done:
-            _migration_done = True
+            # only after success: a failed migration (e.g. its _save
+            # raising) must retry on the next access, not be skipped
+            # for the rest of the process
             _migrate_legacy_pixiv(raw)
+            _migration_done = True
         _cache["raw"], _cache["key"] = raw, _stat_key()
         return raw
 

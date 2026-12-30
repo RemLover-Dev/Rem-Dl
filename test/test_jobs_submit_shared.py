@@ -103,3 +103,80 @@ def test_young_job_not_evicted():
     pending["k"] = young
     assert submit_shared(pool, pending, lock, "k",
                          lambda key: "x", max_age=600) is young
+
+
+def _hung_future():
+    import time as _time
+    from concurrent.futures import Future
+
+    hung = Future()
+    hung._rems_started = _time.monotonic() - 10_000
+    return hung
+
+
+def test_hung_other_key_swept_before_cap_check():
+    """Hung jobs under other keys must not wedge the pending cap."""
+    pending, lock = {}, threading.Lock()
+    hung = _hung_future()
+    pending["hung"] = hung
+    fut = submit_shared(InlinePool(), pending, lock, "new",
+                        lambda key: "fresh", max_pending=1, max_age=600)
+    assert fut is not None
+    assert fut.result(timeout=5) == "fresh"
+    assert hung.cancelled()
+    assert pending == {}
+
+
+def test_queue_time_does_not_count_as_hung():
+    """The hung clock starts when run() begins, not at reservation."""
+    import time as _time
+
+    pending, lock = {}, threading.Lock()
+    queued = []
+
+    class CapturingPool:
+        def submit(self, fn, *args):
+            queued.append(fn)
+
+    future = submit_shared(CapturingPool(), pending, lock, "k",
+                           lambda key: "done", max_age=600)
+    assert future._rems_started is None  # reserved, not started
+    # simulate a very long queue wait
+    future._rems_reserved = _time.monotonic() - 10_000
+    assert submit_shared(CapturingPool(), pending, lock, "k",
+                         lambda key: "dupe", max_age=600) is future
+    assert len(queued) == 1  # never resubmitted
+    queued[0]()  # worker finally picks it up
+    assert future.result(timeout=5) == "done"
+    assert _time.monotonic() - future._rems_started < 60
+
+
+def test_eviction_cancel_runs_outside_registry_lock():
+    """cancel() fires done-callbacks synchronously; those take the
+    registry lock, so cancelling under a plain Lock would deadlock."""
+    pending, lock = {}, threading.Lock()
+    hung = _hung_future()
+    acquired = []
+
+    def callback(_future):
+        got = lock.acquire(timeout=2)
+        acquired.append(got)
+        if got:
+            lock.release()
+
+    hung.add_done_callback(callback)
+    pending["hung"] = hung
+    fut = submit_shared(InlinePool(), pending, lock, "new",
+                        lambda key: "fresh", max_pending=1, max_age=600)
+    assert fut.result(timeout=5) == "fresh"
+    assert acquired == [True]
+
+
+def test_thumb_route_waits_with_timeout():
+    from pathlib import Path
+
+    entry = (Path(__file__).resolve().parent.parent
+             / "Rems_Dl.py").read_text(encoding="utf-8")
+    thumb = entry.split("def gallery_thumb")[1].split("\n@app.route")[0]
+    assert "job.result(timeout=30)" in thumb
+    assert "job.result()" not in thumb
