@@ -95,10 +95,11 @@ def test_progressbars_and_unique_worker_button_names():
 
 
 def test_reset_ring_red_family_glow_kept_and_pending_submit_state():
-    # Reset surroundings: border/ring red-family, no white-mixed border or
-    # white frost highlight; the outer red glow itself is kept as-is.
-    stop = TRANCHE.split('.stop-btn{', 1)[1].split('}', 1)[0]
-    assert "border:1px solid rgba(224,82,82,.78)!important" in stop
+    # Danger surroundings: border/ring pink-family, no white-mixed border
+    # or white frost highlight; pink glow (all red buttons pink).
+    stop = TRANCHE.split('.action-btn.stop-btn,', 1)[1].split('}', 1)[0]
+    assert "var(--btn-stop-bg)" in stop
+    assert "#e05252" not in stop and "#c0392b" not in stop
     assert "#ffffff" not in stop and "var(--frost-hi)" not in stop
     assert "0 8px 30px" not in stop  # glow hover-only symmetric now
     assert "background-clip:padding-box" not in stop  # hard clip stair-steps the edge
@@ -115,17 +116,17 @@ def test_stale_lanczos_worker_job_never_queues_ahead_of_current():
     assert "if (_viewerLanczosWorker && _viewerLanczosWorkerBusy) terminateViewerLanczosWorker();" in js
 
 
-def test_reset_buttons_pink_like_before_stop_stays_red():
-    # Hanekawa 2026-12-30: red Reset does not match the app; pink like
-    # before (--btn-stop-bg #ff9ff3 on main). Scoped to the two Reset
-    # buttons; stop/delete keep the frost danger red + glow.
+def test_all_danger_buttons_pink():
+    # Hanekawa 2026-12-30: every red button pink like Reset
+    # (--btn-stop-bg #ff9ff3 on main): STOP, delete, clear, cancel,
+    # uninstall, confirm. No danger red left in the CSS.
     html = (Path(__file__).resolve().parents[1] / "web/index.html").read_text(encoding="utf-8")
     assert html.count('class="action-btn reset-btn"') == 2
-    reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0]
-    assert "var(--btn-stop-bg)" in reset and "var(--btn-stop-text)" in reset
-    assert "#e05252" not in reset and "#c0392b" not in reset
-    # danger red still present for plain .stop-btn
-    assert "linear-gradient(180deg,#e05252,#c0392b)!important" in CSS
+    assert 'class="action-btn stop-btn"' in html
+    assert ".action-btn.stop-btn,:root" in CSS or ".stop-btn," in CSS
+    assert "var(--btn-stop-bg)" in CSS and "var(--btn-stop-text)" in CSS
+    assert "#e05252" not in CSS and "#c0392b" not in CSS
+    assert "224,82,82" not in CSS and "224, 82, 82" not in CSS
 
 
 def test_saturated_buttons_no_white_ring():
@@ -136,7 +137,7 @@ def test_saturated_buttons_no_white_ring():
     assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-start-bg) 82%,#000) 55%,transparent)" in primary
     assert "background-clip:padding-box" not in primary  # hard clip = pixelated edge
     assert "#ffffff" not in primary and "var(--frost-hi)" not in primary
-    reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0]
+    reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0] if '.action-btn.reset-btn{' in CSS else CSS.split('.action-btn.stop-btn,', 1)[1].split('}', 1)[0]
     assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent)" in reset
     assert "background-clip:padding-box" not in reset
     assert "62%,#ffffff" not in reset and "rgba(255,255,255" not in reset

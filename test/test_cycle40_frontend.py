@@ -45,10 +45,11 @@ def test_shadowed_frost_blocks_deleted():
         'input[type="text"],\n:root[data-surface="frost"] input[type="email"]',
     ):
         assert dead not in SHELL, dead
-    # preserved: black gallery, frost material, stop glow
+    # preserved: black gallery, frost material, pink stop glow
     assert ".gallery-tab{background:#000}" in SHELL
     assert "background:var(--frost)!important" in SHELL
-    assert "0 0 22px 2px rgba(224,82,82,.5)!important" in SHELL  # hover-only symmetric glow
+    assert "0 0 22px 2px color-mix(in srgb,var(--btn-stop-bg) 50%,transparent)" in SHELL  # hover-only symmetric pink glow
+    assert "#e05252" not in SHELL and "#c0392b" not in SHELL
 
 
 def test_light_frost_tokens_and_wallpaper():

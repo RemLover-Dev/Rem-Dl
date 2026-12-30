@@ -454,7 +454,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 .input-group { padding-right: 2px; }
 .action-btn, .gallery-dropdown-btn, .clear-log-btn { flex: none; }
 
-/* cycle 12 deep-audit fixes: compact controls keep their size, stop stays red */
+/* cycle 12 deep-audit fixes: compact controls keep their size, stop stays pink */
 .clear-log-btn { height: auto; min-height: 0; padding: 2px 10px; font-size: 11px; }
 input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
 
@@ -765,12 +765,6 @@ textarea{border-radius:var(--ctl-r)}
  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 :root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),0 0 22px 2px color-mix(in srgb,var(--title-color) 45%,transparent)}
-:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;color:#fff!important;
- /* ring/border red-family only (was 35% white mix + white frost highlight =
-    pale pink/white ring around Reset); outer glow unchanged */
- border:1px solid rgba(224,82,82,.78)!important;
- box-shadow:inset 0 1px 1px rgba(255,170,155,.28)!important}
-:root[data-surface="frost"] .stop-btn:hover{box-shadow:inset 0 1px 1px rgba(255,170,155,.28),0 0 22px 2px rgba(224,82,82,.5)!important}
 .action-btn[aria-busy="true"]{cursor:progress;filter:saturate(.75) brightness(.92)}
 :root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft);border:1px solid var(--frost-line);backdrop-filter:none}
 /* sidebar nav: same pill language as controls */
@@ -959,11 +953,11 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 :root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}
 :root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
-:root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:none!important}
-/* Reset buttons keep the original pink (--btn-stop-bg #ff9ff3, as on main)
-   instead of the frost danger red; stop/delete keep the red glow. */
-:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));color:var(--btn-stop-text);border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent)}
-:root[data-surface="frost"] .action-btn.reset-btn:hover{box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 0 22px 2px color-mix(in srgb,var(--btn-stop-bg) 50%,transparent)}
+/* All danger buttons are pink (Hanekawa 2026-12-30: every red button
+   pink like Reset): original --btn-stop-bg #ff9ff3 from main, pink
+   border/glow family, custom Stop BG setting still applies. */
+:root[data-surface="frost"] .action-btn.stop-btn,:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));color:var(--btn-stop-text);border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent)}
+:root[data-surface="frost"] .action-btn.stop-btn:hover,:root[data-surface="frost"] .action-btn.reset-btn:hover{box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 0 22px 2px color-mix(in srgb,var(--btn-stop-bg) 50%,transparent)}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
 .color-pop{position:fixed;z-index:10000;width:232px;padding:14px;border-radius:16px;background:var(--surface-2,#171c26);color:var(--text-color,#fff);border:1px solid var(--line,#333);box-shadow:0 18px 50px rgba(0,0,0,.5)}
 [data-theme="light"] .color-pop{background:#fff;color:#17202e}
