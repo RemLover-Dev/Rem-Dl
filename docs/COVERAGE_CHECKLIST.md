@@ -227,6 +227,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/workers/test_cycle54_anime_eshuu.py` — cycle 54 (2026-12-30)
 - [x] `test/workers/test_cycle54_gsbooru_pixiv.py` — cycle 54 (2026-12-30)
 - [x] `test/workers/test_cycle54_x_zerochan.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle56_workers.py` — cycle 56 (2026-12-30)
 - [ ] `test/workers/test_danbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_tag_cache.py`
@@ -237,12 +238,12 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/workers/test_nekosapi_rating.py`
 - [ ] `test/workers/test_nekosapi_tags_endpoint.py`
 - [ ] `test/workers/test_nekosbest_endpoints.py`
-- [ ] `test/workers/test_sankaku_rating.py`
-- [ ] `test/workers/test_ugoira.py`
-- [ ] `test/workers/test_x_stitch.py`
-- [ ] `test/workers/test_x_twitter.py`
-- [ ] `test/workers/test_yande_rating.py`
-- [ ] `test/workers/test_zerochan_enumerate.py`
+- [x] `test/workers/test_sankaku_rating.py`
+- [x] `test/workers/test_ugoira.py`
+- [x] `test/workers/test_x_stitch.py`
+- [x] `test/workers/test_x_twitter.py`
+- [x] `test/workers/test_yande_rating.py`
+- [x] `test/workers/test_zerochan_enumerate.py`
 - [x] `tools/backfill_tags.py` — cycle 43 deep-read (union/argparse/partial save)
 - [x] `tools/benchmarks/benchmark_display_jobs.py` — cycle 52 deep-read (2026-12-30)
 - [x] `tools/benchmarks/benchmark_search.py` — cycle 52 deep-read (2026-12-30)

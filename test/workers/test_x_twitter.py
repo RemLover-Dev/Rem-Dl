@@ -165,13 +165,16 @@ def test_session_db_is_chmodded_owner_only(make_worker, tmp_path, monkeypatch):
 
 
 class TestSettingsRoundTrip:
-    def test_x_credentials_persist(self, tmp_path):
+    def test_x_credentials_persist(self, tmp_path, monkeypatch):
         import os
 
         from core.database import SettingsManager
         m = SettingsManager(str(tmp_path))
         m.save_api_settings({"x_username": "rem"})
         assert os.environ.get("X_USERNAME") == "rem"
+        # load merges env over file: drop env so only the .env write can
+        # satisfy the round trip (otherwise a no-op write false-passes)
+        monkeypatch.delenv("X_USERNAME", raising=False)
         loaded = m.load_api_settings()
         assert loaded["x_username"] == "rem"
         assert "x_password" not in loaded
@@ -205,7 +208,8 @@ class TestCookieImport:
             assert data["success"] is True
             assert data["path"] == str(tmp_path / "x_cookies_import.txt")
             with open(data["path"], encoding="utf-8") as f:
-                assert "auth_token\tabc" in f.read()
+                staged = f.read()
+                assert "auth_token=abc" in staged and "\t" not in staged
 
     def test_upload_rejects_missing_cookies(self):
         with self._client() as client:
@@ -233,7 +237,9 @@ class TestCookieImport:
             with open(staged, encoding="utf-8") as f:
                 assert "auth_token=abc" in f.read()
 
-    def test_browse_rejects_unknown_kind(self):
+    def test_browse_rejects_unknown_kind(self, monkeypatch):
+        import Rems_Dl
+        monkeypatch.setattr(Rems_Dl, "_HEADLESS", False)
         with self._client() as client:
             r = client.post("/api/file/browse", json={"kind": "evil"})
             assert r.status_code == 400
@@ -243,6 +249,7 @@ class TestCookieImport:
     def test_browse_kind_reaches_picker(self, monkeypatch):
         import Rems_Dl
         seen = {}
+        monkeypatch.setattr(Rems_Dl, "_HEADLESS", False)
         monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
         monkeypatch.setattr(Rems_Dl, "_pick_image_file_desktop",
                             lambda kind="images": seen.setdefault("kind", kind) or None)

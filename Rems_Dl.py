@@ -1501,7 +1501,9 @@ def import_x_cookies():
         # live session cookies — owner-only read, like the staged access token
         fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
+            # stage only the two X cookies, never the whole export:
+            # other sites' sessions must not persist on disk
+            f.write(converted + "\n")
         os.chmod(staged, 0o600)  # pre-existing files keep their old mode
         return jsonify({"success": True, "path": staged})
     except OSError as e:

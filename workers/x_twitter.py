@@ -223,7 +223,7 @@ class XWorker(BaseDownloader):
                 return val
         # Netscape format: domain<TAB>flag<TAB>path<TAB>secure<TAB>expiry<TAB>name<TAB>value
         if "\t" in val and "auth_token=" not in val.split("\n", 1)[0]:
-            pairs = []
+            found = {}
             for line in val.splitlines():
                 line = line.removeprefix("#HttpOnly_")
                 if not line or line.startswith("#"):
@@ -231,8 +231,12 @@ class XWorker(BaseDownloader):
                 parts = line.split("\t")
                 if (len(parts) >= 7 and parts[5] in _COOKIE_NAMES
                         and XWorker._cookie_domain_ok(parts[0])):
-                    pairs.append(f"{parts[5]}={parts[6]}")
-            return "; ".join(pairs)
+                    # exports often carry both .twitter.com and .x.com
+                    # rows; emit each name once, x.com winning
+                    prio = 2 if parts[0].strip().lower().lstrip(".").endswith("x.com") else 1
+                    if prio >= found.get(parts[5], (0, ""))[0]:
+                        found[parts[5]] = (prio, parts[6])
+            return "; ".join(f"{k}={v}" for k, (_p, v) in found.items())
         # JSON export: [{"name":..,"value":..,"domain":..}, ...] (or a
         # {"cookies": [...]} wrapper / plain {name: value} map)
         if val[:1] in ("[", "{"):
@@ -248,7 +252,7 @@ class XWorker(BaseDownloader):
             elif isinstance(data, dict):
                 entries = [{"name": k, "value": v} for k, v in data.items()]
             if entries is not None:
-                pairs = []
+                found = {}
                 for e in entries:
                     if not isinstance(e, dict) or e.get("name") not in _COOKIE_NAMES:
                         continue
@@ -257,16 +261,19 @@ class XWorker(BaseDownloader):
                     if e.get("domain") and not XWorker._cookie_domain_ok(e["domain"]):
                         continue
                     if e.get("value") is not None:
-                        pairs.append(f"{e['name']}={e['value']}")
-                return "; ".join(pairs)
+                        dom = str(e.get("domain") or "").strip().lower().lstrip(".")
+                        prio = 2 if dom.endswith("x.com") else 1 if dom else 0
+                        if prio >= found.get(e["name"], (-1, ""))[0]:
+                            found[e["name"]] = (prio, e["value"])
+                return "; ".join(f"{k}={v}" for k, (_p, v) in found.items())
         # raw header string: keep only the two twscrape cookies
         if "=" in val:
-            pairs = []
+            found = {}
             for part in val.split(";"):
                 name, sep, value = part.strip().partition("=")
                 if sep and name.strip() in _COOKIE_NAMES:
-                    pairs.append(f"{name.strip()}={value.strip()}")
-            return "; ".join(pairs)
+                    found[name.strip()] = value.strip()  # last wins, once
+            return "; ".join(f"{k}={v}" for k, v in found.items())
         return val
 
     @staticmethod
