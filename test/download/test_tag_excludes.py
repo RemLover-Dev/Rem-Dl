@@ -95,3 +95,62 @@ def test_dispatch_worker_passes_space_tag_excludes_separately(monkeypatch):
 
     assert captured["tag"] == "hutao"
     assert captured["ex"] == ["kafka (honkai: star rail)"]
+
+
+def test_save_rejects_type_confused_input_without_wiping():
+    tag_excludes.save("dan", ["guro"])
+    for bad in ("a,b", None, True, 42, {"guro": 1}, [123, None]):
+        tags, err = tag_excludes.save("dan", bad)
+        assert tags is None and err
+        assert tag_excludes.get("dan") == ["guro"]
+
+
+def test_zero_strip_and_dedupe_are_case_insensitive():
+    tags, _ = tag_excludes.save("zero", ["Ines (Arknights)", "Solo", "solo"])
+    assert tags == ["Ines (Arknights)", "Solo"]
+    assert tag_excludes.strip("zero", "ines (arknights),hutao") == "hutao"
+
+
+def test_dan_apply_respects_three_tag_budget():
+    tag_excludes.save("dan", ["a", "b"])
+    assert tag_excludes.apply("dan", "x y") == "x y -a"
+    assert tag_excludes.apply("dan", "x y z rating:safe") == "x y z rating:safe"
+    assert tag_excludes.apply("dan", "x rating:safe") == "x rating:safe -a -b"
+
+
+def test_save_rejects_query_syntax_and_empty_tags():
+    for bad in (["*"], ["~guro"], ["(guro"], ["guro*"], ["-"], ["x" * 201]):
+        tags, err = tag_excludes.save("gelbooru", bad)
+        assert tags is None and err
+    tags, err = tag_excludes.save("zero", ["a,b"])
+    assert tags is None and "':'" not in err
+    assert tag_excludes.save("zero", ["Ines (Arknights)"])[0]
+
+
+def test_apply_normalizes_comma_sites_and_empty_tag():
+    tag_excludes.save("nekosapi", ["solo"])
+    assert tag_excludes.apply("nekosapi", "kemonomimi,") == "kemonomimi,-solo"
+    assert tag_excludes.apply("nekosapi", ",kemonomimi") == "kemonomimi,-solo"
+    tag_excludes.save("gelbooru", ["guro"])
+    assert tag_excludes.apply("gelbooru", "") == "-guro"
+    assert tag_excludes.apply("gelbooru", "rem --guro") == "rem --guro -guro"
+
+
+def test_strip_noop_returns_original_and_drops_bare_dash():
+    tag_excludes.save("gelbooru", ["solo"])
+    assert tag_excludes.strip("gelbooru", "rem  hutao") == "rem  hutao"
+    assert tag_excludes.strip("gelbooru", "rem - solo") == "rem"
+
+
+def test_underscore_variants_canonicalized():
+    tags, _ = tag_excludes.save(
+        "gelbooru", ["_solo_", "long__hair", "long hair", "long_hair"])
+    assert tags == ["solo", "long_hair"]
+
+
+def test_parenthesized_qualifier_tags_allowed():
+    tags, err = tag_excludes.save("dan", ["hatsune_miku_(vocaloid)"])
+    assert tags == ["hatsune_miku_(vocaloid)"] and not err
+    tags, _ = tag_excludes.save("gelbooru", ["---guro"])
+    assert tags == ["guro"] == tag_excludes.get("gelbooru")
+    assert tag_excludes.apply("gelbooru", "rem") == "rem -guro"

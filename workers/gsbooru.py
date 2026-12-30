@@ -71,7 +71,7 @@ class GsbooruWorker(BaseWorker):
         # ("1girl -bogus_xyz" -> 0 posts) — send positives only and drop
         # excluded tags per-post in the scrape loop
         parts = self.original_tag.split()
-        self.exclude_tags = [t[1:] for t in parts if t.startswith("-") and t[1:]]
+        self.exclude_tags = [t[1:].lower() for t in parts if t.startswith("-") and t[1:]]
         self.api_tag = " ".join(t for t in parts if not t.startswith("-"))
 
         self.safe_tag_name = folder_component(self.api_tag, fallback="all")
@@ -203,7 +203,7 @@ class GsbooruWorker(BaseWorker):
                     self.tag_cache[name] = TAG_TYPE_MAP.get(match.get("type", 0), "tag")
 
     def _excluded(self, tag_names):
-        return any(t in self.exclude_tags for t in tag_names)
+        return any(t.lower() in self.exclude_tags for t in tag_names)
 
     async def scraper_task(self):
 

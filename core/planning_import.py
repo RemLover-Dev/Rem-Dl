@@ -11,6 +11,8 @@ to prefix matching against every known name, and prefix collisions are
 reported as candidates instead of silently picking one.
 """
 import re
+import unicodedata
+from collections import Counter
 
 # canonical -> aliases (lowercase). Canonicals themselves always count
 # as exact names, so "anime_dl" typed as an id resolves directly.
@@ -37,16 +39,15 @@ SITE_ALIASES = {
 SITE_ORDER = sorted(SITE_ALIASES)  # alphabetical — dropdowns list it as-is
 
 DEFAULT_SITE = "gelbooru"
-NO_SEARCH_SITES = {"neko", "nekos_life", "nekosia", "nekosapi"}
 
 # rating metatag hosts — a pasted "rating:x" token promotes into the
 # entry's rating only for these; everywhere else it is an ordinary tag
-RATING_SITES = {"dan", "gelbooru", "gsbooru", "kona", "yande", "sankaku"}
 ALLOWED_RATINGS = {
     "dan": set("gseq"), "gelbooru": set("gseq"),
     "gsbooru": set("gsq"),
     "kona": set("sqe"), "yande": set("sqe"), "sankaku": set("sqe"),
 }
+RATING_SITES = set(ALLOWED_RATINGS)
 
 _TOKEN_TRIM = ";:.,!?*\"'`()[]{}"
 _TIME_LEAD = re.compile(
@@ -84,11 +85,13 @@ def resolve_site(term):
         return (exact[0], None)
     hits = [c for c in SITE_ORDER
             if any(name.startswith(term) for name in [c] + SITE_ALIASES[c])]
+    if len(term) == 1:
+        # too short to guess a site ('a' -> anime_dl), but an ambiguous
+        # short prefix still surfaces its candidates
+        return (None, hits) if len(hits) > 1 else (None, None)
     if len(hits) == 1:
         return (hits[0], None)
-    if not hits:
-        return (None, None)
-    return (None, sorted(hits))
+    return (None, hits or None)  # SITE_ORDER is sorted
 
 
 def _clean_line(raw):
@@ -115,10 +118,10 @@ def _clean_line(raw):
     if len(tokens) >= 2:
         kick = _KICKER.match(line)
         if kick:
-            site, _cand = resolve_site(kick.group(1))
+            site, cand = resolve_site(kick.group(1))
             # a site kicker ("Dan: rem blue_hair") stays for the site-first
             # rule; only a chat sender name is real noise
-            if site is None and kick.group(1)[0].isupper():
+            if site is None and not cand and kick.group(1)[0].isupper():
                 remainder = kick.group(2).strip()
                 if remainder:
                     return remainder
@@ -127,26 +130,39 @@ def _clean_line(raw):
 
 
 def _classify(tokens, ctx_site):
-    """Tokens -> (site_tokens, tags, rating, note, warnings).
+    """Tokens -> (sites, tags, rating, note, warnings, had_rating).
 
     Lines may be 'site tags', 'tags site', all-site (label line → sites
     with no tags), or plain tags under the site context already known."""
     r = [(t, resolve_site(t)[0]) for t in tokens]
     sites, body = [], tokens
-    if len(r) >= 2 and r[0][1] and not r[1][1]:
-        sites, body = [r[0][1]], tokens[1:]
-    elif len(r) >= 2 and r[-1][1] and not r[-2][1]:
-        sites, body = [r[-1][1]], tokens[:-1]
+    lead = 0
+    while lead < len(r) and r[lead][1]:
+        lead += 1
+    trail = 0
+    while trail < len(r) and r[-1 - trail][1]:
+        trail += 1
+    # a lone site at both ends ('dan rem gel') keeps the old trailing
+    # reading; a run of 2+ at either end wins over a lone opposite end
+    if 0 < lead < len(r) and (lead >= 2 or trail == 0):
+        sites, body = [x[1] for x in r[:lead]], tokens[lead:]
+    elif 0 < trail < len(r):
+        sites, body = [x[1] for x in r[len(r) - trail:]], tokens[:len(r) - trail]
     elif all(s for _, s in r):
         sites, body = [s for _, s in r], []
     tags, rating, note, warns = [], "", "", []
+    if len(sites) > 1 and body:
+        warns.append("multiple site labels on one line — using the last one")
     dash = False
+    had_rating = False
     for t in body:
         if _URL.match(t) or _DOMAIN.match(t):
             # source links are useful as a note, not as a tag
             note = (note + " " + t).strip()
             continue
-        st = t.strip('"`')
+        st = t.strip('"`').lstrip(",;").rstrip(",;.")
+        if not st:
+            continue
         if st == "-":
             # leading bare dash = Telegram exclusion marker: attaches to
             # the tokens after it ('- video' -> tags '-video')
@@ -164,8 +180,9 @@ def _classify(tokens, ctx_site):
             # a second site name on the line ('gel dan rem') is noise
             warns.append(f"token '{st}' looks like a site name but the site placement is unclear")
         rt = _RATING_TOKEN.match(st.lower())
-        host = sites[0] if sites else ctx_site
-        if rt and host is not None and host in RATING_SITES:
+        host = sites[-1] if sites else ctx_site  # row lands on the last label
+        if rt and host in RATING_SITES:
+            had_rating = True
             code = rt.group(1).lower()
             if code not in ALLOWED_RATINGS[host]:
                 warns.append(f"rating '{code}' is not supported by {host}")
@@ -173,12 +190,12 @@ def _classify(tokens, ctx_site):
                 rating = f"rating:{code}"
             continue
         if _PURE_DIGITS.match(st):
-            if (sites and sites[0] or ctx_site) == "pixiv":
+            if host == "pixiv":
                 tags.append(f"artworks:{st.lstrip('#')}")
                 continue
             warns.append(f"bare number '{st.lstrip('#')}' is only auto-detected for Pixiv feeds")
         tags.append(st)
-    return sites, tags, rating, note, warns
+    return sites, tags, rating, note, warns, had_rating
 
 
 def _row(source, site, tags, rating, note, warnings, existing_keys, seen):
@@ -187,10 +204,10 @@ def _row(source, site, tags, rating, note, warnings, existing_keys, seen):
     row = {
         "source": source, "site": site, "tags": tags_str, "rating": rating,
         "note": note, "warnings": list(warnings),
-        "duplicate": key in seen, "exists": (site, tags_str.lower()) in existing_keys,
+        "duplicate": seen[key] > 0, "exists": (site, tags_str.lower()) in existing_keys,
         "candidates": None,
     }
-    seen.add(key)
+    seen[key] += 1
     return row
 
 
@@ -203,13 +220,24 @@ def normalize_bulk_text(text, existing=None):
     at the end defaults to Gelbooru with a warning — nothing is silently
     discarded.
     """
-    existing = existing or []
+    if text is None:
+        text = ""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    # BOM/ZWSP/bidi marks break site labels; other Cf (ZWNJ in Persian
+    # text) and whitespace breaks (\f \v \r) are meaningful — keep them
+    text = "".join(c for c in text
+                   if c not in "\ufeff\u200b\u200e\u200f"
+                   and (c in "\n\t\f\v\r"
+                        or unicodedata.category(c) not in ("Cc", "Cs")))
+    if not isinstance(existing, (list, tuple)):
+        existing = []
     existing_keys = {
-        ((p.get("site") or "").strip().lower(),
-         (p.get("tags") or "").strip().lower())
+        (p["site"].strip().lower() if isinstance(p.get("site"), str) else "",
+         p["tags"].strip().lower() if isinstance(p.get("tags"), str) else "")
         for p in existing if isinstance(p, dict)
     }
-    seen = set()
+    seen = Counter()
     rows: list[dict] = []
     current_site = None
     current_rating = ""  # a rating token carried by a label line ('Dan: rating:s')
@@ -224,12 +252,36 @@ def normalize_bulk_text(text, existing=None):
         return base, merged
 
     pending = None  # {"tags": [...], "sources": [..], "rating", "note", "warnings"}
+    deferred = []  # candidate rows seen while a pending entry was open
 
     def flush(default_site=True):
         nonlocal pending
         if pending is None:
+            rows.extend(deferred)
+            deferred.clear()
             return
         site = pending["site"] or DEFAULT_SITE
+        # the site arrived after the tags: rating/pixiv tokens that were
+        # plain tags under no context get their site meaning now
+        if site in RATING_SITES:
+            kept = []
+            for t in pending["tags"]:
+                rt = _RATING_TOKEN.match(t.lower())
+                if not rt:
+                    kept.append(t)
+                elif not pending["rating"] and \
+                        rt.group(1).lower() in ALLOWED_RATINGS[site]:
+                    pending["rating"] = f"rating:{rt.group(1).lower()}"
+                else:
+                    pending["warnings"].append(
+                        f"rating token dropped with the tags ('{t.lower()}')")
+            pending["tags"] = kept
+        if site == "pixiv":
+            pending["tags"] = [
+                f"artworks:{t.lstrip('#')}" if _PURE_DIGITS.match(t) else t
+                for t in pending["tags"]]
+            pending["warnings"] = [w for w in pending["warnings"]
+                                   if "bare number" not in w]
         base, note = apply_extra(pending["warnings"], pending["note"])
         if default_site and not pending["site"]:
             base.append(f"no site label found — defaulted to {DEFAULT_SITE}")
@@ -237,29 +289,37 @@ def normalize_bulk_text(text, existing=None):
                          pending["tags"], pending["rating"], note,
                          base, existing_keys, seen))
         pending = None
+        rows.extend(deferred)
+        deferred.clear()
 
-    for raw in str(text or "").splitlines():
+    for raw in text.splitlines():
         line = _clean_line(raw)
         if not line:
             continue
         tokens = line.split()
-        if len(tokens) == 1:
-            # single ambiguous token ('sh' -> GSbooru/Safe/…) — surface the
-            # candidates instead of guessing
-            _site, cand = resolve_site(tokens[0])
+        if not any(resolve_site(t)[0] for t in tokens):
+            # ambiguous site prefix, alone or beside tags ('ne rem') —
+            # surface the candidates instead of guessing/defaulting
+            cand, rest = None, []
+            for idx in (0, -1):
+                _site, cand = resolve_site(tokens[idx])
+                if cand:
+                    rest = tokens[1:] if idx == 0 else tokens[:-1]
+                    break
             if cand:
-                rows.append({
-                    "source": line, "site": None, "tags": "", "rating": "",
-                    "note": "", "warnings": [f"'{normalize_site_term(tokens[0])}' matches several sites — pick one below"],
-                    "duplicate": False, "exists": False, "candidates": cand,
-                })
+                _s, ctags, crating, cnote, cwarns, _h = _classify(rest, None)
+                row = _row(line, None, ctags, crating, cnote,
+                           [f"'{normalize_site_term(tokens[idx])}' matches several sites — pick one below"]
+                           + cwarns, existing_keys, seen)
+                row["candidates"] = cand
+                (deferred if pending is not None else rows).append(row)
                 continue
-        sites, tags, rating, note, warns = _classify(tokens, current_site)
-        if tags and not rating and current_rating and rating_site == (sites[0] if sites else current_site or ""):
+        sites, tags, rating, note, warns, had_rating = _classify(tokens, current_site)
+        host = sites[-1] if sites else current_site
+        if tags and not rating and not had_rating and current_rating and rating_site == host:
             # the rating label ('Dan: rating:s') only applies to tag lines of
             # its own site, and only when the code is allowed there
             code = current_rating.split(":", 1)[-1]
-            host = sites[0] if sites else current_site
             if host in ALLOWED_RATINGS and code in ALLOWED_RATINGS[host]:
                 rating = current_rating
 
@@ -280,14 +340,21 @@ def normalize_bulk_text(text, existing=None):
             # context for whatever follows; a rating token on the label
             # ('Dan: rating:s') is the default rating for those entries
             if pending is not None:
+                # the label claimed the pending entry: its rating/note/
+                # warnings belong to that entry, not the next one
                 pending["site"] = sites[-1]
+                if rating and not pending["rating"]:
+                    pending["rating"] = rating
+                pending["note"] = (pending["note"] + " " + note).strip()
+                pending["warnings"].extend(warns)
                 flush(default_site=False)
-            elif len(sites) > 1:
-                pass  # 'Dan Danbooru' — repeated labels on one line, last wins
+            else:
+                # successive labels accumulate instead of overwriting
+                label_extra["warnings"].extend(warns)
+                label_extra["note"] = (label_extra["note"] + " " + note).strip()
             current_site = sites[-1]
             current_rating = rating
             rating_site = sites[-1]
-            label_extra = {"warnings": list(warns), "note": note}
             continue
 
         def attach_exclusion_to_previous():
@@ -296,41 +363,41 @@ def normalize_bulk_text(text, existing=None):
             line merges into the previous row instead of becoming its own."""
             if not tags or not all(t.startswith("-") for t in tags):
                 return False
-            prev: dict | None = rows[-1] if rows else None
-            host = sites[0] if sites else current_site
-            if prev is None or not prev.get("tags"):
+            prev: dict | None = next(
+                (r for r in reversed(rows)
+                 if r.get("tags") and r.get("site")), None)
+            host = sites[-1] if sites else current_site
+            if prev is None:
                 return False
             if host and host != prev.get("site"):
                 return False  # exclusion points at a different site element
             old_key = (prev["site"], prev["tags"].lower(), prev["rating"] or "")
             merged = (prev["tags"] + " " + " ".join(tags)).strip()
-            new_key = (prev["site"], merged.lower(), prev["rating"] or "")
+            eff_rating = prev["rating"] or rating
+            new_key = (prev["site"], merged.lower(), eff_rating or "")
+            base_warns, merged_note = apply_extra(warns, note)
+            if rating and prev["rating"] and rating != prev["rating"]:
+                base_warns.append(
+                    f"rating '{rating}' ignored — entry already has '{prev['rating']}'")
             prev["tags"] = merged
-            prev["duplicate"] = bool(prev["duplicate"]) or new_key in seen
+            prev["rating"] = eff_rating
+            prev["note"] = (prev["note"] + " " + merged_note).strip()
+            seen[old_key] -= 1
+            prev["duplicate"] = seen[new_key] > 0
+            seen[new_key] += 1
             prev["exists"] = (prev["site"], merged.lower()) in existing_keys
-            prev["warnings"] = list(prev["warnings"]) + [
-                w for w in warns if w.startswith("exclusion")] + [
+            prev["warnings"] = list(prev["warnings"]) + base_warns + [
                 "exclusion line attached to the previous entry"]
-            seen.discard(old_key)
-            seen.add(new_key)
             return True
 
-        if sites:
+        if sites or current_site:
             if attach_exclusion_to_previous():
                 continue
             flush()
-            if len(sites) > 1:
-                warns.append("multiple site labels on one line — using the last one")
-            current_site = sites[-1]
-            base, note = apply_extra(warns, note)
-            rows.append(_row(line, current_site, tags, rating, note, base,
-                             existing_keys, seen))
-            continue
-
-        if current_site:
-            if attach_exclusion_to_previous():
-                continue
-            flush()
+            if sites:
+                current_site = sites[-1]
+                if current_site != rating_site:
+                    current_rating = ""  # label rating does not resurrect
             base, note = apply_extra(warns, note)
             rows.append(_row(line, current_site, tags, rating, note, base,
                              existing_keys, seen))

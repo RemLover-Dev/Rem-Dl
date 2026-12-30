@@ -216,3 +216,76 @@ def test_json_cache_roundtrip(tmp_path, monkeypatch):
     rows = normalize_bulk_text("kon\nrem (touhou) -red\n")
     out = json.dumps(rows)
     assert json.loads(out) == rows
+
+
+def test_malformed_existing_never_crashes():
+    for existing in ([{"site": 123, "tags": "rem"}], [{"site": True, "tags": None}],
+                     [{"site": float("nan"), "tags": ["rem"]}], {"dan": {}}, "x"):
+        rows = normalize_bulk_text("dan rem", existing=existing)
+        assert rows[0]["exists"] is False
+
+
+def test_two_site_tokens_keep_last_site_and_tags():
+    for text in ("dan gel rem", "rem dan gel"):
+        rows = normalize_bulk_text(text)
+        assert (rows[0]["site"], rows[0]["tags"]) == ("gelbooru", "rem")
+        assert any("multiple site labels" in w for w in rows[0]["warnings"])
+    rows = normalize_bulk_text("dan gel rating:s\nrem")
+    assert (rows[0]["site"], rows[0]["rating"]) == ("gelbooru", "rating:s")
+
+
+def test_label_rating_note_apply_to_pending_entry():
+    rows = normalize_bulk_text("rem\ndan: rating:s https://example.com\nmarisa")
+    assert (rows[0]["rating"], rows[0]["note"]) == ("rating:s", "https://example.com")
+    assert rows[1]["note"] == ""
+
+
+def test_exclusion_attach_keeps_note_rating_and_duplicate_state():
+    rows = normalize_bulk_text("gel rem\n-x https://example.com rating:s")
+    assert rows[0]["tags"] == "rem -x"
+    assert (rows[0]["rating"], rows[0]["note"]) == ("rating:s", "https://example.com")
+    rows = normalize_bulk_text("gel rem\ngel rem\n-x\ngel rem")
+    assert [r["duplicate"] for r in rows] == [False, False, True]
+
+
+def test_ambiguous_prefix_with_tags_surfaces_candidates():
+    for text in ("ne rem", "rem ne", "Ne: rem"):
+        rows = normalize_bulk_text(text)
+        assert rows[0]["site"] is None and rows[0]["tags"] == "rem"
+        assert "nekosia" in rows[0]["candidates"]
+    assert resolve_site("a") == (None, None)
+    assert resolve_site("t") == (None, None)
+    assert resolve_site("kon") == ("kona", None)
+
+
+def test_pending_reclassified_when_site_arrives():
+    rows = normalize_bulk_text("rem rating:s\ndan")
+    assert (rows[0]["tags"], rows[0]["rating"]) == ("rem", "rating:s")
+    rows = normalize_bulk_text("42849078\npixiv")
+    assert rows[0]["tags"] == "artworks:42849078"
+    assert not any("bare number" in w for w in rows[0]["warnings"])
+
+
+def test_label_rating_does_not_resurrect_or_override():
+    rows = normalize_bulk_text("Dan: rating:s\nrem\ngel marisa\ndan rem2")
+    assert rows[-1]["rating"] == ""
+    rows = normalize_bulk_text("gsbooru: rating:s\ngs rem rating:e")
+    assert rows[0]["rating"] == ""
+
+
+def test_bom_and_tag_punctuation_cleaned():
+    rows = normalize_bulk_text("\ufeffdan\nrem")
+    assert rows[0]["site"] == "dan"
+    rows = normalize_bulk_text("dan: rem, blue_hair.")
+    assert rows[0]["tags"] == "rem blue_hair"
+
+
+def test_multi_site_validates_against_last_label():
+    rows = normalize_bulk_text("dan gsbooru rating:e rem")
+    assert rows[0]["site"] == "gsbooru" and rows[0]["rating"] == ""
+    rows = normalize_bulk_text("dan pixiv 42849078")
+    assert rows[0]["tags"] == "artworks:42849078"
+    rows = normalize_bulk_text("da rem")
+    assert rows[0]["site"] == "dan"
+    rows = normalize_bulk_text("rem\u200cfoo dan")
+    assert rows[0]["tags"] == "rem\u200cfoo"

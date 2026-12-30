@@ -47,12 +47,12 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/media_worker.py`
 - [x] `core/notifications.py`
 - [x] `core/pixiv_notify.py`
-- [ ] `core/planning_import.py`
+- [x] `core/planning_import.py` — cycle 48 deep-read
 - [x] `core/preview_cache.py`
 - [x] `core/privacy.py` — cycle 43 deep-read (redaction gaps closed)
 - [x] `core/runtime_paths.py` — cycle 44 deep-read
 - [x] `core/shared.py` (deep-read, 2026-12-29)
-- [ ] `core/tag_excludes.py`
+- [x] `core/tag_excludes.py` — cycle 48 deep-read
 - [x] `core/ui_config.py` — cycle 43 deep-read (type validation)
 - [ ] `core/watchers/__init__.py`
 - [ ] `core/watchers/anime_dl.py`
@@ -101,7 +101,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/app/test_folder_policy.py`
 - [ ] `test/app/test_folder_validation.py`
 - [ ] `test/app/test_instance_lock.py`
-- [ ] `test/app/test_planning_import.py`
+- [x] `test/app/test_planning_import.py` — cycle 48 deep-read
 - [ ] `test/app/test_planning_store.py`
 - [ ] `test/app/test_resource_fixes.py`
 - [ ] `test/app/test_review_fixes.py`
@@ -129,7 +129,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/download/test_site_metadata.py`
 - [ ] `test/download/test_stop_join.py`
 - [ ] `test/download/test_tag_cache_all.py`
-- [ ] `test/download/test_tag_excludes.py`
+- [x] `test/download/test_tag_excludes.py` — cycle 48 deep-read
 - [ ] `test/download/test_tag_recat.py`
 - [ ] `test/download/test_tag_suggestions.py`
 - [ ] `test/download/test_tags_dedupe.py`
