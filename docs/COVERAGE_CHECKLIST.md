@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 338 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -222,6 +222,7 @@ Total: 338 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/watchers/test_watcher_scheduler.py`
 - [ ] `test/watchers/test_watchers_pixiv_x.py`
 - [ ] `test/workers/test_anime_dl_rate.py`
+- [x] `test/workers/test_cycle53_workers.py` — cycle 53 (2026-12-30)
 - [ ] `test/workers/test_danbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_tag_cache.py`
@@ -324,21 +325,21 @@ Total: 338 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/wallpaper/Rem_yande_l.png` (cycles 2-8, 2026-12-29)
 - [x] `web/wallpaper/Rem_zero_d.png` (cycles 2-8, 2026-12-29)
 - [x] `web/wallpaper/Rem_zero_l.png` (cycles 2-8, 2026-12-29)
-- [ ] `workers/__init__.py`
+- [x] `workers/__init__.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/anime_dl.py`
-- [ ] `workers/danbooru.py`
+- [x] `workers/danbooru.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/eshuushuu.py`
-- [ ] `workers/gelbooru.py`
+- [x] `workers/gelbooru.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/gsbooru.py`
-- [ ] `workers/konachan.py`
-- [ ] `workers/nekos_best.py`
-- [ ] `workers/nekos_life.py`
-- [ ] `workers/nekosapi.py`
-- [ ] `workers/nekosia.py`
+- [x] `workers/konachan.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekos_best.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekos_life.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekosapi.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekosia.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/pixiv.py`
-- [ ] `workers/rule34.py`
-- [ ] `workers/safebooru.py`
-- [ ] `workers/sankaku.py`
+- [x] `workers/rule34.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/safebooru.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/sankaku.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/x_twitter.py`
-- [ ] `workers/yande.py`
+- [x] `workers/yande.py` — cycle 53 deep-read (2026-12-30)
 - [ ] `workers/zerochan.py`

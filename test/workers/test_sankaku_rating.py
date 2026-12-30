@@ -48,7 +48,8 @@ def test_all_ratings_means_no_filter(master):
     assert w.rating_allowed == set()
 
 
-def test_unknown_rating_is_ignored(master):
+def test_unknown_rating_fails_closed(master):
+    # cycle 53: typed-but-unrecognized rating must not open to All Ratings
     w = SankakuWorker("rem", 10, "rating:banana", [], NET_CONFIG)
     assert w.api_tag == "rem"
-    assert w.rating_allowed == set()
+    assert w.rating_allowed == {"__invalid__"}

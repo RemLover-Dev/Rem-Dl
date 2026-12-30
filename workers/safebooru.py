@@ -1,11 +1,11 @@
-import asyncio
 import html
 import os
 import xml.etree.ElementTree as ET
 
 from core import shared
 from core.database import DATABASE_DIR, DatabaseManager
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (BaseWorker, folder_component, safe_ensure_dir,
+                     sanitize_filename, str_field)
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "safebooru_tag_types.json")
 
@@ -13,8 +13,8 @@ TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "safebooru_tag_types.json")
 class SafebooruWorker(BaseWorker):
     def __init__(self, tag, amount, exclusions, net_config):
         super().__init__("safe", "Safebooru", amount, net_config)
-        self.original_tag = tag.strip().lower()
-        self.exclusions = exclusions
+        self.original_tag = str(tag or "").strip().lower()
+        self.exclusions = exclusions if isinstance(exclusions, list) else []
 
         clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-'))
         self.safe_tag = folder_component(clean_tag, fallback="safebooru")
@@ -37,7 +37,12 @@ class SafebooruWorker(BaseWorker):
             # ponytail: scan every row for the exact tag
             for tag_el in root.findall("tag"):
                 if tag_el.get("name", "").lower() == tag_name.lower():
-                    self.tag_cache[tag_name] = int(tag_el.get("type", 0))
+                    try:
+                        ttype = int(tag_el.get("type", 0))
+                    except (TypeError, ValueError):
+                        break
+                    if ttype in shared.TAG_TYPE_MAP:
+                        self.tag_cache[tag_name] = ttype
                     break
             return True  # 200 processed: match OR genuinely absent
         return await self._run_tag_fetch(tag_names, attempt, TAG_TYPES_FILE)
@@ -46,6 +51,8 @@ class SafebooruWorker(BaseWorker):
         result = {"artist": [], "character": [], "copyright": [], "metadata": [], "tag": []}
         for t in tag_names:
             tag_type = cache.get(t, 0)
+            if isinstance(tag_type, bool) or not isinstance(tag_type, int):
+                tag_type = 0
             category = shared.TAG_TYPE_MAP.get(tag_type, "tag")
             result[category].append(t)
         return result
@@ -61,6 +68,7 @@ class SafebooruWorker(BaseWorker):
 
         consecutive_errors = 0
         retried_rate_limit = False
+        seen_pages = set()
         while not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
             try:
                 self.log(f"Scanning API... (Page {pid})")
@@ -73,7 +81,7 @@ class SafebooruWorker(BaseWorker):
                         if not retried_rate_limit:
                             retried_rate_limit = True
                             self.log(f"HTTP {resp.status} — waiting 30s, then retrying page {pid}")
-                            await asyncio.sleep(30)
+                            await self._sleep_or_stop(30)
                             continue
                         self.log(f"ERROR {resp.status}. Change proxy.")
                         break
@@ -83,10 +91,16 @@ class SafebooruWorker(BaseWorker):
 
                 if isinstance(data, dict):
                     posts = data.get("post", [])
+                    # single-result pages come back as a bare dict
+                    if isinstance(posts, dict):
+                        posts = [posts]
                 elif isinstance(data, list):
                     posts = data
                 else:
                     posts = []
+                if not isinstance(posts, list):
+                    self.log(f"Unexpected response shape: {str(posts)[:200]}")
+                    break
                 if not posts:
                     if pid == 0:
                         self.log(f"ZERO images found for '{self.original_tag}'.")
@@ -104,22 +118,26 @@ class SafebooruWorker(BaseWorker):
                 if consecutive_errors >= 3:
                     self.log("API failed 3 times in a row — giving up.")
                     break
-                await asyncio.sleep(5)
+                await self._sleep_or_stop(5)
                 continue
 
             consecutive_errors = 0
             retried_rate_limit = False
+            page_sig = tuple(p.get("id") for p in posts if isinstance(p, dict))
+            if page_sig and page_sig in seen_pages:
+                self.log("API keeps returning the same page — stopping.")
+                break
+            seen_pages.add(page_sig)
             all_tag_names = set()
             for post in posts:
                 if not isinstance(post, dict):
                     continue
-                tags_raw = post.get("tag_string", post.get("tags", ""))
+                tags_raw = str_field(post, "tag_string") or str_field(post, "tags")
                 # post tags arrive entity-encoded (kal&#039;tsit_...) — normalize before cache lookup
                 all_tag_names.update(html.unescape(t.strip()) for t in tags_raw.split() if t.strip())
 
             cache = await self._fetch_tag_types(all_tag_names)
 
-            had_valid = False
             for post in posts:
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
@@ -127,11 +145,17 @@ class SafebooruWorker(BaseWorker):
                     continue
 
                 # the original only — never a sample variant
-                file_url = post.get("file_url")
+                file_url = str_field(post, "file_url")
                 if not file_url:
                     continue
+                # defense in depth: never file a non-safe post under Safe
+                post_rating = str_field(post, "rating").strip().lower()
+                if post_rating and post_rating not in ("s", "g", "safe", "general"):
+                    continue
 
-                ext = file_url.split('.')[-1].lower().split('?')[0]
+                ext = file_url.split('?')[0].split('#')[0].rsplit('.', 1)[-1].lower()
+                if ext not in ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "zip"]:
+                    continue
                 if ext in ["mp4", "webm", "zip"] and "-video" in self.exclusions:
                     continue
                 if ext in ["jpg", "jpeg", "png", "webp"] and "-image" in self.exclusions:
@@ -139,12 +163,15 @@ class SafebooruWorker(BaseWorker):
                 if ext == "gif" and "-gif" in self.exclusions:
                     continue
 
-                filename = sanitize_filename(f"{post.get('id')}.{ext}", fallback=f"safebooru_{post.get('id', 'item')}.jpg")
+                post_id = post.get("id") or post.get("hash")
+                if not post_id:
+                    continue
+                filename = sanitize_filename(f"{post_id}.{ext}", fallback=f"safebooru_{post_id}.jpg")
                 safe_dir = os.path.join(self.tag_dir, "Safe", shared.media_subdir(ext))
                 safe_ensure_dir(safe_dir)
                 filepath = os.path.join(safe_dir, filename)
 
-                tags_raw = post.get("tag_string", post.get("tags", ""))
+                tags_raw = str_field(post, "tag_string") or str_field(post, "tags")
                 tag_names = [html.unescape(t.strip()) for t in tags_raw.split() if t.strip()]
                 cats = self._categorize_tags_dict(tag_names, cache)
                 artists = cats["artist"]
@@ -163,11 +190,10 @@ class SafebooruWorker(BaseWorker):
                     metadata_tags,
                     source_md5=post.get("hash")):
                     collected_count += 1
-                    had_valid = True
 
             pid += 1
-            if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
-                await asyncio.sleep(self.anti_ban_pause)
+            if not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run

@@ -12,7 +12,35 @@ from core.shared import (
     sanitize_path_component,
 )
 
+INVALID_RATING = "__invalid__"
+
+
+def parse_rating_codes(rating, code_of):
+    """(codes, invalid) for a rating filter string.
+
+    Tokens are lowercased, comma/space split and deduped — duplicates used
+    to inflate len(codes) so "rating:s rating:s rating:s" collapsed to the
+    full set = All Ratings, leaking explicit into a Safe-only run.
+    invalid=True when the user typed something but no token was recognized:
+    that must fail closed (match nothing), never open to All."""
+    if not isinstance(rating, str):
+        rating = "" if rating is None else str(rating)
+    toks = [t for t in rating.lower().replace(",", " ").split() if t]
+    codes = list(dict.fromkeys(code_of[t] for t in toks if t in code_of))
+    return codes, bool(toks) and not codes
+
+
+def str_field(post, key):
+    """Payload field as str — explicit null / list / int from a hostile or
+    buggy API must not crash post processing outside the fetch try."""
+    v = post.get(key)
+    return v if isinstance(v, str) else ""
+
+
 __all__ = [
+    "INVALID_RATING",
+    "parse_rating_codes",
+    "str_field",
     "BaseDownloader",
     "BaseWorker",
     "folder_component",
@@ -43,6 +71,9 @@ class BaseWorker(BaseDownloader, ABC):
         # tags confirmed absent by a 200 response this run: never persisted
         # (a later run rechecks), but refetching them every page is waste
         self._absent_tags: set[str] = set()
+        # tags whose fetch failed all attempts this run: refetching them on
+        # every page is hundreds of doomed requests; retry next run instead
+        self._failed_tags: set[str] = set()
 
     @abstractmethod
     async def scraper_task(self):
@@ -50,7 +81,11 @@ class BaseWorker(BaseDownloader, ABC):
 
     def _categorize_tags(self, tag_names):
         artists, characters, copyrights, metadata_tags, general = [], [], [], [], []
+        if isinstance(tag_names, str) or not isinstance(tag_names, (list, tuple, set)):
+            tag_names = []
         for t in tag_names:
+            if not isinstance(t, str):
+                continue
             cat = self.tag_cache.get(t, "tag")
             if cat == "artist": artists.append(t)
             elif cat == "character": characters.append(t)
@@ -68,11 +103,12 @@ class BaseWorker(BaseDownloader, ABC):
         # no cap: capping made every tag past #150 feed the folder
         # classifier as a miscategorized "tag"; the semaphore keeps the pace
         uncached = [t for t in tag_names
-                    if t not in self.tag_cache and t not in self._absent_tags]
+                    if isinstance(t, str) and t not in self.tag_cache
+                    and t not in self._absent_tags and t not in self._failed_tags]
         if not uncached:
             return self.tag_cache
         # ponytail: concurrent — sequential per-tag requests stalled every page
-        sem = asyncio.Semaphore(sem_limit)
+        sem = asyncio.Semaphore(max(1, sem_limit))
 
         async def query_one(tag_name):
             async with sem:
@@ -83,16 +119,22 @@ class BaseWorker(BaseDownloader, ABC):
                     fetched = False
                     try:
                         fetched = await attempt_one(tag_name)
-                    except Exception:
+                    except Exception as e:
+                        # a bug in attempt_one must not look like a network
+                        # failure in the logs
+                        self.log(f"Tag-type fetch error for '{tag_name}': {type(e).__name__}: {e}")
                         fetched = False
                     if fetched:
                         break
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                    if attempt < 2:
+                        await asyncio.sleep(0.5 * (attempt + 1))
                 # ponytail: a tag that never comes back stays uncached —
                 # caching a failure would mislabel it forever; only a 200
                 # that processed-and-found-nothing counts as absent
                 if fetched and tag_name not in self.tag_cache:
                     self._absent_tags.add(tag_name)
+                elif not fetched:
+                    self._failed_tags.add(tag_name)
                 await asyncio.sleep(0.2)
 
         await asyncio.gather(*[query_one(t) for t in uncached])

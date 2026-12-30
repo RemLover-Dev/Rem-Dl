@@ -1,10 +1,11 @@
-import asyncio
 import hashlib
 import os
 
 from core.database import DATABASE_DIR, DatabaseManager
 from core.shared import TAG_TYPE_MAP, media_subdir
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (INVALID_RATING, BaseWorker, folder_component,
+                     parse_rating_codes, safe_ensure_dir, sanitize_filename,
+                     str_field)
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "konachan_tag_types.json")
 
@@ -12,20 +13,20 @@ TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "konachan_tag_types.json")
 class KonachanWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
         super().__init__("kona", "Konachan", amount, net_config)
-        self.original_tag = tag.strip().lower()
+        self.original_tag = str(tag or "").strip().lower()
         self.rating = rating
-        self.exclusions = exclusions
+        self.exclusions = exclusions if isinstance(exclusions, list) else []
         # persistent across runs — known tags never refetch (verified types only)
         cached = DatabaseManager.load_json(TAG_TYPES_FILE)
         self.tag_cache = dict(cached) if isinstance(cached, dict) else {}
 
         self.rating_map = {"s": "Safe", "q": "Questionable", "e": "NSFW"}
         code_of = {"rating:s": "s", "rating:q": "q", "rating:e": "e"}
-        codes = [code_of[p] for p in (self.rating or "").split() if p in code_of]
+        codes, invalid = parse_rating_codes(self.rating, code_of)
         # the dropdown collapses a full set to All — treat it the same defensively
         if len(codes) == len(self.rating_map):
             codes = []
-        self.rating_allowed = set(codes)
+        self.rating_allowed = {INVALID_RATING} if invalid else set(codes)
         self.rating_display = ", ".join(self.rating_map[c] for c in codes)
 
         self.api_tag = self.original_tag
@@ -48,16 +49,28 @@ class KonachanWorker(BaseWorker):
                 if resp.status != 200:
                     return False
                 tags = await resp.json() or []
+                if isinstance(tags, dict):
+                    tags = [tags]
+                if not isinstance(tags, list):
+                    return False
                 # ponytail: scan every row for the exact tag
-                match = next((t for t in tags if str(t.get("name", "")).lower() == tag_name.lower()), None)
+                match = next((t for t in tags if isinstance(t, dict)
+                              and str(t.get("name", "")).lower() == tag_name.lower()), None)
                 if match is not None:
-                    self.tag_cache[tag_name] = TAG_TYPE_MAP.get(match.get("type", 0), "tag")
+                    ttype = match.get("type")
+                    # only cache a verified type — a bad value persisted
+                    # here mislabels the tag forever (never refetched)
+                    if isinstance(ttype, int) and not isinstance(ttype, bool) and ttype in TAG_TYPE_MAP:
+                        self.tag_cache[tag_name] = TAG_TYPE_MAP[ttype]
                 return True  # 200 processed: match OR genuinely absent
 
         await self._run_tag_fetch(tag_names, attempt_one, TAG_TYPES_FILE)
 
     async def scraper_task(self):
         self.log(f"Initializing worker for tag: '{self.original_tag}'" + (f" (rating: {self.rating_display})" if self.rating_display else ""))
+        if INVALID_RATING in self.rating_allowed:
+            self.log(f"Unrecognized rating '{self.rating}' — refusing to download unfiltered. Fix the rating selection.")
+            return
 
         auth = {}
         kona_user = os.getenv("KONACHAN_USERNAME", "")
@@ -77,6 +90,7 @@ class KonachanWorker(BaseWorker):
 
         consecutive_errors = 0
         retried_rate_limit = False
+        seen_pages = set()
         while not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
             try:
                 self.log(f"Scanning API... (Page {page})")
@@ -87,7 +101,7 @@ class KonachanWorker(BaseWorker):
                         if not retried_rate_limit:
                             retried_rate_limit = True
                             self.log(f"HTTP {resp.status} — waiting 30s, then retrying page {page}")
-                            await asyncio.sleep(30)
+                            await self._sleep_or_stop(30)
                             continue
                         self.log(f"ERROR {resp.status}. Change proxy.")
                         break
@@ -111,6 +125,9 @@ class KonachanWorker(BaseWorker):
                     if "success" in raw_data and not raw_data["success"]:
                         self.log(f"API Alert: {raw_data.get('message', 'Unknown Error')}")
                         break
+                    if "file_url" not in raw_data and "id" not in raw_data:
+                        self.log(f"API Alert: unexpected response {str(raw_data)[:200]}")
+                        break
                     posts = [raw_data]
                 elif isinstance(raw_data, list):
                     posts = raw_data
@@ -130,18 +147,22 @@ class KonachanWorker(BaseWorker):
                 if consecutive_errors >= 3:
                     self.log("API failed 3 times in a row — giving up.")
                     break
-                await asyncio.sleep(5)
+                await self._sleep_or_stop(5)
                 continue
 
             consecutive_errors = 0
             retried_rate_limit = False
+            page_sig = tuple(p.get("id") for p in posts if isinstance(p, dict))
+            if page_sig and page_sig in seen_pages:
+                self.log("API keeps returning the same page — stopping.")
+                break
+            seen_pages.add(page_sig)
 
-            had_valid = False
 
             all_tags = set()
             for post in posts:
                 if isinstance(post, dict):
-                    for t in post.get("tags", "").split():
+                    for t in str_field(post, "tags").split():
                         all_tags.add(t.strip())
             if all_tags:
                 await self._fetch_tag_types(all_tags)
@@ -152,16 +173,16 @@ class KonachanWorker(BaseWorker):
                 if not isinstance(post, dict):
                     continue
 
-                post_rating = post.get("rating", "")
+                post_rating = str_field(post, "rating").strip().lower()
                 if self.rating_allowed and post_rating not in self.rating_allowed:
                     continue
 
                 # the original only — never a sample variant
-                url = post.get("file_url")
+                url = str_field(post, "file_url")
                 if not url:
                     continue
 
-                ext = (post.get("file_ext") or "").lower()
+                ext = str_field(post, "file_ext").lower()
                 if ext in ["mp4", "webm", "zip"] and "-video" in self.exclusions:
                     continue
                 if ext in ["jpg", "jpeg", "png", "webp"] and "-image" in self.exclusions:
@@ -171,23 +192,24 @@ class KonachanWorker(BaseWorker):
                 if ext not in ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm"]:
                     continue
 
-                filename = sanitize_filename(f"{post.get('id')}.{ext}", fallback=f"kona_{post.get('id', 'item')}.jpg")
+                post_id = post.get("id") or post.get("md5")
+                if not post_id:
+                    continue
+                filename = sanitize_filename(f"{post_id}.{ext}", fallback=f"kona_{post_id}.jpg")
                 rating_label = folder_component(self.rating_map.get(post_rating, "Unknown"), fallback="Unknown")
                 rating_dir = os.path.join(self.tag_dir, rating_label, media_subdir(ext))
                 safe_ensure_dir(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tags_raw = post.get("tags", "")
-                tags_list = [t.strip() for t in tags_raw.split() if t.strip()]
+                tags_list = [t.strip() for t in str_field(post, "tags").split() if t.strip()]
                 tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(tags_list)
 
                 if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
                     collected_count += 1
-                    had_valid = True
 
             page += 1
-            if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
-                await asyncio.sleep(self.anti_ban_pause)
+            if not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run

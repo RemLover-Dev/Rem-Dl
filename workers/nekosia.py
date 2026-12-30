@@ -1,5 +1,5 @@
-import asyncio
 import os
+from urllib.parse import quote
 
 from core.shared import (
     BaseDownloader,
@@ -12,14 +12,20 @@ from core.shared import (
 class NekosiaWorker(BaseDownloader):
     def __init__(self, tag, amount, rating, net_config):
         super().__init__("nekosia", "Nekosia", amount, net_config)
-        self.tag = tag.strip().lower() if tag else "catgirl"
+        self.tag = str(tag or "").strip().lower() or "catgirl"
         toks = self.tag.split()
         non_dash = [t for t in toks if not t.startswith('-')]
         self.category = non_dash[0] if non_dash else "catgirl"
         self.additional = non_dash[1:]
         self.blacklisted = [t[1:] for t in toks if t.startswith('-') and len(t) > 1]
-        self.rating = rating or "safe"
-        self.rating_label = {"safe": "Safe", "sensitive": "Sensitive"}.get(self.rating.lower(), "Safe")
+        # the UI sends safe/suggestive; the old map keyed on "sensitive",
+        # so every Suggestive run was filed under Safe. Whitelist-normalize:
+        # unknown values become safe for BOTH the API param and the folder.
+        r = str(rating or "").strip().lower()
+        self.rating = {"safe": "safe", "suggestive": "suggestive",
+                       "sensitive": "suggestive"}.get(r, "safe")
+        self.rating_label = "Sensitive" if self.rating == "suggestive" else "Safe"
+        self.rating_canon = "sensitive" if self.rating == "suggestive" else "safe"
         self.api_base = "https://api.nekosia.cat/api/v1/images"
         safe_tag_folder = folder_component(self.tag, fallback="catgirl")
         self.tag_dir = os.path.join(self.site_root, safe_tag_folder)
@@ -58,7 +64,7 @@ class NekosiaWorker(BaseDownloader):
 
             try:
                 # The endpoint is /api/v1/images/{category/tag}
-                async with self._session.get(f"{self.api_base}/{endpoint_cat}", params=params) as resp:
+                async with self._session.get(f"{self.api_base}/{quote(endpoint_cat, safe='')}", params=params) as resp:
                     if resp.status in (403, 429):
                         self.log(f"API BAN ({resp.status}).")
                         break
@@ -68,14 +74,20 @@ class NekosiaWorker(BaseDownloader):
                     resp.raise_for_status()
                     data = await resp.json()
 
-                images = data.get("images", [])
+                images = data.get("images", []) if isinstance(data, dict) else []
+                if not isinstance(images, list):
+                    images = []
+                images = [im for im in images if isinstance(im, dict)]
                 if not images:
                     self.log("No new images to download.")
                     break
                 # ponytail: additionalTags only ranks — enforce the AND
                 # ourselves and stop when the API starts repeating images
-                fresh = [im for im in images if im.get("id") not in seen_ids]
-                seen_ids.update(im.get("id") for im in images)
+                def _iid(im):
+                    v = im.get("id")
+                    return v if isinstance(v, (str, int)) else None
+                fresh = [im for im in images if _iid(im) is None or _iid(im) not in seen_ids]
+                seen_ids.update(_iid(im) for im in images if _iid(im) is not None)
                 if not fresh:
                     dead_rounds += 1
                     if dead_rounds >= 3:
@@ -84,7 +96,7 @@ class NekosiaWorker(BaseDownloader):
                     # refetches the API — pause like the normal round end, a
                     # continue here used to hammer the endpoint back-to-back
                     if not self.stop_event.is_set():
-                        await asyncio.sleep(self.anti_ban_pause)
+                        await self._sleep_or_stop(self.anti_ban_pause)
                     continue
             except Exception as e:
                 self.log(f"API error: {e}")
@@ -94,30 +106,46 @@ class NekosiaWorker(BaseDownloader):
                 if self.stop_event.is_set() or collected >= need: break
 
                 if wanted:
-                    img_tags = [(t or "").lower() for t in (img.get("tags") or [])]
+                    raw_t = img.get("tags")
+                    img_tags = [t.lower() for t in raw_t if isinstance(t, str)] \
+                        if isinstance(raw_t, list) else []
                     if not all(w in img_tags for w in wanted):
                         continue
 
                 # Try getting the original image URL, fallback to compressed
-                img_data = img.get("image", {})
+                img_data = img.get("image")
+                if not isinstance(img_data, dict):
+                    continue
                 url_data = img_data.get("original") or img_data.get("compressed")
-                if not url_data: continue
+                if not isinstance(url_data, dict):
+                    continue
                 url = url_data.get("url")
-                if not url: continue
+                if not isinstance(url, str) or not url:
+                    continue
 
-                img_id = img.get("id", "unknown")
-                ext = url_data.get("extension", "jpg")
+                img_id = img.get("id")
+                if not isinstance(img_id, (str, int)) or img_id == "":
+                    continue  # id-less images collide as unknown.<ext>
+                ext = url_data.get("extension")
+                ext = ext.lower() if isinstance(ext, str) else "jpg"
+                if ext not in {"jpg", "jpeg", "png", "webp", "gif", "bmp", "tiff"}:
+                    ext = "jpg"
                 filename = sanitize_filename(f"{img_id}.{ext}", fallback=f"nekosia_{img_id}.jpg")
                 filepath = os.path.join(self.rating_dir, filename)
 
-                tags = img.get("tags", [])
-                attr = img.get("attribution", {})
-                artist_name = attr.get("artist", {}).get("username")
-                artists = [artist_name] if artist_name else []
-                copyright_str = attr.get("copyright", "")
-                copyrights = [copyright_str] if copyright_str else []
+                raw_t = img.get("tags")
+                tags = [t for t in raw_t if isinstance(t, str) and t] \
+                    if isinstance(raw_t, list) else []
+                attr = img.get("attribution")
+                attr = attr if isinstance(attr, dict) else {}
+                artist_obj = attr.get("artist")
+                artist_name = artist_obj.get("username") if isinstance(artist_obj, dict) else None
+                artists = [artist_name] if isinstance(artist_name, str) and artist_name else []
+                copyright_str = attr.get("copyright")
+                copyrights = [copyright_str] if isinstance(copyright_str, str) and copyright_str else []
 
-                if await self.enqueue_download(url, filepath, filename, tags, artists, copyrights=copyrights):
+                if await self.enqueue_download(url, filepath, filename, tags, artists,
+                                               copyrights=copyrights, rating=self.rating_canon):
                     collected += 1
 
             # fresh IDs that are all already on disk: progress-based stop,
@@ -131,7 +159,7 @@ class NekosiaWorker(BaseDownloader):
                 dead_rounds = 0
             if collected >= need or not images: break
             if not self.stop_event.is_set():
-                await asyncio.sleep(self.anti_ban_pause)
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():

@@ -49,21 +49,27 @@ class Rule34Worker(BaseWorker):
     def __init__(self, tag, amount, method, sort_type, sort_order, exclusions, net_config, exclude_ai=False):
         super().__init__("rule34", "Rule34", amount, net_config)
         self.client = None  # created lazily in _create_session
-        self.original_tag = tag.strip().lower()
+        self.original_tag = str(tag or "").strip().lower()
         self.exclude_ai = exclude_ai
-        self.method = method
-        self.sort_type = sort_type
-        self.sort_order = sort_order
-        self.exclusions = exclusions
+        self.method = method if method in ("and", "or") else "and"
+        # sort values are interpolated into the query by rule34Py — allowlist
+        # them so a payload can't smuggle extra metatags
+        self.sort_type = sort_type if sort_type in ("id", "score") else "id"
+        self.sort_order = sort_order if sort_order in ("asc", "desc") else "desc"
+        self.exclusions = exclusions if isinstance(exclusions, list) else []
 
-        tag_list = [t.strip() for t in self.original_tag.split() if t.strip()]
+        # rule34Py interpolates tags into the URL unencoded: strip the
+        # characters that would inject/overwrite query params
+        tag_list = [t.strip().translate(str.maketrans("", "", "&#={}"))
+                    for t in self.original_tag.split() if t.strip()]
+        tag_list = [t for t in tag_list if t]
         if len(tag_list) > 10:
             self.log("Warning: Max 10 tags allowed! Truncating your list...")
             tag_list = tag_list[:10]
 
         self.tag_list = tag_list
         tags = []
-        if method == "or":
+        if self.method == "or":
             if any(t.startswith('-') for t in tag_list):
                 self.log("Error: Cannot use negative (-tag) in OR method.")
                 self.log("Auto-switching to AND method...")
@@ -73,13 +79,13 @@ class Rule34Worker(BaseWorker):
         else:
             tags.extend(tag_list)
 
-        if sort_order == "desc":
-            tags.append(f"sort:{sort_type}")
+        if self.sort_order == "desc":
+            tags.append(f"sort:{self.sort_type}")
         else:
-            tags.append(f"sort:{sort_type}:{sort_order}")
+            tags.append(f"sort:{self.sort_type}:{self.sort_order}")
 
-        if exclusions:
-            tags.extend(exclusions)
+        if self.exclusions:
+            tags.extend(e for e in self.exclusions if isinstance(e, str))
 
         self.api_tags = tags
         self.log(f"Final Payload sent to rule34Py: {tags}")
@@ -92,30 +98,43 @@ class Rule34Worker(BaseWorker):
     async def _create_session(self):
         session = await super()._create_session()
         client = rule34Py()
-        api_key = os.getenv("RULE34_API_KEY", "")
-        user_id_raw = os.getenv("RULE34_USER_ID", "0")
-        user_id = int(user_id_raw) if user_id_raw.isdigit() else 0
+        api_key = (os.getenv("RULE34_API_KEY") or "").strip()
+        user_id_raw = (os.getenv("RULE34_USER_ID") or "0").strip()
+        try:
+            user_id = int(user_id_raw)
+        except ValueError:
+            user_id = 0
 
-        if api_key and user_id:
+        # rule34Py refuses every request without both credentials — there is
+        # no anonymous mode; fail fast with the real requirement instead of
+        # 5 retries and a misleading "check your VPN"
+        self._has_creds = bool(api_key and user_id)
+        if self._has_creds:
             client.api_key = api_key
             setattr(client, "user_id", user_id)
             self.log("API credentials loaded from .env")
         else:
-            self.log("No API credentials found. Running in anonymous mode.")
+            self.log("Rule34 requires an API key + user ID (Options tab) — "
+                     "the API rejects anonymous requests.")
 
         if self.net_config.get("use_proxy"):
             p = self.net_config.get("proxy_url")
             client.session.proxies = {"http": p, "https": p}
-            client.session.verify = self.net_config.get("verify_tls", True)
+            client.session.verify = self._verify_tls()
         else:
             client.session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-            client.session.verify = self.net_config.get("verify_tls", True)
+            client.session.verify = self._verify_tls()
 
         self.client = client
         return session
 
     async def scraper_task(self):
         self.log("Initializing worker... [RULE34PY LIBRARY MODE]")
+        # _create_session sets _has_creds; default True keeps direct
+        # scraper_task calls with an injected client (tests) working
+        if not getattr(self, "_has_creds", True):
+            self.log("Aborting: set RULE34_API_KEY and RULE34_USER_ID first.")
+            return
 
         collected_count = 0
         page = 0
@@ -163,17 +182,20 @@ class Rule34Worker(BaseWorker):
                     self.log("End of database reached.")
                 break
 
-            had_valid = False
             for result in results:
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
-                file_url = result.image
-                if not file_url:
+                # rule34Py puts mp4s in .video with .image empty — without
+                # the fallback every mp4 post was silently skipped
+                file_url = getattr(result, "image", "") or getattr(result, "video", "")
+                if not isinstance(file_url, str) or not file_url:
                     continue
 
-                # strip the query first: "file.jpg?client=1" must yield jpg,
-                # not "jpg?client=1" (exclusion filters then never match)
-                ext = file_url.split('?')[0].split('.')[-1].lower()
+                # strip query/fragment first: "file.jpg?client=1" must yield
+                # jpg, not "jpg?client=1" (exclusion filters then never match)
+                ext = file_url.split('?')[0].split('#')[0].rsplit('.', 1)[-1].lower()
+                if ext not in ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "zip"]:
+                    continue
 
                 if ext in ["mp4", "webm", "zip"] and "-video" in self.exclusions:
                     continue
@@ -182,17 +204,33 @@ class Rule34Worker(BaseWorker):
                 if ext == "gif" and "-gif" in self.exclusions:
                     continue
 
-                post_id = getattr(result, 'id', random.randint(1000, 99999))
+                post_id = getattr(result, 'id', None) or getattr(result, "hash", None) \
+                    or random.randint(1000, 99999)
                 filename = sanitize_filename(f"{post_id}.{ext}", fallback=f"r34_{post_id}.jpg")
                 filepath = os.path.join(self.tag_dir, filename)
 
                 tags_raw = getattr(result, 'tags', [])
-                if isinstance(tags_raw, list):
-                    artists = [t.tag for t in tags_raw if hasattr(t, 'type') and t.type == TagType.ARTIST]
-                    characters = [t.tag for t in tags_raw if hasattr(t, 'type') and t.type == TagType.CHARACTER]
-                    copyrights = [t.tag for t in tags_raw if hasattr(t, 'type') and t.type == TagType.COPYRIGHT]
-                    metadata_tags = [t.tag for t in tags_raw if hasattr(t, 'type') and t.type == TagType.METADATA]
-                    tags_list = [t.tag for t in tags_raw if hasattr(t, 'type') and t.type == TagType.TAG]
+                if isinstance(tags_raw, list) and tags_raw and all(isinstance(t, str) for t in tags_raw):
+                    # old lib shape: plain strings — keep them as general tags
+                    # instead of silently losing every tag
+                    tags_list = [t.strip() for t in tags_raw if t.strip()]
+                    artists, characters, copyrights, metadata_tags = [], [], [], []
+                elif isinstance(tags_raw, list):
+                    def _of(ttype):
+                        return [t.tag for t in tags_raw
+                                if getattr(t, 'type', None) == ttype
+                                and isinstance(getattr(t, 'tag', None), str) and t.tag]
+                    artists = _of(TagType.ARTIST)
+                    characters = _of(TagType.CHARACTER)
+                    copyrights = _of(TagType.COPYRIGHT)
+                    metadata_tags = _of(TagType.METADATA)
+                    tags_list = _of(TagType.TAG)
+                    if not (tags_list or artists or characters or copyrights):
+                        # tag_info missing upstream: fall back to the raw
+                        # tag string the lib kept, if any
+                        raw_str = getattr(result, "_tags_str", None)
+                        if isinstance(raw_str, list):
+                            tags_list = [t for t in raw_str if isinstance(t, str) and t]
                 elif isinstance(tags_raw, str):
                     tags_list = [t.strip() for t in tags_raw.split() if t.strip()]
                     artists = [t.replace("artist:", "", 1) for t in tags_list if t.startswith("artist:")]
@@ -204,7 +242,7 @@ class Rule34Worker(BaseWorker):
                     metadata_tags = [t.replace("meta:", "", 1) for t in tags_list if t.startswith("meta:")]
                     tags_list = [t for t in tags_list if not t.startswith("meta:")]
                 else:
-                    tags_list = [str(t).strip() for t in tags_raw if str(t).strip()]
+                    tags_list = []
                     artists, characters, copyrights, metadata_tags = [], [], [], []
 
                 # rule34Py maps the API's JSON `hash` (the source md5) to the
@@ -219,10 +257,9 @@ class Rule34Worker(BaseWorker):
                     metadata_tags,
                     source_md5=getattr(result, "hash", None)):
                     collected_count += 1
-                    had_valid = True
 
             page += 1
-            if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
+            if not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
                 delay = random.uniform(self.anti_ban_pause, self.anti_ban_pause + 2.0)
                 self.log(f"Anti-ban pause... ({delay:.1f}s)")
                 await self._sleep_or_stop(delay)

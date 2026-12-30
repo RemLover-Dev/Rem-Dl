@@ -2612,7 +2612,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             # Safe-only / SFW imageboards and sources:
             is_inherently_safe = site in ("zerochan", "nekos.best", "nekos_best", "nekos.life", "nekos_life", "anime_dl", "eshuushuu", "safebooru")
             if is_inherently_safe and "safe" in rating_filters:
-                if not any(exp in fpl or any(exp in t for t in all_tags_l) for exp in ("explicit", "nsfw", "rating:e", "r18")):
+                if not any(exp in fpl or any(exp in t for t in all_tags_l) for exp in ("explicit", "nsfw", "rating:e", "r18", "lewd", "gasm")):
                     return True
             supported = supported_ratings.get(site or "")
             if supported is None:
@@ -4835,7 +4835,8 @@ def _normalize_job(data):
     .strip() tag and treat net_config as a dict."""
     if not isinstance(data.get("worker"), str) or not data["worker"]:
         return False
-    for key in ("tag", "category", "user_id"):
+    for key in ("tag", "category", "user_id", "rating", "method",
+                "sort_type", "sort_order", "format"):
         if key in data and not isinstance(data[key], str):
             return False
     if "net_config" in data and not isinstance(data["net_config"], dict):
