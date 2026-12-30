@@ -187,3 +187,30 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'f' || e.key === 'F') toggleViewerFullscreen();
     else if (e.key === 'Home') { _viewerFrame.index = 0; viewerFrameStep(0); }
 });
+/* ? shortcuts overlay + settings search filter */
+document.addEventListener('keydown', e => {
+    if (e.key !== '?' || (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) return;
+    let el = document.getElementById('shortcutOverlay');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'shortcutOverlay';
+        el.setAttribute('role', 'dialog');
+        el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;' +
+            'align-items:center;justify-content:center;background:rgb(0 0 0/.55)';
+        el.innerHTML = '<div style="background:#17101a;color:#eee;border-radius:16px;' +
+            'padding:24px;max-width:480px;font:14px system-ui;line-height:1.7">' +
+            '<h3>Shortcuts</h3>1 actual size · W fit width · 0 fit window<br>' +
+            'H histogram/picker · M minimap · F fullscreen · ,/. frame step<br>' +
+            'Ctrl+K command palette · ? this overlay · Esc close</div>';
+        el.addEventListener('click', () => el.remove());
+        document.body.appendChild(el);
+    } else el.remove();
+});
+function filterSettings(query) {
+    const q = String(query || '').toLowerCase();
+    document.querySelectorAll('#Options .settings-card, #Library .settings-card')
+        .forEach(card => {
+            card.style.display = !q || card.textContent.toLowerCase().includes(q)
+                ? '' : 'none';
+        });
+}

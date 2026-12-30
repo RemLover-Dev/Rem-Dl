@@ -62,6 +62,7 @@
         saveZoomPersistence: () => saveZoomPersistence(),
         saveUntaggedPolicy: () => saveUntaggedPolicy(),
         saveHdrTonemap: () => saveHdrTonemap(),
+        filterSettingsInput: () => filterSettings(document.getElementById("settingsSearch").value),
         viewerZoomFitWidth: () => window.viewerZoomFitWidth && window.viewerZoomFitWidth(),
         viewerZoomActualSize: () => window.viewerZoomActualSize && window.viewerZoomActualSize(),
         saveAllSettings: () => saveAllSettings(),
