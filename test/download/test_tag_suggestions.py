@@ -111,3 +111,18 @@ def test_live_tag_suggest_over_cap_returns_empty():
 
     assert Rems_Dl._live_tag_suggest(
         _Session(), "https://safebooru.org/autocomplete.php") == []
+
+
+def test_zerochan_subtags_rejects_path_changing_tags(monkeypatch):
+    # The tag becomes a URL path segment: separators/query/fragment/
+    # escapes/dot-segments must never reach the request (partial SSRF).
+    calls = []
+    monkeypatch.setattr(Rems_Dl, "_suggest_session",
+                        lambda data, site: calls.append(site))
+    with Rems_Dl.app.test_client() as client:
+        for tag in ("../admin", "a/b", "a\\b", "a?x=1", "a#frag",
+                    "%2e%2e", "..", ".", "a .. b"):
+            r = client.post("/api/tags/zerochan/subtags", json={"tag": tag})
+            assert r.status_code == 200
+            assert r.get_json() == []
+    assert calls == []

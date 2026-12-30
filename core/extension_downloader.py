@@ -412,6 +412,46 @@ def _install_source(local_path, ext_id):
     return True, f"Extension '{ext_id}' installed successfully."
 
 
+# Curated SecurityError texts that are safe to show the user. The install
+# routes return these messages in the HTTP response, so they are mapped
+# through this allowlist instead of passing exception text through: a
+# SecurityError raised with anything else (a path, a URL, upstream detail)
+# collapses to the generic fallback and never reaches the response.
+_SAFE_SECURITY_MESSAGES = {
+    'Cannot install the extension root or its parent': 'Cannot install the extension root or its parent',
+    'Conflicting archive paths': 'Conflicting archive paths',
+    'Duplicate archive path': 'Duplicate archive path',
+    'Entry point must be a file inside the extension': 'Entry point must be a file inside the extension',
+    'Entry point must not live in __pycache__': 'Entry point must not live in __pycache__',
+    'Extension archive exceeds download limit': 'Extension archive exceeds download limit',
+    'Extension archive exceeds extraction limits': 'Extension archive exceeds extraction limits',
+    'Extension cannot contain symbolic links': 'Extension cannot contain symbolic links',
+    'Extension entry point must be a .py file': 'Extension entry point must be a .py file',
+    'Extension exceeds extraction limits': 'Extension exceeds extraction limits',
+    'Extension manifest is missing': 'Extension manifest is missing',
+    'Extension manifest is too large': 'Extension manifest is too large',
+    'Extension target cannot be a symbolic link': 'Extension target cannot be a symbolic link',
+    'Extension target escapes extension directory': 'Extension target escapes extension directory',
+    'Invalid GitHub download URL': 'Invalid GitHub download URL',
+    'Invalid extension ID': 'Invalid extension ID',
+    'Local extension cannot contain symbolic links': 'Local extension cannot contain symbolic links',
+    'Local extension contains a non-regular file': 'Local extension contains a non-regular file',
+    'Local extension contains an unreadable file': 'Local extension contains an unreadable file',
+    'Local path must be inside your home folder': 'Local path must be inside your home folder',
+    'Manifest ID must match the extension ID': 'Manifest ID must match the extension ID',
+    'Source must be an extension directory or ZIP': 'Source must be an extension directory or ZIP',
+    'Too many GitHub redirects': 'Too many GitHub redirects',
+    'Unsafe archive path': 'Unsafe archive path',
+    'Use a GitHub owner/repository name': 'Use a GitHub owner/repository name',
+    'Extension must come from its catalog repository': 'Extension must come from its catalog repository',
+    'Repository is a catalog extension; use its catalog ID': 'Repository is a catalog extension; use its catalog ID',
+}
+
+
+def _safe_security_message(exc, fallback):
+    return _SAFE_SECURITY_MESSAGES.get(str(exc), fallback)
+
+
 def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
     # Arbitrary user-picked paths are the feature; validate shape, not location.
     if not isinstance(local_path, str) or not local_path or "\x00" in local_path:
@@ -431,8 +471,8 @@ def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
     try:
         return _install_source(local_path, ext_id)
     except SecurityError as exc:
-        # curated validation message — safe to show
-        return False, str(exc)
+        return False, _safe_security_message(
+            exc, "Extension installation rejected.")
     except Exception as exc:
         logger.warning("Local extension installation failed (%s)", type(exc).__name__)
         return False, "Extension installation failed."
@@ -449,10 +489,10 @@ def _check_catalog_binding(repo: str, ext_id: str) -> None:
     for item in OFFICIAL_CATALOG:
         if ext_id.lower() == item["id"] and repo.lower() != item["repository"].lower():
             raise SecurityError(
-                f"Extension '{ext_id}' must come from {item['repository']}")
+                "Extension must come from its catalog repository")
         if repo.lower() == item["repository"].lower() and ext_id.lower() != item["id"]:
             raise SecurityError(
-                f"Repository {item['repository']} is catalog extension '{item['id']}'")
+                "Repository is a catalog extension; use its catalog ID")
 
 
 def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str]:
@@ -486,7 +526,8 @@ def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str
                         stream.write(chunk)
             return _install_source(archive, ext_id)
     except SecurityError as exc:
-        return False, str(exc)
+        return False, _safe_security_message(
+            exc, "Extension installation from GitHub rejected.")
     except Exception as exc:
         logger.warning("GitHub extension installation failed (%s)", type(exc).__name__)
         return False, "Extension installation from GitHub failed."

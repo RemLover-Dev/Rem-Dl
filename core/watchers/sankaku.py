@@ -1,7 +1,6 @@
 """Sankaku watcher adapter: sankakuapi.com /posts (Bearer token, or
 SANKA_LOGIN/SANKA_PASSWORD login)."""
 
-import hashlib
 import os
 import threading
 import time
@@ -18,14 +17,17 @@ NAME = "Sankaku"
 
 # login token cache: _headers() runs per page, and re-authing on every
 # page of a multi-page check hammered the auth endpoint (and could
-# trip its rate limit mid-check). Keyed by a hash of the credentials
+# trip its rate limit mid-check). Keyed by the credentials themselves
 # so a Settings change re-auths; TTL from expires_in when offered.
+# The key is the credential tuple, compared in-process only:
+# hashing a password with a fast hash for a cache key is exactly the
+# weak-sensitive-data-hashing pattern, and nothing here is persisted.
 _token_lock = threading.Lock()
 _token_cache = {"key": None, "token": "", "until": 0.0}
 
 
 def _login_token(login, pw, force=False):
-    key = hashlib.sha256(f"{login}\0{pw}".encode()).hexdigest()
+    key = (login, pw)
     with _token_lock:
         if (not force and _token_cache["key"] == key
                 and _token_cache["token"]

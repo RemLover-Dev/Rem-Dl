@@ -1922,10 +1922,20 @@ def get_zerochan_subtags():
     tag = _suggest_query(data, key="tag").lstrip("-")
     if not tag:
         return jsonify([])
+    # The tag becomes a URL path segment on a fixed host. Reject anything
+    # that could change the path structure (separators, query/fragment,
+    # percent-escapes, dot segments), then verify the built URL still
+    # points at exactly that host before requesting it.
+    if any(c in tag for c in "/\\?#%") or tag in (".", "..") or ".." in tag.split():
+        return jsonify([])
+    url = "https://www.zerochan.net/" + urllib.parse.quote_plus(tag)
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "www.zerochan.net":
+        return jsonify([])
     try:
         session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
-        resp = session.get("https://www.zerochan.net/" + urllib.parse.quote_plus(tag), timeout=10, stream=True)
+        resp = session.get(url, timeout=10, stream=True)
         if resp.status_code == 200:
             return jsonify(parse_zerochan_subtags(_suggest_text(resp) or "")[:30])
     except Exception: pass

@@ -311,7 +311,8 @@ def test_catalog_binding_case_variants_and_default_id(monkeypatch):
     # No explicit id: the catalog repo must derive "rems-watcher"
     # (binding passes, fetch is reached), not "re-watch".
     ok, msg = dl.install_from_github("RemLover-Dev/Re-Watch")
-    assert (ok, msg) == (False, "stop-after-binding")
+    # Non-allowlisted SecurityError text never reaches the response.
+    assert (ok, msg) == (False, "Extension installation from GitHub rejected.")
 
 
 def test_check_for_updates_zero_padded_versions(temp_ext_dir, monkeypatch):

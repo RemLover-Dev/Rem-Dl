@@ -341,3 +341,15 @@ def test_sankaku_reauths_once_on_rejected_cached_token(monkeypatch):
 
     assert sankaku.fetch("rem", 0) == [{"id": 2}]
     assert len(auth_calls) == 2  # initial + one forced re-auth
+
+
+def test_sankaku_token_cache_key_is_not_a_password_hash(monkeypatch):
+    # Cache key compares credentials in-process; a fast hash of the
+    # password (weak-sensitive-data-hashing) must not come back.
+    import inspect
+
+    from core.watchers import sankaku
+
+    src = inspect.getsource(sankaku._login_token)
+    assert "hashlib" not in src
+    assert "sha256" not in src
