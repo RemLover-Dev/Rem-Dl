@@ -100,7 +100,7 @@ def test_reset_ring_red_family_glow_kept_and_pending_submit_state():
     assert "border:1px solid rgba(224,82,82,.78)!important" in stop
     assert "#ffffff" not in stop and "var(--frost-hi)" not in stop
     assert "0 8px 30px rgba(224,82,82,.42)!important" in stop
-    assert "background-clip:padding-box!important" in stop
+    assert "background-clip:padding-box" not in stop  # hard clip stair-steps the edge
     # pending START/Add-to-queue ack is visible, not a silent ignored click
     js = (Path(__file__).resolve().parents[1] / "web/js/script.js").read_text(encoding="utf-8")
     assert "function _setWorkerSubmitPending" in js
@@ -132,8 +132,10 @@ def test_saturated_buttons_no_white_ring():
     # and Reset borders were fill mixed 38% toward white plus a white
     # inset highlight; border/highlight now stay in the fill's family.
     primary = TRANCHE.split('.action-btn{', 1)[1].split('}', 1)[0]
-    assert "border:1px solid color-mix(in srgb,var(--btn-start-bg) 82%,#000)" in primary
+    assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-start-bg) 82%,#000) 55%,transparent)" in primary
+    assert "background-clip:padding-box" not in primary  # hard clip = pixelated edge
     assert "#ffffff" not in primary and "var(--frost-hi)" not in primary
     reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0]
-    assert "border:1px solid color-mix(in srgb,var(--btn-stop-bg) 82%,#000)" in reset
+    assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent)" in reset
+    assert "background-clip:padding-box" not in reset
     assert "62%,#ffffff" not in reset and "rgba(255,255,255" not in reset

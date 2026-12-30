@@ -749,14 +749,16 @@ textarea{border-radius:var(--ctl-r)}
 :root[data-surface="frost"] .action-btn{
  background:linear-gradient(180deg,color-mix(in srgb,var(--btn-start-bg) 88%,#fff),var(--btn-start-bg));
  /* border/highlight same family as the fill (was 38% white mix + white
-    frost highlight = pale white ring around Add to queue/Start) */
- background-clip:padding-box;
- border:1px solid color-mix(in srgb,var(--btn-start-bg) 82%,#000);color:var(--btn-start-text);
+    frost highlight = pale white ring around Add to queue/Start).
+    No padding-box clip: it hard-clips the fill inside the border, so the
+    fill/border boundary stair-steps (pixelated edge). Fill paints under
+    the translucent-dark border and the outer radius anti-aliases once. */
+ border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-start-bg) 82%,#000) 55%,transparent);color:var(--btn-start-text);
  box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),0 8px 30px color-mix(in srgb,var(--title-color) 38%,transparent);
  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 :root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07)}
-:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;background-clip:padding-box!important;color:#fff!important;
+:root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;color:#fff!important;
  /* ring/border red-family only (was 35% white mix + white frost highlight =
     pale pink/white ring around Reset); outer glow unchanged */
  border:1px solid rgba(224,82,82,.78)!important;
@@ -949,10 +951,10 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 :root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}
 :root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
-:root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:0 8px 30px rgba(224,82,82,.42)!important;background-clip:padding-box!important}
+:root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:0 8px 30px rgba(224,82,82,.42)!important}
 /* Reset buttons keep the original pink (--btn-stop-bg #ff9ff3, as on main)
    instead of the frost danger red; stop/delete keep the red glow. */
-:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));background-clip:padding-box;color:var(--btn-stop-text);border:1px solid color-mix(in srgb,var(--btn-stop-bg) 82%,#000);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 8px 30px color-mix(in srgb,var(--btn-stop-bg) 42%,transparent)}
+:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));color:var(--btn-stop-text);border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 8px 30px color-mix(in srgb,var(--btn-stop-bg) 42%,transparent)}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
 .color-pop{position:fixed;z-index:10000;width:232px;padding:14px;border-radius:16px;background:var(--surface-2,#171c26);color:var(--text-color,#fff);border:1px solid var(--line,#333);box-shadow:0 18px 50px rgba(0,0,0,.5)}
 [data-theme="light"] .color-pop{background:#fff;color:#17202e}
