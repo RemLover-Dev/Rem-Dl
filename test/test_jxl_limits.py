@@ -66,13 +66,17 @@ def test_plan_negative_record_dims_exclusive_not_zero(tmp_path, monkeypatch):
     src.write_bytes(b"x")
     monkeypatch.setattr("core.jxl.metadata.read_record",
                         lambda p: {"width": -100000, "height": -100000})
+    # Pin the budget: memory_budget() samples live available memory, so
+    # comparing plan's return against a second sample flakes under load.
+    monkeypatch.setattr(resources, "memory_budget", lambda: 123456789)
     cost, pixels, kind = resources.plan(src, "display", budget=0)
-    assert cost >= resources.memory_budget() and pixels == 0
+    assert cost == 123456789 and pixels == 0
 
 
 def test_plan_legacy_header_failure_exclusive(tmp_path, monkeypatch):
     src = tmp_path / "a.jxl"
     src.write_bytes(b"not a jxl")
     monkeypatch.setattr("core.jxl.metadata.read_record", lambda p: None)
+    monkeypatch.setattr(resources, "memory_budget", lambda: 123456789)
     cost, pixels, kind = resources.plan(src, "display", budget=0)
-    assert cost >= resources.memory_budget() and pixels == 0
+    assert cost == 123456789 and pixels == 0
