@@ -185,7 +185,13 @@ def _classify(tokens, ctx_site):
             had_rating = True
             code = rt.group(1).lower()
             if code not in ALLOWED_RATINGS[host]:
-                warns.append(f"rating '{code}' is not supported by {host}")
+                # Never silently drop a rating the user typed: with no
+                # rating filter the search broadens to every rating.
+                # Keep the token as an ordinary tag so it still
+                # restricts the query, and say so.
+                warns.append(f"rating '{code}' is not supported by {host}"
+                             " — kept as a tag")
+                tags.append(f"rating:{code}")
             elif not rating:
                 rating = f"rating:{code}"
             continue
@@ -272,6 +278,12 @@ def normalize_bulk_text(text, existing=None):
                 elif not pending["rating"] and \
                         rt.group(1).lower() in ALLOWED_RATINGS[site]:
                     pending["rating"] = f"rating:{rt.group(1).lower()}"
+                elif rt.group(1).lower() not in ALLOWED_RATINGS[site]:
+                    # unsupported here: keep as a tag, never broaden
+                    kept.append(t)
+                    pending["warnings"].append(
+                        f"rating '{rt.group(1).lower()}' is not supported"
+                        f" by {site} — kept as a tag")
                 else:
                     pending["warnings"].append(
                         f"rating token dropped with the tags ('{t.lower()}')")

@@ -289,3 +289,16 @@ def test_multi_site_validates_against_last_label():
     assert rows[0]["site"] == "dan"
     rows = normalize_bulk_text("rem\u200cfoo dan")
     assert rows[0]["tags"] == "rem\u200cfoo"
+
+
+def test_unsupported_rating_kept_as_tag_not_dropped():
+    # rating:g is not a kona rating; dropping it would silently
+    # broaden the search to every rating
+    rows = normalize_bulk_text("kona rem rating:g")
+    assert rows[0]["rating"] == ""
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+    # same through the pending path (site label after the tags)
+    rows = normalize_bulk_text("rem rating:g\nkona")
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
