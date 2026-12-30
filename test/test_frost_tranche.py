@@ -54,11 +54,12 @@ def test_segmented_radio_dot_grow_animation_kept_and_fixed():
 
 
 def test_frost_corners_smooth():
-    # Blurred inset highlight (hard 0-blur line steps along the arc) and
-    # translucent backgrounds clipped to padding-box so they do not paint
-    # under the 1px border arc.
+    # Blurred inset highlight (hard 0-blur line steps along the arc).
+    # Hanekawa 2026-12-30 edge sweep: padding-box clip hard-clips the
+    # tint inside the border, so corners stair-step like the saturated
+    # buttons did; no padding-box clip on frost surfaces/controls.
     assert "--frost-hi:inset 0 1px 1px" in TRANCHE
-    assert TRANCHE.count("background-clip:padding-box") >= 3
+    assert "background-clip:padding-box" not in TRANCHE
     # Hanekawa 2026-12-30: corners still traced a light outline; the
     # dark frost border/highlight are halved so no ring is drawn.
     assert "--frost-line:rgba(255,255,255,.07)" in TRANCHE
@@ -139,3 +140,21 @@ def test_saturated_buttons_no_white_ring():
     assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent)" in reset
     assert "background-clip:padding-box" not in reset
     assert "62%,#ffffff" not in reset and "rgba(255,255,255" not in reset
+
+
+def test_no_hard_shadow_rings_anywhere():
+    # Hanekawa 2026-12-30: "check everything, fix whatever has this
+    # problem" (Search tags input hard bright outline). The defect
+    # family: transparent border + `box-shadow: 0 0 0 1px COLOR`
+    # hard ring outside the radius. Edges are real borders now
+    # (one anti-aliased boundary); saturated/focus borders softened.
+    root = Path(__file__).resolve().parents[1]
+    for rel in ("web/css/style.css", "web/css/shell.css", "web/index.html",
+                "web/js/script.js", "web/js/planning.js"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "box-shadow: 0 0 0 1px" not in text, rel
+        assert "box-shadow:0 0 0 1px" not in text, rel
+        assert "box-shadow: 0 0 0 2px" not in text, rel
+    # focused inputs: title border softened to 55%, soft halo kept
+    assert CSS.count("border-color: color-mix(in srgb, var(--title-color) 55%, transparent)") >= 2
+    assert "border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important" in CSS
