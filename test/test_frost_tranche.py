@@ -108,3 +108,16 @@ def test_stale_lanczos_worker_job_never_queues_ahead_of_current():
     js = (Path(__file__).resolve().parents[1] / "web/js/viewer.js").read_text(encoding="utf-8")
     assert "_viewerLanczosWorkerBusy = jobId" in js
     assert "if (_viewerLanczosWorker && _viewerLanczosWorkerBusy) terminateViewerLanczosWorker();" in js
+
+
+def test_reset_buttons_pink_like_before_stop_stays_red():
+    # Hanekawa 2026-12-30: red Reset does not match the app; pink like
+    # before (--btn-stop-bg #ff9ff3 on main). Scoped to the two Reset
+    # buttons; stop/delete keep the frost danger red + glow.
+    html = (Path(__file__).resolve().parents[1] / "web/index.html").read_text(encoding="utf-8")
+    assert html.count('class="action-btn reset-btn"') == 2
+    reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0]
+    assert "var(--btn-stop-bg)" in reset and "var(--btn-stop-text)" in reset
+    assert "#e05252" not in reset and "#c0392b" not in reset
+    # danger red still present for plain .stop-btn
+    assert "linear-gradient(180deg,#e05252,#c0392b)!important" in CSS

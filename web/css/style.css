@@ -299,6 +299,8 @@ input[type="text"], input[type="email"], input[type="number"], input[type="passw
 .action-btn:active { box-shadow: none; }
 
 .stop-btn { background: var(--btn-stop-bg); color: var(--btn-stop-text); }
+.reset-btn { background: var(--btn-stop-bg); color: var(--btn-stop-text); }
+.reset-btn:hover { box-shadow: 0 4px 14px rgba(255, 159, 243, 0.35); }
 .stop-btn:hover { box-shadow: 0 4px 14px rgba(224, 82, 82, 0.4); }
 
 /* ===== DUAL PROGRESS BARS ===== */
