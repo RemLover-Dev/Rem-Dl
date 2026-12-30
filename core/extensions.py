@@ -187,6 +187,9 @@ class ExtensionManager:
         # Serializes load/unload/enable/disable/uninstall so concurrent
         # lifecycle calls cannot double-run setup() or race teardown.
         self._lock = threading.RLock()
+        # folder -> (stat signature, integrity status) for catalog
+        # display; load/enable always re-verify with a full fingerprint
+        self._integrity_cache: dict[str, tuple] = {}
         os.makedirs(EXTENSIONS_DIR, exist_ok=True)
 
     @staticmethod
@@ -270,6 +273,44 @@ class ExtensionManager:
         return "ok"
 
     @staticmethod
+    def _stat_signature(folder: str):
+        """(relpath, size, mtime_ns, kind) for every entry, no content
+        reads — cheap change detector for the display cache below."""
+        sig = []
+        for parent, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in dirs + files:
+                full = os.path.join(parent, name)
+                try:
+                    st = os.lstat(full)
+                except OSError:
+                    sig.append((os.path.relpath(full, folder), -1, -1, "?"))
+                    continue
+                kind = "l" if stat.S_ISLNK(st.st_mode) else \
+                    "d" if stat.S_ISDIR(st.st_mode) else "f"
+                sig.append((os.path.relpath(full, folder),
+                            st.st_size, st.st_mtime_ns, kind))
+        return tuple(sorted(sig))
+
+    def _integrity_status_cached(self, folder: str) -> str:
+        """Catalog-display integrity: hashing every file of every
+        extension on each GET /api/extensions was the cost; reuse the
+        verdict while no file's size/mtime changed. This never gates
+        execution — load_extension re-verifies with a full fingerprint,
+        so a same-size/same-mtime tamper is still refused there."""
+        folder = os.path.realpath(folder)
+        try:
+            sig = self._stat_signature(folder)
+        except OSError:
+            return self._integrity_status(folder)
+        hit = self._integrity_cache.get(folder)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        status = self._integrity_status(folder)
+        self._integrity_cache[folder] = (sig, status)
+        return status
+
+    @staticmethod
     def _entry_for_write(cfg: dict[str, Any], ext_id: str) -> dict[str, Any]:
         entry = cfg["extensions"].get(ext_id)
         if not isinstance(entry, dict):
@@ -327,7 +368,7 @@ class ExtensionManager:
                 if not isinstance(cfg_entry, dict):
                     cfg_entry = {}
                 manifest["installed"] = True
-                integrity = self._integrity_status(entry_path)
+                integrity = self._integrity_status_cached(entry_path)
                 manifest["integrity"] = integrity
                 manifest["verified"] = integrity == "ok"
                 # Quarantine: unverified (sidecar-less) extensions are
@@ -589,14 +630,18 @@ class ExtensionManager:
             installed = {item["id"]: item for item in self.discover_installed()}
             if ext_id not in installed:
                 return False
-            if installed[ext_id].get("integrity") == "mismatch":
+            # full fingerprint, not the cached display verdict: an
+            # already-active extension's load_extension() returns early,
+            # so this is the only re-verification on the enable path
+            integrity = self._integrity_status(installed[ext_id]["folder"])
+            if integrity == "mismatch":
                 # Tampered while running: enabling must not bless it,
                 # and the already-loaded copy comes down too.
                 self.set_enabled(ext_id, False)
                 self.unload_extension(ext_id)
                 return False
             opted_in = False
-            if installed[ext_id].get("integrity") == "missing":
+            if integrity == "missing":
                 cfg = self._load_config()
                 entry = self._entry_for_write(cfg, ext_id)
                 if not _as_bool(entry.get("allow_unverified"), False):
