@@ -100,7 +100,7 @@ def test_reset_ring_red_family_glow_kept_and_pending_submit_state():
     stop = TRANCHE.split('.stop-btn{', 1)[1].split('}', 1)[0]
     assert "border:1px solid rgba(224,82,82,.78)!important" in stop
     assert "#ffffff" not in stop and "var(--frost-hi)" not in stop
-    assert "0 8px 30px rgba(224,82,82,.42)!important" in stop
+    assert "0 8px 30px" not in stop  # glow hover-only symmetric now
     assert "background-clip:padding-box" not in stop  # hard clip stair-steps the edge
     # pending START/Add-to-queue ack is visible, not a silent ignored click
     js = (Path(__file__).resolve().parents[1] / "web/js/script.js").read_text(encoding="utf-8")
@@ -160,3 +160,20 @@ def test_no_hard_shadow_rings_anywhere():
     # focused inputs: title border softened to 55%, soft halo kept
     assert CSS.count("border-color: color-mix(in srgb, var(--title-color) 55%, transparent)") >= 2
     assert "border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important" in CSS
+
+
+def test_glow_hover_only_symmetric_gallery_and_pills():
+    # Hanekawa 2026-12-30: glow only on hover, equal all directions
+    # (resting 0 8px offset was stronger below); gallery cards glow on
+    # hover/selected, rounded not square, not cropped; queue pill ends soft.
+    root = Path(__file__).resolve().parents[1]
+    style = (root / "web/css/style.css").read_text(encoding="utf-8")
+    assert "0 8px 30px" not in CSS and "0 4px 14px" not in style
+    assert ".action-btn:hover{filter:brightness(1.07);box-shadow:" in CSS
+    assert "0 0 22px 2px" in CSS  # symmetric: zero offsets
+    assert ".gallery-card:hover {\n    box-shadow: 0 0 18px 2px" in style
+    assert ".gallery-card.selected {\n    /* symmetric" in style
+    assert "contain: layout paint;\n    cursor: pointer;\n    background: #0a0e17" not in style
+    assert "padding: 14px;" in style  # grid room so glow not cropped
+    assert "border: 1px solid rgba(0, 210, 211, 0.28);" in style  # queue pill
+    assert ".queue-chip:hover { background: rgba(0, 210, 211, 0.22); box-shadow: 0 0 14px 1px" in style

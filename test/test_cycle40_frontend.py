@@ -48,7 +48,7 @@ def test_shadowed_frost_blocks_deleted():
     # preserved: black gallery, frost material, stop glow
     assert ".gallery-tab{background:#000}" in SHELL
     assert "background:var(--frost)!important" in SHELL
-    assert "0 8px 30px rgba(224,82,82,.42)!important" in SHELL
+    assert "0 0 22px 2px rgba(224,82,82,.5)!important" in SHELL  # hover-only symmetric glow
 
 
 def test_light_frost_tokens_and_wallpaper():
