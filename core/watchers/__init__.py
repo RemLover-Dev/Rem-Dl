@@ -87,6 +87,11 @@ _log_fn = None
 _INFLIGHT = set()
 _INFLIGHT_LOCK = threading.Lock()
 _POOL = None
+# wid -> epoch until which the scheduler must not resubmit. Set when a
+# check's result could not be persisted (disk full, store locked): the
+# stored last_checked_at never moved, so without this the watcher stays
+# due and the loop resubmits it in a tight hammer against the site.
+_FAIL_BACKOFF = {}
 
 
 # ---------- store ----------
@@ -111,14 +116,24 @@ def _load():
         ws = raw.get("watchers")
         clean = []
         for w in ws if isinstance(ws, list) else []:
-            if not isinstance(w, dict) or not w.get("watcher_id"):
+            if not isinstance(w, dict) or not isinstance(w.get("watcher_id"), str) \
+                    or not w["watcher_id"]:
                 continue
             w = dict(w)
             w["interval_minutes"] = max(5, min(1440, int(_num(w.get("interval_minutes"), 5)) or 5))
-            w["last_checked_at"] = max(0.0, _num(w.get("last_checked_at")))
+            # A future stamp (clock skew, hand-edit) would park the
+            # watcher until that date; the clamp is in-memory only, so
+            # clamping to now would move with every reload and never
+            # come due. Clamp to due-now instead.
+            last = max(0.0, _num(w.get("last_checked_at")))
+            if last > time.time():
+                last = time.time() - w["interval_minutes"] * 60
+            w["last_checked_at"] = last
             w["scan_pid"] = max(0, int(_num(w.get("scan_pid"))))
             if w.get("baseline_at") is not None:
-                w["baseline_at"] = _num(w.get("baseline_at")) or None
+                baseline = _num(w.get("baseline_at"))
+                # future baseline: unknown creation time, swallow-all
+                w["baseline_at"] = baseline if 0 < baseline <= time.time() else None
             if w.get("last_seen_post_id") is not None:
                 w["last_seen_post_id"] = str(w["last_seen_post_id"])
             if w.get("scan_newest_id") is not None:
@@ -263,6 +278,8 @@ def update(wid, data):
                       "scan_pid": 0, "scan_newest_id": None, "error": ""})
         _save(raw)
         out = dict(w)
+    with _INFLIGHT_LOCK:
+        _FAIL_BACKOFF.pop(wid, None)  # reconfigured: run on the new terms
     _wakeup.set()
     return out, None
 
@@ -275,6 +292,8 @@ def remove(wid):
             return False
         raw["watchers"] = keep
         _save(raw)
+    with _INFLIGHT_LOCK:
+        _FAIL_BACKOFF.pop(wid, None)
     _wakeup.set()
     return True
 
@@ -370,11 +389,37 @@ def _still_current(w):
             and int(_num(cur.get("config_rev"))) == int(_num(w.get("config_rev"))))
 
 
+def _backoff(w):
+    """Park this watcher in memory after a persist failure."""
+    wid = w.get("watcher_id") if isinstance(w, dict) else None
+    if not isinstance(wid, str) or not wid:
+        return
+    interval = max(5, min(1440, int(_num(w.get("interval_minutes"), 5)) or 5))
+    with _INFLIGHT_LOCK:
+        _FAIL_BACKOFF[wid] = time.time() + min(interval * 60, 900)
+
+
 def check_watcher(w):
     """One watcher check. Never raises; returns {new, error}."""
-    wid = w.get("watcher_id")
-    if not wid:
+    if not isinstance(w, dict) or not isinstance(w.get("watcher_id"), str) \
+            or not w["watcher_id"]:
         return {"new": 0, "error": "watcher has no id"}
+    try:
+        result = _check_watcher(w)
+    except Exception as exc:
+        # Escaped the engine's own handler — in practice a persist
+        # failure on a success path. The stored stamp never moved, so
+        # back off in memory instead of resubmitting every tick.
+        _backoff(w)
+        return {"new": 0, "error": f"watcher check failed: {exc}"[:300]}
+    if not result.get("error"):
+        with _INFLIGHT_LOCK:
+            _FAIL_BACKOFF.pop(w["watcher_id"], None)
+    return result
+
+
+def _check_watcher(w):
+    wid = w.get("watcher_id")
     src = w.get("source")
     mod = None
     try:
@@ -490,7 +535,9 @@ def check_watcher(w):
         return {"new": len(new_entries), "error": err}
     except Exception as e:  # watcher failures must never take anything down
         # name the site with its display capitalization ("Danbooru: HTTP 403")
-        name = getattr(mod, "NAME", str(src).title())
+        name = getattr(mod, "NAME", None)
+        if not isinstance(name, str) or not name:
+            name = str(src).title()
         # requests errors embed the full URL+query — api_key/login/
         # password_hash must never reach disk, the API, or the log
         err = re.sub(r"([?&](?:api_key|login|password_hash|user_id|key|token)=)[^&\s'\"]+",
@@ -502,7 +549,9 @@ def check_watcher(w):
             _set_runtime(wid, {"last_checked_at": time.time(), "error": err},
                          snapshot=w)
         except Exception:
-            pass  # never-raise contract, even when the store write fails
+            # never-raise contract, even when the store write fails —
+            # and the unmoved stamp must not resubmit in a tight loop
+            _backoff(w)
         return {"new": 0, "error": err}
 
 
@@ -552,8 +601,14 @@ def check_now(source=None):
 
 
 def _due_at(w):
-    return (float(w.get("last_checked_at") or 0)
-            + float(w.get("interval_minutes") or 5) * 60)
+    if not isinstance(w, dict):
+        return 0.0
+    interval = max(5, min(1440, int(_num(w.get("interval_minutes"), 5)) or 5))
+    due = max(0.0, _num(w.get("last_checked_at"))) + interval * 60
+    wid = w.get("watcher_id")
+    with _INFLIGHT_LOCK:
+        backoff_until = _FAIL_BACKOFF.get(wid, 0.0) if isinstance(wid, str) else 0.0
+    return max(due, backoff_until)
 
 
 def due_watchers(now=None):
@@ -570,7 +625,7 @@ def _in_flight(wid):
 
 def _claim(wid):
     """Reserve a watcher for one check. Shared by the pool and manual runs."""
-    if not wid:
+    if not isinstance(wid, str) or not wid:
         return False
     with _INFLIGHT_LOCK:
         if wid in _INFLIGHT:
@@ -597,7 +652,9 @@ def _seconds_until_due():
     pending = [w for w in enabled if not _in_flight(w.get("watcher_id"))]
     if not pending:
         return 5.0  # everything due is running; a done-callback wakes us
-    return max(1.0, min(_due_at(w) for w in pending) - time.time())
+    # cap the wait: a far-future stamp must not park the loop, and a
+    # periodic recheck picks up store edits the wakeup missed
+    return max(1.0, min(60.0, min(_due_at(w) for w in pending) - time.time()))
 
 
 def _log(msg):
@@ -637,25 +694,36 @@ def _submit(w):
             _release(wid)
 
     try:
-        assert _POOL is not None
+        if _POOL is None:
+            raise RuntimeError("watcher pool not started")
         _POOL.submit(run)
-    except Exception:
+    except Exception as exc:
         _release(wid)  # else the watcher stays claimed forever
-        raise
+        # Back off too: release sets the wakeup, and a still-due
+        # watcher with a dead pool would spin the loop hot.
+        _backoff(w)
+        # one broken submit must not skip the other due watchers
+        _log(f"watcher submit failed: {exc}")
+        return False
+    return True
 
 
 def _loop():
-    time.sleep(8)  # let the server + frontend come up first
-    while True:
-        try:
-            for w in _idle_due():
-                _submit(w)
-            timeout = _seconds_until_due()
-        except Exception as exc:  # a bad record must not kill the scheduler
-            _log(f"watcher scheduler: {exc}")
-            timeout = 60.0
-        _wakeup.wait(timeout=timeout)
-        _wakeup.clear()
+    try:
+        time.sleep(8)  # let the server + frontend come up first
+        while True:
+            try:
+                for w in _idle_due():
+                    _submit(w)
+                timeout = _seconds_until_due()
+            except Exception as exc:  # a bad record must not kill the scheduler
+                _log(f"watcher scheduler: {exc}")
+                timeout = 60.0
+            _wakeup.wait(timeout=timeout)
+            _wakeup.clear()
+    finally:
+        with _lock:
+            _STATE["running"] = False
 
 
 def _pool_size():
@@ -675,4 +743,10 @@ def start_scheduler(emit_fn, log_fn=None):
             return
         _POOL = ThreadPoolExecutor(max_workers=_pool_size(), thread_name_prefix="rems-watcher")
         _STATE["running"] = True
-    threading.Thread(target=_loop, daemon=True).start()
+    try:
+        threading.Thread(target=_loop, daemon=True).start()
+    except BaseException:
+        with _lock:
+            _STATE["running"] = False
+            _POOL = None
+        raise
