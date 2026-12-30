@@ -2018,7 +2018,10 @@ def _harvest_nekosapi_tags(now, disk):
         resp = session.get("https://api.nekosapi.com/v4/images",
                            params={"limit": 100, "offset": offset}, timeout=10)
         if resp.status_code != 200:
-            break
+            # a failed harvest must not stamp the stale vocabulary fresh
+            # for another day — leave cache/disk timestamps untouched so
+            # the next request retries
+            return
         items = resp.json().get("items", [])
         if not items:
             break
@@ -2047,7 +2050,9 @@ def _refresh_nekosapi_live_tags(_net_config):
             saved = json.load(f)
         disk = saved.get("tags", []) or []
         if disk and now - float(saved.get("at", 0)) < 86400:
-            _nekosapi_live_cache.update(tags=disk, at=now)
+            # preserve the saved stamp — resetting to now on every
+            # startup would keep a day-old vocabulary "fresh" forever
+            _nekosapi_live_cache.update(tags=disk, at=float(saved.get("at", 0)))
             return disk
     except Exception:
         disk = []
@@ -2092,7 +2097,7 @@ def _refresh_nekosbest_endpoints(net_config):
             saved = json.load(f)
         disk = saved.get("eps", {}) or {}
         if disk and now - float(saved.get("at", 0)) < 86400:
-            _nekosbest_eps_cache.update(eps=disk, at=now)
+            _nekosbest_eps_cache.update(eps=disk, at=float(saved.get("at", 0)))
             return disk
     except Exception:
         pass

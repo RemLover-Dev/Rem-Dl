@@ -33,6 +33,15 @@ def test_fresh_disk_cache_served(tmp_path, monkeypatch):
     assert resp.get_json() == {"neko": "png", "wink": "gif"}
 
 
+def test_disk_load_preserves_saved_timestamp(tmp_path, monkeypatch):
+    _pin(tmp_path, monkeypatch, eps={"neko": "png"}, age_s=3600)
+    saved_at = json.loads(
+        (tmp_path / "nekosbest_endpoints.json").read_text())["at"]
+    resp = Rems_Dl.app.test_client().post("/api/tags/nekosbest", headers=HEADERS, json={})
+    assert resp.get_json() == {"neko": "png"}
+    assert Rems_Dl._nekosbest_eps_cache["at"] == saved_at
+
+
 def test_stale_disk_cache_triggers_live_fetch(tmp_path, monkeypatch):
     _pin(tmp_path, monkeypatch, age_s=90000)
 

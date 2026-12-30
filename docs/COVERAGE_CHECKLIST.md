@@ -223,25 +223,25 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/watchers/test_gelbooru_watcher.py`
 - [x] `test/watchers/test_notif_prune.py`
 - [x] `test/watchers/test_pixiv_notifications.py`
-- [ ] `test/watchers/test_watcher_adapters.py`
-- [ ] `test/watchers/test_watcher_scheduler.py`
-- [ ] `test/watchers/test_watchers_pixiv_x.py`
-- [ ] `test/workers/test_anime_dl_rate.py`
+- [x] `test/watchers/test_watcher_adapters.py`
+- [x] `test/watchers/test_watcher_scheduler.py`
+- [x] `test/watchers/test_watchers_pixiv_x.py`
+- [x] `test/workers/test_anime_dl_rate.py`
 - [x] `test/workers/test_cycle53_workers.py` — cycle 53 (2026-12-30)
 - [x] `test/workers/test_cycle54_anime_eshuu.py` — cycle 54 (2026-12-30)
 - [x] `test/workers/test_cycle54_gsbooru_pixiv.py` — cycle 54 (2026-12-30)
 - [x] `test/workers/test_cycle54_x_zerochan.py` — cycle 54 (2026-12-30)
 - [x] `test/workers/test_cycle56_workers.py` — cycle 56 (2026-12-30)
-- [ ] `test/workers/test_danbooru_rating.py`
-- [ ] `test/workers/test_gelbooru_rating.py`
-- [ ] `test/workers/test_gelbooru_tag_cache.py`
-- [ ] `test/workers/test_gelbooru_tag_types.py`
-- [ ] `test/workers/test_gsbooru_rating.py`
-- [ ] `test/workers/test_konachan_rating.py`
-- [ ] `test/workers/test_nekos_best.py`
-- [ ] `test/workers/test_nekosapi_rating.py`
-- [ ] `test/workers/test_nekosapi_tags_endpoint.py`
-- [ ] `test/workers/test_nekosbest_endpoints.py`
+- [x] `test/workers/test_danbooru_rating.py`
+- [x] `test/workers/test_gelbooru_rating.py`
+- [x] `test/workers/test_gelbooru_tag_cache.py`
+- [x] `test/workers/test_gelbooru_tag_types.py`
+- [x] `test/workers/test_gsbooru_rating.py`
+- [x] `test/workers/test_konachan_rating.py`
+- [x] `test/workers/test_nekos_best.py`
+- [x] `test/workers/test_nekosapi_rating.py`
+- [x] `test/workers/test_nekosapi_tags_endpoint.py`
+- [x] `test/workers/test_nekosbest_endpoints.py`
 - [x] `test/workers/test_sankaku_rating.py`
 - [x] `test/workers/test_ugoira.py`
 - [x] `test/workers/test_x_stitch.py`

@@ -7,10 +7,17 @@ from core.watchers.net import std_fields
 
 
 def letters_of(ratings):
-    return {str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
-            for r in (ratings or [])
-            if str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
-            in ("s", "q", "e")}
+    # the watcher UI encodes Safe as rating:g for every source; moebooru
+    # calls safe "s" — without the map a Safe-only watcher dropped the
+    # filter entirely and notified explicit posts
+    out = set()
+    for r in (ratings or []):
+        letter = str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+        if letter == "g":
+            letter = "s"
+        if letter in ("s", "q", "e"):
+            out.add(letter)
+    return out
 
 
 def query(tags, ratings):

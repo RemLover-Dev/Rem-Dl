@@ -1,7 +1,6 @@
 """Pixiv tag watcher and X account watcher adapters, plus the engine hooks
 they need (keep(w, post) binding and fetch_pages)."""
 
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -190,13 +189,20 @@ def test_x_since_uses_checkpoint_snowflake():
 
 
 def test_x_fetch_pages_normalizes_tweets(monkeypatch):
+    baseline = 1_700_000_000
+
     async def fake_walk(q, handle, since):
+        # query and since wiring: the built query passes through verbatim
+        # and since derives from the baseline minus the overlap window
+        assert q == "from:Artist filter:media -filter:retweets"
         assert handle == "artist"
+        assert since == baseline - x_twitter.OVERLAP
         return [_Tweet(123), _Tweet(124, photos=())]
 
     monkeypatch.setattr(x_twitter, "_walk", fake_walk)
-    posts = x_twitter.fetch_pages("from:Artist filter:media",
-                                  {"tags": ["@artist"], "baseline_at": time.time()})
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "baseline_at": baseline})
     assert [p["id"] for p in posts] == ["123", "124"]
     assert posts[0]["created_at"] == 0
     assert posts[0]["thumb"] == "https://pbs.twimg.com/media/a.jpg"

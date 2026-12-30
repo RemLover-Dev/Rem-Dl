@@ -10,20 +10,42 @@ API = "https://gsbooru.org/api/posts"
 RATING_BY_INT = {0: "g", 1: "s", 2: "q", 3: "e"}
 
 
+def _desired(ratings):
+    return {str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+            for r in (ratings or [])
+            if str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+            in ("g", "s", "q", "e")}
+
+
 def query(tags, ratings):
     # tags param has no '-' exclusion (live-verified) — dashed tokens
     # become a local keep() filter; the rating param ORs comma lists and
-    # all three codes == the whole site, same as no param
+    # all three codes == the whole site, same as no param. "e" has no
+    # server code (empty live): sending only the g/s/q subset would
+    # exclude explicit server-side, so an e-inclusive selection fetches
+    # unfiltered and keep() applies the whole set locally — dropping e
+    # here turned NSFW-only into all ratings.
     tag = " ".join(str(t) for t in tags
                    if str(t).strip() and not str(t).startswith("-"))
-    codes = sorted({str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
-                    for r in (ratings or [])
-                    if str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
-                    in ("g", "s", "q")})
+    desired = _desired(ratings)
+    if "e" in desired:
+        return tag, ""
+    codes = sorted(desired)
     return tag, (",".join(codes) if codes and len(codes) < 3 else "")
 
 
 def keep(w, p):
+    desired = _desired(w.get("ratings") or [])
+    if desired:
+        r = p.get("rating")
+        if isinstance(r, bool):
+            letter = ""
+        elif isinstance(r, int) or (isinstance(r, str) and r.isdigit()):
+            letter = RATING_BY_INT.get(int(r), "")
+        else:
+            letter = str(r or "").strip().lower()
+        if letter not in desired:
+            return False
     ex = {str(t)[1:] for t in (w.get("tags") or [])
           if str(t).startswith("-") and len(str(t)) > 1}
     if not ex:

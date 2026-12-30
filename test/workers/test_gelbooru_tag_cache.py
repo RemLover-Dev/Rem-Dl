@@ -55,8 +55,33 @@ def test_fetch_persists_verified_types(tmp_path, monkeypatch):
     # a later run starts warm — this is the whole point of the file
     w2 = _worker(tmp_path, monkeypatch)
     assert w2.tag_cache == {"mika_pikazo": "artist"}
+
+    # w2 needs its own fake session: without one _session raises, the
+    # retries swallow it, and "brand_new_tag not cached" passes for the
+    # wrong reason (error path, not the no-match path)
+    fetched = []
+
+    class _EmptyResp:
+        status = 200
+
+        async def json(self):
+            return {"tag": []}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _EmptySession:
+        def get(self, *a, **k):
+            fetched.append(k.get("params", {}).get("name"))
+            return _EmptyResp()
+
+    setattr(w2, "session", _EmptySession())
     asyncio.run(w2._fetch_tag_types(["mika_pikazo", "brand_new_tag"]))
     # known tag fetched nothing; unknown/no-match stays uncached (retried next run)
+    assert fetched == ["brand_new_tag"]
     assert w2.tag_cache["mika_pikazo"] == "artist"
     assert "brand_new_tag" not in w2.tag_cache
 

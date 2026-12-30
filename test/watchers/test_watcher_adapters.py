@@ -47,6 +47,35 @@ def test_moe_query_multi_rating_no_metatag_local_keep():
     assert konachan.keep({"ratings": []}, {"rating": "q"})
 
 
+def test_moe_query_ui_safe_code_maps_to_moe_safe():
+    # the watcher UI encodes Safe as rating:g for every source; moebooru
+    # safe is "s" — unmapped, a Safe-only watcher notified explicit posts
+    assert konachan.query(["touhou"], ["rating:g"]) == "touhou rating:s"
+    assert konachan.keep({"ratings": ["rating:g"]}, {"rating": "s"})
+    # g+e is multi-rating: local keep must still exclude questionable
+    assert konachan.query(["touhou"], ["rating:g", "rating:e"]) == "touhou"
+    assert not konachan.keep({"ratings": ["rating:g", "rating:e"]},
+                             {"rating": "q"})
+    assert konachan.keep({"ratings": ["rating:g", "rating:e"]},
+                         {"rating": "e"})
+
+
+def test_gsbooru_nsfw_only_is_local_filter_not_all_ratings():
+    # "e" has no server code; dropping it turned NSFW-only into no filter
+    assert gsbooru.query(["rem"], ["rating:e"]) == ("rem", "")
+    w = {"tags": [], "ratings": ["rating:e"]}
+    assert gsbooru.keep(w, {"rating": 3, "tag_string": "rem"})
+    assert not gsbooru.keep(w, {"rating": 0, "tag_string": "rem"})
+    assert not gsbooru.keep(w, {"rating": 2, "tag_string": "rem"})
+    # e mixed with g: server subset would exclude explicit, so fetch
+    # unfiltered and keep() applies the set
+    assert gsbooru.query(["rem"], ["rating:g", "rating:e"]) == ("rem", "")
+    w2 = {"tags": [], "ratings": ["rating:g", "rating:e"]}
+    assert gsbooru.keep(w2, {"rating": 0, "tag_string": "rem"})
+    assert gsbooru.keep(w2, {"rating": 3, "tag_string": "rem"})
+    assert not gsbooru.keep(w2, {"rating": 1, "tag_string": "rem"})
+
+
 def test_rule34_query_space_joined_list():
     assert rule34.query(["rem", "-comic"], []) == ["rem -comic"]
 
@@ -102,10 +131,29 @@ def test_eshuushuu_query_resolves_cached_ids(tmp_path, monkeypatch):
     db.write_text(json.dumps([{"title": "Long Hair", "tag_id": 42},
                               {"title": "rem", "tag_id": 7}]))
     monkeypatch.setattr(eshuushuu, "TAGS_DB", str(db))
+
+    # unknown tags fall through to the live tag API — fake it, never
+    # let this test hit the real network
+    calls = []
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"tags": []}
+
+    def fake_get(url, **kw):
+        calls.append((url, kw.get("params")))
+        return _Resp()
+
+    monkeypatch.setattr(eshuushuu, "get", fake_get)
     # underscores match spaced titles; dashed tokens are dropped
     assert eshuushuu.query(["long_hair", "-rem"], []) == "42"
+    assert calls == []  # cached id: no live lookup
     with pytest.raises(RuntimeError):
         eshuushuu.query(["no_such_tag_xyz"], [])
+    assert calls == [("https://e-shuushuu.net/api/v1/tags",
+                      {"search": "no such tag xyz"})]
 
 
 def test_gsbooru_query_comma_rating_and_local_exclusions():
