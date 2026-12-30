@@ -930,9 +930,20 @@ def cleanup_replaced(old_path, stat_info=None):
         if stat_info is None:
             hook(old_path)
         else:
+            # arity decided up front: a 2-arg hook raising TypeError in
+            # its own body must not be re-invoked as a 1-arg hook
+            import inspect
             try:
+                params = [q for q in inspect.signature(hook).parameters.values()
+                          if q.kind in (q.POSITIONAL_ONLY, q.POSITIONAL_OR_KEYWORD,
+                                        q.VAR_POSITIONAL)]
+                two = len(params) >= 2 or any(
+                    q.kind == q.VAR_POSITIONAL for q in params)
+            except (TypeError, ValueError):
+                two = True
+            if two:
                 hook(old_path, stat_info)
-            except TypeError:
+            else:
                 hook(old_path)
     except Exception as e:
         print("Dedup replace cleanup error:", e)
@@ -1786,11 +1797,14 @@ def _write_mp4_metadata_streaming(filepath, payload):
                     wrote_any = True
                     if not copy_n(body):
                         break
-            elif sz == 0:  # box runs to EOF
+            elif sz == 0:  # box runs to EOF: no room to append after it
                 if typ != b"rems":
-                    out.write(hdr)
-                    wrote_any = True
-                    shutil.copyfileobj(src, out, 1 << 20)
+                    out.close()
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    return False
                 break
             elif sz < 8:  # malformed size — copy the rest verbatim and stop
                 if typ != b"rems":
@@ -1848,15 +1862,34 @@ def _embed_jpeg(filepath, data, meta_text):
     # inject a COM segment at byte level — saving through PIL here would
     # recompress the image (3MB originals were shrinking to ~1.4MB)
     payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-    if len(payload) > 65531:
-        raise ValueError('JPEG tag metadata exceeds the COM segment limit')
     if not data.startswith(b"\xff\xd8"):
         return
-    # segment length includes the 2 length bytes themselves
+    # strip any existing Rems_Dl COM segments first (rewrite replaces,
+    # never stacks; an oversize new payload must not leave stale tags)
+    body = data[2:]
+    out = bytearray()
+    while len(body) >= 4 and body[0] == 0xFF and body[1] != 0xDA:
+        marker = body[1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            out += body[:2]; body = body[2:]; continue
+        seglen = int.from_bytes(body[2:4], "big")
+        if seglen < 2 or 2 + seglen > len(body):
+            break
+        seg = body[:2 + seglen]
+        if not (marker == 0xFE and seg[4:].startswith(b"Rems_Dl\n")):
+            out += seg
+        body = body[2 + seglen:]
+    stripped = data[:2] + bytes(out) + body
+    if len(payload) > 65531:
+        tmp = filepath + ".meta"
+        with open(tmp, "wb") as f:
+            f.write(stripped)
+        os.replace(tmp, filepath)
+        raise ValueError('JPEG tag metadata exceeds the COM segment limit')
     seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
     tmp = filepath + ".meta"
     with open(tmp, "wb") as f:
-        f.write(data[:2] + seg + data[2:])
+        f.write(stripped[:2] + seg + stripped[2:])
     os.replace(tmp, filepath)
 
 
@@ -2904,7 +2937,7 @@ class BaseDownloader:
                                 resp.headers, file_size)
                             downloaded = base if resumed else 0
 
-                            if resumed:
+                            if resumed and base:
                                 # seed the incremental hashes with the bytes already on disk
                                 await asyncio.to_thread(
                                     _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))

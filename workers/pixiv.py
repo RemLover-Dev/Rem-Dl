@@ -339,8 +339,8 @@ class PixivWorker(BaseDownloader):
             self.exclude_tags = [w[1:].lower() for w in words
                                  if w.startswith("-") and w[1:]]
             kept = " ".join(w for w in words if not w.startswith("-"))
-            if self.exclude_tags and kept:
-                self.value = kept
+            if self.exclude_tags:
+                self.value = kept  # may be "": exclusion-only search
         safe_mode = folder_component(self.mode, fallback="artworks")
         safe_value = folder_component(self.value, fallback="pixiv")
         self.tag_dir = os.path.join(self.site_root, safe_mode, safe_value)

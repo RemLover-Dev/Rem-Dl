@@ -72,9 +72,7 @@ def normalize_source_hash(algo, value) -> str | None:
     v = value.strip().lower()
     if len(v) != n:
         return None
-    try:
-        int(v, 16)
-    except ValueError:
+    if any(c not in "0123456789abcdef" for c in v):
         return None
     return v
 
@@ -1017,6 +1015,12 @@ class DedupStore:
             owner = self._claims.get(md5)
             if owner is not None and owner != filepath:
                 return False, None
+            prior = self._claims_by_fp.get(filepath)
+            if prior is not None and prior != md5:
+                # filepath re-claimed under a new digest: free the old
+                # one or it stays reserved forever after release
+                if self._claims.get(prior) == filepath:
+                    del self._claims[prior]
             self._claims[md5] = filepath
             self._claims_by_fp[filepath] = md5
             return True, None

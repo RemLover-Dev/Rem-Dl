@@ -110,19 +110,19 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/app/test_ui_config.py`
 - [x] `test/app/test_wallpaper_picker.py`
 - [x] `test/conftest.py`
-- [ ] `test/dedup/test_dedup.py`
-- [ ] `test/dedup/test_dedup_absorb.py`
-- [ ] `test/dedup/test_dedup_remember.py`
-- [ ] `test/dedup/test_dedup_replaced_cleanup.py`
-- [ ] `test/dedup/test_source_md5_dedup.py`
-- [ ] `test/download/test_download_queue.py`
-- [ ] `test/download/test_download_resume.py`
-- [ ] `test/download/test_exclude_tags.py`
-- [ ] `test/download/test_finish_download.py`
-- [ ] `test/download/test_md5_refetch.py`
-- [ ] `test/download/test_media_subdir.py`
-- [ ] `test/download/test_metadata_latency.py`
-- [ ] `test/download/test_metadata_read.py`
+- [x] `test/dedup/test_dedup.py`
+- [x] `test/dedup/test_dedup_absorb.py`
+- [x] `test/dedup/test_dedup_remember.py`
+- [x] `test/dedup/test_dedup_replaced_cleanup.py`
+- [x] `test/dedup/test_source_md5_dedup.py`
+- [x] `test/download/test_download_queue.py`
+- [x] `test/download/test_download_resume.py`
+- [x] `test/download/test_exclude_tags.py`
+- [x] `test/download/test_finish_download.py`
+- [x] `test/download/test_md5_refetch.py`
+- [x] `test/download/test_media_subdir.py`
+- [x] `test/download/test_metadata_latency.py`
+- [x] `test/download/test_metadata_read.py`
 - [ ] `test/download/test_path_sanitization.py`
 - [ ] `test/download/test_queue_finish_report.py`
 - [ ] `test/download/test_queue_settings.py`
@@ -199,6 +199,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle50_watcher_adapters.py` — cycle 50 (watcher adapter payload guards)
 - [x] `test/test_cycle51_core_guards.py` — cycle 51 (2026-12-30)
 - [x] `test/test_cycle55_app_conftest.py`
+- [x] `test/test_cycle57_dedup_download.py` — cycle 57 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
