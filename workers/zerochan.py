@@ -320,6 +320,8 @@ class ZerochanWorker(BaseWorker):
 
         self.curl_session = None
         self.proxy = None
+        self._logged_in = False
+        self._relogin_tried = False
         self._gdl_listing = None
         self._gdl_limit = 200
 
@@ -447,12 +449,25 @@ class ZerochanWorker(BaseWorker):
             except Exception:
                 pass
             # success is a redirect away from /login (body is empty then);
-            # a 200 re-rendering the form means the login was rejected
+            # a 200 re-rendering the form means the login was rejected.
+            # The account cookies gallery-dl itself checks for (z_id /
+            # z_hash) landing in the session jar are the strongest proof:
+            # without them every later post-page fetch is anonymous and
+            # account-only posts hit the login wall.
+            cookie_names = set()
+            try:
+                jar = getattr(session, "cookies", None)
+                if jar is not None:
+                    cookie_names = {str(c.name) for c in jar}
+            except Exception:
+                cookie_names = set()
             ok = ((status in (301, 302, 303, 307, 308)
                    and "/login" not in location)
                   or (status == 200
                       and (self._zerochan_user.lower() in body
-                           or "logout" in body)))
+                           or "logout" in body))
+                  or {"z_id", "z_hash"} <= cookie_names)
+            self._logged_in = bool(ok)
             if ok:
                 self.log("Zerochan login looks successful.")
             else:
@@ -705,6 +720,19 @@ class ZerochanWorker(BaseWorker):
             if status != 200 or not html:
                 self.log(f"Post {pid}: page fetch failed (HTTP {status}).")
                 return "", ""
+            # account-only post + anonymous session = login wall instead
+            # of the post: no JSON-LD, no tag list, a login form. Re-login
+            # once (the first attempt may have raced a stale cookie) and
+            # retry, instead of silently degrading to flat listing tags.
+            if ('id="tags"' not in html and "contentUrl" not in html
+                    and "/login" in html
+                    and self._zerochan_user and self._zerochan_pass
+                    and not self._relogin_tried):
+                self._relogin_tried = True
+                self.log(f"Post {pid}: login wall — re-authenticating "
+                         "and retrying once.")
+                if await self._try_login():
+                    return await self._fetch_post_page(pid)
             jsonld = self._extract_jsonld(html)
             return html, ((jsonld or {}).get("contentUrl") or "")
         except Exception as e:
@@ -917,9 +945,56 @@ class ZerochanWorker(BaseWorker):
         except Exception:
             return False
 
+    @staticmethod
+    def _has_categorized_tags(post):
+        """True when the listing record already carries categorized tags.
+
+        gallery-dl's zerochan extractor with metadata/tags enabled emits
+        ``Category:Name`` entries and/or ``tags_<category>`` lists (from
+        the logged-in post page). When those are present the app must not
+        re-fetch the post page itself: the gallery-dl session is the
+        account session, and a second anonymous fetch can hit the login
+        wall on account-only posts and lose the categories."""
+        if not isinstance(post, dict):
+            return False
+        tags_raw = post.get("tags")
+        if isinstance(tags_raw, list) and any(
+                ":" in str(t) for t in tags_raw):
+            return True
+        return any(isinstance(post.get(k), list) and post[k]
+                   for k in post if isinstance(k, str)
+                   and k.startswith("tags_"))
+
     def _listing_tags(self, post):
         """(general, artists, characters, copyrights, meta, outfits) from
-        the listing's flat tags."""
+        the listing's tags (flat, ``Category:Name``, or gallery-dl's
+        ``tags_<category>`` lists)."""
+        # gallery-dl booru _tags(): tags_artist / tags_character / ...
+        split_keys = [k for k in post if isinstance(k, str)
+                      and k.startswith("tags_")
+                      and isinstance(post.get(k), list)]
+        if split_keys:
+            flat = []
+            for key in split_keys:
+                category = key[len("tags_"):]
+                flat.extend(f"{category}:{name}"
+                            for name in post[key] if str(name).strip())
+            general, artists, characters, copyrights, meta, outfits = \
+                self._split_category_tags(flat)
+            tags_raw = post.get("tags")
+            if isinstance(tags_raw, list):
+                # flat entries without a category stay general; the
+                # categorized copies of the same names are already in
+                # their buckets, so only uncategorized names add here
+                known = {self._norm_tag(t) for t in
+                         general + artists + characters + copyrights
+                         + meta + outfits}
+                for entry in tags_raw:
+                    name = str(entry).strip()
+                    if name and ":" not in name \
+                            and self._norm_tag(name) not in known:
+                        general.append(name)
+            return general, artists, characters, copyrights, meta, outfits
         tags_raw = post.get("tags", [])
         if tags_raw and isinstance(tags_raw, list) and any(":" in str(t) for t in tags_raw):
             return self._split_category_tags(tags_raw)
@@ -1251,8 +1326,16 @@ class ZerochanWorker(BaseWorker):
         seen_ids = set()
 
         async def _with_metadata(post):
-            # the listing carries no full URL and only flat tags: one page
-            # fetch supplies both (categorized tags + JSON-LD contentUrl)
+            # gallery-dl metadata records already carry the exact file
+            # URL and categorized tags from the account session: fetching
+            # the post page again would be a second, possibly anonymous
+            # request that can only lose information
+            if self._has_categorized_tags(post) and _allowed_img_url(
+                    post.get("file_url") or post.get("full")):
+                return post
+            # otherwise the listing carries no full URL and only flat
+            # tags: one page fetch supplies both (categorized tags +
+            # JSON-LD contentUrl)
             if self.stop_event.is_set():
                 return post
             html, full_url = await self._fetch_post_page(post.get("id"))

@@ -626,3 +626,107 @@ def test_frozen_self_dispatch_runs_gallery_dl():
         capture_output=True, text=True, timeout=60)
     assert r.returncode == 0
     assert r.stdout.strip()[:1].isdigit()  # gallery-dl --version prints e.g. "1.32.3"
+
+
+def test_gallery_dl_categorized_record_skips_post_page_fetch(tmp_path, monkeypatch):
+    """gallery-dl metadata record (Category:Name tags + exact file_url
+    from the account session) must not trigger a second post-page fetch,
+    and its categories land in the right buckets."""
+    w, _logs = _worker(tmp_path, monkeypatch)
+    _creds(monkeypatch, w)
+    w.amount = 1
+
+    def fake_gdl(tag, page, size):
+        return ([{"id": 3943999, "md5": "e" * 32,
+                  "file_url": "https://static.zerochan.net/Remilia.Scarlet.full.3943999.png",
+                  "tags": ["Mangaka:Torinari", "Series:Touhou",
+                           "Character:Remilia Scarlet", "Theme:Female"]}], True)
+
+    async def fake_json(page=1, per_page=200):
+        raise AssertionError("native listing must not run while gallery-dl works")
+
+    async def fake_page(pid):
+        raise AssertionError("categorized gallery-dl record needs no page fetch")
+
+    _wire_scraper(monkeypatch, w, fake_json, fake_page=fake_page, fake_gdl=fake_gdl)
+    asyncio.run(w.scraper_task())
+
+    assert _filenames(w) == ["Remilia.Scarlet.full.3943999.png"]
+    item = w.download_queue._queue[0]
+    assert item[4] == ["Torinari"]            # artists
+    assert item[6] == ["Remilia Scarlet"]     # characters
+    assert item[7] == ["Touhou"]              # copyrights
+    assert "Female" in item[3]                # general keeps unknown category
+
+
+def test_listing_tags_consume_gallery_dl_split_categories(tmp_path, monkeypatch):
+    """gallery-dl booru _tags() shape: tags_<category> lists."""
+    w, _logs = _worker(tmp_path, monkeypatch)
+    post = {"id": 1, "tags": ["Female", "Remilia Scarlet"],
+            "tags_mangaka": ["Torinari"],
+            "tags_character": ["Remilia Scarlet"],
+            "tags_series": ["Touhou"],
+            "tags_outfit": ["Default Outfit"]}
+    assert w._has_categorized_tags(post)
+    general, artists, characters, copyrights, meta, outfits = \
+        w._listing_tags(post)
+    assert artists == ["Torinari"]
+    assert characters == ["Remilia Scarlet"]
+    assert copyrights == ["Touhou"]
+    assert outfits == ["Default Outfit"]
+    assert general == ["Female"]  # categorized copy not duplicated
+
+
+def test_post_page_login_wall_relogins_once(tmp_path, monkeypatch):
+    """Account-only post + anonymous session = login wall; the worker
+    re-authenticates once and retries instead of losing categories."""
+    w, logs = _worker(tmp_path, monkeypatch)
+    _creds(monkeypatch, w)
+    wall = '<html><form action="/login"></form></html>'
+    pages = [_Resp(200, wall), _Resp(200, POST_HTML)]
+    monkeypatch.setattr(w, "_blocking_get", lambda *a, **k: pages.pop(0))
+    logins = []
+
+    async def fake_login():
+        logins.append(1)
+        return True
+
+    monkeypatch.setattr(w, "_try_login", fake_login)
+    html, full = asyncio.run(w._fetch_post_page(3943142))
+    assert logins == [1]
+    assert full.endswith("Remilia.Scarlet.full.3943142.png")
+    assert 'id="tags"' in html
+    assert any("login wall" in line for line in logs)
+
+
+def test_watcher_logs_in_with_settings_credentials(monkeypatch):
+    """Watcher listing uses the account session when credentials are set,
+    and stays anonymous (no POST) without them."""
+    from core.watchers import zerochan as watcher
+
+    posts = []
+
+    class _Sess:
+        def __init__(self):
+            self.posted = []
+
+        def post(self, url, **kw):
+            self.posted.append((url, kw.get("data") or {}))
+
+            class _R:
+                status_code = 302
+                headers = {"Location": "/"}
+
+            return _R()
+
+    sess = _Sess()
+    ok = watcher._login(sess, {"zerochan_login": "u",
+                               "zerochan_password": "p"})
+    assert ok is True
+    assert sess.posted[0][0].endswith("/login")
+    assert sess.posted[0][1]["name"] == "u"
+    assert "password" not in sess.posted[0][0]  # creds in body, never URL
+
+    sess2 = _Sess()
+    assert watcher._login(sess2, {}) is False
+    assert sess2.posted == []
