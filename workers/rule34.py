@@ -268,10 +268,7 @@ class Rule34Worker(BaseWorker):
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if actual == 0:
-            self.log("No new images to download.")
-        else:
-            self.check_amount_warning(actual)
+        self.finish_summary(actual)
 
 
 def worker_rule34(tag, amount, method, sort_type, sort_order, exclusions, net_config, exclude_ai=False):

@@ -2599,6 +2599,26 @@ class BaseDownloader:
                          f"{total_found} were downloaded{extra}. The site may have blocked "
                          f"further pages, or downloads failed.")
 
+    def finish_summary(self, collected, *, enqueued=False, completing=False):
+        """The scan-end summary every worker used to hand-roll.
+
+        Default: 'No new images' when nothing was collected, else the
+        amount warning. enqueued=True logs the Enqueued line instead
+        (silent on zero); completing=True is e-shuushuu's variant
+        ('No new images' on zero, 'Enqueued N items. Completing...')."""
+        if completing:
+            if collected == 0:
+                self.log("No new images to download.")
+            else:
+                self.log(f"Enqueued {collected} items. Completing downloads...")
+        elif enqueued:
+            if collected:
+                self.log(f"Enqueued {collected} item{'s' if collected != 1 else ''}.")
+        elif collected == 0:
+            self.log("No new images to download.")
+        else:
+            self.check_amount_warning(collected)
+
     @property
     def _session(self) -> aiohttp.ClientSession:
         if self.session is None:

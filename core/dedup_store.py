@@ -484,30 +484,6 @@ def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, 
     return rgb, cw, ch
 
 
-def _load_content(path: str) -> Image.Image:
-    """RGB image of just the picture: EXIF-rotated, flattened on white, margins trimmed."""
-
-    hook = _thumb_hook
-    with Image.open(path) as img:
-        img.load()
-        # one decode, several products: the backfill pass hands the freshly
-        # decoded source to a registered callback (thumbnail builder) so a
-        # cold cache doesn't decode the same 33MP image twice — the signature
-        # job decodes it once, the thumbnail reuses that decode
-        if hook is not None:
-            try:
-                hook(path, img)
-            except Exception:
-                pass
-        try:
-            if img.getexif().get(0x0112, 1) != 1:
-                img = ImageOps.exif_transpose(img)
-        except Exception:
-            pass
-        rgb = _flatten_to_rgb(img)
-    return _trim_content_rgb(rgb)
-
-
 def _prepare(path: str):
     """(RGB thumbnail for hashing, content_w, content_h)."""
     rgb, cw, ch = _prepare_content(path)

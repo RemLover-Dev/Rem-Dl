@@ -219,10 +219,6 @@ def _payload_posts(payload):
     return None
 
 
-def _posts(payload):
-    return _payload_posts(payload) or []
-
-
 def _is_ours(post, md5, post_id=None):
     """Accept only a post that names our file — a site that ignores the query
     must never hand us someone else's tags."""

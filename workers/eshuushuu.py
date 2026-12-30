@@ -376,8 +376,7 @@ class EShuushuuWorker(BaseWorker):
         # report what this run collected, not the queue's current depth
         if self.stop_event.is_set():
             return
-        if collected == 0: self.log("No new images to download.")
-        else: self.log(f"Enqueued {collected} items. Completing downloads...")
+        self.finish_summary(collected, completing=True)
 
     def _g(self, raw, key):
         m = re.search(rf'{key}:"([^"]+)"', raw)

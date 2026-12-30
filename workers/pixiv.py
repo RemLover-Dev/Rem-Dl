@@ -452,8 +452,7 @@ class PixivWorker(BaseWorker):
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if collected:
-            self.log(f"Enqueued {collected} item{'s' if collected != 1 else ''}.")
+        self.finish_summary(collected, enqueued=True)
 
     async def _process_work(self, work, allowance=0):
         """allowance = running headroom (0 = unlimited) for the per-file loop."""

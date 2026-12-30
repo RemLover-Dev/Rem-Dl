@@ -122,3 +122,27 @@ def test_nekosia_rating_default_is_safe():
     spec = get_spec("nekosia")
     args = build_call_args(spec, {"tag": "catgirl"}, 50, {})
     assert args[2] == "safe"
+
+
+def test_finish_summary_variants_match_worker_wording():
+    from core.shared import BaseDownloader
+
+    worker = BaseDownloader.__new__(BaseDownloader)
+    logs, warned = [], []
+    worker.log = logs.append
+    worker.check_amount_warning = warned.append
+    worker.finish_summary(0)
+    worker.finish_summary(3)
+    worker.finish_summary(0, enqueued=True)
+    worker.finish_summary(1, enqueued=True)
+    worker.finish_summary(2, enqueued=True)
+    worker.finish_summary(0, completing=True)
+    worker.finish_summary(1, completing=True)
+    assert logs == [
+        "No new images to download.",
+        "Enqueued 1 item.",
+        "Enqueued 2 items.",
+        "No new images to download.",
+        "Enqueued 1 items. Completing downloads...",
+    ]
+    assert warned == [3]

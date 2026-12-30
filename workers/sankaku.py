@@ -297,10 +297,7 @@ class SankakuWorker(BaseWorker):
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if actual == 0:
-            self.log("No new images to download.")
-        else:
-            self.check_amount_warning(actual)
+        self.finish_summary(actual)
 
 
 

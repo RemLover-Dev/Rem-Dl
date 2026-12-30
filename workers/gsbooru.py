@@ -495,17 +495,7 @@ class GsbooruWorker(BaseWorker):
         if self.stop_event.is_set():
             return
 
-        if actual == 0:
-
-            self.log(
-                "No new images to download."
-            )
-
-        else:
-
-            self.check_amount_warning(
-                actual
-            )
+        self.finish_summary(actual)
 
 
 

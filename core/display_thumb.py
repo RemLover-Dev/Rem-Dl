@@ -107,10 +107,6 @@ def _allowed_base(full):
     return None
 
 
-def _allowed_dir(path):
-    return _allowed_base(path) is not None
-
-
 def _roots():
     return [Path(_master_folder()).resolve()] + [Path(r).resolve() for r in _cfg["gallery_roots"]()]
 

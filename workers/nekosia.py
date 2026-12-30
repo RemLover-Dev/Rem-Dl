@@ -164,8 +164,7 @@ class NekosiaWorker(BaseWorker):
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if collected:
-            self.log(f"Enqueued {collected} item{'s' if collected != 1 else ''}.")
+        self.finish_summary(collected, enqueued=True)
 
 
 def worker_nekosia(tag, amount, rating, net_config):
