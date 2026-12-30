@@ -24,7 +24,7 @@ def _is_str_dict(value, depth=1):
     if not isinstance(value, dict) or len(value) > 64:
         return False
     for k, v in value.items():
-        if not isinstance(k, str):
+        if not isinstance(k, str) or len(k) > 128:
             return False
         if depth and isinstance(v, dict):
             if not _is_str_dict(v, depth - 1):
@@ -76,3 +76,32 @@ def resolve_surface_style(config):
         return DEFAULT_SURFACE_STYLE
     style = config.get("surface_style", DEFAULT_SURFACE_STYLE)
     return style if style in SURFACE_STYLES else DEFAULT_SURFACE_STYLE
+
+
+def repair_ui_config(config, defaults):
+    """Repair wrong-typed known keys in a loaded config, in place.
+
+    A hand-edited or legacy ui_config.json can carry e.g. wallpapers=null
+    or theme_mode=7; validation only guarded POSTs, so the bad value was
+    served on every load and broke the UI each time. Invalid known keys
+    fall back to their default (or are dropped when there is none);
+    gallery_roots must be a list of strings. Returns True if changed.
+    """
+    changed = False
+    for key in list(config):
+        if key == "gallery_roots":
+            roots = config[key]
+            if not isinstance(roots, list) or not all(
+                    isinstance(r, str) for r in roots):
+                config[key] = []
+                changed = True
+            continue
+        if key not in UI_CONFIG_KEYS:
+            continue
+        if validate_ui_config_changes({key: config[key]}) is not None:
+            if key in defaults:
+                config[key] = defaults[key]
+            else:
+                del config[key]
+            changed = True
+    return changed

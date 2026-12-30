@@ -8,6 +8,7 @@ import uuid
 
 from core.atomic_io import write_json, write_lines
 from core.runtime_paths import app_base_dir as _app_base_dir
+from core.ui_config import repair_ui_config
 
 logger = logging.getLogger("RemsDl.Database")
 
@@ -523,7 +524,7 @@ class DatabaseManager:
                 return config
             # Migrate older configs: ensure new keys exist without wiping user data.
             defaults = DatabaseManager._default_ui_config()
-            changed = False
+            changed = repair_ui_config(config, defaults)
             for key, val in defaults.items():
                 if key not in config:
                     config[key] = val

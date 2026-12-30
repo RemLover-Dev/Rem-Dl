@@ -225,7 +225,7 @@ class TestCookieImport:
         with self._client() as client:
             r = client.post("/api/import-x-cookies", data={"path": str(staged_src)})
             assert r.status_code == 403
-            Rems_Dl._wp_recent_picks[str(staged_src)] = time.time()
+            Rems_Dl._remember_wp_pick(str(staged_src), "cookies")
             r = client.post("/api/import-x-cookies", data={"path": str(staged_src)})
             assert r.status_code == 200
             staged = r.get_json()["path"]

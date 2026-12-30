@@ -95,21 +95,21 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `pytest.ini` (cycle 10, 2026-12-29)
 - [x] `requirements.docker.txt` (cycle 10, 2026-12-29)
 - [x] `requirements.txt` (cycle 10, 2026-12-29)
-- [ ] `test/app/test_app_config.py`
-- [ ] `test/app/test_database.py`
+- [x] `test/app/test_app_config.py`
+- [x] `test/app/test_database.py`
 - [x] `test/app/test_extensions.py` — cycle 49 deep-read (2026-12-30)
-- [ ] `test/app/test_folder_policy.py`
-- [ ] `test/app/test_folder_validation.py`
-- [ ] `test/app/test_instance_lock.py`
+- [x] `test/app/test_folder_policy.py`
+- [x] `test/app/test_folder_validation.py`
+- [x] `test/app/test_instance_lock.py`
 - [x] `test/app/test_planning_import.py` — cycle 48 deep-read
-- [ ] `test/app/test_planning_store.py`
-- [ ] `test/app/test_resource_fixes.py`
-- [ ] `test/app/test_review_fixes.py`
-- [ ] `test/app/test_settings.py`
-- [ ] `test/app/test_store_corruption.py`
-- [ ] `test/app/test_ui_config.py`
-- [ ] `test/app/test_wallpaper_picker.py`
-- [ ] `test/conftest.py`
+- [x] `test/app/test_planning_store.py`
+- [x] `test/app/test_resource_fixes.py`
+- [x] `test/app/test_review_fixes.py`
+- [x] `test/app/test_settings.py`
+- [x] `test/app/test_store_corruption.py`
+- [x] `test/app/test_ui_config.py`
+- [x] `test/app/test_wallpaper_picker.py`
+- [x] `test/conftest.py`
 - [ ] `test/dedup/test_dedup.py`
 - [ ] `test/dedup/test_dedup_absorb.py`
 - [ ] `test/dedup/test_dedup_remember.py`
@@ -198,6 +198,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
 - [x] `test/test_cycle50_watcher_adapters.py` — cycle 50 (watcher adapter payload guards)
 - [x] `test/test_cycle51_core_guards.py` — cycle 51 (2026-12-30)
+- [x] `test/test_cycle55_app_conftest.py`
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

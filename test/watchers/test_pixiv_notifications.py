@@ -290,7 +290,7 @@ def test_oauth_code_exchange(store, monkeypatch):
     assert body["success"] and body["refresh_token"] == Rems_Dl._SETTINGS_MASK
     assert body["refresh_token"] != "NEW_TOK"  # real token must not echo to the page
     assert saved["pixiv_refresh_token"] == "NEW_TOK"
-    assert saved["pixiv_cookie"] == "old"  # code path must not clobber the cookie
+    assert "pixiv_cookie" not in saved  # code path must not touch the cookie
 
 
 def test_pixiv_session_proxy_respects_use_proxy(monkeypatch):

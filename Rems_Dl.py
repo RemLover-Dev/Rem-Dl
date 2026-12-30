@@ -595,15 +595,30 @@ def custom_wallpaper(filename):
 # gate a same-origin script could POST any absolute path and have the server read
 # and re-serve an arbitrary local image.
 _WP_PICK_TTL = 300
-_wp_recent_picks: dict[str, float] = {}
+# path -> (kind, timestamp); kind-scoped so an image pick can never be
+# replayed as a cookie-file pick (or vice versa), single-use so a picked
+# path cannot be re-read for the whole TTL window.
+_wp_recent_picks: dict[str, tuple] = {}
 
 
-def _remember_wp_pick(path: str) -> None:
+def _remember_wp_pick(path: str, kind: str = "images") -> None:
     now = time.time()
-    for p, ts in list(_wp_recent_picks.items()):
+    for p, entry in list(_wp_recent_picks.items()):
+        ts = entry[1] if isinstance(entry, tuple) else 0
         if now - ts > _WP_PICK_TTL:
             _wp_recent_picks.pop(p, None)
-    _wp_recent_picks[path] = now
+    _wp_recent_picks[path] = (kind, now)
+
+
+def _consume_wp_pick(picked, kind: str) -> bool:
+    """Validate + burn a recorded pick: right kind, fresh, exactly once."""
+    if not picked:
+        return False
+    entry = _wp_recent_picks.pop(picked, None)
+    if not isinstance(entry, tuple) or len(entry) != 2:
+        return False
+    pick_kind, ts = entry
+    return pick_kind == kind and time.time() - ts <= _WP_PICK_TTL
 
 
 @app.route("/api/upload_wallpaper", methods=["POST"])
@@ -621,8 +636,7 @@ def upload_wallpaper():
             # server-side) may be read. Use the recorded key itself, never
             # the request string, so user input never reaches the file sink.
             picked = next((k for k in _wp_recent_picks if k == src_path), None)
-            picked_ts = _wp_recent_picks.get(picked, 0) if picked else 0
-            if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
+            if not _consume_wp_pick(picked, "images"):
                 return jsonify({"success": False,
                                 "error": "Pick an image with the file dialog first"}), 403
             src_path = os.path.realpath(picked)
@@ -740,7 +754,9 @@ def folder_manager():
     global MASTER_FOLDER
     if request.method == "POST":
         folder = (_json_dict() or {}).get("folder", "")
-        if not isinstance(folder, str) or not folder:
+        if isinstance(folder, str):
+            folder = folder.strip()
+        if not isinstance(folder, str) or not folder or "\x00" in folder:
             return jsonify({"error": "empty"}), 400
         # Validate and constrain user-controlled folder path: must be an
         # existing absolute directory and live under the user's home root
@@ -876,10 +892,13 @@ def _pick_folder_desktop(start: str):
                 if r.returncode == 0:
                     out = (r.stdout or "").strip().split("\n")[0].strip()
                     return out or None
-                if not (r.stdout or "").strip():
-                    return None
+                if r.returncode == 1:
+                    return None  # cancelled: never pop a second dialog
+                continue  # dialog itself failed; try the next one
             except FileNotFoundError:
                 continue
+            except subprocess.TimeoutExpired:
+                return None  # dialog hung; a second one would too
             except Exception:
                 continue
 
@@ -918,7 +937,9 @@ def browse_folder():
             return jsonify({"cancelled": True, "folder": shared.MASTER_FOLDER})
         if picked is False:
             return jsonify({"error": "No folder picker available"}), 500
-        path = os.path.normpath(picked)
+        path = os.path.realpath(picked)
+        if not os.path.isdir(path):
+            return jsonify({"error": "picked folder does not exist"}), 400
     except Exception as e:
         print("Folder browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
@@ -941,7 +962,10 @@ def browse_gallery_root():
             return jsonify({"cancelled": True})
         if picked is False:
             return jsonify({"error": "No folder picker available"}), 500
-        return jsonify({"path": os.path.normpath(picked)})
+        path = os.path.realpath(picked)
+        if not os.path.isdir(path):
+            return jsonify({"error": "picked folder does not exist"}), 400
+        return jsonify({"path": path})
     except Exception as e:
         print("Gallery root browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
@@ -971,8 +995,11 @@ def _pick_image_file_desktop(kind="images"):
             if r.returncode == 0:
                 out = (r.stdout or "").strip().split("\n")[0].strip()
                 return out or None
-            if not (r.stdout or "").strip():
-                return None
+            if r.returncode == 1:
+                return None  # cancelled: never pop a second dialog
+            continue
+        except subprocess.TimeoutExpired:
+            return None
         except Exception:
             continue
     return False
@@ -1000,7 +1027,7 @@ def browse_file():
         return jsonify({"cancelled": True})
     if picked is False:
         return jsonify({"error": "No file picker available"}), 500
-    _remember_wp_pick(picked)
+    _remember_wp_pick(picked, kind)
     return jsonify({"path": picked})
 
 
@@ -1015,10 +1042,13 @@ def _pick_jxl_image():
                 result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
                 if result.returncode == 0:
                     return result.stdout.strip() or None
-                if not (result.stdout or "").strip():
-                    return None  # user cancelled
+                if result.returncode == 1:
+                    return None  # user cancelled: no second dialog
+                continue
             except FileNotFoundError:
                 continue
+            except subprocess.TimeoutExpired:
+                return None
     try:
         import webview
         if webview.windows:
@@ -1378,6 +1408,7 @@ _SECRET_SETTING_KEYS = frozenset({
     "pixiv_refresh_token", "pixiv_cookie",
 })
 _SETTINGS_MASK = "\u2022\u2022\u2022\u2022"
+_API_SETTINGS_LOCK = threading.Lock()
 
 
 def _mask_api_settings(data):
@@ -1402,24 +1433,26 @@ def api_settings_manager():
         data = _json_dict()
         if data is None:  # malformed/non-dict JSON: never report false success
             return jsonify({"error": "invalid payload"}), 400
-        # mask round-trips through the settings inputs (GET populates them,
-        # save re-POSTs everything): a sentinel means "keep what is stored"
-        stored = settings.load_api_settings()
-        # merge, never replace: a partial/empty POST (stale tab, failed
-        # settings load) must not wipe every stored credential, and
-        # unknown keys are mass-assignment noise. An explicitly posted
-        # empty string still clears that one field.
-        merged = dict(stored)
-        for k, v in data.items():
-            if k in stored and isinstance(v, str):
-                merged[k] = v
-        for k in _SECRET_SETTING_KEYS:
-            if isinstance(merged.get(k), str) and merged[k].startswith(_SETTINGS_MASK):
-                merged[k] = stored.get(k, "")
-        xv = str(merged.get("x_cookies") or "")
-        if xv.startswith(_SETTINGS_MASK):
-            merged["x_cookies"] = stored.get("x_cookies", "")
-        settings.save_api_settings(merged)
+        # Only fields actually posted are written. load_api_settings()
+        # merges runtime env over the .env file, so re-saving the merged
+        # dict would persist env-only secrets (shell/systemd-injected)
+        # into .env on disk. A field posted as the exact mask sentinel
+        # means "keep what is stored" and is dropped from the save
+        # entirely — wherever the stored value lives, it stays there.
+        # The load->save span is locked so two concurrent saves cannot
+        # interleave and resurrect a cleared credential.
+        with _API_SETTINGS_LOCK:
+            stored = settings.load_api_settings()
+            to_save = {}
+            for k, v in data.items():
+                if k not in stored or not isinstance(v, str):
+                    continue
+                if v == _SETTINGS_MASK and (k in _SECRET_SETTING_KEYS
+                                             or k == "x_cookies"):
+                    continue
+                to_save[k] = v
+            if to_save:
+                settings.save_api_settings(to_save)
         return jsonify({"success": True, "message": "All API keys saved successfully!"})
     return jsonify(_mask_api_settings(settings.load_api_settings()))
 
@@ -1446,8 +1479,7 @@ def import_x_cookies():
             # Allowlist: read the server-recorded picker key, never the
             # request string (same gate as upload_wallpaper).
             picked = next((k for k in _wp_recent_picks if k == src_path), None)
-            picked_ts = _wp_recent_picks.get(picked, 0) if picked else 0
-            if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
+            if not _consume_wp_pick(picked, "cookies"):
                 return jsonify({"success": False,
                                 "error": "Pick the file with the file dialog first"}), 403
             src_path = os.path.realpath(picked)
@@ -1607,7 +1639,7 @@ def pixiv_exchange_cookie():
         if not refresh_token:
             return jsonify({"success": False, "error": "Token exchange returned no refresh token"}), 400
 
-        data = {**settings.load_api_settings(), "pixiv_refresh_token": refresh_token}
+        data = {"pixiv_refresh_token": refresh_token}
         if "PHPSESSID" in raw:
             data["pixiv_cookie"] = raw
         settings.save_api_settings(data)

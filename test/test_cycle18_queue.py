@@ -65,7 +65,7 @@ class _StubSettings:
         return dict(self.data)
 
     def save_api_settings(self, d):
-        self.data = dict(d)  # replace, like the real .env upsert of all keys
+        self.data.update(d)  # real save upserts only the fields present
 
 
 def test_api_settings_partial_post_never_wipes(client, monkeypatch):

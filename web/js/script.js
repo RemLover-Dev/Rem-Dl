@@ -3296,6 +3296,8 @@ async function browseFolder() {
             if (postData.folder) {
                 document.getElementById("folderDisplay").innerText = postData.folder;
                 showToast("Master folder updated", { icon: CHECK_ICON });
+            } else {
+                showToast("Folder not updated: " + (postData.error || "rejected by server"), { warn: true, icon: WARN_ICON });
             }
             return;
         }
@@ -3312,6 +3314,8 @@ async function browseFolder() {
                 if (postData.folder) {
                     document.getElementById("folderDisplay").innerText = postData.folder;
                     showToast("Master folder updated", { icon: CHECK_ICON });
+                } else {
+                    showToast("Folder not updated: " + (postData.error || "rejected by server"), { warn: true, icon: WARN_ICON });
                 }
             } catch (err) {
                 showToast("Failed to update folder: " + (err.message || err), { warn: true, icon: WARN_ICON });
