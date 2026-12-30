@@ -10,7 +10,28 @@ let _ctxCloseTimer = 0;
 let _ctxInvoker = null;   // element to refocus when the menu closes
 let _ctxPreFocus = null;  // focus before a pointer open stole it
 let _ctxKeyboard = false; // keyboard-driven: pointer leaving must not close it
+let _ctxHoverTimer = 0;   // pending hover-intent submenu switch
+let _ctxHoverRow = null;
+function _ctxCancelHover() {
+    if (_ctxHoverTimer) { clearTimeout(_ctxHoverTimer); _ctxHoverTimer = 0; }
+    _ctxHoverRow = null;
+}
+// Hover intent: with a submenu open, crossing a sibling row on the
+// diagonal path into that submenu must not tear it down / swap it.
+// The switch only happens if the pointer actually rests on the row.
+function _ctxHoverIntent(row, action) {
+    _ctxCancelHover();
+    if (!_ctxMenus.some(m => m._depth > row._depth)) { action(); return; }
+    if (_ctxMenus.some(m => m._parentRow === row)) return; // already open
+    _ctxHoverRow = row;
+    _ctxHoverTimer = setTimeout(() => {
+        _ctxHoverTimer = 0; _ctxHoverRow = null;
+        if (_ctxKeyboard || !row.isConnected || !row.matches(':hover')) return;
+        action();
+    }, 250);
+}
 function closeContextMenu(restoreFocus) {
+    _ctxCancelHover();
     if (_ctxCloseTimer) { clearTimeout(_ctxCloseTimer); _ctxCloseTimer = 0; }
     const hadFocus = _ctxMenus.some(m => m.contains(document.activeElement));
     _ctxMenus.forEach(m => m.remove());
@@ -52,10 +73,17 @@ document.addEventListener('mouseover', e => {
     _ctxCloseTimer = setTimeout(() => { _ctxCloseTimer = 0; if (!_ctxKeyboard) closeContextMenu('pre'); }, 150);
 }, true);
 function _ctxCloseDeeper(depth) {
+    _ctxCancelHover();
     // hovering another row tears down the submenu holding focus:
     // refocus its parent row instead of stranding focus on <body>
     const stranded = _ctxMenus.find(m => m._depth > depth && m.contains(document.activeElement));
-    const parentRow = stranded && stranded._parentRow;
+    // Focus two levels deep: that menu's parent row lives in another
+    // menu being torn down too — refocus the ancestor row in the
+    // deepest surviving menu instead of a disconnected node.
+    const anchor = stranded && _ctxMenus.find(m => m._depth > depth
+        && m._parentRow && m._parentRow._depth === depth);
+    const parentRow = anchor ? anchor._parentRow
+        : (stranded && stranded._parentRow);
     _ctxMenus = _ctxMenus.filter(m => {
         if (m._depth > depth) { m.remove(); return false; }
         return true;
@@ -77,6 +105,7 @@ function _ctxFocus(row, keyboard) {
     row.focus();
 }
 function _ctxOpenSub(row, focusFirst) {
+    _ctxCancelHover();
     const depth = row._depth;
     _ctxCloseDeeper(depth);
     const sub = _buildContextMenu(row._item.items, depth + 1);
@@ -128,21 +157,26 @@ function _buildContextMenu(items, depth) {
             row.setAttribute('aria-expanded', 'false');
         }
         row.innerHTML = `<span>${escapeHtml(it.label)}</span>` + (it.items ? '<span class="ctx-arrow" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></span>' : '');
+        row.addEventListener('pointerleave', e => {
+            if (e.pointerType === 'mouse' && _ctxHoverRow === row) _ctxCancelHover();
+        });
         if (it.disabled) {
-            row.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _ctxCloseDeeper(depth); });
+            row.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') _ctxHoverIntent(row, () => _ctxCloseDeeper(depth)); });
         } else if (it.items) {
             // mouseenter opens for pointer users; click toggles so touch
             // (which never hovers) can open and close submenus too
-            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxOpenSub(row, false); });
+            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxHoverIntent(row, () => _ctxOpenSub(row, false)); });
             row.addEventListener('click', ev => {
                 ev.stopPropagation();
+                _ctxCancelHover();
                 if (row.getAttribute('aria-expanded') === 'true' && _ctxMenus.some(m => m._depth > depth)) _ctxCloseDeeper(depth);
                 else _ctxOpenSub(row, false);
             });
         } else if (it.run) {
-            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxCloseDeeper(depth); });
+            row.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse') return; _ctxKeyboard = false; _ctxHoverIntent(row, () => _ctxCloseDeeper(depth)); });
             row.addEventListener('click', ev => {
                 ev.stopPropagation();
+                _ctxCancelHover();
                 _ctxActivate(row);
             });
         }
