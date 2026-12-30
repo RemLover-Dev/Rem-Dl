@@ -69,12 +69,14 @@ def _is_link(path):
     roots = (os.path.abspath(EXTENSIONS_DIR),
              os.path.abspath(os.path.expanduser("~")),
              os.path.abspath(tempfile.gettempdir()))
-    contained = False
+    matched = None
     for root in roots:
         if norm == root or norm.startswith(root + os.sep):
-            contained = True
+            matched = root
             break
-    if not contained:
+    # bare startswith negative guard: CodeQL containment barrier
+    if matched is None or not (
+            norm == matched or norm.startswith(matched + os.sep)):
         return True
     if os.path.islink(norm):
         return True

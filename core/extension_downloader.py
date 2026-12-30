@@ -236,12 +236,15 @@ def _install_source(local_path, ext_id):
     _roots = (os.path.realpath(os.path.expanduser("~")),
               os.path.realpath(_tempfile.gettempdir()),
               os.path.dirname(os.path.realpath(EXTENSIONS_DIR)))
-    _contained = False
+    _matched = None
     for _root in _roots:
         if local_path == _root or local_path.startswith(_root + os.sep):
-            _contained = True
+            _matched = _root
             break
-    if not _contained:
+    # bare startswith negative guard: CodeQL containment barrier
+    if _matched is None or not (
+            local_path == _matched
+            or local_path.startswith(_matched + os.sep)):
         raise SecurityError("Local path must be inside your home folder")
     manager = get_extension_manager()
     ext_id = _clean_ext_id(ext_id)
@@ -297,6 +300,11 @@ def _install_source(local_path, ext_id):
                     total_bytes += info.st_size
                     if total_files > MAX_FILES or total_bytes > MAX_EXTRACTED:
                         raise SecurityError("Extension exceeds extraction limits")
+            if _matched is None or not (
+                    source == _matched
+                    or source.startswith(_matched + os.sep)):
+                raise SecurityError(
+                    "Local path must be inside your home folder")
             shutil.copytree(source, stage)
         elif zipfile.is_zipfile(local_path):
             if os.path.getsize(local_path) > MAX_DOWNLOAD:
