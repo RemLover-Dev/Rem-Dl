@@ -1,6 +1,6 @@
 """Atomic local state writes; preserve the previous file on serialization failure."""
 import errno
-import json
+from core import fastjson as json
 import os
 import secrets
 import shutil

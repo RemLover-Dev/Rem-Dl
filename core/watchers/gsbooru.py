@@ -2,6 +2,7 @@
 env; generate one in gsbooru account settings)."""
 
 from core.watchers.net import api_settings, dict_rows, get
+from core.fastjson import response_json
 
 LIMIT = 100
 NAME = "Gsbooru"
@@ -67,7 +68,7 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    data = resp.json()
+    data = response_json(resp)
     return dict_rows(data.get("posts") if isinstance(data, dict) else None)
 
 

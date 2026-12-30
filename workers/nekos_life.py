@@ -2,6 +2,7 @@ import os
 from urllib.parse import quote, urlsplit
 
 from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from core.fastjson import aio_json
 
 GIF_ONLY = {"ngif", "hug", "pat", "cuddle", "tickle", "feed", "slap", "kiss", "smug"}
 STATIC_ONLY = {"gecg", "meow", "neko", "lewd", "gasm", "8ball", "avatar", "woof", "fox_girl", "waifu"}
@@ -47,7 +48,7 @@ class NekosLifeWorker(BaseWorker):
                         self.log(f"API BAN ({resp.status}). Change VPN node.")
                         break
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 url = data.get("url") if isinstance(data, dict) else None
                 if not isinstance(url, str) or not url:

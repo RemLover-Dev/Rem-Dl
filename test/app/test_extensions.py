@@ -252,7 +252,7 @@ class _FakeResp:
     def __init__(self, payload, status_code=200):
         self._payload = payload
         self.status_code = status_code
-        self.content = b"{}"
+        self.content = json.dumps(payload).encode() if not isinstance(payload, Exception) else b"{}"
 
     def json(self):
         if isinstance(self._payload, Exception):

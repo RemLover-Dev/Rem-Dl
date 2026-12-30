@@ -1,3 +1,4 @@
+from core.fastjson import response_json
 """anime-pictures.net watcher adapter (api v3). Listing posts carry md5 +
 pubtime but no preview URL — the small preview is derivable from the md5
 (opreviews.anime-pictures.net/<md5[:3]>/<md5>_sp.avif, the same shape the
@@ -43,7 +44,7 @@ def fetch(tag, pid):
                                            "search_tag": tag, "lang": "en"})
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}")
-    data = resp.json()
+    data = response_json(resp)
     posts = data.get("posts") if isinstance(data, dict) else None
     posts = [p for p in posts if isinstance(p, dict)] \
         if isinstance(posts, list) else []

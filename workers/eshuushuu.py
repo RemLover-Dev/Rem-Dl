@@ -13,6 +13,7 @@ from core.shared import (
     sanitize_filename,
 )
 from workers import BaseWorker
+from core.fastjson import response_json
 
 # same allowlist as danbooru/anime_dl — zip/svg/exe never land on disk
 _ALLOWED_EXTS = {"jpg", "jpeg", "png", "gif", "webp", "mp4", "webm"}
@@ -159,7 +160,7 @@ class EShuushuuWorker(BaseWorker):
                 params={"search": name}, timeout=15)
             if resp.status_code != 200:
                 return ""
-            payload = resp.json()
+            payload = response_json(resp)
             tags = payload.get("tags", []) if isinstance(payload, dict) else []
             exact = [t for t in tags if isinstance(t, dict)
                      and str(t.get("title", "")).lower() == name.lower()]

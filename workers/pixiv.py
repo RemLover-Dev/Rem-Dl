@@ -41,6 +41,7 @@ from core.shared import (
     sanitize_filename,
 )
 from workers import BaseWorker
+from core.fastjson import response_json
 
 CLIENT_ID = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
 CLIENT_SECRET = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj"
@@ -139,7 +140,7 @@ class PixivAppAPI:
             raise ValueError("Invalid refresh token — get a new one in Settings → Pixiv (steps above / in the pixiv log)")
 
         try:
-            payload = resp.json()
+            payload = response_json(resp)
         except Exception:
             payload = None
         body = payload.get("response") if isinstance(payload, dict) else None
@@ -192,7 +193,7 @@ class PixivAppAPI:
                 self.session.headers.pop("Authorization", None)
                 continue
             resp.raise_for_status()
-            data = resp.json()
+            data = response_json(resp)
             if not isinstance(data, dict):
                 raise RuntimeError("Pixiv API error: unexpected payload")
             if "error" not in data:

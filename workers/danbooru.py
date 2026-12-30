@@ -12,6 +12,7 @@ from workers import (
     sanitize_filename,
     str_field,
 )
+from core.fastjson import aio_json
 
 
 class DanbooruWorker(BaseWorker):
@@ -58,7 +59,7 @@ class DanbooruWorker(BaseWorker):
                     # print as a successful authentication
                     self.log(f"Could not verify Danbooru credentials (HTTP {resp.status}) — continuing as {self.dan_login} (unverified).")
                     return
-                prof = await resp.json()
+                prof = await aio_json(resp)
                 if not isinstance(prof, dict):
                     prof = {}
                 name = prof.get("name") if isinstance(prof.get("name"), str) else self.dan_login
@@ -122,7 +123,7 @@ class DanbooruWorker(BaseWorker):
                         break
                     resp.raise_for_status()
 
-                    posts = await resp.json()
+                    posts = await aio_json(resp)
 
                 if not isinstance(posts, list):
                     self.log(f"Unexpected response shape: {str(posts)[:200]}")

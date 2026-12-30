@@ -28,6 +28,7 @@ Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/display_thumb.py` (deep-read, 2026-12-29)
 - [x] `core/extension_downloader.py` — cycle 49 deep-read (2026-12-30)
 - [x] `core/extensions.py` — cycle 49 deep-read (2026-12-30)
+- [x] `core/fastjson.py` — JSON speed lane deep-read (2026-12-30)
 - [x] `core/folder_policy.py`
 - [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
@@ -220,6 +221,7 @@ Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [x] `test/test_extensions_panel_hidden.py` — authored + read (2026-12-30)
 - [x] `test/test_favorites_convert_window.py`
+- [x] `test/test_fastjson.py` — JSON speed lane (2026-12-30)
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
 - [x] `test/test_gallery_display_guards.py`
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)

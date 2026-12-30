@@ -6,6 +6,7 @@ from core import shared
 from core.database import DATABASE_DIR, DatabaseManager
 from workers import (BaseWorker, folder_component, safe_ensure_dir,
                      sanitize_filename, str_field)
+from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "safebooru_tag_types.json")
 
@@ -87,7 +88,7 @@ class SafebooruWorker(BaseWorker):
                         break
                     resp.raise_for_status()
 
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 if isinstance(data, dict):
                     posts = data.get("post", [])

@@ -2,6 +2,7 @@
 
 from core.watchers.net import api_settings, dict_rows, get, std_fields
 from workers.gelbooru import build_query
+from core.fastjson import response_json
 
 API = "https://gelbooru.com/index.php"
 LIMIT = 100
@@ -28,7 +29,7 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    data = resp.json()
+    data = response_json(resp)
     posts = data.get("post") if isinstance(data, dict) else None
     # gelbooru returns a bare dict for a single-result page
     return dict_rows(posts if isinstance(posts, list) else [posts])

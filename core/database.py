@@ -1,5 +1,5 @@
 import atexit
-import json
+from core import fastjson as json
 import logging
 import os
 import threading

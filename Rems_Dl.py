@@ -47,7 +47,7 @@ if sys.platform == "win32":
 import hashlib
 import html
 import io
-import json
+from core import fastjson as json
 import logging
 import os
 import queue
@@ -87,6 +87,7 @@ except (ImportError, OSError):
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from core.fastjson import flask_provider, response_json
 from core.jobs import submit_shared
 from core.runtime_paths import (
     app_base_dir,
@@ -250,7 +251,7 @@ else:
     os.environ["HTTPS_PROXY"] = ""
     os.environ["no_proxy"] = "*"
 
-app = Flask(__name__, static_folder=STATIC_FOLDER)
+app = flask_provider(Flask(__name__, static_folder=STATIC_FOLDER))
 # ponytail: pin threading mode — gevent (installed) buffers emits from our native worker threads
 socketio = SocketIO(app, async_mode="threading")
 
@@ -1657,7 +1658,7 @@ def _pixiv_token_post(session, code, verifier):
         },
         timeout=30,
     )
-    body = resp.json()
+    body = response_json(resp)
     if "error" in body:
         return None, f"Token exchange failed: {body.get('error')}"
     return body.get("refresh_token", ""), None
@@ -2120,7 +2121,7 @@ def _harvest_nekosapi_tags(now, disk):
             # for another day — leave cache/disk timestamps untouched so
             # the next request retries
             return
-        items = resp.json().get("items", [])
+        items = response_json(resp).get("items", [])
         if not items:
             break
         for im in items:

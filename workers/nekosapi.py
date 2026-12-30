@@ -6,6 +6,7 @@ from core.shared import (
     sanitize_filename,
 )
 from workers import BaseWorker, INVALID_RATING, parse_rating_codes
+from core.fastjson import aio_json
 
 # API rating codes -> canonical gallery ratings (API words differ from the
 # gallery's safe/sensitive/questionable/explicit: suggestive, borderline)
@@ -82,7 +83,7 @@ class NekosApiWorker(BaseWorker):
                         self.log(f"API BAN ({resp.status}). Change VPN node.")
                         break
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 images = data.get("items", []) if isinstance(data, dict) else []
                 if not isinstance(images, list):

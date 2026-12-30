@@ -26,6 +26,7 @@ from core.extensions import (
     remove_tree,
     get_extension_manager,
 )
+from core.fastjson import response_json
 
 logger = logging.getLogger("RemsDl.ExtensionDownloader")
 
@@ -124,7 +125,7 @@ def fetch_release_info(repo: str) -> dict[str, Any]:
             else:  # test doubles without a stream
                 if len(resp.content) > MAX_MANIFEST_BYTES:
                     raise RuntimeError(f"GitHub release info for {repo} is too large")
-                data = resp.json()
+                data = response_json(resp)
         except ValueError:
             raise RuntimeError(f"GitHub release info for {repo} is not valid JSON") from None
     if not isinstance(data, dict):

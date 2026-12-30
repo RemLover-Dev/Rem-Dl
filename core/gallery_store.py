@@ -18,7 +18,7 @@ migration verifies every entry's tags round-trip before it commits — on any
 mismatch it raises and leaves the JSON in place to be retried.
 """
 import atexit
-import json
+from core import fastjson as json
 import os
 import re
 import sqlite3

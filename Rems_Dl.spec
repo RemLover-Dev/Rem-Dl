@@ -54,7 +54,7 @@ hidden_imports = [
     'core.extensions',
     'core.extension_downloader',
     'workers',
-    'core.atomic_io', 'core.display_thumb', 'core.folder_policy',
+    'core.atomic_io', 'core.fastjson', 'orjson', 'core.display_thumb', 'core.folder_policy',
     'core.gallery_store', 'core.jobs', 'core.media_sandbox',
     'core.media_worker', 'core.planning_import', 'core.privacy',
     'core.runtime_paths', 'core.tag_excludes', 'core.ui_config',

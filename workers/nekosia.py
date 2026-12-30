@@ -7,6 +7,7 @@ from core.shared import (
     sanitize_filename,
 )
 from workers import BaseWorker
+from core.fastjson import aio_json
 
 
 class NekosiaWorker(BaseWorker):
@@ -72,7 +73,7 @@ class NekosiaWorker(BaseWorker):
                         self.log(f"Tag '{self.tag}' not found or invalid criteria.")
                         break
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 images = data.get("images", []) if isinstance(data, dict) else []
                 if not isinstance(images, list):

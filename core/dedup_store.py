@@ -34,7 +34,7 @@ Performance & Stability:
 
 import atexit
 import hashlib
-import json
+from core import fastjson as json
 import math
 import multiprocessing
 import os

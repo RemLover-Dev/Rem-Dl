@@ -3,8 +3,8 @@ import contextlib
 import errno
 import hashlib
 import ipaddress
-import json
 import math
+from core import fastjson as json
 import os
 import re
 import shutil
@@ -14,6 +14,7 @@ import zlib
 
 import aiohttp
 
+from core.fastjson import dumps as _fast_dumps
 from core.privacy import print_redacted
 from core.runtime_paths import app_base_dir as _app_base_dir
 
@@ -2771,6 +2772,7 @@ class BaseDownloader:
             headers=headers,
             proxy=proxy,
             trace_configs=[trace],
+            json_serialize=_fast_dumps,
         )
         self.proxy = proxy
         return session

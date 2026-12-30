@@ -54,7 +54,7 @@ def test_atomic_write_roundtrip_and_no_temp_left(tmp_path):
     target = tmp_path / 'sub' / 'state.json'
     write_json(str(target), {'a': 1})
     write_json(str(target), {'a': 2})
-    assert target.read_text(encoding='utf-8') == '{"a": 2}'
+    assert target.read_text(encoding='utf-8') == '{"a":2}'  # compact fastjson
     assert not list(target.parent.glob('.rems-*.tmp'))
     lines = tmp_path / 'lines.txt'
     write_lines(str(lines), ['one\n', 'two\n'])

@@ -9,6 +9,7 @@ import re
 
 from core.database import DATABASE_DIR
 from core.watchers.net import get
+from core.fastjson import response_json
 
 # search pages show ~20 thumbs — approximate, only feeds the cap text
 LIMIT = 20
@@ -32,7 +33,7 @@ def _tag_id(name):
                    params={"search": name}, timeout=15)
         if resp.status_code != 200:
             return ""
-        tags = (resp.json() or {}).get("tags") or []
+        tags = (response_json(resp) or {}).get("tags") or []
         exact = [t for t in tags if isinstance(t, dict)
                  and str(t.get("title", "")).lower() == name.lower()]
         canon = [t for t in exact if not t.get("is_alias")]
@@ -46,7 +47,7 @@ def _tag_id(name):
             r2 = get("https://e-shuushuu.net/api/v1/tags",
                      params={"search": target}, timeout=15)
             if r2.status_code == 200:
-                for t in (r2.json() or {}).get("tags") or []:
+                for t in (response_json(r2) or {}).get("tags") or []:
                     if (isinstance(t, dict)
                             and str(t.get("title", "")).lower() == target.lower()
                             and not t.get("is_alias")):

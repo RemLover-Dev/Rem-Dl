@@ -11,6 +11,7 @@ from workers import (
     sanitize_filename,
     str_field,
 )
+from core.fastjson import aio_json
 
 API_BASE = "https://sankakuapi.com"
 
@@ -64,7 +65,7 @@ class SankakuWorker(BaseWorker):
                 try:
                     async with session.post(login_url, json={"login": sanka_login, "password": sanka_password}) as r:
                         if r.ok:
-                            data = await r.json()
+                            data = await aio_json(r)
                             tok = data.get("token") or data.get("access_token") if isinstance(data, dict) else None
                             access_token = tok if isinstance(tok, str) else ""
                             if access_token:
@@ -73,7 +74,7 @@ class SankakuWorker(BaseWorker):
                             self.log("Login response missing token")
                         else:
                             try:
-                                err_body = await r.json()
+                                err_body = await aio_json(r)
                                 err_msg = err_body.get('error', str(r.status))
                             except Exception:
                                 err_msg = str(r.status)
@@ -179,14 +180,14 @@ class SankakuWorker(BaseWorker):
                             await self._sleep_or_stop(30)
                             continue
                         try:
-                            err = await resp.json()
+                            err = await aio_json(resp)
                             self.log(f"API error: {err.get('error') or err.get('errors', [str(resp.status)])[0]}")
                         except Exception:
                             self.log(f"ERROR {resp.status}. Check proxy/credentials.")
                         break
                     resp.raise_for_status()
 
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 if isinstance(data, dict):
                     posts = data.get("data") or data.get("posts") or []

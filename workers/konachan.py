@@ -6,6 +6,7 @@ from core.shared import TAG_TYPE_MAP, media_subdir
 from workers import (INVALID_RATING, BaseWorker, folder_component,
                      parse_rating_codes, safe_ensure_dir, sanitize_filename,
                      str_field)
+from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "konachan_tag_types.json")
 
@@ -49,7 +50,7 @@ class KonachanWorker(BaseWorker):
             ) as resp:
                 if resp.status != 200:
                     return False
-                tags = await resp.json() or []
+                tags = await aio_json(resp) or []
                 if isinstance(tags, dict):
                     tags = [tags]
                 if not isinstance(tags, list):
@@ -120,7 +121,7 @@ class KonachanWorker(BaseWorker):
                                     self.log("No Konachan credentials configured (Options tab) - non-safe content needs a logged-in account.")
                         break
 
-                    raw_data = await resp.json()
+                    raw_data = await aio_json(resp)
 
                 if isinstance(raw_data, dict):
                     if "success" in raw_data and not raw_data["success"]:

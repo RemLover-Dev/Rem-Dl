@@ -33,6 +33,7 @@ import urllib.parse
 from collections import Counter
 
 from core import shared
+from core.fastjson import response_json
 
 _DAPI = "dapi"
 _MOEBORU = "moebooru"
@@ -179,7 +180,7 @@ def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None,
                             chunks.append(chunk)
                     return total if sink is not None else b"".join(chunks)
                 try:
-                    return r.json()
+                    return response_json(r)
                 except ValueError:
                     # safebooru answers a query with no hits with an empty
                     # 200 body — that is "no posts", not a dead host

@@ -7,6 +7,7 @@ from core.shared import TAG_TYPE_MAP, media_subdir
 from workers import (INVALID_RATING, BaseWorker, folder_component,
                      parse_rating_codes, safe_ensure_dir, sanitize_filename,
                      str_field)
+from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "gelbooru_tag_types.json")
 
@@ -78,7 +79,7 @@ class GelbooruWorker(BaseWorker):
             async with self._session.get("https://gelbooru.com/index.php", params=params, timeout=8) as resp:
                 if resp.status != 200:
                     return False
-                data = await resp.json()
+                data = await aio_json(resp)
                 tags = data.get("tag") or [] if isinstance(data, dict) else []
                 if isinstance(tags, dict):
                     tags = [tags]  # single-result bare dict, same as posts
@@ -145,7 +146,7 @@ class GelbooruWorker(BaseWorker):
                         break
 
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 posts = data.get("post", []) if isinstance(data, dict) else []
                 # gelbooru returns a bare dict for a single-result page

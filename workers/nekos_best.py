@@ -2,6 +2,7 @@ import os
 from urllib.parse import quote, urlsplit
 
 from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from core.fastjson import aio_json
 
 
 class NekosBestWorker(BaseWorker):
@@ -43,7 +44,7 @@ class NekosBestWorker(BaseWorker):
                         self.log(f"API BAN ({resp.status}). Change VPN node.")
                         break
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 results = data.get("results", []) if isinstance(data, dict) else []
                 if not isinstance(results, list):

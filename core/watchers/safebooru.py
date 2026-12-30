@@ -5,6 +5,7 @@ from core.watchers.gelbooru import query
 
 __all__ = ["query"]  # re-exported: watchers engine + tests call <mod>.query(...)
 from core.watchers.net import dict_rows, get, std_fields
+from core.fastjson import response_json
 
 API = "https://safebooru.org/index.php"
 LIMIT = 100
@@ -20,7 +21,7 @@ def fetch(api_tag, pid):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
     # safebooru answers a bare list; gelbooru wraps it in {"post": [...]}
-    data = resp.json()
+    data = response_json(resp)
     if isinstance(data, dict):
         data = data.get("post")
     return dict_rows(data if isinstance(data, list) else [data])

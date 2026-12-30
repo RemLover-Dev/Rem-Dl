@@ -2,6 +2,7 @@
 list natively (rating:g,s) — no negation trick needed."""
 
 from core.watchers.net import RATING_TOKENS, api_settings, dict_rows, get
+from core.fastjson import response_json
 
 API = "https://danbooru.donmai.us/posts.json"
 LIMIT = 200
@@ -31,7 +32,7 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    return dict_rows(resp.json())
+    return dict_rows(response_json(resp))
 
 
 def fields(p):
