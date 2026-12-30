@@ -20,7 +20,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `README_fa.md` (cycle 11, 2026-12-29)
 - [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
 - [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
-- [ ] `core/__init__.py`
+- [x] `core/__init__.py` — cycle 50 deep-read (2026-12-30)
 - [x] `core/atomic_io.py` — cycle 44 deep-read
 - [x] `core/database.py` (deep-read, 2026-12-29)
 - [x] `core/dedup_store.py` (deep-read, 2026-12-29)
@@ -30,7 +30,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/folder_policy.py`
 - [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
-- [ ] `core/jobs.py`
+- [x] `core/jobs.py` — cycle 50 deep-read (2026-12-30)
 - [ ] `core/jxl/__init__.py`
 - [ ] `core/jxl/codec.py`
 - [ ] `core/jxl/cpu.py`
@@ -55,21 +55,21 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/tag_excludes.py` — cycle 48 deep-read
 - [x] `core/ui_config.py` — cycle 43 deep-read (type validation)
 - [ ] `core/watchers/__init__.py`
-- [ ] `core/watchers/anime_dl.py`
-- [ ] `core/watchers/danbooru.py`
-- [ ] `core/watchers/eshuushuu.py`
-- [ ] `core/watchers/gelbooru.py`
-- [ ] `core/watchers/gsbooru.py`
-- [ ] `core/watchers/konachan.py`
-- [ ] `core/watchers/moe.py`
-- [ ] `core/watchers/net.py`
-- [ ] `core/watchers/pixiv.py`
-- [ ] `core/watchers/rule34.py`
-- [ ] `core/watchers/safebooru.py`
-- [ ] `core/watchers/sankaku.py`
-- [ ] `core/watchers/x_twitter.py`
-- [ ] `core/watchers/yande.py`
-- [ ] `core/watchers/zerochan.py`
+- [x] `core/watchers/anime_dl.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/danbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/eshuushuu.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/gelbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/gsbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/konachan.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/moe.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/net.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/pixiv.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/rule34.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/safebooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/sankaku.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/x_twitter.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/yande.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/zerochan.py` — cycle 50 deep-read (2026-12-30)
 - [x] `core/web_security.py` — cycle 43 deep-read; cycle 45 log-flood dedup + cookie Max-Age
 - [x] `database/tag_excludes.json` — cycle 43 structure check
 - [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
@@ -195,6 +195,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle44_hardening.py` — cycle 44 (atomic_io/runtime_paths + JS pins)
 - [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
 - [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
+- [x] `test/test_cycle50_watcher_adapters.py` — cycle 50 (watcher adapter payload guards)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

@@ -18,7 +18,7 @@ def fetch(api_tag, pid):
     client = rule34Py()
     cfg = api_settings()
     key = cfg.get("rule34_api_key") or ""
-    uid = cfg.get("rule34_user_id") or ""
+    uid = str(cfg.get("rule34_user_id") or "")
     if key and uid.isdigit():
         client.api_key = key
         setattr(client, "user_id", int(uid))

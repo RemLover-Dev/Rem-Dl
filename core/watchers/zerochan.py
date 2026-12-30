@@ -46,7 +46,9 @@ def fetch(encoded_tag, pid):
         if pos < 0:
             raise
         data = json.JSONDecoder().raw_decode("{" + text[pos:])[0]
-    return data.get("items") or []
+    items = data.get("items") if isinstance(data, dict) else None
+    return [p for p in items if isinstance(p, dict)] \
+        if isinstance(items, list) else []
 
 
 def fields(p):

@@ -4,7 +4,7 @@ metatags work via the same negation trick)."""
 from core.watchers.gelbooru import query
 
 __all__ = ["query"]  # re-exported: watchers engine + tests call <mod>.query(...)
-from core.watchers.net import get, std_fields
+from core.watchers.net import dict_rows, get, std_fields
 
 API = "https://safebooru.org/index.php"
 LIMIT = 100
@@ -20,10 +20,10 @@ def fetch(api_tag, pid):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
     # safebooru answers a bare list; gelbooru wraps it in {"post": [...]}
-    data = resp.json() or []
+    data = resp.json()
     if isinstance(data, dict):
-        data = data.get("post") or []
-    return data if isinstance(data, list) else [data]
+        data = data.get("post")
+    return dict_rows(data if isinstance(data, list) else [data])
 
 
 fields = std_fields

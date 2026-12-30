@@ -1,7 +1,7 @@
 """Gsbooru watcher adapter: /api/posts with Bearer key (GSBOORU_API_KEY
 env; generate one in gsbooru account settings)."""
 
-from core.watchers.net import api_settings, get
+from core.watchers.net import api_settings, dict_rows, get
 
 LIMIT = 100
 NAME = "Gsbooru"
@@ -16,8 +16,10 @@ def query(tags, ratings):
     # all three codes == the whole site, same as no param
     tag = " ".join(str(t) for t in tags
                    if str(t).strip() and not str(t).startswith("-"))
-    codes = sorted({str(r).rsplit(":", maxsplit=1)[-1] for r in (ratings or [])
-                    if str(r).rsplit(":", maxsplit=1)[-1] in ("g", "s", "q")})
+    codes = sorted({str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+                    for r in (ratings or [])
+                    if str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+                    in ("g", "s", "q")})
     return tag, (",".join(codes) if codes and len(codes) < 3 else "")
 
 
@@ -43,12 +45,15 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    return (resp.json() or {}).get("posts") or []
+    data = resp.json()
+    return dict_rows(data.get("posts") if isinstance(data, dict) else None)
 
 
 def fields(p):
     r = p.get("rating")
-    if isinstance(r, int):
-        r = RATING_BY_INT.get(r, "")
+    if isinstance(r, bool):
+        r = ""
+    elif isinstance(r, int) or (isinstance(r, str) and r.isdigit()):
+        r = RATING_BY_INT.get(int(r), "")
     # the API exposes no preview — the full file doubles as the thumb
     return (p.get("file_url") or "", r or "", p.get("file_url") or "")

@@ -6,7 +6,7 @@ import os
 from core.watchers.moe import fields, keep, query
 
 __all__ = ["fields", "keep", "query"]  # re-exported: watchers engine + tests call <mod>.query(...)
-from core.watchers.net import api_settings, get, post
+from core.watchers.net import api_settings, dict_rows, get, post
 
 LIMIT = 40
 API = "https://sankakuapi.com"
@@ -47,5 +47,4 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    posts = resp.json() or []
-    return posts if isinstance(posts, list) else []
+    return dict_rows(resp.json())

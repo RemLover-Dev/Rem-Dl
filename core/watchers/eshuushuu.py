@@ -37,7 +37,9 @@ def _tag_id(name):
                  and str(t.get("title", "")).lower() == name.lower()]
         canon = [t for t in exact if not t.get("is_alias")]
         if canon:
-            canon.sort(key=lambda t: t.get("usage_count") or 0, reverse=True)
+            canon.sort(key=lambda t: t.get("usage_count")
+                       if isinstance(t.get("usage_count"), (int, float))
+                       else 0, reverse=True)
             return str(canon[0].get("tag_id") or "")
         target = (exact[0].get("alias_of_name") if exact else "") or ""
         if target:
@@ -94,4 +96,6 @@ def fetch(api_tag, pid):
 
 
 def fields(p):
-    return (f"https://e-shuushuu.net{p.get('thumb') or ''}", "", "")
+    thumb = p.get("thumb")
+    return (f"https://e-shuushuu.net{thumb}"
+            if isinstance(thumb, str) and thumb else "", "", "")

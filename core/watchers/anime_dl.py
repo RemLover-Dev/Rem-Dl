@@ -43,13 +43,18 @@ def fetch(tag, pid):
                                            "search_tag": tag, "lang": "en"})
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}")
-    return resp.json().get("posts") or []
+    data = resp.json()
+    posts = data.get("posts") if isinstance(data, dict) else None
+    return [p for p in posts if isinstance(p, dict)] \
+        if isinstance(posts, list) else []
 
 
 def fields(p):
-    md5 = p.get("md5") or ""
+    md5 = p.get("md5") if isinstance(p.get("md5"), str) else ""
     # _png over _sp.avif: same small preview, but PNG renders in every
     # browser the app can embed (AVIF needs a newer engine)
     thumb = (f"https://opreviews.anime-pictures.net/{md5[:3]}/{md5}_sp.png"
              if md5 else "")
-    return (thumb, "", f"https://anime-pictures.net/posts/{p.get('id')}")
+    pid = p.get("id")
+    return (thumb, "",
+            f"https://anime-pictures.net/posts/{pid}" if pid else "")

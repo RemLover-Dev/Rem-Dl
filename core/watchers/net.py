@@ -40,6 +40,15 @@ def post(url, **kw):
     return requests.post(url, headers=_headers(kw), timeout=timeout, **kw)
 
 
+def dict_rows(data):
+    """Adapter fetch contract: a list of post dicts. Error payloads
+    (dicts), bare strings and junk rows become []/dropped instead of
+    wedging the engine on posts[0]["id"]."""
+    if not isinstance(data, list):
+        return []
+    return [p for p in data if isinstance(p, dict)]
+
+
 def std_fields(p):
     """dapi / moebooru / sankaku post -> (thumb, rating, url)."""
     return (p.get("preview_url") or p.get("sample_url") or "",

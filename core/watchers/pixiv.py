@@ -52,7 +52,9 @@ def fetch(api_tag, pid):
         "offset": pid * LIMIT,
         "limit": LIMIT,
     })
-    posts = data.get("illusts") or []
+    posts = data.get("illusts") if isinstance(data, dict) else None
+    posts = [p for p in posts if isinstance(p, dict)] \
+        if isinstance(posts, list) else []
     # the engine's baseline cutoff reads created_at, pixiv calls it create_date
     for p in posts:
         p["created_at"] = p.get("create_date") or ""
@@ -63,7 +65,11 @@ def keep(w, p):
     codes = {str(r).rsplit(":", maxsplit=1)[-1].lower() for r in (w.get("ratings") or [])}
     if codes:
         allowed = set().union(*(X_BY_CODE.get(c, {0}) for c in codes))
-        if int(p.get("x_restrict") or 0) not in allowed:
+        try:
+            restrict = int(p.get("x_restrict") or 0)
+        except (TypeError, ValueError):
+            restrict = 0
+        if restrict not in allowed:
             return False
     ex = {str(t)[1:].lower() for t in (w.get("tags") or [])
           if str(t).startswith("-") and len(str(t)) > 1}
@@ -76,8 +82,9 @@ def keep(w, p):
 
 
 def fields(p):
-    urls = p.get("image_urls") or {}
-    meta = p.get("meta_single_page") or {}
+    urls = p.get("image_urls") if isinstance(p.get("image_urls"), dict) else {}
+    meta = (p.get("meta_single_page")
+            if isinstance(p.get("meta_single_page"), dict) else {})
     thumb = urls.get("square_medium") or urls.get("medium") or ""
     url = (meta.get("original_image_url") or urls.get("large")
            or urls.get("medium") or "")

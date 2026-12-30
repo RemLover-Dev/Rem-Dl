@@ -1,7 +1,7 @@
 """Danbooru watcher adapter: posts.json. Rating metatags take a comma
 list natively (rating:g,s) — no negation trick needed."""
 
-from core.watchers.net import RATING_TOKENS, api_settings, get
+from core.watchers.net import RATING_TOKENS, api_settings, dict_rows, get
 
 API = "https://danbooru.donmai.us/posts.json"
 LIMIT = 200
@@ -10,8 +10,9 @@ NAME = "Danbooru"
 
 def query(tags, ratings):
     tag = " ".join(str(t) for t in tags if str(t).strip())
-    codes = sorted({str(r).rsplit(":", maxsplit=1)[-1] for r in (ratings or [])
-                    if str(r).strip() in RATING_TOKENS})
+    codes = sorted({str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+                    for r in (ratings or [])
+                    if str(r).strip().lower() in RATING_TOKENS})
     if codes and len(codes) < 4:
         tag = (tag + " rating:" + ",".join(codes)).strip()
     return tag
@@ -30,8 +31,7 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    posts = resp.json() or []
-    return posts if isinstance(posts, list) else []
+    return dict_rows(resp.json())
 
 
 def fields(p):

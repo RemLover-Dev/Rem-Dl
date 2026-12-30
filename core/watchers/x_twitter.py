@@ -42,7 +42,10 @@ def _since(w):
         cid = 0
     if cid > 0:
         return max(0, ((cid >> 22) + SNOWFLAKE_EPOCH_MS) // 1000 - OVERLAP)
-    base = float(w.get("baseline_at") or w.get("last_checked_at") or 0)
+    try:
+        base = float(w.get("baseline_at") or w.get("last_checked_at") or 0)
+    except (TypeError, ValueError):
+        base = 0
     return int(base - OVERLAP) if base > 0 else int(time.time()) - 86400
 
 
@@ -95,7 +98,8 @@ def fields(p):
     thumb = p.get("thumb") or ""
     if thumb and "?" not in thumb:
         thumb += "?name=360x360"
-    url = (p.get("photos") or [""])[0]
+    photos = p.get("photos")
+    url = photos[0] if isinstance(photos, list) and photos else ""
     if url:
         url = XWorker.orig_photo_url(url)[1]
     return thumb, "", url
