@@ -2,50 +2,45 @@
 
 # Rem-Dl
 
-**Free, open-source desktop image downloader for booru sites and anime image boards — bulk download from Danbooru, Gelbooru, Rule34, Safebooru, Pixiv, X and more, with duplicate detection and a searchable local gallery.**
+**Free, open-source desktop downloader and gallery for booru sites and
+anime image boards — bulk download from 17 sources, cross-site duplicate
+detection, and a searchable local gallery with a wide-gamut/HDR viewer.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
 [![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#downloads)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#install)
 
-[English](README.md) | [فارسی](README_fa.md) | [Linux & Docker](#linux-headless-and-docker)
+[English](README.md) | [فارسی](README_fa.md)
 
 </div>
 
----
-
-Rem-Dl (Rems Dl) is a **multi-threaded booru downloader** for Windows and Linux.
-It bulk-downloads images, GIFs and videos from **17 booru and anime image
-sites** — Danbooru, Gelbooru, Rule34, Safebooru, Sankaku, Gsbooru, Konachan,
-Yande.re, e-shuushuu, AnimePictures, Zerochan, Pixiv, X (Twitter), Nekos.best,
-Nekos.life, NekosAPI and Nekosia — straight into a local folder, then indexes
-everything into a **searchable gallery**.
-
-It is a **native desktop application** (powered by `pywebview`): it opens as a
-real app window, not a hosted website. The Python backend only listens on
-`127.0.0.1` with an ephemeral port, so nothing is exposed to your network and
-no browser setup is needed. Headless and Docker modes are available for
+Rem-Dl (Rems Dl) bulk-downloads images, GIFs and videos from **17 booru
+and anime image sites** into a local folder, then indexes everything
+into a **searchable gallery**. It is a native desktop app (pywebview):
+the backend listens only on `127.0.0.1` with an ephemeral port, so
+nothing is exposed to your network. Headless and Docker modes cover
 servers.
 
-Built for people archiving a collection from several image boards at once:
-per-site queues and workers that handle each API's quirks, retry and rate-limit
-handling, duplicate detection across sites, offline tag autocomplete, and a
-local tag database you can search without hitting the sites again.
-
----
+Per-site queues handle each API's quirks, with retry/rate-limit
+handling, duplicate detection across sites, offline tag autocomplete,
+and a local tag database you can search without hitting the sites
+again.
 
 ## Contents
 
-- [Screenshots](#screenshots) · [Features](#features) · [Supported sources](#supported-sources)
-- [Downloads](#downloads) · [Windows](#windows) · [Linux, headless and Docker](#linux-headless-and-docker)
-- [Project structure](#project-structure) · [Build from source](#build-from-source) · [FAQ](#faq)
+- [Quick start](#quick-start) · [Screenshots](#screenshots)
+- [Features](#features) · [Viewer, color and HDR](#viewer-color-and-hdr)
+- [Gallery search syntax](#gallery-search-syntax) · [Supported sources](#supported-sources)
+- [Install](#install) · [Settings](#settings) · [Security](#security)
+- [Project structure](#project-structure) · [Build from source](#build-from-source)
+- [FAQ](#faq) · [License](#license)
 
 ## Quick start
 
 - **Windows:** download the installer from [Releases](../../releases) and run it.
 - **Linux:** download the tarball from [Releases](../../releases), extract, then `cd Rems_Dl && ./Rems_Dl`.
-- **Docker:** `docker pull ghcr.io/remlover-dev/rem-dl:latest` — see [Docker](#6-running-with-docker-zero-host-dependencies) for the run command and required token/host settings.
+- **Docker:** `docker pull ghcr.io/remlover-dev/rem-dl:latest` — see [Docker](#running-with-docker-zero-host-dependencies) for the run command and required token/host settings.
 - **From source:** `git clone https://github.com/RemLover-Dev/Rem-Dl.git && cd Rem-Dl && pip install -r requirements.txt && python Rems_Dl.py`
 
 ## Screenshots
@@ -60,63 +55,48 @@ local tag database you can search without hitting the sites again.
 
 ## Features
 
-### Sources and downloading
-- **17 built-in sources** — Danbooru, Gelbooru, Rule34, Safebooru, Sankaku, Gsbooru, Konachan, Yande.re, e-shuushuu, AnimePictures, Zerochan, Pixiv, X (Twitter), Nekos.best, Nekos.life, NekosAPI and Nekosia
-- **Multi-threaded async engine** — parallel downloads through a shared queue with visual progress bars, per-file logs and clear completion states
-- **AND/OR tag search** — comma-separated AND tags, `|` OR queries, tag exclusions and saved search history
-- **Format and rating filters** — images, videos (`.mp4`/`.webm`), GIFs, and a dedicated **GIFs only** mode for Rule34; rating filters and rating-based subfolders per site
-- **Retry and anti-ban engine** — configurable retries, anti-ban pauses, request rate limit, HTTP 429 handling and request backoff
-- **Proxy support** — enable/disable proxy and set its URL in the UI (v2rayN, Clash and other HTTP proxies; SOCKS depends on the worker transport)
-- **TLS verification toggle** for networks with intercepting proxies
-- **Pixiv ugoira → GIF** conversion, **X (Twitter)** original-size photos with multi-post strip stitching, **Zerochan** gallery-dl engine with built-in `curl_cffi` fallback, **AnimePictures** Cloudflare bypass via TLS impersonation
-- **Live tag autocomplete** — bundled offline tag databases (Danbooru, Konachan, Yande.re, Sankaku, Gsbooru, e-shuushuu, NekosAPI, Nekosia, etc.) with a keyboard-navigable custom dropdown
+### Downloading
+
+- **17 built-in sources** — see [Supported sources](#supported-sources).
+- **Multi-threaded async engine** — parallel downloads through a shared queue, per-file logs, clear completion states.
+- **Tag search** — comma-separated AND tags, `|` OR queries, tag exclusions, saved search history, live tag autocomplete from bundled offline databases.
+- **Format and rating filters** — images, videos (`.mp4`/`.webm`), GIFs, a dedicated GIFs-only mode for Rule34; rating filters and rating-based subfolders. Rating filters **fail closed**: unknown or missing ratings never download or notify as safe.
+- **Retry and anti-ban engine** — configurable retries, anti-ban pauses, request rate limit, HTTP 429 handling and backoff.
+- **Proxy and TLS controls** — proxy URL in the UI (v2rayN, Clash and other HTTP proxies; SOCKS depends on the worker transport); TLS verification on by default, toggleable for intercepting proxies.
+- **Site specifics** — Pixiv ugoira → GIF, X original-size photos with multi-post strip stitching, Zerochan gallery-dl engine with `curl_cffi` fallback and account session, AnimePictures Cloudflare bypass via TLS impersonation.
 
 ### Duplicate detection
-- **Cross-site duplicate-proof downloads** — perceptual hash + source hash, so the same image from two sites is downloaded once
-- **Keep the larger copy** — when duplicates differ in size the bigger file survives and the duplicate's tags are merged into it
-- **Toggleable** in Settings; dedup records stay in sync when gallery images are deleted
 
-### Gallery and viewer
-- **Searchable local gallery** — booru-style search (`kafka, honkai`, `"exact tag"`, `-exclude`), source filters with per-site counts, newest/oldest sorting
-- **Tag, artist, character and copyright extraction** — stored per image and shown as category-colored tag pills
-- **Full-screen viewer** — pan/zoom (mouse wheel and +/−), keyboard navigation, GIF/animated playback, focus ("clean") mode, save to disk, delete-and-advance, and an auto-hiding metadata capsule
-- **Gwenview-grade image display** — linear-light Lanczos3 downscaling on the GPU (CPU fallback included), Mitchell upscale below 400%, exact unfiltered 1:1, nearest-neighbour at 400%+, deep-zoom crop rendering past the raster cap, tiled rendering for images over 64 MP, alpha checkerboard, and animated GIF/APNG/WebP/AVIF/JXL playback. Shortcuts: `1` actual size, `W` fit width, `0` fit window
-- **Wide-gamut, HDR and deep-bit-depth pipeline** — wide-gamut sources are converted to Display-P3 (profile embedded) instead of being flattened to sRGB, >8-bit sources keep their depth in 16-bit display copies, and HDR stills (Ultra HDR gain-map JPEG, PNG cICP, AVIF/JXL/TIFF PQ/HLG) are served untouched so highlights above SDR white survive into a Display-P3 float16 canvas with extended tone mapping where the browser and monitor support it. On SDR displays the browser tone-maps; engines without P3 canvas (e.g. WebKitGTK) keep the plain sRGB path. Final 8-bit quantization is dithered so gradients don't band, pure black stays pure black (OLED/QD-OLED friendly), and idle viewer chrome dims against burn-in. How much of this reaches your eyes still depends on your browser, OS compositor and monitor — the app never limits gamut or bit depth itself
-- **Rating blur** — blur Safe/Sensitive/Questionable/Explicit thumbnails in gallery and logs, reveal on hover; rating filters **fail closed** — unknown or missing ratings never download or notify as safe
-- **Multi-select mode** — drag-paint selection, Ctrl+A, bulk copy (files, hashes, tags), bulk favourite and bulk delete
-- **Right-click context menu** — copy image, file, hash, tags or dimensions; favourite; delete; search tags by exact match or substring; copy/favourite/search individual tags
-- **Responsive grid** — adaptive tile sizing for 1080p, 1440p/2K and 4K displays
-- **Favourites** — heart individual images or tags; favourite tags appear on the Main tab for one-click site search
+- **Cross-site duplicate-proof downloads** — perceptual hash + source hash: the same image from two sites downloads once.
+- **Keep the larger copy** — when duplicates differ in size the bigger file survives and the duplicate's tags merge into it.
+- Toggleable in Settings; dedup records stay in sync when gallery images are deleted.
 
-### History, planning and notifications
-- **Search history** — every search recorded with site badge, jump-to-site button, search, sort and paging
-- **Downloaded images archive (History)** — per-image cards with source site, tags and artists; server-side search and paging for large collections
-- **Planning list** — stage searches before running them; add manually, bulk import, remove duplicates, clear completed/all, filter by source or status
-- **Watchers** — new posts for a tag on 12 sites (including Pixiv), Pixiv follow notifications and an X account watcher; baseline on creation, resumable scans and a "Check now" button
-- **Single Notifications feed** — newest-first mix of all watcher sources with unread counter and clear button
+### Gallery
 
-### Settings and customization
-- **Credential management** — Danbooru, Gelbooru, Gsbooru, Konachan, Rule34, Sankaku, Zerochan, Pixiv (refresh token / cookie with built-in OAuth helper), and X (cookie file import); secrets are masked when read back
-- **Per-site permanent tag excludes** — tags automatically excluded from every search on that site
-- **Download parameters** — API timeout, retry wait, anti-ban pause, download retries and request limit
-- **JPEG XL (JXL)** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or a folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), choose quality and effort, include subfolders, and **restore** files to their previous format; embedded tags are preserved and verified
-- **Appearance** — dark, light or system-auto themes; Frost material with debanding; custom color palette (text, accents, tabs, start/stop buttons); pink danger buttons with hover-only symmetric glow; per-tab wallpapers for dark and light modes; a filter box in the sidebar to jump straight to a source; lightweight (default) vs full visual effects. The gallery grid fits its panel exactly and never scrolls inside itself
-- **Viewer controls** — fullscreen keybind, zoom speed, optional post-downscale sharpening (off by default, never at 1:1), and an HDR display toggle (auto/on by default; applies on next app load)
-- **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator and `Ctrl+S` to save settings
-- **Video previews** — hover video previews and video thumbnails when FFmpeg is installed
-- **Desktop integration** — native folder picker, cross-platform clipboard (images and file lists), custom icon, and a Linux `.desktop` installer
+- **Searchable local gallery** — booru-style search (`kafka, honkai`, `"exact tag"`, `-exclude`), source/rating filters, newest/oldest sorting. See [search syntax](#gallery-search-syntax).
+- **Metadata pills** — tag, artist, character and copyright extraction, shown as category-colored pills.
+- **Rating blur** — blur Safe/Sensitive/Questionable/Explicit thumbnails in gallery and logs, reveal on hover.
+- **Multi-select** — drag-paint selection, Ctrl+A, bulk copy (files, hashes, tags), bulk favourite, bulk delete.
+- **Right-click menu** — copy image/file/hash/tags/dimensions, favourite, delete, search by tag.
+- **Responsive grid** — adaptive tile sizing for 1080p, 1440p/2K and 4K; the grid fits its panel exactly and never scrolls inside itself.
+- **Favourites** — heart images or tags; favourite tags appear on the Main tab for one-click search.
 
-### Security and deployment
-- **Headless / Docker mode** — long-running server that persists across browser tab closures; requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding
-- **URL subpath support** — `REMS_BASE_PATH` for reverse-proxy deployments
-- **Local-first** — backend binds to `127.0.0.1` by default, settings stored locally, no telemetry, and SSRF-hardened notification thumbnails
-- **Hardened by audit** — strict CSP with zero inline handlers, per-login sessions (every new login invalidates previous ones), credential redaction in logs, sandboxed decoding of untrusted media, path-containment on every file operation, and local extensions quarantined behind integrity verification (panel hidden unless `REMS_ALLOW_LOCAL_EXT=1`)
-- **Fast parsing** — orjson fast path for worker/gallery/API JSON (stdlib fallback if orjson is missing), pooled connections and sliced HTML/XML parsing for tag fan-out; run `pip install -r requirements.txt` after updating to pick up orjson
-- **Light by default** — lightweight effects mode out of the box, WebSocket transport with polling fallback, cached static assets, and compressed wallpapers
+### History, planning and watchers
 
-### Gallery search syntax
+- **Search history** and a **downloaded-images archive**, both server-side searched and paged.
+- **Planning list** — stage searches before running them; bulk import, dedup, clear completed/all.
+- **Watchers** — new posts for a tag on 12 sites (including Pixiv), Pixiv follow notifications and an X account watcher, in one Notifications feed; baseline on creation, resumable scans.
 
-The Gallery tab search box understands:
+## Viewer, color and HDR
+
+- **Full-screen viewer** — pan/zoom (wheel and +/−), keyboard navigation, GIF/animated playback, focus ("clean") mode, save to disk, delete-and-advance, auto-hiding metadata capsule. Shortcuts: `1` actual size, `W` fit width, `0` fit window.
+- **Gwenview-grade display** — linear-light Lanczos3 downscaling on the GPU (CPU fallback included), Mitchell upscale below 400%, exact unfiltered 1:1, nearest-neighbour at 400%+, deep-zoom crop rendering, tiled rendering for images over 64 MP, alpha checkerboard, animated GIF/APNG/WebP/AVIF/JXL playback.
+- **Wide gamut, deep bit depth, HDR — no truncation anywhere in the app.** Browsers decode 16-bit images down to 8 bits inside `<img>` and tone-map HDR there, so deep/wide/HDR stills bypass browser decode entirely: the server decodes them in a sandbox child at float precision (zscale for known color spaces, float ICC conversion for arbitrary profiles, gain-map reconstruction for Ultra HDR) and ships Display-P3 float16 pixels straight into the viewer's float16 canvas. Wide-gamut sources are never flattened to sRGB, >8-bit sources keep their depth, and HDR highlights (Ultra HDR gain-map JPEG, PNG cICP, AVIF/JXL/TIFF PQ/HLG) stay above SDR white with extended tone mapping. Plain sRGB 8-bit images keep the ordinary path, pixel-identical.
+- **Honest limits** — the app never limits gamut or bit depth itself; what remains is physical. HDR headroom depends on your OS compositor and monitor (Settings → HDR display shows whether extended HDR was granted; on SDR the display tone-maps). Engines without a Display-P3 canvas (e.g. WebKitGTK) fall back to sRGB. Full-size float buffers cap at 64 MP; larger images get a float fit view and tiled deep zoom.
+- **OLED/QD-OLED care** — true-black letterbox, near-black steps preserved, final 8-bit quantization dithered without ever lifting pure black, idle viewer chrome dims against burn-in.
+- **Viewer controls** — fullscreen keybind, zoom speed, optional post-downscale sharpening (off by default, never at 1:1), HDR toggle (auto/on by default; applies on next app load).
+
+## Gallery search syntax
 
 | You type | Meaning |
 |---|---|
@@ -127,10 +107,9 @@ The Gallery tab search box understands:
 | `-kafka` | Exclude every image tagged `kafka` |
 | `-"bra"` | Exclude images whose tag is exactly `bra` |
 
-Without quotes, a term matches anywhere inside a tag (substring), so `bra` also
-finds `braid` and `long_bra`. Mix freely: `kafka, "braid", -ai_generated`.
-
----
+Without quotes, a term matches anywhere inside a tag (substring), so
+`bra` also finds `braid` and `long_bra`. Mix freely:
+`kafka, "braid", -ai_generated`.
 
 ## Supported sources
 
@@ -158,9 +137,12 @@ Not supported: e621, Nozomi.la, Szurubooru, Philomena, Shimmie2 and Pinterest.
 
 ---
 
-## Downloads
+Not supported: e621, Nozomi.la, Szurubooru, Philomena, Shimmie2 and Pinterest.
 
-Automated GitHub Actions workflows build and test every release for Windows and Linux with standardized filenames:
+## Install
+
+Automated GitHub Actions workflows build and test every release for
+Windows and Linux:
 
 | Platform | Format | File Name | Description |
 |----------|--------|-----------|-------------|
@@ -170,31 +152,24 @@ Automated GitHub Actions workflows build and test every release for Windows and 
 
 Download them from the [Releases](../../releases) page.
 
----
+### Windows
 
-## Windows
+**Installer (recommended):** download `Rems-Dl-Windows-x64-Setup.exe`
+from [Releases](../../releases) and run it. It detects and silently
+installs the Microsoft Visual C++ 2015-2022 Redistributable (x64) if
+missing, and creates Desktop/Start Menu shortcuts with the app icon.
 
-### Option 1: Windows Installer (Recommended)
-1. Download **`Rems-Dl-Windows-x64-Setup.exe`** from [Releases](../../releases).
-2. Run the installer.
-3. The installer automatically detects if your system has the required **Microsoft Visual C++ 2015-2022 Redistributable (x64)** installed. If missing, it will install it for you silently to prevent any missing C++ runtime DLL errors.
-4. Shortcuts with the custom Rems Dl icon will be created on your Desktop and Start Menu.
-5. The application will use its custom icon in the Windows taskbar rather than the default Python icon.
+**Portable:** download `Rems-Dl-Windows-x64-Portable.zip`, extract
+anywhere, run `Rems_Dl.exe`. If `VCRUNTIME140.dll` is missing, run the
+included `vc_redist.x64.exe`. The UI uses Microsoft Edge WebView2
+(pre-installed on Windows 10/11); without it, Rem-Dl opens in your
+default browser.
 
-### Option 2: Portable Zip
-1. Download **`Rems-Dl-Windows-x64-Portable.zip`**.
-2. Extract the archive anywhere on your PC.
-3. If you encounter any missing C++ runtime errors (e.g. `VCRUNTIME140.dll`), run the included **`vc_redist.x64.exe`** installer.
-4. Microsoft Edge WebView2 runtime (pre-installed on Windows 10/11) is used for the glassmorphism UI. If missing, Rems Dl will notify you and open in your default browser.
-5. Run `Rems_Dl.exe`.
-
----
-
-## Linux, headless and Docker
+### Linux
 
 Rems Dl runs on Linux as either a **native desktop application** (via WebKitGTK), a **headless web server** in your favorite browser, or inside **Docker**.
 
-### 1. System Requirements for Native Linux Desktop GUI
+### System Requirements for Native Linux Desktop GUI
 If you want to run the native desktop window rather than the browser UI, ensure WebKitGTK, PyGObject, and desktop helper utilities are installed:
 
 - **Debian / Ubuntu / Linux Mint / Pop!_OS:**
@@ -217,7 +192,7 @@ If you want to run the native desktop window rather than the browser UI, ensure 
 - **Optional Video Previews:**
   Installing `ffmpeg` (`sudo apt install ffmpeg` / `pacman -S ffmpeg` / `dnf install ffmpeg`) enables audio-free hover video previews and video thumbnail extraction.
 
-### 2. Running the Pre-Built Linux Standalone Package
+### Running the Pre-Built Linux Standalone Package
 1. Download **`Rems-Dl-Linux-x86_64.tar.gz`** from [Releases](../../releases).
 2. Extract and launch:
    ```bash
@@ -226,7 +201,7 @@ If you want to run the native desktop window rather than the browser UI, ensure 
    ./Rems_Dl
    ```
 
-### 3. Integrating with Linux Desktop Menu
+### Integrating with Linux Desktop Menu
 To add Rems Dl to your application launcher with its custom icon automatically:
 ```bash
 # Run the included installer script
@@ -234,7 +209,7 @@ To add Rems Dl to your application launcher with its custom icon automatically:
 ```
 The script writes a `.desktop` entry with this machine's absolute paths and copies the icon, so launch it from the folder where Rems Dl lives.
 
-### 4. Running from Source on Linux
+### Running from Source on Linux
 ```bash
 git clone https://github.com/RemLover-Dev/Rem-Dl.git
 cd Rem-Dl
@@ -251,7 +226,7 @@ VERIFY_TLS=true
 ```
 TLS certificate verification is **on** by default — credentials travel on these connections. Turn it off (`VERIFY_TLS=false` or Settings) only behind an intercepting proxy whose CA you cannot install.
 
-### 5. Automatic Fallback & Headless / Server Mode
+### Automatic Fallback & Headless / Server Mode
 - **Missing WebKitGTK?** No problem! If `pywebview` or WebKitGTK is not installed on your system, Rems Dl will automatically notify you and launch smoothly in your default web browser at `http://127.0.0.1:<port>`.
 - **Headless Server / Remote VPS / SSH:** Run without opening a window:
   ```bash
@@ -273,7 +248,7 @@ TLS certificate verification is **on** by default — credentials travel on thes
   ```
   Behind a reverse proxy, the proxy must pass the original `Host` header (nginx: `proxy_set_header Host $host;`) — see the Docker section for a full nginx example. Do not put the access token in shell history or logs. If omitted, a generated token is saved to `database/rems_access_token` with mode `0600`; read it locally with `cat database/rems_access_token` and enter it on the login page. The value itself is never printed to service logs.
 
-### 6. Running with Docker (Zero Host Dependencies)
+### Running with Docker (Zero Host Dependencies)
 Pull and run the official image:
 ```bash
 docker pull ghcr.io/remlover-dev/rem-dl:latest
@@ -342,9 +317,28 @@ The app then prefixes every URL it hands to the browser (links, fetches, socket.
 
 ---
 
-## Project Structure
+## Settings
 
-Source code only (docs, build output, downloads, and per-user data are not listed):
+- **Credentials** — Danbooru, Gelbooru, Gsbooru, Konachan, Rule34, Sankaku, Zerochan, Pixiv (refresh token / cookie with built-in OAuth helper), X (cookie file import); secrets are masked when read back.
+- **Per-site permanent tag excludes**, applied automatically to every search on that site.
+- **Download parameters** — API timeout, retry wait, anti-ban pause, download retries, request limit.
+- **JPEG XL** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), quality/effort controls, subfolders, and restore to the previous format; embedded tags preserved and verified.
+- **Appearance** — dark/light/system themes; Frost material with debanding; custom palette (text, accents, tabs, start/stop buttons); pink danger buttons with hover-only symmetric glow; per-tab wallpapers; lightweight (default) vs full visual effects.
+- **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator, `Ctrl+S` to save settings.
+- **Video previews** — hover previews and video thumbnails when FFmpeg is installed.
+- **Desktop integration** — native folder picker, cross-platform clipboard (images and file lists), custom icon, Linux `.desktop` installer.
+
+## Security
+
+- **Local-first** — backend binds `127.0.0.1` by default, settings stored locally, no telemetry, SSRF-hardened notification thumbnails.
+- **Headless / Docker** — requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding; `REMS_BASE_PATH` supports reverse-proxy subpaths.
+- **Hardened by audit** — strict CSP with zero inline handlers, per-login sessions (every new login invalidates previous ones), credential redaction in logs, sandboxed decoding of untrusted media, path containment on every file operation, local extensions quarantined behind integrity verification (panel hidden unless `REMS_ALLOW_LOCAL_EXT=1`).
+- **Fast parsing** — orjson fast path for worker/gallery/API JSON (stdlib fallback), pooled connections, sliced HTML/XML parsing; run `pip install -r requirements.txt` after updating to pick up orjson.
+
+## Project structure
+
+Source code only (docs, build output, downloads and per-user data are
+not listed):
 
 ```
 Rems Dl/
@@ -364,8 +358,8 @@ Rems Dl/
 │   ├── shared.py           # Tag engine, gallery store, BaseDownloader async pipeline
 │   ├── database.py         # JSON database manager (history, favorites, UI config)
 │   ├── dedup_store.py      # Perceptual + source-hash dedup index
-│   ├── color.py            # Display-P3 / deep-bit-depth display pipeline
-│   ├── display_thumb.py    # Display copies + thumbnails (HDR/wide routing)
+│   ├── color.py            # Float color pipeline: ICC/gain-map/PQ/HLG -> Display-P3
+│   ├── display_thumb.py    # Display copies, thumbnails, float pixel buffers
 │   ├── fastjson.py         # orjson fast path with stdlib fallback
 │   ├── jxl/                # JPEG XL codec, metadata, worker, and routes
 │   ├── watchers/           # Tag / Pixiv / X watchers
@@ -460,7 +454,15 @@ Install the Microsoft Visual C++ 2015-2022 Redistributable (x64). The installer 
 Install WebKitGTK and PyGObject (see the Linux section). If they are absent, Rem-Dl falls back to opening in your default browser at `http://127.0.0.1:<port>`.
 
 **Does the viewer support wide-gamut and HDR images?**
-Yes, end to end: wide-gamut sources become Display-P3 display copies, HDR stills (gain-map JPEG, PQ/HLG AVIF/JXL/PNG/TIFF) are served untouched, and the viewer canvas runs Display-P3 float16 with extended tone mapping when your browser and monitor support it. On an SDR display the browser tone-maps HDR down; on engines without P3 canvas the viewer falls back to sRGB. The final step is always your OS compositor and monitor — the app itself does not limit gamut or bit depth. Toggle it in Settings → HDR display.
+Yes, end to end. Deep-bit-depth, wide-gamut and HDR stills are decoded on
+the server at float precision and shipped to the viewer as Display-P3
+float16 pixels, so the browser's 8-bit `<img>` decode never truncates
+them and HDR highlights stay above SDR white into an extended-tone-mapping
+canvas. Plain sRGB 8-bit images keep the ordinary path. The remaining
+limit is physical: how much HDR headroom you actually see depends on
+your OS compositor and monitor (Settings shows whether extended HDR was
+granted), and engines without a Display-P3 canvas (e.g. WebKitGTK) fall
+back to sRGB. Toggle in Settings → HDR display.
 
 **What is JPEG XL conversion?**
 An optional setting that re-encodes downloaded images to `.jxl` to save disk space. It is off by default, and JXL Lab can convert or restore images manually with lossless or lossy options.
