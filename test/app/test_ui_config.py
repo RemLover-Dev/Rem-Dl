@@ -29,3 +29,22 @@ def test_resolve_surface_style_defaults_to_frost():
     assert resolve_surface_style({"surface_style": "bogus"}) == "frost"
     assert resolve_surface_style({"surface_style": "solid"}) == "solid"
     assert resolve_surface_style(None) == "frost"
+
+
+def test_ui_config_leaf_values_are_shape_checked():
+    from core.ui_config import validate_ui_config_changes as validate
+    # shapes the frontend actually sends, incl. Reset Colors rgba()
+    assert validate({"colors": {"dark": {"title": "#00d2d3",
+                                         "tab_hover_bg": "rgba(255, 255, 255, 0.15)"}}}) is None
+    assert validate({"wallpapers": {"gallery": {"dark": "wp1.jpg"}}}) is None
+    assert validate({"blur_ratings": "questionable explicit"}) is None
+    assert validate({"blur_ratings": ""}) is None
+    assert validate({"fullscreen_key": " "}) is None  # space is a real e.key
+    # injection / traversal / junk shapes
+    assert validate({"colors": {"dark": {"title": "red; } body { display:none"}}})
+    assert validate({"colors": {"dark": {"title": "url(javascript:x)"}}})
+    assert validate({"wallpapers": {"gallery": {"dark": "../secret.png"}}})
+    assert validate({"wallpapers": {"gallery": {"dark": "a/b.png"}}})
+    assert validate({"blur_ratings": "explicit everything"})
+    assert validate({"fullscreen_key": ""})
+    assert validate({"fullscreen_key": "F11\x00"})

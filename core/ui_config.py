@@ -20,18 +20,67 @@ UI_CONFIG_KEYS = {
 }
 
 
-def _is_str_dict(value, depth=1):
+def _is_str_dict(value, depth=1, leaf_ok=None):
     if not isinstance(value, dict) or len(value) > 64:
         return False
     for k, v in value.items():
         if not isinstance(k, str) or len(k) > 128:
             return False
         if depth and isinstance(v, dict):
-            if not _is_str_dict(v, depth - 1):
+            if not _is_str_dict(v, depth - 1, leaf_ok):
                 return False
         elif not isinstance(v, str) or len(v) > 512:
             return False
+        elif leaf_ok is not None and not leaf_ok(v):
+            return False
     return True
+
+
+def _wallpaper_filename(v):
+    # joined into a served wallpaper URL: a bare filename only
+    return (len(v) <= 255 and "/" not in v and "\\" not in v
+            and v not in (".", "..")
+            and all(ord(c) >= 32 and ord(c) != 127 for c in v))
+
+
+def _color_value(v):
+    # lands in a CSS custom property via setProperty: hex or rgb()/rgba()
+    # only (Reset Colors sends rgba(...)), never arbitrary CSS text
+    if v == "transparent":
+        return True
+    if v.startswith("#"):
+        return len(v) in (4, 5, 7, 9) and all(
+            c in "0123456789abcdefABCDEF" for c in v[1:])
+    for prefix, parts in (("rgb(", 3), ("rgba(", 4)):
+        if v.startswith(prefix) and v.endswith(")"):
+            nums = [n.strip() for n in v[len(prefix):-1].split(",")]
+            if len(nums) != parts:
+                return False
+            try:
+                vals = [float(n) for n in nums]
+            except ValueError:
+                return False
+            return (all(0 <= x <= 255 for x in vals[:3])
+                    and (parts == 3 or 0 <= vals[3] <= 1))
+    return False
+
+
+# full names the UI sends, plus legacy single-letter codes
+_BLUR_RATINGS = {"safe", "sensitive", "questionable", "explicit",
+                 "g", "s", "q", "e"}
+
+
+def _blur_ratings_ok(v):
+    if not isinstance(v, str) or len(v) > 128:
+        return False
+    tokens = [tok for tok in v.replace(",", " ").split() if tok]
+    return all(tok.lower() in _BLUR_RATINGS for tok in tokens)
+
+
+def _fullscreen_key_ok(v):
+    # a single space is a legitimate e.key; control chars are not
+    return (isinstance(v, str) and 1 <= len(v) <= 32
+            and all(ord(c) >= 32 and ord(c) != 127 for c in v))
 
 
 def validate_ui_config_changes(changes):
@@ -45,10 +94,12 @@ def validate_ui_config_changes(changes):
         ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
         ("mute_auth_warnings", lambda v: isinstance(v, bool),
          "Invalid mute_auth_warnings"),
-        ("wallpapers", _is_str_dict, "Invalid wallpapers"),
-        ("colors", _is_str_dict, "Invalid colors"),
-        ("blur_ratings", lambda v: isinstance(v, str) and len(v) <= 128,
-         "Invalid blur_ratings"),
+        ("wallpapers",
+         lambda v: _is_str_dict(v, leaf_ok=_wallpaper_filename),
+         "Invalid wallpapers"),
+        ("colors", lambda v: _is_str_dict(v, leaf_ok=_color_value),
+         "Invalid colors"),
+        ("blur_ratings", _blur_ratings_ok, "Invalid blur_ratings"),
         ("gallery_blur_nsfw",
          lambda v: v in ("true", "false") or isinstance(v, bool),
          "Invalid gallery_blur_nsfw"),
@@ -56,8 +107,7 @@ def validate_ui_config_changes(changes):
          lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
          and 0 < v <= 100,
          "Invalid viewer_zoom_pct"),
-        ("fullscreen_key", lambda v: isinstance(v, str) and len(v) <= 32,
-         "Invalid fullscreen_key"),
+        ("fullscreen_key", _fullscreen_key_ok, "Invalid fullscreen_key"),
     )
     for key, ok, message in checks:
         if key in changes and not ok(changes[key]):
