@@ -245,8 +245,9 @@ def _install_source(local_path, ext_id):
         if local_path == _root or local_path.startswith(_root + os.sep):
             _candidate = safe_join(
                 _root, os.path.relpath(local_path, _root))
-            if _candidate is not None and os.path.realpath(
-                    _candidate) == local_path:
+            if _candidate is not None and os.path.normcase(
+                    os.path.realpath(_candidate)) == os.path.normcase(
+                        local_path):
                 _joined = _candidate
                 break
     if _joined is None:

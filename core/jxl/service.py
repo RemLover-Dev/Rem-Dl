@@ -210,8 +210,11 @@ class JxlService:
             if lexical == root_str or lexical.startswith(root_str + os.sep):
                 candidate = safe_join(
                     root_str, os.path.relpath(lexical, root_str))
-                if candidate is not None and os.path.abspath(
-                        candidate) == lexical:
+                if candidate is not None and (
+                        os.path.normcase(os.path.abspath(candidate))
+                        == os.path.normcase(lexical)
+                        or os.path.realpath(candidate)
+                        == os.path.realpath(lexical)):
                     joined = candidate
                     break
         if joined is None:

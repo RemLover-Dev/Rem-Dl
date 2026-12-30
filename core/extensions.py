@@ -65,12 +65,15 @@ def _is_link(path):
     Paths outside the extensions root, home, and temp dir are
     treated as links (refused) without touching the filesystem."""
     import tempfile
-    # Lexical normalization only: realpath would resolve the very
-    # symlink/junction this function exists to detect.
-    norm = os.path.abspath(path)
-    roots = (os.path.abspath(EXTENSIONS_DIR),
-             os.path.abspath(os.path.expanduser("~")),
-             os.path.abspath(tempfile.gettempdir()))
+    # Canonicalize the parent only (Windows 8.3 short names in temp
+    # paths otherwise defeat root matching); realpath on the full
+    # path would resolve the very symlink/junction being detected.
+    _abs = os.path.abspath(path)
+    norm = os.path.join(os.path.realpath(os.path.dirname(_abs)),
+                        os.path.basename(_abs))
+    roots = (os.path.realpath(EXTENSIONS_DIR),
+             os.path.realpath(os.path.expanduser("~")),
+             os.path.realpath(tempfile.gettempdir()))
     # safe_join is the containment sanitizer CodeQL recognises:
     # rebuild the path from the matched root + relative part and
     # require it to round-trip to the same lexical path.
@@ -79,7 +82,10 @@ def _is_link(path):
         if norm == root or norm.startswith(root + os.sep):
             rel = os.path.relpath(norm, root)
             candidate = safe_join(root, rel)
-            if candidate is not None and os.path.abspath(candidate) == norm:
+            if candidate is not None and (
+                    os.path.normcase(os.path.abspath(candidate))
+                    == os.path.normcase(norm)
+                    or os.path.realpath(candidate) == os.path.realpath(norm)):
                 joined = candidate
                 break
     if joined is None:
