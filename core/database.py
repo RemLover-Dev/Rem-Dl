@@ -311,24 +311,42 @@ class DatabaseManager:
 
     @staticmethod
     def add_planning_entry(site, tags, rating="", note=""):
+        added, _ = DatabaseManager.add_planning_entries(
+            [(site, tags, rating, note)])
+        return added[0] if added else None
+
+    @staticmethod
+    def add_planning_entries(items):
+        """Batch add in one load/save, insert-at-0 order, deduped on
+        (site, tags, rating, note). Returns (added, skipped_count)."""
         with _DB_LOCK:
-            site = str(site or "").strip().lower()
-            tags = str(tags or "").strip()
-            if not site or not tags:
-                return None
-            # identical site+tags+rating already planned -> flag, don't duplicate
-            key = (site, tags, rating or "", str(note or "").strip())
             entries = DatabaseManager.load_planning_list()
-            if any((p.get("site"), p.get("tags"), p.get("rating") or "",
-                    p.get("note") or "") == key for p in entries):
-                return None
-            entry = {"id": uuid.uuid4().hex[:10], "site": site, "tags": tags,
-                     "rating": rating or "", "note": str(note or "").strip(),
-                     "created_at": time.time(), "completed": False,
-                     "completed_at": 0}
-            entries.insert(0, entry)
-            DatabaseManager.save_planning_list(entries)
-            return entry
+            # legacy rows may carry non-string fields; coerce so the key
+            # stays hashable instead of crashing the whole import
+            seen = {(str(p.get("site") or ""), str(p.get("tags") or ""),
+                     str(p.get("rating") or ""),
+                     str(p.get("note") or "").strip())
+                    for p in entries if isinstance(p, dict)}
+            added, skipped = [], 0
+            for site, tags, rating, note in items:
+                site = str(site or "").strip().lower()
+                tags = str(tags or "").strip()
+                note = str(note or "").strip()
+                rating = str(rating or "")
+                key = (site, tags, rating, note)
+                if not site or not tags or key in seen:
+                    skipped += 1
+                    continue
+                seen.add(key)
+                added.append({"id": uuid.uuid4().hex[:10], "site": site,
+                              "tags": tags, "rating": rating,
+                              "note": note, "created_at": time.time(),
+                              "completed": False, "completed_at": 0})
+            if added:
+                # sequential insert(0) ends with the last processed first
+                DatabaseManager.save_planning_list(
+                    list(reversed(added)) + entries)
+            return added, skipped
 
     @staticmethod
     def update_planning_entry(entry_id, patch):

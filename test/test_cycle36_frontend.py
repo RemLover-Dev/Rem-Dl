@@ -97,7 +97,7 @@ def test_favourite_batch_explicit_set_is_idempotent(monkeypatch):
     with Rems_Dl.app.test_client() as client:
         r = client.post("/api/gallery/favourite_batch",
                         json={"ids": ["a", "b"], "favourite": True}, headers=H)
-        assert r.get_json() == {"success": True, "flipped": 1, "favourite": True}
+        assert r.get_json() == {"success": True, "flipped": 1, "matched": 2, "missing": 0, "favourite": True}
         assert [i["favourite"] for i in gal["images"]] == [True, True, False]
         assert store.writes == [("a", True)]  # b already set: no write
         # set false works too; legacy toggle (absent field) still flips
@@ -106,7 +106,7 @@ def test_favourite_batch_explicit_set_is_idempotent(monkeypatch):
         assert r.get_json()["flipped"] == 2
         r = client.post("/api/gallery/favourite_batch",
                         json={"ids": ["c"]}, headers=H)
-        assert r.get_json() == {"success": True, "flipped": 1}
+        assert r.get_json() == {"success": True, "flipped": 1, "matched": 1, "missing": 0}
         assert gal["images"][2]["favourite"] is True
         # non-boolean favourite is a client error, never a truthy toggle
         r = client.post("/api/gallery/favourite_batch",

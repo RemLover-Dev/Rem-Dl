@@ -2221,7 +2221,9 @@ def update_planning_entry():
                 return jsonify({"error": f"{field} too long (max 500)"}), 400
             patch[field] = value
     if "completed" in data:
-        patch["completed"] = bool(data["completed"])
+        if not isinstance(data["completed"], bool):
+            return jsonify({"error": "completed must be a boolean"}), 400
+        patch["completed"] = data["completed"]
     entry = DatabaseManager.update_planning_entry(entry_id, patch)
     if entry is None:
         return jsonify({"error": "entry not found or empty fields"}), 404
@@ -2247,9 +2249,12 @@ def clear_planning_entries():
 @app.route("/api/planning/normalize", methods=["POST"])
 def normalize_planning_text():
     text = (_json_dict() or {}).get("text")
-    if text is None or not str(text).strip():
+    text = "" if text is None else str(text)
+    if not text.strip():
         return jsonify({"error": "text required"}), 400
-    rows = normalize_bulk_text(str(text), existing=DatabaseManager.load_planning_list())
+    if len(text) > 1_000_000:
+        return jsonify({"error": "text too long (max 1000000 chars)"}), 413
+    rows = normalize_bulk_text(text, existing=DatabaseManager.load_planning_list())
     return jsonify({"rows": rows, "sites": SITE_ORDER, "default_site": DEFAULT_SITE})
 
 @app.route("/api/planning/import", methods=["POST"])
@@ -2258,7 +2263,8 @@ def import_planning_rows():
     rows = data.get("rows") or []
     if not isinstance(rows, list) or not rows:
         return jsonify({"error": "rows required"}), 400
-    added = skipped = 0
+    skipped = 0
+    items = []
     # when the sort is by row index, the app displays newest entries first,
     # so the paste order becomes the display order
     for row in reversed(rows[:10000]):
@@ -2267,16 +2273,17 @@ def import_planning_rows():
             continue
         site = str(row.get("site") or "").strip().lower()
         tags = str(row.get("tags") or "").strip()
-        if site not in SITE_ALIASES or not tags or len(tags) > 500:
+        rating = str(row.get("rating") or "").strip()
+        note = str(row.get("note") or "")
+        if (site not in SITE_ALIASES or not tags or len(tags) > 500
+                or len(note) > 500 or len(rating) > 100):
             skipped += 1
             continue
-        entry = DatabaseManager.add_planning_entry(
-            site, tags, str(row.get("rating") or "").strip(), str(row.get("note") or ""))
-        if entry is None:
-            skipped += 1  # exact duplicate of an existing entry
-        else:
-            added += 1
-    return jsonify({"success": True, "added": added, "skipped": skipped})
+        items.append((site, tags, rating, note))
+    added_entries, dup_skipped = DatabaseManager.add_planning_entries(items)
+    return jsonify({"success": True, "added": len(added_entries),
+                    "skipped": skipped + dup_skipped,
+                    "truncated": len(rows) > 10000})
 
 @app.route("/api/image_history", methods=["GET"])
 def get_image_history():
@@ -2915,24 +2922,25 @@ def toggle_gallery_fav_batch():
     if "favourite" in data and not isinstance(desired, bool):
         return jsonify({"success": False, "error": "favourite must be a boolean"}), 400
     ids = {i for i in raw_ids[:10000] if isinstance(i, (str, int))} if isinstance(raw_ids, list) else set()
-    if not ids:
-        result = {"success": True, "flipped": 0}
-        if desired is not None:
-            result["favourite"] = desired
-        return jsonify(result)
-    with shared._GALLERY_LOCK:
-        gallery = shared.load_gallery()
-        store = shared._store()
-        flipped = 0
-        for img in gallery["images"]:
-            if img.get("id") in ids:
-                target = desired if desired is not None else not img.get("favourite", False)
-                if bool(img.get("favourite", False)) == target:
-                    continue  # set contract: already there, no write
-                img["favourite"] = target
-                store.set_favourite(img.get("id"), target)
-                flipped += 1
-    result = {"success": True, "flipped": flipped}
+    flipped = 0
+    matched_ids = set()
+    if ids:
+        with shared._GALLERY_LOCK:
+            gallery = shared.load_gallery()
+            store = shared._store()
+            for img in gallery["images"]:
+                if img.get("id") in ids:
+                    matched_ids.add(img.get("id"))
+                    target = desired if desired is not None else not img.get("favourite", False)
+                    if bool(img.get("favourite", False)) == target:
+                        continue  # set contract: already there, no write
+                    img["favourite"] = target
+                    store.set_favourite(img.get("id"), target)
+                    flipped += 1
+    # flipped alone cannot tell "all already in the target state" from
+    # "every id was stale/deleted" — matched/missing split the two
+    result = {"success": True, "flipped": flipped,
+              "matched": len(matched_ids), "missing": len(ids) - len(matched_ids)}
     if desired is not None:
         result["favourite"] = desired
     return jsonify(result)
@@ -2991,7 +2999,10 @@ def toggle_extension():
         data = _json_dict() or {}
         _id = data.get("id")
         ext_id = _id.strip() if isinstance(_id, str) else ""
-        enabled = bool(data.get("enabled", True))
+        if "enabled" in data and not isinstance(data["enabled"], bool):
+            return jsonify({"success": False,
+                            "error": "enabled must be a boolean"}), 400
+        enabled = data.get("enabled", True)
         if not ext_id:
             return jsonify({"success": False, "error": "Missing extension ID"}), 400
 

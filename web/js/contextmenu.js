@@ -391,6 +391,7 @@ async function favouriteImagesBulk(imgs, selectedIds) {
     const todo = imgs.filter(img => img.id && !img.favourite);
     const targetIds = (selectedIds && selectedIds.length) ? selectedIds : todo.map(img => img.id);
     let done = 0;
+    let missing = 0;
     let ok = !targetIds.length;
     if (targetIds.length) {
         try {
@@ -401,10 +402,11 @@ async function favouriteImagesBulk(imgs, selectedIds) {
                 const targetSet = new Set(targetIds.map(String));
                 imgs.forEach(img => { if (targetSet.has(String(img.id))) img.favourite = d.favourite; });
                 done = typeof d.flipped === "number" ? d.flipped : targetIds.length;
+                missing = typeof d.missing === "number" ? d.missing : 0;
             }
         } catch (err) { console.error("favourite save failed:", err); }
     }
-    showToast(`Favourited ${done} image${done === 1 ? "" : "s"}`, ok ? undefined : { warn: true, icon: WARN_ICON });
+    showToast(`Favourited ${done} image${done === 1 ? "" : "s"}${missing ? ` (${missing} no longer exist)` : ""}`, ok ? undefined : { warn: true, icon: WARN_ICON });
     loadGallery();
 }
 

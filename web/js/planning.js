@@ -703,7 +703,7 @@ async function planImportSelected() {
         const d = await planFetch("/api/planning/import", { json: JSON.stringify({ rows }) });
         if (planBulkModal !== myModal) { await loadPlanning(); return; }
         const skipped = d.skipped || 0;
-        showToast(`Imported ${d.added || 0} entr${(d.added || 0) === 1 ? "y" : "ies"} (${skipped} skipped as duplicates/empty)`);
+        showToast(`Imported ${d.added || 0} entr${(d.added || 0) === 1 ? "y" : "ies"} (${skipped} skipped as duplicates/empty${d.truncated ? ", paste truncated at 10,000 rows" : ""})`);
         planBulkRows = [];
         planBulkSourceText = null;
         if (planBulkModal) { planBulkModal.close(); planBulkModal = null; }
