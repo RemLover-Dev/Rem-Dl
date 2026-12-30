@@ -15,6 +15,8 @@ if __name__ == '__main__':
         from PIL import Image
 
         import Rems_Dl as main
+        # sources must live under an allowed root or generation refuses them
+        main.MASTER_FOLDER = directory
         sources = []
         for i in range(8):
             path = Path(directory) / f'{i}.png'
@@ -22,13 +24,15 @@ if __name__ == '__main__':
             sources.append(str(path))
         started = time.perf_counter()
         for path in sources:
-            main._cached_thumb(path)
+            cache_path, _mime = main._cached_thumb(path)
+            assert Path(cache_path).is_file(), cache_path
         cold = time.perf_counter() - started
         samples = []
         for _ in range(5):
             started = time.perf_counter()
             for path in sources:
-                main._cached_thumb(path)
+                cache_path, _mime = main._cached_thumb(path)
+                assert Path(cache_path).is_file(), cache_path
             samples.append(time.perf_counter() - started)
         warm = statistics.median(samples)
         print(f'8 synthetic 1800x2400 RGBA PNGs: cold={cold*1000:.1f} ms warm={warm*1000:.1f} ms')

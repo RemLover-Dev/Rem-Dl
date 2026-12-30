@@ -14,11 +14,19 @@ from core.jobs import submit_shared
 
 def run(source, modern):
     tree = ast.parse(source)
-    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_generate_display_full')
+    node = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name == '_generate_display_full'), None)
+    if node is None:
+        raise SystemExit('_generate_display_full not found in Rems_Dl.py; benchmark is stale')
     namespace: dict[str, Any] = {'submit_shared': submit_shared}
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
         namespace.update(_display_pool=workers, _display_inflight={},
-                         _display_inflight_lock=threading.RLock() if modern else threading.Lock())
+                         _display_inflight_lock=threading.RLock() if modern else threading.Lock(),
+                         # priority/backlog machinery is not what this measures
+                         _open_priority_enter=lambda full: None,
+                         _open_priority_exit=lambda full: None,
+                         _display_backlogged=lambda full: False,
+                         _inline_display_slot=threading.Semaphore(1))
         def work(key):
             time.sleep(0.03)
             return key
@@ -32,7 +40,7 @@ def run(source, modern):
 
 
 if __name__ == '__main__':
-    current = (Path(__file__).resolve().parents[2] / 'Rems_Dl.py').read_text()
+    current = (Path(__file__).resolve().parents[2] / 'Rems_Dl.py').read_text(encoding='utf-8')
     # Minimal expression of the previous wait-under-lock implementation.
     baseline = '''def _generate_display_full(full):
     with _display_inflight_lock:

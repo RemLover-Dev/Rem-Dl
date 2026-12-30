@@ -42,7 +42,9 @@ def test_env_example_documents_every_operator_env_var():
     """
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     for name in ("REMS_TRUST_PROXY", "REMS_DATA_DIR", "REMS_WEBVIEW_GUI",
-                 "PUBLISH_GRACE_S", "PUBLISH_HOLD_MAX_S", "ZEROCHAN_USERNAME"):
+                 "PUBLISH_GRACE_S", "PUBLISH_HOLD_MAX_S", "ZEROCHAN_USERNAME",
+                 "REM_DL_ALLOW_UNVERIFIED_EXTENSIONS",
+                 "REM_DL_ALLOW_INPROCESS_DECODE"):
         assert name in text, name
 
 
@@ -56,6 +58,8 @@ def test_ignore_files_cover_secrets_and_personal_data():
     # Windows checkouts may use CRLF; pattern adjacency is what matters.
     text = gitignore.decode("utf-8").replace("\r\n", "\n")
     assert ".env.*\n!.env.example" in text
+    # bare .env is not matched by .env.* -- it needs its own line
+    assert "\n.env\n" in "\n" + text
     assert "*.pem" in text and "*.key" in text
 
 

@@ -1,5 +1,6 @@
 """Synthetic 20k-image/500k-tag search benchmark; isolated temporary database."""
 import gc
+import secrets
 import os
 import statistics
 import sys
@@ -21,8 +22,13 @@ def before_index(conn):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='rems-search-benchmark-') as directory:
+        # inherited operator config must not leak into the measured app
+        for var in ('REMS_BASE_PATH', 'REMS_TRUST_PROXY', 'REMS_ALLOWED_HOSTS'):
+            os.environ.pop(var, None)
         os.environ['REMS_DATA_DIR'] = directory
         os.environ['REMS_HEADLESS'] = '1'
+        token = secrets.token_hex(24)
+        os.environ['REMS_ACCESS_TOKEN'] = token
         from core.gallery_store import GalleryStore
         store = GalleryStore()
         entries = [{'id':str(i), 'filename':f'{i}.jpg', 'filepath':f'{i}.jpg', 'site':'danbooru',
@@ -45,6 +51,7 @@ if __name__ == '__main__':
         tracemalloc.stop()
         print(f'Previous retained Python tag index: {resident/1048576:.1f} MiB')
         del index
+        conn.close()  # open handle blocks temp-dir cleanup on Windows
         store.close()
         store = GalleryStore()
         start = time.perf_counter()
@@ -59,8 +66,9 @@ if __name__ == '__main__':
             client = app.app.test_client()
             for _ in range(7):
                 start = time.perf_counter()
-                response = client.get('/api/gallery?search=tag%20123&per_page=45')
-                assert response.status_code == 200
+                response = client.get('/api/gallery?search=tag%20123&per_page=45',
+                                      headers={'Authorization': f'Bearer {token}'})
+                assert response.status_code == 200, response.status_code
                 body = response.json
                 assert body is not None and body['total'] == len(expected)
                 samples.append((time.perf_counter()-start)*1000)

@@ -1,5 +1,6 @@
 """REMS_BASE_PATH subpath deployments and proxy-aware host checks."""
 import json
+import os
 
 import pytest
 
@@ -17,6 +18,8 @@ def _app(environ, start_response):
 
 
 def _client(token="T" * 40, hosts=None, base_path=None, monkeypatch=None):
+    for var in ("REMS_ALLOWED_HOSTS", "REMS_BASE_PATH", "REMS_ACCESS_TOKEN"):
+        os.environ.pop(var, None)
     if base_path is not None and monkeypatch is not None:
         monkeypatch.setenv("REMS_BASE_PATH", base_path)
     guard = AccessGuard(_app, token=token, hosts=hosts)
@@ -134,3 +137,24 @@ def test_origin_must_be_bare_https_for_hostname_trust(monkeypatch):
                                content_type="application/json",
                                headers={"Origin": origin, "Host": "rems.example.com"})
         assert response.status_code == 403, origin
+
+
+def test_unstripped_prefix_authenticated_app_route(monkeypatch):
+    """Unstripped mode must route app paths, not just login/auth."""
+    seen = {}
+
+    def app(environ, start_response):
+        seen["PATH_INFO"] = environ.get("PATH_INFO")
+        seen["SCRIPT_NAME"] = environ.get("SCRIPT_NAME")
+        body = b"protected"
+        start_response("200 OK", [("Content-Type", "text/plain"),
+                                  ("Content-Length", str(len(body)))])
+        return [body]
+
+    monkeypatch.setenv("REMS_BASE_PATH", "/remdl")
+    guard = AccessGuard(app, token="T" * 40)
+    client = Client(guard, Response)
+    r = client.get("/remdl/api/private",
+                   headers={"Authorization": "Bearer " + "T" * 40})
+    assert r.status_code == 200
+    assert seen == {"PATH_INFO": "/api/private", "SCRIPT_NAME": "/remdl"}

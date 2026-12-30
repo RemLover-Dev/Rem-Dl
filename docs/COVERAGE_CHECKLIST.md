@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 337 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 338 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -154,10 +154,11 @@ Total: 337 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/jxl/test_auto_jxl.py`
 - [ ] `test/jxl/test_jxl_pipeline.py`
 - [ ] `test/jxl/test_jxl_progress.py`
-- [ ] `test/security/test_base_path.py`
-- [ ] `test/security/test_malformed_and_config_guards.py`
-- [ ] `test/security/test_security_config_examples.py`
-- [ ] `test/security/test_web_security.py`
+- [x] `test/security/test_base_path.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_malformed_and_config_guards.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_security_config_examples.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_web_security.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/test_benchmarks_smoke.py` — cycle 52 (2026-12-30)
 - [ ] `test/test_boundary_config_pins.py`
 - [ ] `test/test_codeql_jxl_barriers.py`
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
@@ -238,9 +239,9 @@ Total: 337 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/workers/test_yande_rating.py`
 - [ ] `test/workers/test_zerochan_enumerate.py`
 - [x] `tools/backfill_tags.py` — cycle 43 deep-read (union/argparse/partial save)
-- [ ] `tools/benchmarks/benchmark_display_jobs.py`
-- [ ] `tools/benchmarks/benchmark_search.py`
-- [ ] `tools/benchmarks/benchmark_thumbnail_cache.py`
+- [x] `tools/benchmarks/benchmark_display_jobs.py` — cycle 52 deep-read (2026-12-30)
+- [x] `tools/benchmarks/benchmark_search.py` — cycle 52 deep-read (2026-12-30)
+- [x] `tools/benchmarks/benchmark_thumbnail_cache.py` — cycle 52 deep-read (2026-12-30)
 - [x] `tools/check_environment.py` — cycle 43 deep-read (deps/assets/webview optional)
 - [x] `web/css/jxl.css` (cycle 12 deep line-by-line, 2026-12-29)
 - [x] `web/css/shell.css` (cycle 12 deep line-by-line, 2026-12-29)

@@ -62,14 +62,17 @@ def test_pixiv_exchange_non_string_code_is_400_not_500(client):
 
 def test_ui_config_drops_gallery_roots_and_unknown_keys(client):
     DatabaseManager.update_ui_config({"gallery_roots": ["/keep"]})
-    r = client.post("/api/ui_config", json={
-        "gallery_roots": ["/etc"], "evil_probe_key": 123, "theme_mode": "light"})
-    assert r.status_code == 200
-    got = client.get("/api/ui_config").get_json()
-    assert got["gallery_roots"] == ["/keep"]  # plant attempt ignored
-    assert "evil_probe_key" not in got
-    assert got["theme_mode"] == "light"  # allowlisted keys still save
-    DatabaseManager.update_ui_config({"gallery_roots": []})
+    try:
+        r = client.post("/api/ui_config", json={
+            "gallery_roots": ["/etc"], "evil_probe_key": 123, "theme_mode": "light"})
+        assert r.status_code == 200
+        got = client.get("/api/ui_config").get_json()
+        assert got["gallery_roots"] == ["/keep"]  # plant attempt ignored
+        assert "evil_probe_key" not in got
+        assert got["theme_mode"] == "light"  # allowlisted keys still save
+    finally:
+        # session-shared ui_config file: never leak probe state on failure
+        DatabaseManager.update_ui_config({"gallery_roots": [], "theme_mode": "dark"})
 
 
 def test_extension_install_github_requires_opt_in_env(client, monkeypatch):
@@ -125,3 +128,11 @@ def test_log_safe_strips_newlines():
     from core.extensions import _log_safe
 
     assert _log_safe("a\nFAKE LOG\r\nb") == "a FAKE LOG b"
+
+
+def test_extension_install_local_path_requires_opt_in_env(client, monkeypatch):
+    """EVERY install path is opt-in, not just the GitHub repo branch."""
+    monkeypatch.delenv("REMS_ALLOW_LOCAL_EXT", raising=False)
+    r = client.post("/api/extensions/install",
+                    json={"local_path": "/tmp/evil-ext", "id": "evil"})
+    assert r.status_code == 403
