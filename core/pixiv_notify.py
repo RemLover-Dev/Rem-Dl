@@ -63,7 +63,15 @@ def load_items():
 
 def _stamp_check(ts):
     STATE["last_check"] = ts
-    notifications.stamp_check("pixiv", ts)
+    try:
+        notifications.stamp_check("pixiv", ts)
+    except Exception:
+        # run_check never raises: a stamp persist failure must not lose
+        # the pending toast on the success path or escape the error
+        # path. The in-memory STATE stamp still paces this process;
+        # seconds_until_due reads the persisted one, so a failed stamp
+        # means one extra check next interval, not a hammer.
+        pass
 
 
 def last_check_ts():
@@ -251,20 +259,24 @@ def _notify(new_count):
 
 
 def _watch_loop():
-    time.sleep(8)  # let the server + frontend come up first
-    while True:
-        try:
-            due = seconds_until_due()
-            if due <= 0:
-                res = run_check()
-                if res.get("new"):
-                    _notify(res["new"])
+    try:
+        time.sleep(8)  # let the server + frontend come up first
+        while True:
+            try:
                 due = seconds_until_due()
-        except Exception:
-            due = interval_minutes() * 60  # never let the watcher die silently
-        # sleep the remaining wall-clock interval (manual checks reset it)
-        _wakeup.wait(timeout=max(1, due))
-        _wakeup.clear()
+                if due <= 0:
+                    res = run_check()
+                    if res.get("new"):
+                        _notify(res["new"])
+                    due = seconds_until_due()
+            except Exception:
+                due = interval_minutes() * 60  # never let the watcher die silently
+            # sleep the remaining wall-clock interval (manual checks reset it)
+            _wakeup.wait(timeout=max(1, due))
+            _wakeup.clear()
+    finally:
+        with _state_lock:
+            STATE["watching"] = False
 
 
 _starting = False
@@ -302,7 +314,13 @@ def start_watcher(get_config, emit_fn, log_fn=None):
     _get_config_fn = get_config
     _emit_fn = emit_fn
     _log_fn = log_fn
-    if STATE["watching"]:
-        return
-    STATE["watching"] = True
-    threading.Thread(target=_watch_loop, daemon=True).start()
+    with _state_lock:
+        if STATE["watching"]:
+            return
+        STATE["watching"] = True
+    try:
+        threading.Thread(target=_watch_loop, daemon=True).start()
+    except BaseException:
+        with _state_lock:
+            STATE["watching"] = False
+        raise

@@ -351,3 +351,38 @@ def test_session_close_failure_does_not_mask_ingest(store, monkeypatch):
     assert res == {"new": 1, "error": ""}
     assert pn.take_pending_toast() == 1
 
+
+
+def test_stamp_failure_keeps_toast_and_never_raises(store, monkeypatch):
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
+    monkeypatch.setattr(pn, "_fetch_works", lambda api, known: [_work(7)])
+
+    def boom(source, ts):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pn.notifications, "stamp_check", boom)
+    res = pn.run_check()
+    assert res == {"new": 1, "error": ""}
+    assert pn.take_pending_toast() == 1
+    # error path: stamp failure must not escape run_check either
+    monkeypatch.setattr(pn, "_build_api",
+                        lambda cfg: (_ for _ in ()).throw(RuntimeError("net")))
+    res = pn.run_check()
+    assert res["new"] == 0 and "net" in res["error"]
+
+
+def test_start_watcher_thread_failure_unwedges(monkeypatch):
+    monkeypatch.setitem(pn.STATE, "watching", False)
+
+    class BadThread:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            raise RuntimeError("no threads")
+
+    monkeypatch.setattr(pn.threading, "Thread", BadThread)
+    with pytest.raises(RuntimeError):
+        pn.start_watcher(dict, lambda msg: None)
+    assert pn.STATE["watching"] is False
