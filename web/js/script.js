@@ -4189,6 +4189,15 @@ async function saveAllSettings() {
 let extensionsCatalog = [];
 let _extensionsSeq = 0;
 const _extensionBusy = new Set();
+// Panel hidden by default: the server only stamps this meta when
+// REMS_ALLOW_LOCAL_EXT=1, so normal users never see an Extensions UI
+// (and loadExtensions never calls the API for them).
+const extensionsUiEnabled =
+    document.querySelector('meta[name="rems-extensions-ui"]')?.content === '1';
+if (extensionsUiEnabled) {
+    const panel = document.getElementById('extensionsPanel');
+    if (panel) panel.hidden = false;
+}
 
 function extensionBadges(ext) {
     const badges = [];
@@ -4239,6 +4248,7 @@ function renderExtensions() {
 }
 
 async function loadExtensions() {
+    if (!extensionsUiEnabled) return;
     const seq = ++_extensionsSeq;
     const status = document.getElementById('extensionsStatus');
     try {

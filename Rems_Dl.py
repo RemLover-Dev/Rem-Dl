@@ -549,6 +549,12 @@ def index():
     mode = "full" if mode == "full" else "lite"
     surface = resolve_surface_style(_ui_cfg)
     page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
+    # Extensions panel is hidden in the frontend by default (Hanekawa,
+    # 2026-12-30): the backend stays fully functional, but the panel only
+    # appears for operators who opted into local extensions — the same
+    # REMS_ALLOW_LOCAL_EXT=1 that gates installing one.
+    if os.environ.get("REMS_ALLOW_LOCAL_EXT") == "1":
+        page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-extensions-ui" content="1">', 1)
     if access_guard.base_path:
         # nginx strips the subpath prefix before forwarding, so every URL the
         # browser uses must carry it — the frontend reads this global.

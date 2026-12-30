@@ -87,7 +87,10 @@ invent an ETA.
   no `../` traversal, folder merges included.
 - **Extensions** are quarantined without a verified integrity
   record; enabling/loading re-verifies the full fingerprint, and
-  bytecode planting must not bypass it.
+  bytecode planting must not bypass it. The Extensions panel is
+  hidden in the frontend by default (Hanekawa, 2026-12-30): backend
+  code and routes stay, but the panel only renders when
+  `REMS_ALLOW_LOCAL_EXT=1` is set on the server.
 - AccessGuard: per-login sessions, logout revokes one session;
   Bearer token auth stays for desktop/API use.
 

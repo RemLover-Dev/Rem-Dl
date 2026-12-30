@@ -553,6 +553,7 @@ input,select,textarea{max-width:100%}
 
 /* cycle29: extensions panel (quarantine surfacing) */
 .extensions-tools{grid-column:1/-1}
+.extensions-tools[hidden]{display:none}
 .extensions-tools p{font-size:13px;opacity:.85;margin-bottom:12px}
 .extensions-status{font-size:12px;color:var(--muted);margin-top:8px;min-height:1em}
 .extension-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
