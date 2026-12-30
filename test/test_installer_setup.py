@@ -5,6 +5,7 @@ time on the user's machine -- instead of silently shipping/running
 without the VC++ runtime, bundling whatever is in dist\\, or leaving
 stale PyInstaller files behind on upgrade.
 """
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +39,7 @@ def test_vc_redist_exit_code_is_checked():
     assert "ewWaitUntilTerminated" in ISS
     for code in ("1638", "3010"):
         assert code in ISS
-    run_section = ISS.split("[Run]")[1].split("\n[Code]")[0]
+    run_section = re.search(r"^\[Run\]$(.*?)^\[Code\]$", ISS, re.M | re.S).group(1)
     assert "vc_redist" not in run_section
     # 3010 (restart required) must also suppress the postinstall launch
     assert "RestartPending := True" in ISS
