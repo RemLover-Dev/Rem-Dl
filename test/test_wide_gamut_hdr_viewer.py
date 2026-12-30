@@ -1,18 +1,18 @@
 """Wide-gamut / deep-bit-depth / HDR viewer pipeline pins."""
 import io
 import struct
+from pathlib import Path
 
 from PIL import Image, ImageCms
 
 from core import color, display_thumb
 from core.ui_config import filter_ui_config_changes, validate_ui_config_changes
 
-ROOT = __file__.rsplit("/test/", 1)[0]
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _read(path):
-    with open(f"{ROOT}/{path}", encoding="utf-8") as fh:
-        return fh.read()
+    return (ROOT / path).read_text(encoding="utf-8")
 
 
 def test_p3_profile_known_conversions():
