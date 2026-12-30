@@ -490,7 +490,8 @@ class DatabaseManager:
     # --- Favorites ---
     @staticmethod
     def load_favorites():
-        return DatabaseManager.load_json(FAV_TAGS_FILE)
+        data = DatabaseManager.load_json(FAV_TAGS_FILE)
+        return data if isinstance(data, list) else []
 
     @staticmethod
     def save_favorites(data):
@@ -654,11 +655,11 @@ class SettingsManager:
     # key -> (cast, min, max); floats that land on a whole number store as int
     # so the saved .env stays "7" not "7.0"
     _NUMERIC_KEYS = {
-        "api_timeout": (int, 1, None),
-        "retry_wait": (int, 0, None),
-        "anti_ban_pause": (float, 0.0, None),
-        "download_retries": (int, 1, None),
-        "req_rate_limit": (float, 0.0, None),
+        "api_timeout": (int, 1, 3600),
+        "retry_wait": (int, 0, 3600),
+        "anti_ban_pause": (float, 0.0, 3600.0),
+        "download_retries": (int, 1, 100),
+        "req_rate_limit": (float, 0.0, 10000.0),
         "jxl_effort": (int, 1, 9),
     }
 
@@ -676,7 +677,7 @@ class SettingsManager:
                     return True, False
                 return False, None  # junk refused, never stored as False
             if isinstance(value, (int, float)):
-                return True, bool(value)
+                return (True, bool(value)) if value in (0, 1) else (False, None)
             return False, None
         if key in self._NUMERIC_KEYS:
             if isinstance(value, bool):
@@ -684,7 +685,10 @@ class SettingsManager:
             cast, lo, hi = self._NUMERIC_KEYS[key]
             try:
                 num = cast(str(value).strip()) if isinstance(value, str) else cast(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                return False, None
+            import math
+            if isinstance(num, float) and not math.isfinite(num):
                 return False, None
             if cast is float and float(num).is_integer():
                 num = int(num)
@@ -776,8 +780,9 @@ class SettingsManager:
             "x_username": "X_USERNAME",
         }
         data = data or {}
-        env_keys = {env: data[field] for field, env in field_map.items()
-                    if field in data and data[field] is not None}
+        env_keys = {env: str(data[field]) for field, env in field_map.items()
+                    if field in data and data[field] is not None
+                    and isinstance(data[field], (str, int, float))}
         if not env_keys:
             return
         self._upsert_env_keys(env_keys)

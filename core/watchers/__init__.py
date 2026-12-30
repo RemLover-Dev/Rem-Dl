@@ -543,7 +543,11 @@ def check_now(source=None):
         finally:
             _manual_lock.release()
 
-    threading.Thread(target=_run, daemon=True).start()
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except BaseException:
+        _manual_lock.release()
+        raise
     return True
 
 

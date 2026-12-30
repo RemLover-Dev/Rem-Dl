@@ -128,6 +128,10 @@ def decode_jxl_image(data, long_edge, num_threads=1, max_pixels=None):
     animated reconstructed JPEGs (caller serves the original)."""
     import pillow_jxl
 
+    if max_pixels is not None:
+        dims = jxl_dimensions(data)
+        if dims and dims[0] * dims[1] > max_pixels:
+            raise ValueError("JXL exceeds the in-process pixel cap")
     jpeg, info, payload, icc_profile, jxl_boxes = pillow_jxl.Decoder(
         num_threads=num_threads)(data)
     if info.mode == "F;16":  # float16 pixels -> float32, like the plugin

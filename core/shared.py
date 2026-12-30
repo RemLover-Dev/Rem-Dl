@@ -98,6 +98,7 @@ def _start_publish_reaper():
             items = list(_PENDING_PUBLISH.items())
         due = []
         for fp, cur in items:
+          try:
             held = cur.get("held")
             if held:
                 if now - held < PUBLISH_HOLD_MAX_S:
@@ -117,6 +118,10 @@ def _start_publish_reaper():
             elif now - cur.get("grace_at", now) < PUBLISH_GRACE_S:
                 continue  # dedup-swap grace window still open
             due.append(fp)
+          except Exception:
+            # malformed spec: drop it, never wedge/flood the reaper
+            with _PUBLISH_HOLD_LOCK:
+                _PENDING_PUBLISH.pop(fp, None)
         # _pop_pending_publish takes the same lock — keep it OUT of the
         # with-block above or the non-reentrant lock wedges
         for fp in due:
@@ -604,8 +609,19 @@ def validate_public_url(url, resolve=True):
     host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
         raise ValueError("Blocked URL without a host")
-    if host in _SSRF_BLOCKED_HOSTS:
+    if host in _SSRF_BLOCKED_HOSTS or host == "localhost" \
+            or host.endswith(".localhost"):
         raise ValueError(f"Blocked metadata hostname: {host}")
+    # inet_aton forms (2130706433, 0x7f000001, 0177.0.0.1) parse as
+    # loopback in curl/browsers but not in ipaddress
+    if re.fullmatch(r"[0-9a-fx.]+", host) and any(c.isdigit() for c in host):
+        try:
+            packed = socket.inet_aton(host)
+            literal_aton = ipaddress.ip_address(packed)
+        except (OSError, ValueError):
+            literal_aton = None
+        if literal_aton is not None and _ssrf_blocked_ip(literal_aton):
+            raise ValueError(f"Blocked non-public address: {host}")
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -629,7 +645,9 @@ def validate_public_url(url, resolve=True):
     # Block only when EVERY record is non-public (the DNS-rebinding
     # shape). One stray private/ULA record beside public ones is a
     # misconfigured-but-legitimate host, not a rebinding attack.
-    if resolved and all(_ssrf_blocked_ip(ip) for ip in resolved):
+    if not resolved:
+        raise ValueError(f"Blocked unresolvable host: {host}")
+    if all(_ssrf_blocked_ip(ip) for ip in resolved):
         raise ValueError(f"Blocked host resolving to non-public address: {host}")
     return None
 
@@ -654,9 +672,13 @@ def _strip_cross_host_auth(headers, from_url, to_url):
     redirect cannot bounce a session Bearer token to another host."""
     from urllib.parse import urlsplit
     out = dict(headers or {})
-    if (urlsplit(str(from_url)).hostname or "").lower() != \
-            (urlsplit(str(to_url)).hostname or "").lower():
-        for key in [k for k in out if k.lower() == "authorization"]:
+    a, b = urlsplit(str(from_url)), urlsplit(str(to_url))
+    def _origin(u):
+        port = u.port or (443 if u.scheme == "https" else 80)
+        return (u.scheme.lower(), (u.hostname or "").lower(), port)
+    if _origin(a) != _origin(b):
+        for key in [k for k in out if k.lower() in
+                    ("authorization", "cookie", "x-api-key")]:
             del out[key]
     return out
 
@@ -678,7 +700,11 @@ async def validated_session_get(session, url, headers=None, timeout=None,
             finally:
                 await resp.__aexit__(None, None, None)
             return
-        target = validated_redirect_url(current, location, resolve=resolve)
+        try:
+            target = validated_redirect_url(current, location, resolve=resolve)
+        except BaseException:
+            await resp.__aexit__(None, None, None)
+            raise
         hdrs = _strip_cross_host_auth(hdrs, current, target)
         await resp.__aexit__(None, None, None)
         current = target
@@ -700,7 +726,14 @@ def get_following_validated_redirects(get_fn, url, resolve=True,
         location = resp.headers.get("Location") if status in _REDIRECT_STATUSES else None
         if not location:
             return resp
-        target = validated_redirect_url(current, location, resolve=resolve)
+        try:
+            target = validated_redirect_url(current, location, resolve=resolve)
+        except BaseException:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            raise
         kwargs["headers"] = _strip_cross_host_auth(
             kwargs.get("headers"), current, target)
         try:
@@ -2760,6 +2793,10 @@ class BaseDownloader:
                 return True
             except asyncio.TimeoutError:
                 continue
+            except BaseException:
+                self.queued_items.discard(filename)
+                self._release_source_claims((filepath,))
+                raise
         self.queued_items.discard(filename)
         self._release_source_claims((filepath,))
         return False

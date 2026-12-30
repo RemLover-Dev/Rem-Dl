@@ -1030,6 +1030,10 @@ class ZerochanWorker(BaseDownloader):
                 return True
             except asyncio.TimeoutError:
                 continue
+            except BaseException:
+                self.queued_items.discard(filename)
+                self._release_source_claims((filepath,))
+                raise
         self.queued_items.discard(filename)
         self._release_source_claims((filepath,))
         return False

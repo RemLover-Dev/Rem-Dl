@@ -11,8 +11,8 @@ _SECRET_NAMES = (
 )
 # One shared credential-name list for every pattern below — the per-pattern
 # copies drifted, which is how fragment/api-key/session values leaked.
-_CRED = (r'password_hash|password|passwd|api[-_]?key|access_token|refresh_token'
-         r'|client_secret|token|secret|session|cookie')
+_CRED = (r'password[-_]?hash|password|passwd|api[-_]?key|access[-_]?token|refresh[-_]?token|session[-_]?id'
+         r'|client[-_]?secret|token|secret|session|cookie')
 _PATTERNS = (
     # userinfo in any URL scheme (http/https/socks5/...): proxy URLs carry
     # credentials; greedy to last @ before path, passwords may contain @
@@ -27,6 +27,8 @@ _PATTERNS = (
      r'\1[redacted]\2'),
     # Python-repr fields with single-quoted values
     (r"(?i)(['\"](?:" + _CRED + r")['\"]\s*:\s*')[^']*(')", r'\1[redacted]\2'),
+    (r'(?i)(["\'](?:' + _CRED + r')["\']\s*:\s*)\d+', r'\1[redacted]'),
+    (r'(?i)\b((?:[\w-]*?(?:' + _CRED + r'))\s*:\s*)\S+', r'\1[redacted]'),
     (r'(?i)(Bearer\s+)\S+', r'\1[redacted]'),
     # header credentials: Authorization (any scheme), x-api-key, cookies
     (r'(?i)(Authorization\s*:\s*)[^\r\n]+', r'\1[redacted]'),

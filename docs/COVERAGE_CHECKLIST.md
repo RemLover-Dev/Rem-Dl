@@ -159,8 +159,8 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/security/test_security_config_examples.py` — cycle 52 deep-read (2026-12-30)
 - [x] `test/security/test_web_security.py` — cycle 52 deep-read (2026-12-30)
 - [x] `test/test_benchmarks_smoke.py` — cycle 52 (2026-12-30)
-- [ ] `test/test_boundary_config_pins.py`
-- [ ] `test/test_codeql_jxl_barriers.py`
+- [x] `test/test_boundary_config_pins.py`
+- [x] `test/test_codeql_jxl_barriers.py`
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
 - [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)
@@ -202,25 +202,26 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle57_dedup_download.py` — cycle 57 (2026-12-30)
 - [x] `test/test_cycle58_download_gallery.py` — cycle 58 (2026-12-30)
 - [x] `test/test_cycle59_gallery_jxl.py` — cycle 59 (2026-12-30)
+- [x] `test/test_cycle60_ssrf_settings.py` — cycle 60 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
-- [ ] `test/test_favorites_convert_window.py`
+- [x] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
-- [ ] `test/test_gallery_display_guards.py`
+- [x] `test/test_gallery_display_guards.py`
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
-- [ ] `test/test_hunt_fixes.py`
+- [x] `test/test_hunt_fixes.py`
 - [x] `test/test_icon_system.py` — icon system pinning
 - [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
-- [ ] `test/test_media_sandbox_safety.py`
-- [ ] `test/test_notifications_tag_privacy.py`
-- [ ] `test/test_pixel_cap_settings_merge.py`
+- [x] `test/test_media_sandbox_safety.py`
+- [x] `test/test_notifications_tag_privacy.py`
+- [x] `test/test_pixel_cap_settings_merge.py`
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
-- [ ] `test/test_shared_thread_claim_safety.py`
-- [ ] `test/test_ssrf_redirect_auth.py`
-- [ ] `test/test_worker_audit_fixes.py`
+- [x] `test/test_shared_thread_claim_safety.py`
+- [x] `test/test_ssrf_redirect_auth.py`
+- [x] `test/test_worker_audit_fixes.py`
 - [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
-- [ ] `test/watchers/test_danbooru_watcher.py`
-- [ ] `test/watchers/test_gelbooru_watcher.py`
-- [ ] `test/watchers/test_notif_prune.py`
+- [x] `test/watchers/test_danbooru_watcher.py`
+- [x] `test/watchers/test_gelbooru_watcher.py`
+- [x] `test/watchers/test_notif_prune.py`
 - [x] `test/watchers/test_pixiv_notifications.py`
 - [ ] `test/watchers/test_watcher_adapters.py`
 - [ ] `test/watchers/test_watcher_scheduler.py`

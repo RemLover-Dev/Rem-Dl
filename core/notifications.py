@@ -160,7 +160,7 @@ def ingest(source, entries):
             if k in known_keys:
                 continue
             known_keys.add(k)
-            e = dict(entry)
+            e = copy.deepcopy(entry)
             if not isinstance(e.get("metadata"), dict):
                 e["metadata"] = {}
             e["source"] = source
