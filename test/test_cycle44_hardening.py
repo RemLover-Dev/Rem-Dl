@@ -118,7 +118,7 @@ def test_appearance_rgba_and_popover():
     assert "oldPop._btn===btn" in js                   # toggle-close
     assert "pop._closePop" in js and "aria-expanded" in js
     assert "Math.max(8,Math.min(r.left" in js          # on-screen clamp
-    assert "custom-confirm-overlay" in js              # Esc yields to confirm
+    assert "_escAnyOpen('confirm'" in js              # Esc yields to confirm (cycle69)
     # wallpaper applied before the colors guard
     assert js.index("updateBackground(activeTabBtn") < js.index("if (!colors) return;")
 
@@ -134,7 +134,7 @@ def test_viewer_sniff_and_cache_protect():
 
 def test_date_picker_guards_and_roving():
     script = _js("script.js")
-    assert script.count(".hp-picker, .ctx-menu, .color-pop") >= 4
+    assert script.count("_escAnyOpen(") >= 4  # cycle69 layer map guards
     assert "rovingDay" in script
     assert 'tabindex="${cur ? 0 : -1}"' in script
     ux = _js("ux.js")

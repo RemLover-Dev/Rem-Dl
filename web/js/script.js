@@ -177,9 +177,29 @@ function markHistRowsAnimated(rows) {
 // selection) must yield when a higher layer (dropdown, custom-select,
 // autosuggest, color popover, date picker, queue list) is open — one
 // press peels exactly one layer
+// One named layer map for every Escape handler: handlers ask which
+// layers above them are open instead of hand-rolling selector lists
+// that drift (ctx-menu over the JXL modal used to close the modal).
+const _ESC_LAYERS = {
+    confirm: '.custom-confirm-overlay',
+    ctx: '.ctx-menu',
+    customSelect: '.custom-select.open',
+    galleryDropdown: '.gallery-dropdown-menu.open',
+    colorPop: '.color-pop',
+    datePicker: '.hp-picker',
+    queueList: '.queue-list[style*="block"]',
+    jxlModal: '#jxlCompareModal:not([hidden])',
+};
+function _escLayerOpen(name) {
+    if (name === 'autosuggest')
+        return [...document.querySelectorAll('.autosuggest-item')].some(i => i.offsetParent !== null);
+    const sel = _ESC_LAYERS[name];
+    return !!sel && !!document.querySelector(sel);
+}
+function _escAnyOpen(...names) { return names.some(_escLayerOpen); }
 function _topEscLayerOpen() {
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-select.open, .color-pop, .hp-picker, .queue-list[style*="block"], #jxlCompareModal:not([hidden])')) return true;
-    return [...document.querySelectorAll('.autosuggest-item')].some(i => i.offsetParent !== null);
+    return _escAnyOpen('galleryDropdown', 'customSelect', 'colorPop',
+        'datePicker', 'queueList', 'jxlModal', 'autosuggest');
 }
 function _escBail(e) { return e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey; }
 // innerHTML re-renders (gallery/history/favorites) replace the focused
@@ -1821,6 +1841,18 @@ function makeSuggestItem(dropdown, text, onPick, onHover, color) {
     dropdown.appendChild(div);
     return div;
 }
+// One click-away registry for every suggest box, both engines: the
+// old hardcoded id list drifted from the boxes actually created.
+const _suggestBoxes = [];
+function registerSuggestBox(input, dropdown, closeFn) {
+    if (!_suggestBoxes.length) {
+        document.addEventListener("click", function(e) {
+            for (const box of _suggestBoxes)
+                if (e.target !== box.input && e.target !== box.dropdown) box.close();
+        });
+    }
+    _suggestBoxes.push({ input, dropdown, close: closeFn });
+}
 function suggestLabelSeen(seen, label) {
     // distinct site tags can render identically (zani_(x) vs zani_(x)_) —
     // one row per label, first occurrence wins
@@ -2023,9 +2055,7 @@ function initAutosuggest(cfg) {
                 if (input.value.trim() === "") cfg.showSubtags(dropdown, input);
             });
         }
-        document.addEventListener("click", function(e) {
-            if (e.target !== input && e.target !== dropdown) close();
-        });
+        registerSuggestBox(input, dropdown, close);
     });
 }
 
@@ -2496,6 +2526,12 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
 
     let suggestTimer = null;
     let activeIndex = -1;
+    function close() {
+        clearTimeout(suggestTimer); suggestTimer = null;
+        _nextSuggestSeq(input); activeIndex = -1;
+        dropdown.style.display = "none";
+    }
+    registerSuggestBox(input, dropdown, close);
 
     input.addEventListener("input", function() {
         clearTimeout(suggestTimer);
@@ -2578,8 +2614,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
     input.addEventListener("keydown", function(e) {
         if (e.isComposing) return;
         if (e.key === "Tab" || (e.key === "Escape" && dropdown.style.display !== "block")) {
-            clearTimeout(suggestTimer); _nextSuggestSeq(input); activeIndex = -1;
-            dropdown.style.display = "none"; return;
+            close(); return;
         }
         if (dropdown.style.display === "block") {
             let items = dropdown.getElementsByClassName("autosuggest-item");
@@ -2597,11 +2632,9 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 }
             } else if (e.key === "Escape") {
                 e.preventDefault(); e.stopPropagation();
-                // bump seq + reset: a late response must not reopen a
+                // close bumps seq: a late response must not reopen a
                 // list the user just dismissed
-                _nextSuggestSeq(input);
-                activeIndex = -1;
-                dropdown.style.display = "none";
+                close();
             }
         } else if (e.key === "Enter" && typeof enterFn === "function") {
             e.preventDefault();
@@ -2651,18 +2684,6 @@ document.addEventListener("DOMContentLoaded", function() {
     loadTagExcludes();
 
 
-    document.addEventListener("click", function(e) {
-        let dropdowns = ["eshuushuuAutosuggest", "nekosiaAutosuggest", "gelbooruAutosuggest", "watcherAutosuggest", "tagExcludeAutosuggest", "konaAutosuggest", "safeAutosuggest", "sankakuAutosuggest", "yandeAutosuggest", "gsbooruAutosuggest"];
-        let inputs = ["eshuushuuTag", "nekosiaTag", "gelbooruTag", "watcherTag", "tagExcludeInput", "konaTag", "safeTag", "sankakuTag", "yandeTag", "gsbooruTag"];
-        for (let i = 0; i < dropdowns.length; i++) {
-            let dp = document.getElementById(dropdowns[i]);
-            let inp = document.getElementById(inputs[i]);
-            if (dp && inp && e.target !== inp && e.target !== dp) {
-                _nextSuggestSeq(inp);
-                dp.style.display = "none";
-            }
-        }
-    });
 });
 
 socket.on("python_log", function (data) {
@@ -4507,7 +4528,7 @@ function openHistoryPicker(btn) {
     };
     hp.onDoc = (e) => { if (!el.contains(e.target) && !btn.contains(e.target)) historyPickerClose(); };
     hp.onKey = (e) => {
-        if (e.key === "Escape") { if (_escBail(e)) return; if (document.querySelector('.custom-confirm-overlay, .ctx-menu')) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
+        if (e.key === "Escape") { if (_escBail(e)) return; if (_escAnyOpen('confirm', 'ctx', 'customSelect', 'galleryDropdown', 'colorPop', 'jxlModal', 'autosuggest')) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
         else if (e.key === "Tab") {
             // trap Tab inside the picker; i===-1 recaptures focus that a
             // re-render stranded on <body>
@@ -6666,7 +6687,7 @@ document.addEventListener('keydown', function(e) {
     if (e.target.closest && e.target.closest('.gallery-page-jump, #navFilter')) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay, .ctx-menu')) return;
+    if (_escAnyOpen('confirm', 'ctx')) return;
     if (_topEscLayerOpen()) return;
     e.preventDefault(); e.stopImmediatePropagation();
     exitSelectMode();
@@ -6691,7 +6712,7 @@ document.addEventListener('keydown', function(e) {
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
     if (e.defaultPrevented) return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop, .custom-select.open, #jxlCompareModal:not([hidden])')) return;
+    if (_escAnyOpen('galleryDropdown', 'confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'jxlModal')) return;
     if (isTypingTarget(e.target)) return;
     const grid = document.getElementById('galleryGrid');
     if (!grid) return;
@@ -6755,7 +6776,7 @@ document.addEventListener('keydown', function(e) {
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
     if (e.defaultPrevented) return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop, .custom-select.open, #jxlCompareModal:not([hidden])')) return;
+    if (_escAnyOpen('galleryDropdown', 'confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'jxlModal')) return;
     if (isTypingTarget(e.target)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (_viewerKeyCooldown && _pageKeys.has(e.key)) {
@@ -8195,8 +8216,8 @@ function toggleViewerFav() {
     }
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
-        if (displayOf(viewer) !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
-        if (document.querySelector('.ctx-menu, #jxlCompareModal:not([hidden])')) return; // overlay above owns keys
+        if (displayOf(viewer) !== 'flex' || _escLayerOpen('confirm')) return;
+        if (_escAnyOpen('ctx', 'jxlModal')) return; // overlay above owns keys
         if (e.key === 'Escape' && (_escBail(e) || _topEscLayerOpen())) return;
 
         if (e.key === 'Tab') {

@@ -67,6 +67,6 @@ def test_viewer_dialog_focus():
     assert "_viewerFocusIn" in SCRIPT and "_viewerInvoker" in SCRIPT
     assert "trap Tab inside the dialog" in SCRIPT
     # menu / JXL compare own keys while open over the viewer
-    assert "document.querySelector('.ctx-menu, #jxlCompareModal:not([hidden])')" in SCRIPT
+    assert "_escAnyOpen('ctx', 'jxlModal')" in SCRIPT  # cycle69 layer map
     # single/history video gets the id Space/J-L look up
     assert SCRIPT.count("video.id = 'galleryViewerVideo'") == 2

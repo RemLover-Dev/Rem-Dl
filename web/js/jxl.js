@@ -255,7 +255,7 @@
         window.addEventListener('blur',release);
         document.addEventListener('keydown',e=>{
             if(modal.hidden)return;
-            if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;if(modal.querySelector('.custom-select.open')||document.querySelector('.custom-confirm-overlay'))return;e.preventDefault();e.stopImmediatePropagation();close();return;}
+            if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;if(typeof _escAnyOpen==='function'&&_escAnyOpen('customSelect','confirm','ctx','galleryDropdown','colorPop','datePicker','autosuggest'))return;e.preventDefault();e.stopImmediatePropagation();close();return;}
             if(e.key==='Tab'){
                 const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled&&getComputedStyle(n).display!=='none');const index=elements.indexOf(document.activeElement);if(elements.length&&e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(elements.length&&!e.shiftKey&&(index===-1||index===elements.length-1)){elements[0].focus();e.preventDefault();}
             }

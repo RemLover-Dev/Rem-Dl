@@ -23,7 +23,7 @@ def test_viewer_tab_trap_single_and_complete():
     # active control stays in the cycle even with offsetParent null
     assert "el.offsetParent !== null || el === document.activeElement" in SCRIPT
     # overlays stacked above the viewer own Tab
-    assert "'.ctx-menu, #jxlCompareModal:not([hidden])'" in SCRIPT
+    assert "_escAnyOpen('ctx', 'jxlModal')" in SCRIPT  # cycle69 layer map
 
 
 def test_focus_snapshot_history_rows_and_neighbour_fallback():

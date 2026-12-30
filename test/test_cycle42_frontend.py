@@ -24,7 +24,7 @@ def test_layered_escape_guards():
     assert "openSel._csClose" in PLAN
     assert "e.stopImmediatePropagation();\n                if (openSel._csClose)" in PLAN
     # jxl yields to confirm overlay; color popover answers Escape itself
-    assert "document.querySelector('.custom-confirm-overlay'))return" in JXL
+    assert "_escAnyOpen('customSelect','confirm','ctx'" in JXL  # cycle69
     assert "pop._esc" in APPEAR
     # nav filter only eats Escape when it has text to clear
     assert "event.key === 'Escape' && navFilter.value" in UX

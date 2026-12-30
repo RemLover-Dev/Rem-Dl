@@ -71,6 +71,6 @@ def test_jxl_races_focus_and_compare_state():
     assert "setSelectValue(select, value)" in JXL
     assert "$('jxlCompareMode').value =" not in JXL
     assert "if(mode()==='Difference')modeChanged()" in JXL
-    assert "modal.querySelector('.custom-select.open')" in JXL
+    assert "_escAnyOpen('customSelect','confirm','ctx'" in JXL  # cycle69 layer map
     assert "for(const img of [...liveImages])img._cancel()" in JXL
     assert 'id="jxlStatus" class="jxl-status" role="status">' in INDEX

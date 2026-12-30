@@ -86,13 +86,13 @@ def test_access_log_suppressed():
 # --- Escape layering / focus ---
 
 def test_jxl_in_top_esc_layer():
-    assert "#jxlCompareModal:not([hidden])" in SCRIPT.split(
-        "function _topEscLayerOpen()")[1][:400]
-    assert "#jxlCompareModal:not([hidden])" in SEL
+    assert "jxlModal: '#jxlCompareModal:not([hidden])'" in SCRIPT
+    assert "'jxlModal'" in SCRIPT.split("function _topEscLayerOpen()")[1][:400]
+    assert "_escAnyOpen('ctx', 'confirm', 'jxlModal')" in SEL  # cycle69
 
 
 def test_hp_and_plan_yield_to_confirm():
-    assert "custom-confirm-overlay, .ctx-menu" in SCRIPT.split("hp.onKey = ")[1][:300]
+    assert "_escAnyOpen('confirm', 'ctx'" in SCRIPT.split("hp.onKey = ")[1][:300]
     assert "if (document.querySelector('.custom-confirm-overlay')) return;" in PLAN
 
 
@@ -115,11 +115,11 @@ def test_render_focus_preservation():
 
 def test_color_pop_focusout_and_escape_yield():
     assert "focusout" in APPEAR
-    assert ".custom-select.open, .hp-picker" in APPEAR
+    assert "_escAnyOpen('confirm','customSelect','datePicker'" in APPEAR  # cycle69
 
 
 def test_scroll_handlers_yield_to_popups():
-    assert SCRIPT.count(".custom-select.open, #jxlCompareModal") >= 2
+    assert SCRIPT.count("_escAnyOpen(") >= 2  # cycle69 layer map
     assert "if (e.defaultPrevented) return;" in SCRIPT
 
 

@@ -339,7 +339,7 @@ document.addEventListener('keydown', e => {
     const viewer = document.getElementById('galleryViewer');
     if (e.target.closest && e.target.closest('.gallery-page-jump, #navFilter')) return;
     if ((viewer && getComputedStyle(viewer).display !== 'none') ||
-        document.querySelector('.ctx-menu, .custom-confirm-overlay, #jxlCompareModal:not([hidden])') ||
+        (typeof _escAnyOpen === 'function' && _escAnyOpen('ctx', 'confirm', 'jxlModal')) ||
         (typeof _topEscLayerOpen === 'function' && _topEscLayerOpen()) ||
         (typeof gallerySelectMode !== 'undefined' && gallerySelectMode)) return;
     e.preventDefault(); e.stopImmediatePropagation();
