@@ -165,7 +165,7 @@ class GsbooruWorker(BaseWorker):
             # ponytail: save even partial fetches (impl bails on API failure);
             # skip the write when nothing new landed
             if len(self.tag_cache) > had:
-                await asyncio.to_thread(DatabaseManager.save_json, TAG_TYPES_FILE, self.tag_cache)
+                await asyncio.to_thread(DatabaseManager.merge_save_json, TAG_TYPES_FILE, self.tag_cache)
 
     async def _fetch_tag_types_impl(self, tag_names):
         """Categorize tags via batched prefix lookups on /api/tags (the server

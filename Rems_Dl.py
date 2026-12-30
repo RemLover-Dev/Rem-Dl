@@ -425,7 +425,7 @@ def _suggest_query(data, key="query", lower=False, underscore=False):
     if lower:
         q = q.lower()
     if underscore:
-        q = q.replace(" ", "_")
+        q = re.sub(r"\s+", "_", q)
     return q
 
 
@@ -2702,6 +2702,8 @@ def _parse_search_terms(search):
         p = p.replace("_", " ").strip()
         if p:
             terms.append((p, neg, exact))
+        elif exact and not neg:
+            terms.append(("", neg, exact))  # "" quoted: matches nothing
     return terms
 
 
@@ -2709,7 +2711,7 @@ _DIM_TOKEN = re.compile(
     # adjacent \s* runs around the optional op/quote groups are polynomial
     # on space-heavy input (CodeQL) — every quantifier stays anchored to a
     # literal/op/digit, so internal spacing like "h:< 800" is no longer matched
-    r'(-?)["\']?\b([hw])\s*:\s*["\']?(>?<?)?(\d+)(>?<?)?["\']?',
+    r'["\']?(-?)["\']?\b([hw])\s*:\s*["\']?(>?<?)?(\d+)(>?<?)?["\']?(?![\w])',
     re.IGNORECASE)
 
 def _parse_dim_terms(search):
@@ -2732,7 +2734,7 @@ def _parse_dim_terms(search):
         op = "=" if not ops else ("<" if "<" in ops[0] else ">")
         # cap before int(): a 5000-digit token trips Python's int digit
         # limit (ValueError -> 500); no real dimension needs >9 digits
-        conds.append((dim, op, int(m.group(4)[:9]), neg))
+        conds.append((dim, op, min(int(m.group(4)[:9]) if len(m.group(4)) <= 9 else 999999999, 999999999), neg))
         return " "
     return conds, _DIM_TOKEN.sub(_grab, search)
 
@@ -3115,8 +3117,8 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         # deleting every same-basename database entry.
         if exists:
             try:
-                _evict_caches(full_path)
                 os.remove(full_path)
+                _evict_caches(full_path)
             except OSError as e:
                 print("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
@@ -4984,8 +4986,10 @@ def _dispatch_worker(data):
     # query was recorded in history/learned tags
     if tag and worker in tag_excludes.SITES:
         if worker in ("anime_dl", "eshuushuu"):
-            data["exclusions"] = (list(data.get("exclusions") or [])
-                                  + tag_excludes.get(worker))
+            # copy: dispatch must not mutate the held job dict, or each
+            # hold/resume cycle appends the permanent excludes again
+            data = {**data, "exclusions": list(data.get("exclusions") or [])
+                    + tag_excludes.get(worker)}
         else:
             data["tag"] = tag_excludes.apply(worker, tag)
 

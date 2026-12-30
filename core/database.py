@@ -247,6 +247,16 @@ class DatabaseManager:
             pass
 
     @staticmethod
+    def merge_save_json(path, data):
+        """Union `data` over the JSON dict on disk, load+save under one
+        lock hold so concurrent savers cannot lose each other's keys."""
+        with _DB_LOCK:
+            existing = DatabaseManager.load_json(path)
+            merged = {**existing, **data} if isinstance(existing, dict) else dict(data)
+            DatabaseManager.save_json(path, merged)
+            return merged
+
+    @staticmethod
     def save_json(filepath, data):
         with _DB_LOCK:
             write_json(filepath, data)

@@ -141,9 +141,7 @@ class BaseWorker(BaseDownloader, ABC):
         # merge-on-save: concurrent same-site workers each save their whole
         # cache — union with what's on disk so nobody's fetches are lost
         def _merge_save():
-            existing = DatabaseManager.load_json(types_file)
-            if isinstance(existing, dict):
-                self.tag_cache = {**existing, **self.tag_cache}
-            DatabaseManager.save_json(types_file, self.tag_cache)
+            self.tag_cache = DatabaseManager.merge_save_json(
+                types_file, self.tag_cache)
         await asyncio.to_thread(_merge_save)
         return self.tag_cache

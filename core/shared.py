@@ -264,6 +264,8 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
             text = f"--- Task finished: {downloaded} downloaded successfully, {failed} failed to download{dup_note}! ---"
         elif downloaded > 0:
             text = f"--- All {downloaded} downloads completed successfully!{dup_note} ---"
+        elif failed > 0:
+            text = f"--- Task stopped: 0 downloaded, {failed} failed to download{dup_note}! ---"
     elif more:
         # keep the bars alive — the next queued job rebuilds them with Phase 1
         text = f"--- Tag finished: {downloaded} downloaded, {failed} failed — next queued job starting ---"
@@ -272,6 +274,8 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
             text = f"--- Task finished: {downloaded} downloaded successfully, {failed} failed to download{dup_note}! ---"
         elif downloaded > 0:
             text = f"--- All {downloaded} downloads completed successfully!{dup_note} ---"
+        elif failed > 0:
+            text = f"--- Task finished: 0 downloaded, {failed} failed to download{dup_note}! ---"
         else:
             text = f"Task finished. No new images to download{dup_note}."
     # batch final (jobs > 1): the report lives in the progress box via
@@ -387,12 +391,15 @@ SITE_TAG_NAMES = (set(SITE_CANONICAL.values()) | set(SITE_CANONICAL)
 
 
 def extract_site_tags(tags_list, metadata_tags=None, exclude=""):
-    exclude_l = str(exclude or "").strip().lower()
-    out = []
+    exclude_c = normalize_site(str(exclude or "").strip().lower())
+    out, seen = [], set()
     for t in list(tags_list or []) + list(metadata_tags or []):
         tl = str(t).strip().lower()
-        if tl in SITE_TAG_NAMES and tl != exclude_l and t not in out:
-            out.append(t)
+        if tl in SITE_TAG_NAMES:
+            canon = normalize_site(tl)
+            if canon != exclude_c and canon not in seen:
+                seen.add(canon)
+                out.append(t)
     return out
 
 def sort_tags_by_category(tags_dict):
@@ -418,26 +425,22 @@ def is_dup_flag(t):
 def tags_dict_from_lists(tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
     """Build a categorized tags dict from flat lists."""
     result = {"artist": [], "character": [], "copyright": [], "metadata": [], "outfit": [], "group": [], "hair": [], "eyes": [], "tag": []}
-    if artists:
-        result["artist"] = [a.strip() for a in artists if a.strip()]
-    if characters:
-        result["character"] = [c.strip() for c in characters if c.strip()]
-    if copyrights:
-        result["copyright"] = [c.strip() for c in copyrights if c.strip()]
-    if metadata_tags:
-        result["metadata"] = [m.strip() for m in metadata_tags if m.strip()]
-    if outfits:
-        result["outfit"] = [o.strip() for o in outfits if o.strip()]
-    if groups:
-        result["group"] = [g.strip() for g in groups if g.strip()]
-    if hair:
-        result["hair"] = [h.strip() for h in hair if h.strip()]
-    if eyes:
-        result["eyes"] = [e.strip() for e in eyes if e.strip()]
-    if tags_list:
-        result["tag"] = [t.strip() for t in tags_list if t.strip()]
+    for key, values in (("artist", artists), ("character", characters),
+                        ("copyright", copyrights), ("metadata", metadata_tags),
+                        ("outfit", outfits), ("group", groups),
+                        ("hair", hair), ("eyes", eyes), ("tag", tags_list)):
+        if values:
+            result[key] = [v.strip() for v in values
+                           if isinstance(v, str) and v.strip()]
+    seen = set()
     for k in result:
-        result[k] = list(dict.fromkeys(x for x in result[k] if not is_dup_flag(x)))
+        kept = []
+        for x in result[k]:
+            if is_dup_flag(x) or x.lower() in seen:
+                continue
+            seen.add(x.lower())
+            kept.append(x)
+        result[k] = kept
     return sort_tags_by_category(result)
 
 def build_tagd(artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, tags_list=None, limit=5):
@@ -535,6 +538,10 @@ def sanitize_path_component(name: str, fallback: str = "misc", max_length: int =
             cleaned = f"_{cleaned}"
         if len(cleaned) > max_length:
             cleaned = cleaned[:max_length].rstrip(". ")
+        # byte budget too: 120 CJK chars = 360 bytes > NAME_MAX 255
+        encoded = cleaned.encode("utf-8", "ignore")
+        if len(encoded) > 240:
+            cleaned = encoded[:240].decode("utf-8", "ignore").rstrip(". ")
         return cleaned or fallback
     except Exception:
         return fallback
@@ -545,7 +552,9 @@ def sanitize_filename(name: str, fallback: str = "image.jpg", max_length: int = 
         return fallback
     try:
         base, ext = os.path.splitext(str(name).strip())
-        safe_ext = _UNSAFE_PATH_CHARS_RE.sub("", ext).strip()
+        safe_ext = _UNSAFE_PATH_CHARS_RE.sub("", ext).strip().rstrip(". ")
+        if safe_ext == ".":
+            safe_ext = ""
         safe_base = sanitize_path_component(base, fallback="image", max_length=max(10, max_length - len(safe_ext)))
         return f"{safe_base}{safe_ext}" if safe_ext else safe_base
     except Exception:
@@ -834,7 +843,19 @@ def safe_ensure_dir(path: str) -> str:
             drive, rest = os.path.splitdrive(path)
             is_abs = os.path.isabs(path)
             parts = [p for p in rest.replace("\\", "/").split("/") if p]
-            safe_parts = [sanitize_path_component(p) for p in parts]
+            # existing ancestors are the user's real folders (a master
+            # named "My:Folder" on Linux) — keep them verbatim, sanitize
+            # only the components we are about to create
+            safe_parts = []
+            probe = drive + os.sep if drive else (os.sep if is_abs else ".")
+            creating = False
+            for part in parts:
+                if not creating and os.path.isdir(os.path.join(probe, part)):
+                    safe_parts.append(part)
+                    probe = os.path.join(probe, part)
+                else:
+                    creating = True
+                    safe_parts.append(sanitize_path_component(part))
             if drive:
                 prefix = drive + os.sep if drive.endswith(":") else drive
                 safe_path = os.path.join(prefix, *safe_parts)
@@ -1324,7 +1345,12 @@ def drop_gallery_path_index(entry):
                 names.discard(fn)
     by_fn = _gallery_cache.get("by_fn")
     if isinstance(by_fn, dict) and by_fn.get(fn) is entry:
-        by_fn.pop(fn, None)
+        kept = [r for r in (rows.get(fn) if isinstance(rows, dict) else None) or []
+                if r is not entry]
+        if kept:
+            by_fn[fn] = kept[-1]
+        else:
+            by_fn.pop(fn, None)
 
 # --- tag-category repair: downloads freeze categories at fetch time, so a
 # tag that failed its lookup (or hit the v1 [:150] fetch cap) stays in the
@@ -1334,7 +1360,7 @@ def _norm_cat(c):
     """Cache values are category strings; old entries store raw type ints."""
     if isinstance(c, str) and c in _TAG_CAT_SET:
         return c
-    return TAG_TYPE_MAP.get(c, "tag") if isinstance(c, int) else "tag"
+    return TAG_TYPE_MAP.get(c, "tag") if isinstance(c, int) and not isinstance(c, bool) else "tag"
 
 _TAG_CAT_SET = frozenset(TAG_CATEGORIES)
 
@@ -1482,7 +1508,7 @@ def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None
             if count_tags(fresh) <= count_tags(have):
                 return
             try:
-                recategorize_tags(fresh, site, _live_tag_caches())
+                recategorize_tags(fresh, normalize_site(site), _live_tag_caches())
             except Exception:
                 pass
             existing.pop("tags", None)
@@ -1496,7 +1522,7 @@ def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None
 
         tags_dict = tags_dict_from_lists(tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
         try:
-            recategorize_tags(tags_dict, site, _live_tag_caches())
+            recategorize_tags(tags_dict, normalize_site(site), _live_tag_caches())
         except Exception:
             pass
         record = {
@@ -2203,6 +2229,8 @@ def read_image_metadata_bounded(filepath, window=131072):
                 while i + 12 <= len(head):
                     ln = int.from_bytes(head[i:i + 4], "big")
                     kind = head[i + 4:i + 8]
+                    if i + 8 + ln > len(head):
+                        return None  # chunk straddles window: no partial parse
                     body = head[i + 8:i + 8 + ln]
                     if kind == b"tEXt" and body.startswith(b"Rems_Dl\x00"):
                         return body[8:].decode("latin-1", "ignore")
@@ -3065,7 +3093,12 @@ class BaseDownloader:
                 await asyncio.sleep(0.5)
                 continue
             item = await queue.get()
-            try: await self._async_download_file(*item)
+            try:
+                await self._async_download_file(*item)
+            except Exception as e:
+                # one bad item must not kill the worker (all 4 dead =
+                # queue.join() hangs until STOP)
+                self.log(f"[FAILED] download worker: {e}")
             finally:
                 self._inflight.pop(item[1], None)
                 await asyncio.to_thread(self._release_source_claims, (item[1],))

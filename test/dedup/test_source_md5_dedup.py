@@ -620,8 +620,7 @@ class TestPreDownload:
         def _run():
             dl.is_scanning = False
             asyncio.run(dl._download_worker())
-        with pytest.raises(RuntimeError):
-            _run()
+        _run()  # worker survives the item failure (cycle 58 guard)
         assert _store.claimed_source_md5(fp) is None
 
     def test_run_end_releases_orphaned_claims(self, tmp_path, monkeypatch, _store):

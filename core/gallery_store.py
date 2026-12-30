@@ -83,7 +83,13 @@ def _needles(term):
     that were stored unescaped."""
     base = _idx_key(term)
     enc = base.replace("<", "\\u003c")
-    return [base] if enc == base else [base, enc]
+    needles = [base] if enc == base else [base, enc]
+    # intake full-lowers the query but index keys ASCII-lower stored tags:
+    # a stored ÄBC keys as Äbc, so also try non-ASCII-uppercased needle
+    upper = "".join(c.upper() if ord(c) > 127 else c for c in base)
+    if upper not in needles:
+        needles.append(upper)
+    return needles
 
 
 def _tags_fingerprint(tags):
@@ -631,7 +637,7 @@ class GalleryStore:
         with self._reader() as conn:
             return [(r[0], r[1]) for r in conn.execute(
                 "SELECT id, filepath FROM gallery "
-                "WHERE width IS NULL AND height IS NULL AND filepath IS NOT NULL "
+                "WHERE width IS NULL OR height IS NULL AND filepath IS NOT NULL "
                 "LIMIT ?", (limit,))]
 
     def reset_dim_sentinels(self):

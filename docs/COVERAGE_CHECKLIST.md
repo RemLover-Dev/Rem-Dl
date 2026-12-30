@@ -123,23 +123,23 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/download/test_media_subdir.py`
 - [x] `test/download/test_metadata_latency.py`
 - [x] `test/download/test_metadata_read.py`
-- [ ] `test/download/test_path_sanitization.py`
-- [ ] `test/download/test_queue_finish_report.py`
-- [ ] `test/download/test_queue_settings.py`
-- [ ] `test/download/test_site_metadata.py`
-- [ ] `test/download/test_stop_join.py`
-- [ ] `test/download/test_tag_cache_all.py`
+- [x] `test/download/test_path_sanitization.py`
+- [x] `test/download/test_queue_finish_report.py`
+- [x] `test/download/test_queue_settings.py`
+- [x] `test/download/test_site_metadata.py`
+- [x] `test/download/test_stop_join.py`
+- [x] `test/download/test_tag_cache_all.py`
 - [x] `test/download/test_tag_excludes.py` — cycle 48 deep-read
-- [ ] `test/download/test_tag_recat.py`
-- [ ] `test/download/test_tag_suggestions.py`
-- [ ] `test/download/test_tags_dedupe.py`
+- [x] `test/download/test_tag_recat.py`
+- [x] `test/download/test_tag_suggestions.py`
+- [x] `test/download/test_tags_dedupe.py`
 - [x] `test/frontend/js_escape_helpers.cjs` (cycle 9, 2026-12-29)
 - [x] `test/frontend/test_js_helpers.py` (cycle 9, 2026-12-29)
-- [ ] `test/gallery/test_display_decode_threads.py`
-- [ ] `test/gallery/test_display_thumb_extraction.py`
-- [ ] `test/gallery/test_gallery_delete_identity.py`
-- [ ] `test/gallery/test_gallery_dims.py`
-- [ ] `test/gallery/test_gallery_exclude_search.py`
+- [x] `test/gallery/test_display_decode_threads.py`
+- [x] `test/gallery/test_display_thumb_extraction.py`
+- [x] `test/gallery/test_gallery_delete_identity.py`
+- [x] `test/gallery/test_gallery_dims.py`
+- [x] `test/gallery/test_gallery_exclude_search.py`
 - [ ] `test/gallery/test_gallery_no_tag_loss.py`
 - [ ] `test/gallery/test_gallery_rating_filter.py`
 - [ ] `test/gallery/test_gallery_relocate.py`
@@ -200,6 +200,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle51_core_guards.py` — cycle 51 (2026-12-30)
 - [x] `test/test_cycle55_app_conftest.py`
 - [x] `test/test_cycle57_dedup_download.py` — cycle 57 (2026-12-30)
+- [x] `test/test_cycle58_download_gallery.py` — cycle 58 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
