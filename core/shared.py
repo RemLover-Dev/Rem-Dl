@@ -1247,9 +1247,10 @@ def relocate_gallery_file(old_abs, new_abs):
     if os.path.exists(new):
         raise FileExistsError(new)
     root = os.path.realpath(MASTER_FOLDER)
-    indexed = old.startswith(root + os.sep)
-    old_rel = os.path.relpath(old, root) if indexed else old
-    new_rel = os.path.relpath(new, root) if indexed else new
+    old_r, new_r = os.path.realpath(old), os.path.realpath(new)
+    indexed = old_r.startswith(root + os.sep)
+    old_rel = os.path.relpath(old_r, root) if indexed else old
+    new_rel = os.path.relpath(new_r, root) if indexed else new
     old_key = gallery_path_key(old_rel, master_root=MASTER_FOLDER)
 
     os.rename(old, new)
@@ -1506,7 +1507,15 @@ def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None
             if have is None:
                 have = _store().get_tags(gid)
             if count_tags(fresh) <= count_tags(have):
-                return
+                # equal-count fresh tags still replace a placeholder
+                # (<=1 tag, e.g. scan's artist-folder guess)
+                fresh_set = {t for v in fresh.values() for t in v}
+                have_set = {t for v in (have or {}).values()
+                            for t in (v if isinstance(v, list) else [])} \
+                    if isinstance(have, dict) else set()
+                if not (count_tags(have) <= 1 and fresh_set
+                        and fresh_set != have_set):
+                    return
             try:
                 recategorize_tags(fresh, normalize_site(site), _live_tag_caches())
             except Exception:

@@ -266,10 +266,20 @@ class GalleryStore:
         """Import the JSON stores once, verifying tags round-trip."""
         with self._lock:
             have = conn.execute("SELECT COUNT(*) FROM gallery").fetchone()[0]
-            if have:
-                return
             src = self.gallery_json
-            if not os.path.exists(src):
+            if have or not os.path.exists(src):
+                # history migrates independently: a gallery DB created
+                # first must not strand image_history.json forever
+                hist_have = conn.execute(
+                    "SELECT COUNT(*) FROM image_history").fetchone()[0]
+                if not hist_have and os.path.exists(self.history_json):
+                    self._import_history_locked(conn)
+                    conn.commit()
+                    try:
+                        os.replace(self.history_json,
+                                   self.history_json + ".migrated")
+                    except OSError:
+                        pass
                 return
             try:
                 with open(src, "r", encoding="utf-8") as f:
@@ -284,7 +294,7 @@ class GalleryStore:
             # 1) verify every entry's tags would round-trip before writing
             expected = {}
             for e in entries:
-                key = e.get("id") or e.get("filename")
+                key = str(e.get("id") or e.get("filepath") or e.get("filename") or "") or None
                 if key is None:
                     continue
                 expected[key] = _tags_fingerprint(e.get("tags"))
@@ -498,7 +508,7 @@ class GalleryStore:
         fn = e.get("filename")
         if not fn:
             return None
-        gid = e.get("id") or fn
+        gid = str(e.get("id") or e.get("filepath") or fn)
         # INSERT OR REPLACE rewrites only this table — gallery_tags, keyed by
         # the same id, is untouched, which is what keeps a tagless entry from
         # ever clearing the tags that are stored for it.
@@ -863,9 +873,13 @@ class GalleryStore:
 
             def _hay(d):
                 tag_vals = []
-                for v in (d.get("tags") or {}).values():
-                    if isinstance(v, list):
-                        tag_vals.extend(str(t) for t in v)
+                raw_tags = d.get("tags") or {}
+                if isinstance(raw_tags, dict):
+                    for v in raw_tags.values():
+                        if isinstance(v, list):
+                            tag_vals.extend(str(t) for t in v)
+                elif isinstance(raw_tags, list):
+                    tag_vals.extend(str(t) for t in raw_tags)
                 return _uni_esc.sub(lambda m: chr(int(m.group(1), 16)),
                                     (d.get("site") or "") + " "
                                     + (d.get("filepath") or d.get("filename") or "") + " "

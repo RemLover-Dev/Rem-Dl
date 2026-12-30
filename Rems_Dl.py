@@ -1080,7 +1080,7 @@ def _jxl_replace_index(source, target):
     from core.dedup_store import get_store as get_dedup_store
     from core.gallery_store import get_store
     root = os.path.realpath(shared.MASTER_FOLDER)
-    old, new = str(source), str(target)
+    old, new = os.path.realpath(str(source)), os.path.realpath(str(target))
     indexed = old.startswith(root + os.sep)
     old_rel, new_rel = os.path.relpath(old, root), os.path.relpath(new, root)
     store, dedup = get_store(), get_dedup_store()
@@ -1113,6 +1113,7 @@ def _jxl_replace_index(source, target):
                     cache['by_fn'][after_name] = entry
                     cache['filenames'].discard(before_name)
                     cache['filenames'].add(after_name)
+                    shared._reindex_gallery_locked(cache['data'])
         _jxl_outputs_changed()
 
     move(old, new, old_rel, new_rel)
@@ -1312,12 +1313,13 @@ def set_clipboard():
                     for root, dirs, files in os.walk(base):
                         dirs[:] = [d for d in dirs if d not in (".trash", ".dedup-trash")]
                         for f in files:
-                            fallback_index.setdefault(f, root)
+                            fallback_index.setdefault(f, []).append(root)
                 found = ""
                 for hit in (name, (stem + ".jxl") if stem else ""):
-                    root = fallback_index.get(hit) if hit else None
-                    if not root:
-                        continue
+                    roots = fallback_index.get(hit) if hit else None
+                    if not roots or len(roots) != 1:
+                        continue  # ambiguous basename: never copy a twin
+                    root = roots[0]
                     cand = os.path.realpath(os.path.join(root, hit))
                     if cand.startswith(base + os.sep) and os.path.isfile(cand):
                         found = cand
@@ -2457,6 +2459,16 @@ def _walk_filepaths():
     return cache
 
 
+def _history_iso(value):
+    """History downloaded_at (epoch float or ISO str) -> ISO string."""
+    if isinstance(value, (int, float)) and value:
+        try:
+            return datetime.fromtimestamp(value).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return value if isinstance(value, str) else ""
+
+
 def _filepath_cache_lookup(fp_cache, img):
     """Resolve by canonical path first; only use basename for legacy rows."""
     if not fp_cache:
@@ -2468,13 +2480,16 @@ def _filepath_cache_lookup(fp_cache, img):
         if cached:
             return cached
     candidates = fp_cache.get("__by_name__", {}).get(img.get("filename"), [])
-    # A moved legacy row can be adopted by basename only when exactly one
-    # candidate exists. Multiple equal names are intentionally ambiguous.
+    if filepath:
+        # known path: only the row's own path resolves, never a twin
+        norm = str(filepath).replace("\\", "/")
+        own = [c for c in candidates
+               if str(c).replace("\\", "/").endswith("/" + norm)
+               or str(c).replace("\\", "/") == norm]
+        return own[0] if len(own) == 1 else None
     if len(candidates) == 1:
         return candidates[0]
-    if not filepath:
-        return fp_cache.get(img.get("filename", ""))
-    return None
+    return fp_cache.get(img.get("filename", ""))
 
 _fp_refreshing = False
 _fp_refresh_lock = threading.Lock()
@@ -2622,20 +2637,20 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
         }
         def matches_any_rating(img):
             site = shared.normalize_site(img.get("site", ""))
-            # ponytail: rule34 is all-explicit with no rating in path or tags
-            if site == "rule34" and "explicit" in rating_filters:
-                return True
-            # per-image rating stored at download beats sniffing: nekosapi
-            # lumps multi-rating runs into one Safe_Sensitive_Questionable
-            # folder whose name substring-matches every alias
+            # per-image rating stored at download beats sniffing (and the
+            # rule34 all-explicit shortcut): nekosapi lumps multi-rating
+            # runs into one Safe_Sensitive_Questionable folder
             stored = str(img.get("rating") or "").strip().lower()
             if stored in ("safe", "sensitive", "questionable", "explicit"):
                 return stored in rating_filters
+            # ponytail: rule34 is all-explicit with no rating in path or tags
+            if site == "rule34" and "explicit" in rating_filters:
+                return True
             # lowered once per image — the nested rating loops reuse these
             fpl = img.get("filepath", "").lower()
             # whole path segments only: ".../Safe_Sensitive_Questionable/..."
             # must not count as Safe (nor Sensitive, nor Questionable)
-            fpl_segs = frozenset(seg for seg in fpl.split("/") if seg)
+            fpl_segs = frozenset(seg for seg in fpl.replace("\\", "/").split("/") if seg)
             # pixiv's R18 tier is its questionable, only R18G is explicit —
             # the generic "r18" alias would drag R18 into the NSFW filter
             if site == "pixiv":
@@ -2646,7 +2661,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             # Safe-only / SFW imageboards and sources:
             is_inherently_safe = site in ("zerochan", "nekos.best", "nekos_best", "nekos.life", "nekos_life", "anime_dl", "eshuushuu", "safebooru")
             if is_inherently_safe and "safe" in rating_filters:
-                if not any(exp in fpl or any(exp in t for t in all_tags_l) for exp in ("explicit", "nsfw", "rating:e", "r18", "lewd", "gasm")):
+                if not any(exp in fpl_segs or exp in all_tags_l for exp in ("explicit", "nsfw", "rating:e", "r18", "lewd", "gasm")):
                     return True
             supported = supported_ratings.get(site or "")
             if supported is None:
@@ -2655,7 +2670,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
                 if rf not in supported:
                     continue
                 for p in rating_aliases.get(rf, [rf]):
-                    if any(p in t for t in all_tags_l) or p in fpl_segs:
+                    if p in all_tags_l or p in fpl_segs:
                         return True
             return False
         images = [i for i in images if matches_any_rating(i)]
@@ -3894,7 +3909,8 @@ def warm_thumbs():
             continue
         if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
             continue
-        if _thumb_want_fast(full):
+        want = _thumb_want_fast(full)
+        if want and os.path.isfile(want[0]):
             continue  # already cached — the retry refetch answers instantly
         _queue_thumb_warm(full)
         queued += 1
@@ -4455,7 +4471,7 @@ def import_gallery_from_history():
                     "site": entry.get("site", ""),
                     "tags": tags,
                     "favourite": False,
-                    "downloaded_at": ""
+                    "downloaded_at": _history_iso(entry.get("downloaded_at"))
                 })
                 existing_paths.add(path_key)
                 count += 1
@@ -5361,7 +5377,7 @@ def _prune_dead_gallery_entries(gallery, known_paths=None):
         parts = fp.replace("\\", "/").split("/")
         if (len(parts) > 2 and parts[0] == _ROOTS_LINK_DIR
                 and parts[1] in configured_keys
-                and not os.path.lexists(
+                and not os.path.isdir(
                     os.path.join(MASTER_FOLDER, parts[0], parts[1]))):
             kept.append(i)
             continue

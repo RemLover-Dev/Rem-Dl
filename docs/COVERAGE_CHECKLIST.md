@@ -140,20 +140,20 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/gallery/test_gallery_delete_identity.py`
 - [x] `test/gallery/test_gallery_dims.py`
 - [x] `test/gallery/test_gallery_exclude_search.py`
-- [ ] `test/gallery/test_gallery_no_tag_loss.py`
-- [ ] `test/gallery/test_gallery_rating_filter.py`
-- [ ] `test/gallery/test_gallery_relocate.py`
-- [ ] `test/gallery/test_gallery_roots.py`
-- [ ] `test/gallery/test_gallery_select.py`
-- [ ] `test/gallery/test_gallery_slim_rows.py`
-- [ ] `test/gallery/test_gallery_store_exact_identity.py`
-- [ ] `test/gallery/test_gallery_store_migration.py`
-- [ ] `test/gallery/test_history_search_prefilter.py`
+- [x] `test/gallery/test_gallery_no_tag_loss.py`
+- [x] `test/gallery/test_gallery_rating_filter.py`
+- [x] `test/gallery/test_gallery_relocate.py`
+- [x] `test/gallery/test_gallery_roots.py`
+- [x] `test/gallery/test_gallery_select.py`
+- [x] `test/gallery/test_gallery_slim_rows.py`
+- [x] `test/gallery/test_gallery_store_exact_identity.py`
+- [x] `test/gallery/test_gallery_store_migration.py`
+- [x] `test/gallery/test_history_search_prefilter.py`
 - [x] `test/gallery/test_preview_cache.py`
-- [ ] `test/gallery/test_prune_and_warm.py`
-- [ ] `test/jxl/test_auto_jxl.py`
-- [ ] `test/jxl/test_jxl_pipeline.py`
-- [ ] `test/jxl/test_jxl_progress.py`
+- [x] `test/gallery/test_prune_and_warm.py`
+- [x] `test/jxl/test_auto_jxl.py`
+- [x] `test/jxl/test_jxl_pipeline.py`
+- [x] `test/jxl/test_jxl_progress.py`
 - [x] `test/security/test_base_path.py` — cycle 52 deep-read (2026-12-30)
 - [x] `test/security/test_malformed_and_config_guards.py` — cycle 52 deep-read (2026-12-30)
 - [x] `test/security/test_security_config_examples.py` — cycle 52 deep-read (2026-12-30)
@@ -201,6 +201,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle55_app_conftest.py`
 - [x] `test/test_cycle57_dedup_download.py` — cycle 57 (2026-12-30)
 - [x] `test/test_cycle58_download_gallery.py` — cycle 58 (2026-12-30)
+- [x] `test/test_cycle59_gallery_jxl.py` — cycle 59 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
