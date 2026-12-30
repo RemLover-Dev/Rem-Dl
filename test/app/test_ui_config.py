@@ -48,3 +48,19 @@ def test_ui_config_leaf_values_are_shape_checked():
     assert validate({"blur_ratings": "explicit everything"})
     assert validate({"fullscreen_key": ""})
     assert validate({"fullscreen_key": "F11\x00"})
+
+
+def test_flat_wallpapers_and_colors_rejected():
+    # the UI reads wallpapers[tab][mode] and colors[theme][key]; a flat
+    # shape used to pass validation, persist, and silently break the UI
+    from core.ui_config import validate_ui_config_changes as validate
+    assert validate({"wallpapers": {"dark": "a.jpg"}}) == "Invalid wallpapers"
+    assert validate({"wallpapers": {"Main": "a.jpg"}}) == "Invalid wallpapers"
+    assert validate({"colors": {"title": "#ffffff"}}) == "Invalid colors"
+    assert validate({"colors": {"dark": "#ffffff"}}) == "Invalid colors"
+    # nested and empty shapes the frontend actually sends still pass
+    assert validate({"wallpapers": {}}) is None
+    assert validate({"wallpapers": {"Main": {}}}) is None
+    assert validate({"colors": {"dark": {}}}) is None
+    # single-letter blur codes the JS now maps stay valid server-side
+    assert validate({"blur_ratings": "g s q e"}) is None

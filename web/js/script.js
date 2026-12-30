@@ -5300,12 +5300,21 @@ function toggleGalleryBlur() {
 function getBlurRatings() {
     const v = uiConfig.blur_ratings !== undefined ? uiConfig.blur_ratings : storeGet('blur_ratings');
     // accept every shape a config may carry (array, comma- or space-joined,
-    // mixed case); an empty/invalid value must not silently kill blur while
-    // the toggle is on — fall back to the default pair instead
+    // mixed case, legacy single-letter codes g/s/q/e — the server
+    // validator accepts those, so ignoring them here silently replaced
+    // the user's choice with the default pair); an empty/invalid value
+    // must not silently kill blur while the toggle is on — fall back to
+    // the default pair instead, and any unknown token adds the default
+    // pair back (fail closed: blur more, never less)
+    const codes = { g: 'safe', s: 'sensitive', q: 'questionable', e: 'explicit' };
     const parts = (Array.isArray(v) ? v.join(' ') : String(v == null ? '' : v))
         .toLowerCase().split(/[\s,]+/).filter(Boolean);
-    const known = parts.filter(p => ['safe', 'sensitive', 'questionable', 'explicit'].includes(p));
-    return known.length ? known : ['questionable', 'explicit'];
+    const known = [...new Set(parts.map(p => codes[p] || p)
+        .filter(p => ['safe', 'sensitive', 'questionable', 'explicit'].includes(p)))];
+    const hasUnknown = parts.some(p => !codes[p]
+        && !['safe', 'sensitive', 'questionable', 'explicit'].includes(p));
+    if (!known.length) return ['questionable', 'explicit'];
+    return hasUnknown ? [...new Set([...known, 'questionable', 'explicit'])] : known;
 }
 function ratingBlurred(canon) {
     return ['safe', 'sensitive', 'questionable', 'explicit'].includes(canon) && getBlurRatings().includes(canon);

@@ -191,12 +191,14 @@ def test_x_since_uses_checkpoint_snowflake():
 def test_x_fetch_pages_normalizes_tweets(monkeypatch):
     baseline = 1_700_000_000
 
-    async def fake_walk(q, handle, since):
+    async def fake_walk(q, handle, since, cap):
         # query and since wiring: the built query passes through verbatim
         # and since derives from the baseline minus the overlap window
         assert q == "from:Artist filter:media -filter:retweets"
         assert handle == "artist"
         assert since == baseline - x_twitter.OVERLAP
+        # baseline check: walk is capped at the newest window
+        assert cap == x_twitter.MAX_WINDOW
         return [_Tweet(123), _Tweet(124, photos=())]
 
     monkeypatch.setattr(x_twitter, "_walk", fake_walk)
@@ -243,3 +245,39 @@ def test_danbooru_403_names_the_site(store, monkeypatch):
     res = watchers.check_watcher(
         _make("danbooru", tags=("rem",)))
     assert res["error"] == "Danbooru: HTTP 403"
+
+def test_x_fetch_pages_caps_unbounded_window(monkeypatch):
+    # re-enabling after a long disable must not materialize/flood the
+    # whole history: an initialized watcher over the cap fails the
+    # check (checkpoint untouched, error recorded by the engine)
+    seen_caps = []
+
+    async def fake_walk(q, handle, since, cap):
+        seen_caps.append(cap)
+        return [_Tweet(1000 - i) for i in range(cap)]
+
+    monkeypatch.setattr(x_twitter, "_walk", fake_walk)
+    with pytest.raises(RuntimeError, match="too many new posts"):
+        x_twitter.fetch_pages(
+            "from:Artist filter:media -filter:retweets",
+            {"tags": ["@artist"], "initialized": True,
+             "last_seen_post_id": "1"})
+    assert seen_caps == [x_twitter.MAX_WINDOW + 1]
+    # exactly at the cap is a normal window
+    async def at_cap(q, handle, since, cap):
+        return [_Tweet(1000 - i) for i in range(x_twitter.MAX_WINDOW)]
+
+    monkeypatch.setattr(x_twitter, "_walk", at_cap)
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "initialized": True, "last_seen_post_id": "1"})
+    assert len(posts) == x_twitter.MAX_WINDOW
+    # baseline (first) check truncates to the newest window instead of
+    # failing: older posts are pre-existing noise the engine swallows
+    seen_caps.clear()
+    monkeypatch.setattr(x_twitter, "_walk", fake_walk)
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "baseline_at": 1_700_000_000})
+    assert seen_caps == [x_twitter.MAX_WINDOW]
+    assert len(posts) == x_twitter.MAX_WINDOW

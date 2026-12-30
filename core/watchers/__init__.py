@@ -440,11 +440,12 @@ def _check_watcher(w):
         if pid == 0:
             fetch_pages = getattr(mod, "fetch_pages", None)
             if fetch_pages:
-                # cursor-paged sites (X): the adapter returns the whole new
-                # window at once, so there is no page cursor to resume
-                # no truncation: the adapter already materialized the
-                # window, and cutting it would advance the checkpoint
-                # past posts that were never notified
+                # cursor-paged sites (X): the adapter returns the new
+                # window at once, so there is no page cursor to resume.
+                # The adapter bounds its own walk (MAX_WINDOW) and fails
+                # an over-cap check rather than truncating, since cutting
+                # here would advance the checkpoint past posts that were
+                # never notified
                 posts = fetch_pages(api_tag, w) or []
                 pages_done = MAX_PAGES_PER_CHECK
             else:

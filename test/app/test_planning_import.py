@@ -302,3 +302,47 @@ def test_unsupported_rating_kept_as_tag_not_dropped():
     rows = normalize_bulk_text("rem rating:g\nkona")
     assert "rating:g" in rows[0]["tags"].split()
     assert any("kept as a tag" in w for w in rows[0]["warnings"])
+
+
+def test_kept_rating_label_carries_onto_next_tag_row():
+    # 'kona: rating:g' alone used to become a standalone importable
+    # rating:g-only entry; as a label it must ride onto the next row
+    rows = normalize_bulk_text("kona: rating:g\nrem")
+    assert [(r["site"], r["tags"], r["rating"]) for r in rows] == [
+        ("kona", "rating:g rem", "")]
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+    # only the next row: a following same-site row is not re-tagged
+    rows = normalize_bulk_text("kona: rating:g\nrem\nmarisa")
+    assert [r["tags"] for r in rows] == ["rating:g rem", "marisa"]
+    # a supported rating on the same label still applies as the rating
+    rows = normalize_bulk_text("kona: rating:g rating:s\nrem")
+    assert [(r["tags"], r["rating"]) for r in rows] == [
+        ("rating:g rem", "rating:s")]
+    # pending entry claimed by the kept-rating label merges, once warned
+    rows = normalize_bulk_text("rem\nkona: rating:g")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("kona", "rem rating:g")]
+    assert sum("kept as a tag" in w for w in rows[0]["warnings"]) == 1
+    # pending kept-rating tokens claimed by a bare label carry forward
+    rows = normalize_bulk_text("rating:g\nkona:\nrem")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("kona", "rating:g rem")]
+    # site change drops the carried token loudly, never leaks it
+    rows = normalize_bulk_text("kona: rating:g\ndan: rem")
+    assert [(r["site"], r["tags"]) for r in rows] == [("dan", "rem")]
+    assert any("dropped" in w for w in rows[0]["warnings"])
+
+
+def test_pending_claimed_by_site_line_with_own_tags():
+    # 'rem' then 'dan: marisa': the pending entry belongs to dan, not
+    # to a defaulted Gelbooru entry with a false no-site-label warning
+    rows = normalize_bulk_text("rem\ndan: marisa")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("dan", "rem"), ("dan", "marisa")]
+    assert not any("no site label" in w
+                   for r in rows for w in r["warnings"])
+    # rating tokens in the pending entry reclassify against that site
+    rows = normalize_bulk_text("rem rating:g\nkona: marisa")
+    assert rows[0]["site"] == "kona"
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])

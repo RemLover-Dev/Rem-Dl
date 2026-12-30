@@ -248,6 +248,11 @@ def normalize_bulk_text(text, existing=None):
     current_site = None
     current_rating = ""  # a rating token carried by a label line ('Dan: rating:s')
     rating_site = None  # the site that label applies to
+    # kept-as-tag rating tokens from a label line ('Kona: rating:g', where
+    # g is unsupported): they ride onto the next tag row of that site
+    # instead of becoming a standalone rating-only entry
+    label_tags: list[str] = []
+    label_tags_site = None
     label_extra = {"warnings": [], "note": ""}  # label-line warns/notes ride on the next row
 
     def apply_extra(warnings, note):
@@ -335,6 +340,43 @@ def normalize_bulk_text(text, existing=None):
             if host in ALLOWED_RATINGS and code in ALLOWED_RATINGS[host]:
                 rating = current_rating
 
+        def _kept_rating_only(tag_list, site):
+            # every tag is a rating token the site does not support, so
+            # _classify kept it as a tag ('rating:g' on kona)
+            return bool(tag_list) and site in RATING_SITES and all(
+                (m := _RATING_TOKEN.match(t.lower())) is not None
+                and m.group(1).lower() not in ALLOWED_RATINGS[site]
+                for t in tag_list)
+
+        if sites and _kept_rating_only(tags, sites[-1]):
+            # a label line carrying only kept rating tokens behaves as a
+            # label: the tokens carry onto the next tag row (or merge
+            # into the pending entry this label claims), never a
+            # standalone importable rating-only entry
+            if pending is not None:
+                pending["site"] = sites[-1]
+                pending["tags"].extend(
+                    t for t in tags if t not in pending["tags"])
+                if rating and not pending["rating"]:
+                    pending["rating"] = rating
+                pending["note"] = (pending["note"] + " " + note).strip()
+                # flush() re-derives the kept-as-tag warning for the
+                # merged token; do not report it twice
+                pending["warnings"].extend(
+                    w for w in warns if "kept as a tag" not in w)
+                flush(default_site=False)
+            else:
+                if label_tags_site != sites[-1]:
+                    label_tags = []
+                label_tags.extend(t for t in tags if t not in label_tags)
+                label_tags_site = sites[-1]
+                label_extra["warnings"].extend(warns)
+                label_extra["note"] = (label_extra["note"] + " " + note).strip()
+            current_site = sites[-1]
+            current_rating = rating
+            rating_site = sites[-1]
+            continue
+
         if not tags:
             if not sites:
                 if note or warns or rating:
@@ -351,7 +393,25 @@ def normalize_bulk_text(text, existing=None):
             # label line: the label closes a pending entry AND becomes the
             # context for whatever follows; a rating token on the label
             # ('Dan: rating:s') is the default rating for those entries
-            if pending is not None:
+            if pending is not None and _kept_rating_only(
+                    pending["tags"], sites[-1]) and not pending["rating"]:
+                # pending entry is only kept rating tokens ('rating:g'
+                # then 'kona:'): same label behaviour — carry them onto
+                # the next tag row instead of a rating-only entry
+                label_tags = list(dict.fromkeys(pending["tags"]))
+                label_tags_site = sites[-1]
+                label_extra["warnings"].extend(
+                    pending["warnings"] + warns + [
+                        f"rating '{t.split(':', 1)[-1]}' is not supported"
+                        f" by {sites[-1]} — kept as a tag"
+                        for t in label_tags])
+                label_extra["note"] = (
+                    label_extra["note"] + " " + pending["note"]
+                    + " " + note).strip()
+                pending = None
+                rows.extend(deferred)
+                deferred.clear()
+            elif pending is not None:
                 # the label claimed the pending entry: its rating/note/
                 # warnings belong to that entry, not the next one
                 pending["site"] = sites[-1]
@@ -364,6 +424,13 @@ def normalize_bulk_text(text, existing=None):
                 # successive labels accumulate instead of overwriting
                 label_extra["warnings"].extend(warns)
                 label_extra["note"] = (label_extra["note"] + " " + note).strip()
+                if label_tags and label_tags_site != sites[-1]:
+                    label_extra["warnings"].append(
+                        "kept rating tag(s) "
+                        + " ".join(label_tags)
+                        + f" dropped — the site changed to {sites[-1]}")
+                    label_tags = []
+                    label_tags_site = None
             current_site = sites[-1]
             current_rating = rating
             rating_site = sites[-1]
@@ -403,13 +470,31 @@ def normalize_bulk_text(text, existing=None):
             return True
 
         if sites or current_site:
+            if pending is not None and sites:
+                # the first site-bearing line claims the pending entry,
+                # even when it carries its own tags ('rem' then
+                # 'dan: marisa'): the pending tags belong to that site,
+                # not to a defaulted Gelbooru entry with a false
+                # no-site-label warning
+                pending["site"] = sites[-1]
+                flush(default_site=False)
+            else:
+                flush()
             if attach_exclusion_to_previous():
                 continue
-            flush()
             if sites:
                 current_site = sites[-1]
                 if current_site != rating_site:
                     current_rating = ""  # label rating does not resurrect
+            if label_tags:
+                if label_tags_site == current_site:
+                    tags = [t for t in label_tags if t not in tags] + tags
+                else:
+                    warns = warns + [
+                        "kept rating tag(s) " + " ".join(label_tags)
+                        + f" dropped — the site changed to {current_site}"]
+                label_tags = []
+                label_tags_site = None
             base, note = apply_extra(warns, note)
             rows.append(_row(line, current_site, tags, rating, note, base,
                              existing_keys, seen))

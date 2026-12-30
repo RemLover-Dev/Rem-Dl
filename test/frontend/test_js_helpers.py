@@ -347,7 +347,12 @@ def test_blur_ratings_config_invariants():
     css = (ROOT / "web" / "css" / "style.css").read_text(encoding="utf-8")
     assert "Array.isArray(v)" in js
     assert "split(/[\\s,]+/)" in js
-    assert "known.length ? known : ['questionable', 'explicit']" in js
+    assert "if (!known.length) return ['questionable', 'explicit']" in js
+    # legacy single-letter codes the server validator accepts must map
+    # in JS too, not fall back to the default pair; unknown tokens add
+    # the default pair back (fail closed)
+    assert "g: 'safe', s: 'sensitive', q: 'questionable', e: 'explicit'" in js
+    assert "hasUnknown" in js
     assert "gv !== 'false' && gv !== false" in js
     # loaded config re-applies to already-rendered gallery cards + viewer,
     # not only log cards

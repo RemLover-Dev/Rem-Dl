@@ -111,9 +111,9 @@ def test_ui_config_repair_wrong_types():
 
 def test_ui_config_key_length_cap():
     assert validate_ui_config_changes(
-        {"colors": {"x" * 129: "#fff"}}) is not None
+        {"colors": {"dark": {"x" * 129: "#fff"}}}) is not None
     assert validate_ui_config_changes(
-        {"colors": {"x" * 128: "#fff"}}) is None
+        {"colors": {"dark": {"x" * 128: "#fff"}}}) is None
 
 
 def test_folder_browse_rejects_picked_file(client, tmp_path, monkeypatch):

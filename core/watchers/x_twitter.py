@@ -1,9 +1,13 @@
 """X (Twitter) account watcher: `from:<handle> filter:media` via twscrape.
 
 Search pagination is an opaque cursor (no offset), so this adapter walks
-the whole new window in one call and exposes fetch_pages instead of fetch;
+the new window in one call and exposes fetch_pages instead of fetch;
 the engine stores no page cursor for it. The window starts at the
-checkpoint tweet's snowflake timestamp, so a failed check never skips posts.
+checkpoint tweet's snowflake timestamp, so a failed check never skips
+posts — but the walk is bounded like every other watcher's per-check
+scan (see MAX_WINDOW): re-enabling after a long disable must not
+materialize the account's whole history and flood/evict the shared
+notification store.
 """
 
 import asyncio
@@ -20,7 +24,13 @@ def _chmod_pool_db():
     except OSError:
         pass
 
-LIMIT = 20  # engine cap math only; fetch_pages returns the whole window
+LIMIT = 20  # engine cap math only; fetch_pages returns the bounded window
+# per-check bound mirroring the engine's MAX_PAGES_PER_CHECK (10) pages
+# for paged sources: 10 * LIMIT posts. Paged sources resume deeper via
+# scan_pid; X has no resumable cursor, so an over-cap window fails the
+# check (checkpoint untouched, error recorded) instead of truncating —
+# truncating would advance the checkpoint past un-notified posts.
+MAX_WINDOW = 10 * LIMIT
 NAME = "X (Twitter)"
 OVERLAP = 120  # seconds of slack on since_time; dedup drops the repeats
 SNOWFLAKE_EPOCH_MS = 1288834974657
@@ -59,7 +69,7 @@ def _post(t):
     }
 
 
-async def _walk(q, handle, since):
+async def _walk(q, handle, since, cap=MAX_WINDOW + 1):
     try:
         from twscrape import API, AccountsPool
     except ImportError as exc:
@@ -85,13 +95,27 @@ async def _walk(q, handle, since):
         if (t.user.username or "").lower() != handle.lower():
             continue
         out.append(t)
+        if len(out) >= cap:
+            # stop walking: the caller decides overflow vs baseline
+            # truncation, but the whole history is never materialized
+            break
     return out
 
 
 def fetch_pages(api_tag, w):
     handle = XWorker.normalize_handle((w.get("tags") or [""])[0])
-    tweets = asyncio.run(_walk(api_tag, handle, _since(w)))
-    return [_post(t) for t in tweets]
+    initialized = bool(w.get("initialized"))
+    # one extra post is the overflow sentinel for an initialized
+    # watcher; a baseline (first) check only needs the newest window,
+    # older posts are swallowed as pre-existing noise by the engine
+    cap = MAX_WINDOW + 1 if initialized else MAX_WINDOW
+    tweets = asyncio.run(_walk(api_tag, handle, _since(w), cap))
+    if initialized and len(tweets) > MAX_WINDOW:
+        raise RuntimeError(
+            f"too many new posts since the last check (over {MAX_WINDOW})"
+            " — check skipped so notifications are not flooded; edit the"
+            " watcher's tags/ratings to re-baseline it")
+    return [_post(t) for t in tweets[:MAX_WINDOW]]
 
 
 def fields(p):

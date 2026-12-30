@@ -20,7 +20,12 @@ UI_CONFIG_KEYS = {
 }
 
 
-def _is_str_dict(value, depth=1, leaf_ok=None):
+def _is_str_dict(value, depth=1, leaf_ok=None, nested=False):
+    """String-leaf dict; with nested=True every top-level value must
+    itself be a dict — wallpapers is {tab: {mode: filename}} and colors
+    is {theme: {key: value}}, so a flat {dark: "a.jpg"} shape passed the
+    old check, persisted, and silently broke the UI on every load
+    (wp[mode] / colors[theme][key] never resolved)."""
     if not isinstance(value, dict) or len(value) > 64:
         return False
     for k, v in value.items():
@@ -29,6 +34,8 @@ def _is_str_dict(value, depth=1, leaf_ok=None):
         if depth and isinstance(v, dict):
             if not _is_str_dict(v, depth - 1, leaf_ok):
                 return False
+        elif nested:
+            return False
         elif not isinstance(v, str) or len(v) > 512:
             return False
         elif leaf_ok is not None and not leaf_ok(v):
@@ -95,9 +102,10 @@ def validate_ui_config_changes(changes):
         ("mute_auth_warnings", lambda v: isinstance(v, bool),
          "Invalid mute_auth_warnings"),
         ("wallpapers",
-         lambda v: _is_str_dict(v, leaf_ok=_wallpaper_filename),
+         lambda v: _is_str_dict(v, leaf_ok=_wallpaper_filename, nested=True),
          "Invalid wallpapers"),
-        ("colors", lambda v: _is_str_dict(v, leaf_ok=_color_value),
+        ("colors",
+         lambda v: _is_str_dict(v, leaf_ok=_color_value, nested=True),
          "Invalid colors"),
         ("blur_ratings", _blur_ratings_ok, "Invalid blur_ratings"),
         ("gallery_blur_nsfw",
