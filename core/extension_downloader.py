@@ -6,6 +6,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import unicodedata
 import zipfile
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -15,8 +16,12 @@ import requests
 from core.extensions import (
     EXTENSIONS_DIR,
     INTEGRITY_FILE,
+    MAX_MANIFEST_BYTES,
     OFFICIAL_CATALOG,
+    _is_link,
+    _str_or,
     extension_fingerprint,
+    remove_tree,
     get_extension_manager,
 )
 
@@ -37,6 +42,11 @@ def _get_request_proxies():
     return None
 
 
+_WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL",
+                     *[f"COM{i}" for i in range(1, 10)],
+                     *[f"LPT{i}" for i in range(1, 10)]}
+
+
 def _clean_ext_id(ext_id):
     """Sanitize an extension id into a safe single path component.
 
@@ -47,7 +57,7 @@ def _clean_ext_id(ext_id):
     ext_id = str(ext_id or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", ext_id):
         return None
-    if ext_id.upper() in {"CON", "PRN", "AUX", "NUL", *[f"COM{i}" for i in range(10)], *[f"LPT{i}" for i in range(10)]}:
+    if ext_id.upper() in _WINDOWS_RESERVED:
         return None
     return ext_id
 
@@ -55,6 +65,7 @@ def _clean_ext_id(ext_id):
 _INSTALL_LOCK = threading.RLock()
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_EXTRACTED = 256 * 1024 * 1024
+MAX_FILES = 10000
 
 
 def _github_get(url, **kwargs):
@@ -86,32 +97,49 @@ def fetch_release_info(repo: str) -> dict[str, Any]:
     No main-branch fallback: installing a "release" must never execute
     whatever unpinned code main points at right now.
     """
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(part in (".", "..") for part in repo.split("/")):
+    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(part in (".", "..") for part in repo.split("/")):
         raise SecurityError("Use a GitHub owner/repository name")
     proxies = _get_request_proxies()
     headers = {"User-Agent": "RemsDl-ExtensionDownloader/1.0"}
 
     url = GITHUB_API_URL.format(repo=repo)
-    resp = _github_get(url, headers=headers, proxies=proxies, timeout=10)
-    if resp.status_code != 200:
-        raise RuntimeError(f"GitHub has no release for {repo} (HTTP {resp.status_code})")
-    data = resp.json()
+    with _github_get(url, headers=headers, proxies=proxies, timeout=10) as resp:
+        if resp.status_code != 200:
+            raise RuntimeError(f"GitHub has no release for {repo} (HTTP {resp.status_code})")
+        if len(resp.content) > MAX_MANIFEST_BYTES:
+            raise RuntimeError(f"GitHub release info for {repo} is too large")
+        try:
+            data = resp.json()
+        except ValueError:
+            raise RuntimeError(f"GitHub release info for {repo} is not valid JSON") from None
+    if not isinstance(data, dict):
+        raise RuntimeError(f"GitHub release info for {repo} is malformed")
     tag = data.get("tag_name", "1.0.0")
-    version = tag.lstrip("v")
+    if not isinstance(tag, str) or not tag:
+        tag = "1.0.0"
+    # "v1.2" -> "1.2", but a tag like "version1" keeps its name.
+    version = re.sub(r"^v(?=\d)", "", tag)
     zip_url = data.get("zipball_url")
     # Look for an explicit .zip asset
-    for asset in data.get("assets", []):
-        if asset.get("name", "").endswith(".zip"):
-            zip_url = asset.get("browser_download_url")
-            break
-    if not zip_url:
+    assets = data.get("assets")
+    if isinstance(assets, list):
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = asset.get("name")
+            asset_url = asset.get("browser_download_url")
+            if (isinstance(name, str) and name.lower().endswith(".zip")
+                    and isinstance(asset_url, str) and asset_url):
+                zip_url = asset_url
+                break
+    if not isinstance(zip_url, str) or not zip_url:
         raise RuntimeError(f"GitHub release for {repo} has no downloadable archive")
     return {
         "version": version,
         "download_url": zip_url,
-        "name": data.get("name", tag),
-        "body": data.get("body", ""),
-        "published_at": data.get("published_at", "")
+        "name": _str_or(data.get("name"), tag),
+        "body": _str_or(data.get("body"), ""),
+        "published_at": _str_or(data.get("published_at"), "")
     }
 
 
@@ -124,26 +152,50 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
         temp_dir_abs = os.path.abspath(temp_dir)
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             members = zip_ref.infolist()
-            if len(members) > 10000 or sum(m.file_size for m in members) > MAX_EXTRACTED:
+            if len(members) > MAX_FILES or sum(m.file_size for m in members) > MAX_EXTRACTED:
                 raise SecurityError("Extension archive exceeds extraction limits")
             seen = set()
+            file_paths = set()
+            normalized = []
             for member in members:
                 name = member.filename
+                # Some zip tools prefix every entry with "./".
+                while name.startswith("./"):
+                    name = name[2:]
+                if not name and member.is_dir():
+                    continue  # bare "./" root entry
+                if len(name) > 1024 or name.count("/") > 32:
+                    raise SecurityError("Unsafe archive path")
                 parts = name.rstrip("/").split("/")
-                bad_part = any(p in ("", ".", "..") or p.endswith((" ", ".")) for p in parts)
+                bad_part = any(
+                    p in ("", ".", "..") or p.endswith((" ", "."))
+                    or p.split(".")[0].upper() in _WINDOWS_RESERVED for p in parts)
                 unsafe_chars = "\\" in name or ":" in name or name.startswith("/")
                 if (not name or unsafe_chars or bad_part
                         or stat.S_ISLNK(member.external_attr >> 16)):
                     raise SecurityError("Unsafe archive path")
-                key = name.rstrip("/").casefold()
+                # NFC too: "café" composed vs decomposed collide on
+                # normalization-insensitive filesystems.
+                key = unicodedata.normalize("NFC", name.rstrip("/").casefold())
                 if key in seen:
                     raise SecurityError("Duplicate archive path")
                 seen.add(key)
+                if not member.is_dir():
+                    file_paths.add(key)
+                normalized.append((member, name, key))
+            # A file where another entry needs a directory ("a" plus
+            # "a/b") would otherwise die mid-extraction with a raw
+            # OSError instead of a clean validation error.
+            for _member, _name, key in normalized:
+                parts = key.split("/")
+                for i in range(1, len(parts)):
+                    if "/".join(parts[:i]) in file_paths:
+                        raise SecurityError("Conflicting archive paths")
             # Extract by hand and cap the bytes actually written: the declared
             # file_size comes from the archive itself and can lie.
             written = 0
-            for member in members:
-                dest = os.path.join(temp_dir_abs, *member.filename.rstrip("/").split("/"))
+            for member, name, _key in normalized:
+                dest = os.path.join(temp_dir_abs, *name.rstrip("/").split("/"))
                 if member.is_dir():
                     os.makedirs(dest, exist_ok=True)
                     continue
@@ -181,23 +233,56 @@ def _install_source(local_path, ext_id):
     ext_id = _clean_ext_id(ext_id)
     if not ext_id:
         raise SecurityError("Invalid extension ID")
+    # A case-variant of a catalog id installs under the catalog id,
+    # never as a split non-catalog identity.
+    for item in OFFICIAL_CATALOG:
+        if ext_id.lower() == item["id"]:
+            ext_id = item["id"]
+            break
     root = os.path.realpath(EXTENSIONS_DIR)
     os.makedirs(root, exist_ok=True)
     target = os.path.realpath(os.path.join(root, ext_id))
     # bare startswith+sep is CodeQL's containment barrier (commonpath is not)
     if not target.startswith(root + os.sep):
         raise SecurityError("Extension target escapes extension directory")
-    if os.path.islink(target):
+    if _is_link(os.path.join(root, ext_id)):
         raise SecurityError("Extension target cannot be a symbolic link")
-    with _INSTALL_LOCK, tempfile.TemporaryDirectory(prefix=".install-", dir=root) as work:
+    with _INSTALL_LOCK, tempfile.TemporaryDirectory(prefix=".install-", dir=root,
+                                        ignore_cleanup_errors=True) as work:
         stage = os.path.join(work, "stage")
         if os.path.isdir(local_path):
             source = os.path.realpath(local_path)
-            if os.path.commonpath([root, source]) == source:
+            try:
+                is_root_or_parent = os.path.commonpath([root, source]) == source
+            except ValueError:
+                is_root_or_parent = False  # different Windows drives
+            if is_root_or_parent:
                 raise SecurityError("Cannot install the extension root or its parent")
+            # Same caps as the zip path: a local folder install must
+            # not copy an unbounded tree into the extensions dir.
+            total_bytes = 0
+            total_files = 0
             for parent, dirs, files in os.walk(source):
-                if any(os.path.islink(os.path.join(parent, n)) for n in dirs + files):
+                total_files += len(dirs)
+                if total_files > MAX_FILES:
+                    raise SecurityError("Extension exceeds extraction limits")
+                if any(_is_link(os.path.join(parent, n)) for n in dirs + files):
                     raise SecurityError("Local extension cannot contain symbolic links")
+                for name in files:
+                    total_files += 1
+                    full = os.path.join(parent, name)
+                    try:
+                        info = os.lstat(full)
+                    except OSError:
+                        raise SecurityError(
+                            "Local extension contains an unreadable file") from None
+                    if not stat.S_ISREG(info.st_mode):
+                        # FIFO/device: copytree would block opening it.
+                        raise SecurityError(
+                            "Local extension contains a non-regular file")
+                    total_bytes += info.st_size
+                    if total_files > MAX_FILES or total_bytes > MAX_EXTRACTED:
+                        raise SecurityError("Extension exceeds extraction limits")
             shutil.copytree(source, stage)
         elif zipfile.is_zipfile(local_path):
             if os.path.getsize(local_path) > MAX_DOWNLOAD:
@@ -205,14 +290,27 @@ def _install_source(local_path, ext_id):
             _safe_extract_zip(local_path, stage)
         else:
             raise SecurityError("Source must be an extension directory or ZIP")
-        with open(os.path.join(stage, "manifest.json"), encoding="utf-8") as stream:
+        # Revalidate what actually landed in staging: the source walk
+        # above is check-then-copy, and the fingerprint/sidecar below
+        # would otherwise bless a swapped-in link as verified.
+        for parent, dirs, files in os.walk(stage):
+            if any(_is_link(os.path.join(parent, n)) for n in dirs + files):
+                raise SecurityError("Extension cannot contain symbolic links")
+        manifest_path = os.path.join(stage, "manifest.json")
+        if not os.path.isfile(manifest_path):
+            raise SecurityError("Extension manifest is missing")
+        if os.path.getsize(manifest_path) > MAX_MANIFEST_BYTES:
+            raise SecurityError("Extension manifest is too large")
+        with open(manifest_path, encoding="utf-8") as stream:
             manifest = json.load(stream)
         if not isinstance(manifest, dict) or manifest.get("id") != ext_id:
             raise SecurityError("Manifest ID must match the extension ID")
         entry = manifest.get("entry_point", "plugin.py")
-        if not isinstance(entry, str) or not entry.endswith(".py"):
+        if not isinstance(entry, str) or not entry.lower().endswith(".py"):
             raise SecurityError("Extension entry point must be a .py file")
         plugin = os.path.realpath(os.path.join(stage, entry))
+        if "__pycache__" in entry.replace("\\", "/").split("/"):
+            raise SecurityError("Entry point must not live in __pycache__")
         if not plugin.startswith(os.path.realpath(stage) + os.sep) or not os.path.isfile(plugin):
             raise SecurityError("Entry point must be a file inside the extension")
         # Fingerprint + sidecar in staging, before the swap: a crash
@@ -225,28 +323,54 @@ def _install_source(local_path, ext_id):
             stream.flush()
             os.fsync(stream.fileno())
         # Validate first. A malformed archive must never remove a working install.
-        previous_enabled = manager.is_enabled(ext_id)
-        previous_active = ext_id in manager.active_plugins
-        manager.unload_extension(ext_id)
-        backup = os.path.join(work, "previous")
-        if os.path.exists(target):
-            os.replace(target, backup)
-        try:
-            os.replace(stage, target)
-            if not manager.enable_extension(ext_id):
-                raise RuntimeError("Extension setup failed")
-        except Exception:
+        # The whole swap holds the manager's lifecycle lock so a
+        # concurrent uninstall/enable cannot interleave with it.
+        with manager.locked():
+            previous_enabled = manager.is_enabled(ext_id)
+            previous_active = ext_id in manager.active_plugins
+            had_previous = os.path.exists(target)
             manager.unload_extension(ext_id)
-            if os.path.exists(target):
-                shutil.rmtree(target)
-            if os.path.exists(backup):
-                os.replace(backup, target)
-                manager.set_enabled(ext_id, previous_enabled)
-                if previous_active:
-                    manager.load_extension(ext_id)
-            else:
-                manager.set_enabled(ext_id, False)
-            raise
+            backup = os.path.join(work, "previous")
+            if had_previous:
+                os.replace(target, backup)
+            try:
+                os.replace(stage, target)
+                if had_previous and not previous_enabled and not previous_active:
+                    # Updating a deliberately disabled extension must
+                    # not turn it on.
+                    manager.set_enabled(ext_id, False)
+                elif not manager.enable_extension(ext_id):
+                    raise RuntimeError("Extension setup failed")
+            except Exception:
+                manager.unload_extension(ext_id)
+                if os.path.exists(target):
+                    # Rename aside instead of deleting in place: a
+                    # locked/read-only file in the failed install
+                    # must not block restoring the previous one.
+                    try:
+                        os.replace(target, os.path.join(work, "failed"))
+                    except OSError:
+                        try:
+                            remove_tree(target)
+                        except Exception:
+                            logger.warning(
+                                "Failed extension folder could not be removed")
+                if os.path.exists(backup) and not os.path.exists(target):
+                    os.replace(backup, target)
+                    manager.set_enabled(ext_id, previous_enabled)
+                    if previous_active and not manager.load_extension(ext_id):
+                        logger.warning(
+                            "Extension '%s' restored but failed to reload",
+                            ext_id)
+                elif not os.path.exists(backup):
+                    manager.set_enabled(ext_id, False)
+                raise
+            # Verified install: any stale manual-copy quarantine
+            # opt-in for this id must not linger.
+            try:
+                manager.clear_allow_unverified(ext_id)
+            except Exception:
+                logger.warning("Could not clear stale quarantine opt-in")
     return True, f"Extension '{ext_id}' installed successfully."
 
 
@@ -273,18 +397,30 @@ def _check_catalog_binding(repo: str, ext_id: str) -> None:
     Without this, any repository could install over an official
     extension's ID (or claim the official repo under another ID) and
     inherit its enabled/trusted slot."""
+    # Case-insensitive on the id too: "Rems-Watcher" is the same
+    # folder as "rems-watcher" on Windows/macOS filesystems.
     for item in OFFICIAL_CATALOG:
-        if ext_id == item["id"] and repo.lower() != item["repository"].lower():
+        if ext_id.lower() == item["id"] and repo.lower() != item["repository"].lower():
             raise SecurityError(
                 f"Extension '{ext_id}' must come from {item['repository']}")
-        if repo.lower() == item["repository"].lower() and ext_id != item["id"]:
+        if repo.lower() == item["repository"].lower() and ext_id.lower() != item["id"]:
             raise SecurityError(
                 f"Repository {item['repository']} is catalog extension '{item['id']}'")
 
 
 def install_from_github(repo: str, ext_id: str | None = None) -> tuple[bool, str]:
     try:
-        ext_id = _clean_ext_id(ext_id or repo.split("/")[-1].lower())
+        if not isinstance(repo, str) or not repo:
+            raise SecurityError("Use a GitHub owner/repository name")
+        if not ext_id:
+            # A catalog repository installs under its catalog id;
+            # deriving from the repo name ("re-watch") would then be
+            # rejected by the catalog binding below.
+            ext_id = next(
+                (item["id"] for item in OFFICIAL_CATALOG
+                 if repo.lower() == item["repository"].lower()),
+                repo.split("/")[-1].lower())
+        ext_id = _clean_ext_id(ext_id)
         if not ext_id:
             raise SecurityError("Invalid extension ID")
         _check_catalog_binding(repo, ext_id)
@@ -321,15 +457,21 @@ def check_for_updates(ext_id: str, repo: str) -> dict[str, Any]:
     release_info = fetch_release_info(repo)
     latest_ver = release_info.get("version", current_ver)
 
-    # Basic semantic comparison
-    has_update = False
-    try:
-        def parse_v(v_str):
-            nums = re.findall(r'\d+', str(v_str))
-            return [int(n) for n in nums] if nums else [0]
-        has_update = parse_v(latest_ver) > parse_v(current_ver)
-    except Exception:
-        has_update = latest_ver not in (current_ver, "latest")
+    # Basic semantic comparison, zero-padded so "1.0" == "1.0.0"
+    # instead of reporting a phantom update.
+    def parse_v(v_str):
+        # Leading dotted-numeric part only: "2.0rc1" is 2.0, and a
+        # huge digit run must not hit int()'s conversion limit.
+        match = re.match(r"v?(\d+(?:\.\d+)*)", str(v_str).strip())
+        if not match:
+            return [0]
+        return [int(n[:18]) for n in match.group(1).split(".")]
+    latest_parts = parse_v(latest_ver)
+    current_parts = parse_v(current_ver)
+    width = max(len(latest_parts), len(current_parts))
+    latest_parts += [0] * (width - len(latest_parts))
+    current_parts += [0] * (width - len(current_parts))
+    has_update = latest_parts > current_parts
 
     return {
         "has_update": has_update,

@@ -25,8 +25,8 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/database.py` (deep-read, 2026-12-29)
 - [x] `core/dedup_store.py` (deep-read, 2026-12-29)
 - [x] `core/display_thumb.py` (deep-read, 2026-12-29)
-- [ ] `core/extension_downloader.py`
-- [ ] `core/extensions.py`
+- [x] `core/extension_downloader.py` — cycle 49 deep-read (2026-12-30)
+- [x] `core/extensions.py` — cycle 49 deep-read (2026-12-30)
 - [x] `core/folder_policy.py`
 - [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
@@ -97,7 +97,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `requirements.txt` (cycle 10, 2026-12-29)
 - [ ] `test/app/test_app_config.py`
 - [ ] `test/app/test_database.py`
-- [ ] `test/app/test_extensions.py`
+- [x] `test/app/test_extensions.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/app/test_folder_policy.py`
 - [ ] `test/app/test_folder_validation.py`
 - [ ] `test/app/test_instance_lock.py`
@@ -195,7 +195,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle44_hardening.py` — cycle 44 (atomic_io/runtime_paths + JS pins)
 - [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
 - [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
-- [ ] `test/test_extensions_quarantine.py`
+- [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
 - [ ] `test/test_gallery_display_guards.py`

@@ -49,10 +49,14 @@ def test_zip_slip_security_prevention(tmp_path):
     extract_target.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(str(evil_zip), "w") as zf:
+        zf.writestr("good.txt", "ok")
         zf.writestr("../../evil.txt", "malicious payload")
 
     with pytest.raises(SecurityError, match="Unsafe archive path"):
         _safe_extract_zip(str(evil_zip), str(extract_target))
+    # Validation happens before extraction: nothing was written at all.
+    assert not (tmp_path / "evil.txt").exists()
+    assert not (extract_target / "good.txt").exists()
 
 
 def test_clean_ext_id_rejects_traversal_and_reserved_names():
@@ -151,6 +155,9 @@ def setup(app, socketio, context):
     assert installed[0]["id"] == "mock-addon"
     assert installed[0]["version"] == "1.2.0"
     assert installed[0]["enabled"] is True
+    assert installed[0]["integrity"] == "ok"
+    assert installed[0]["verified"] is True
+    assert manager.active_plugins["mock-addon"].active is True
 
     # Verify UI contributions
     contrib = manager.get_ui_contributions()
@@ -158,9 +165,12 @@ def setup(app, socketio, context):
     assert contrib["nav_tabs"][0]["id"] == "mock_tab"
 
     # Test disable
+    plugin = manager.active_plugins["mock-addon"]
     assert manager.disable_extension("mock-addon") is True
     assert manager.is_enabled("mock-addon") is False
     assert "mock-addon" not in manager.active_plugins
+    assert plugin.active is False
+    assert manager.get_ui_contributions() == {"nav_tabs": [], "panels": []}
 
     # Test re-enable
     assert manager.enable_extension("mock-addon") is True
@@ -170,6 +180,7 @@ def setup(app, socketio, context):
     # Test uninstall
     assert manager.uninstall_extension("mock-addon") is True
     assert len(manager.discover_installed()) == 0
+    assert not (_ext_dir / "mock-addon").exists()
 
 
 def test_api_extensions_endpoints():
@@ -213,3 +224,189 @@ def test_install_failed_messages_contract(monkeypatch, tmp_path):
                         raiser(RuntimeError, "boom http://secret/token"))
     ok, msg = dl.install_from_github("some/repo")
     assert (ok, msg) == (False, "Extension installation from GitHub failed.")
+
+
+def test_zip_dot_slash_prefix_and_reserved_and_conflicts(tmp_path):
+    ok_zip = tmp_path / "ok.zip"
+    with zipfile.ZipFile(str(ok_zip), "w") as zf:
+        zf.writestr("./manifest.json", "{}")
+        zf.writestr("./plugin.py", "x = 1\n")
+    target = tmp_path / "ok-target"
+    assert _safe_extract_zip(str(ok_zip), str(target)) is True
+    assert (target / "plugin.py").exists()
+
+    for name, entries in (
+        ("reserved", ["CON.txt"]),
+        ("conflict", ["a", "a/b.txt"]),
+        ("nfc-dup", ["café.txt", "café.txt"]),
+    ):
+        bad = tmp_path / f"{name}.zip"
+        with zipfile.ZipFile(str(bad), "w") as zf:
+            for entry in entries:
+                zf.writestr(entry, "x")
+        with pytest.raises(SecurityError):
+            _safe_extract_zip(str(bad), str(tmp_path / f"{name}-target"))
+
+
+class _FakeResp:
+    def __init__(self, payload, status_code=200):
+        self._payload = payload
+        self.status_code = status_code
+        self.content = b"{}"
+
+    def json(self):
+        if isinstance(self._payload, Exception):
+            raise self._payload
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def test_fetch_release_info_shapes(monkeypatch):
+    import core.extension_downloader as dl
+
+    def serve(payload, status_code=200):
+        monkeypatch.setattr(
+            dl, "_github_get",
+            lambda *a, **k: _FakeResp(payload, status_code))
+
+    serve({"tag_name": "v1.2.3", "zipball_url": "https://api.github.com/z",
+           "assets": [{"name": "notes.txt", "browser_download_url": "https://x/n"},
+                      {"name": "ext.ZIP", "browser_download_url": "https://x/e.zip"}]})
+    info = dl.fetch_release_info("owner/repo")
+    assert info["version"] == "1.2.3"
+    assert info["download_url"] == "https://x/e.zip"
+
+    serve({"tag_name": "version9", "zipball_url": "https://api.github.com/z",
+           "assets": "not-a-list"})
+    assert dl.fetch_release_info("owner/repo")["version"] == "version9"
+
+    for payload in (["not-a-dict"], {"tag_name": 5}, {"assets": [42]},
+                    ValueError("bad json")):
+        serve(payload)
+        with pytest.raises(RuntimeError):
+            dl.fetch_release_info("owner/repo")
+    serve({}, status_code=404)
+    with pytest.raises(RuntimeError):
+        dl.fetch_release_info("owner/repo")
+    with pytest.raises(SecurityError):
+        dl.fetch_release_info("../etc")
+
+
+def test_catalog_binding_case_variants_and_default_id(monkeypatch):
+    import core.extension_downloader as dl
+
+    dl._check_catalog_binding("remlover-dev/re-watch", "rems-watcher")
+    with pytest.raises(SecurityError):
+        dl._check_catalog_binding("evil/repo", "Rems-Watcher")
+
+    def stop(_repo):
+        raise SecurityError("stop-after-binding")
+
+    monkeypatch.setattr(dl, "fetch_release_info", stop)
+    # No explicit id: the catalog repo must derive "rems-watcher"
+    # (binding passes, fetch is reached), not "re-watch".
+    ok, msg = dl.install_from_github("RemLover-Dev/Re-Watch")
+    assert (ok, msg) == (False, "stop-after-binding")
+
+
+def test_check_for_updates_zero_padded_versions(temp_ext_dir, monkeypatch):
+    import core.extension_downloader as dl
+
+    ext_dir, _manager = temp_ext_dir
+    folder = ext_dir / "mock-addon"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(json.dumps(
+        {"id": "mock-addon", "version": "1.0", "entry_point": "plugin.py"}),
+        encoding="utf-8")
+    (folder / "plugin.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(dl, "fetch_release_info",
+                        lambda repo: {"version": "1.0.0", "body": ""})
+    assert dl.check_for_updates("mock-addon", "o/r")["has_update"] is False
+    monkeypatch.setattr(dl, "fetch_release_info",
+                        lambda repo: {"version": "1.0.1", "body": ""})
+    assert dl.check_for_updates("mock-addon", "o/r")["has_update"] is True
+
+
+def test_local_directory_install_size_cap(temp_ext_dir, tmp_path, monkeypatch):
+    import core.extension_downloader as dl
+
+    src = tmp_path / "big-addon"
+    src.mkdir()
+    (src / "manifest.json").write_text(json.dumps(
+        {"id": "big-addon", "entry_point": "plugin.py"}), encoding="utf-8")
+    (src / "plugin.py").write_text("x = 1\n" * 100, encoding="utf-8")
+    monkeypatch.setattr(dl, "MAX_EXTRACTED", 10)
+    ok, msg = dl.install_from_local_path(str(src), "big-addon")
+    assert ok is False
+    assert "limits" in msg
+
+
+def _write_addon_src(tmp_path, name, version, code):
+    src = tmp_path / name
+    src.mkdir()
+    (src / "manifest.json").write_text(json.dumps(
+        {"id": "mock-addon", "version": version,
+         "entry_point": "plugin.py"}), encoding="utf-8")
+    (src / "plugin.py").write_text(code, encoding="utf-8")
+    return src
+
+
+def test_update_of_disabled_extension_stays_disabled(temp_ext_dir, tmp_path):
+    _ext_dir, manager = temp_ext_dir
+    ok, _ = install_from_local_path(
+        str(_write_addon_src(tmp_path, "v1", "1.0",
+                             "def setup(a, s, c):\n    return object()\n")),
+        "mock-addon")
+    assert ok is True
+    assert manager.disable_extension("mock-addon") is True
+    ok, _ = install_from_local_path(
+        str(_write_addon_src(tmp_path, "v2", "2.0",
+                             "def setup(a, s, c):\n    return object()\n")),
+        "mock-addon")
+    assert ok is True
+    assert manager.is_enabled("mock-addon") is False
+    assert "mock-addon" not in manager.active_plugins
+    assert manager.discover_installed()[0]["version"] == "2.0"
+
+
+def test_failed_update_rolls_back_to_previous(temp_ext_dir, tmp_path):
+    _ext_dir, manager = temp_ext_dir
+    ok, _ = install_from_local_path(
+        str(_write_addon_src(tmp_path, "v1", "1.0",
+                             "def setup(a, s, c):\n    return object()\n")),
+        "mock-addon")
+    assert ok is True
+    ok, _msg = install_from_local_path(
+        str(_write_addon_src(
+            tmp_path, "v2", "2.0",
+            "def setup(a, s, c):\n    raise RuntimeError('boom')\n")),
+        "mock-addon")
+    assert ok is False
+    found = manager.discover_installed()
+    assert found[0]["version"] == "1.0"
+    assert found[0]["integrity"] == "ok"
+    assert "mock-addon" in manager.active_plugins  # previous reloaded
+
+
+def test_check_for_updates_prerelease_and_huge_digits(temp_ext_dir, monkeypatch):
+    import core.extension_downloader as dl
+
+    ext_dir, _manager = temp_ext_dir
+    folder = ext_dir / "mock-addon"
+    folder.mkdir()
+    (folder / "manifest.json").write_text(json.dumps(
+        {"id": "mock-addon", "version": "2.0", "entry_point": "plugin.py"}),
+        encoding="utf-8")
+    (folder / "plugin.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setattr(dl, "fetch_release_info",
+                        lambda repo: {"version": "2.0rc1", "body": ""})
+    assert dl.check_for_updates("mock-addon", "o/r")["has_update"] is False
+    monkeypatch.setattr(
+        dl, "fetch_release_info",
+        lambda repo: {"version": "9" * 5000 + ".0", "body": ""})
+    assert dl.check_for_updates("mock-addon", "o/r")["has_update"] is True
