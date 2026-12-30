@@ -50,6 +50,13 @@ from typing import cast
 
 from PIL import Image, ImageChops, ImageOps
 
+try:
+    import pillow_jxl  # noqa: F401  registers the JXL plugin for Image.open
+except ImportError:  # pragma: no cover - plugin is a hard requirement
+    # Without this, .jxl signatures silently fail (kept, never deduped)
+    # unless some other module happened to register the plugin first.
+    pass
+
 # --- paths, following the same convention as core/database.py -------------
 from core.runtime_paths import app_base_dir as _app_base_dir
 
@@ -124,7 +131,8 @@ def hash_file(filepath: str) -> dict:
 
 
 # --- hashing config (tuned so palette-swaps/recolors are NOT duplicates,
-#     while resizes/recompressions/minor crops ARE) -------------------------
+#     while resizes/recompressions ARE; crops beyond ~1% and flips/rotations
+#     are NOT caught — verified empirically 2026-12-30, see dedup tests) -----
 
 MAX_DIM = 512
 HASH_SIZE = 16
@@ -645,6 +653,42 @@ def iter_signatures(paths, workers=None, executor=None):
     return _ordered_parallel(_signature_job, paths, workers, executor)
 
 
+def _hist_corr_shift(h1: list[float], h2: list[float], max_shift: int = 5) -> float:
+    """Best histogram correlation allowing a uniform bin shift per channel.
+
+    A global brightness/contrast change moves every channel's histogram
+    sideways, which collapses plain correlation (a +5% brightened re-upload
+    scored 0.62, +15% scored 0.17) even though the picture is identical.
+    Shifting bins back recovers it (0.94 / 0.91) while recolors, channel
+    swaps and grayscale stay low (<=0.66), so this only rescues exposure
+    changes, not palette changes.
+    """
+    def _shifted_corr(first, second):
+        best = -2.0
+        for shift in range(-max_shift, max_shift + 1):
+            a: list[float] = []
+            b: list[float] = []
+            for c in range(3):
+                seg1 = first[c * COLOR_BINS:(c + 1) * COLOR_BINS]
+                seg2 = second[c * COLOR_BINS:(c + 1) * COLOR_BINS]
+                a.extend(seg1)
+                b.extend(seg2[i - shift] if 0 <= i - shift < len(seg2) else 0.0
+                         for i in range(len(seg2)))
+            best = max(best, _hist_corr(a, b))
+        return best
+
+    # zero-fill truncation makes one direction lossier than the other;
+    # a duplicate judgement must not depend on argument order
+    return max(_shifted_corr(h1, h2), _shifted_corr(h2, h1))
+
+
+# exposure-change rescue path in _is_full_duplicate: stricter global bar,
+# looser grid bar (per-cell shifts are multiplicative, so bright cells move
+# more bins than dark ones and grid correlation cannot fully recover)
+SHIFT_COLOR_SIM_THRESHOLD = 0.85
+SHIFT_LOCAL_COLOR_SIM_THRESHOLD = 0.30
+
+
 def _is_full_duplicate(sig_a: Signature, sig_b: Signature) -> bool:
     if (sig_a.phash - sig_b.phash) > THRESHOLDS["phash"]:
         return False
@@ -654,10 +698,33 @@ def _is_full_duplicate(sig_a: Signature, sig_b: Signature) -> bool:
         return False
     if (sig_a.whash - sig_b.whash) > THRESHOLDS["whash"]:
         return False
-    if _hist_corr(sig_a.color_hist, sig_b.color_hist) < COLOR_SIM_THRESHOLD:
+    if _hist_corr(sig_a.color_hist, sig_b.color_hist) >= COLOR_SIM_THRESHOLD:
+        local_sims = [_hist_corr(a, b)
+                      for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
+        if not local_sims or min(local_sims) >= LOCAL_COLOR_SIM_THRESHOLD:
+            return True
+    # exposure-changed re-upload: same structure, shifted color histograms
+    if _hist_corr_shift(sig_a.color_hist, sig_b.color_hist) < SHIFT_COLOR_SIM_THRESHOLD:
         return False
-    local_sims = [_hist_corr(a, b) for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
-    return not (local_sims and min(local_sims) < LOCAL_COLOR_SIM_THRESHOLD)
+    local_sims = [_hist_corr_shift(a, b)
+                  for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
+    return not local_sims or min(local_sims) >= SHIFT_LOCAL_COLOR_SIM_THRESHOLD
+
+
+def is_animated(path: str) -> bool:
+    """True for multi-frame images (GIF/WebP/APNG).
+
+    Perceptual signatures only see the first frame, so two different
+    animations sharing an opening frame would hash as duplicates and one
+    would be deleted. Animated files dedupe by source hash / exact bytes
+    only, never perceptually.
+    """
+    try:
+        with Image.open(path) as img:
+            return bool(getattr(img, "is_animated", False)) and \
+                getattr(img, "n_frames", 1) > 1
+    except Exception:
+        return False
 
 
 # --- (de)serialization helpers for storing a Signature in SQLite ----------
@@ -903,6 +970,10 @@ class DedupStore:
             if _is_full_duplicate(sig, candidate_sig):
                 matched_fp = row["filepath"]
                 if os.path.exists(matched_fp):
+                    if is_animated(matched_fp):
+                        # stored signature is only its first frame (legacy
+                        # rows included): never delete a candidate against it
+                        continue
                     matched_row = row
                     break
                 # Previous download was deleted from disk: remove ghost record
@@ -1102,6 +1173,11 @@ class DedupStore:
                         matched_post_id=match["post_id"],
                         matched_by="source_md5",
                     )
+        if is_animated(filepath):
+            # first-frame signature would false-match other animations (and
+            # a stored row for it would false-match static first frames);
+            # source-hash dedup above already had its chance
+            return DedupResult(is_duplicate=False, filepath=filepath)
         if signature is _UNREADABLE:
             return DedupResult(is_duplicate=False, filepath=filepath)
         try:

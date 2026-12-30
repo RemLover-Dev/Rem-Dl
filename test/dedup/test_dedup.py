@@ -317,3 +317,86 @@ class TestKeepLargerAcrossFormats:
             assert bigger.exists()
         finally:
             store.close()
+
+
+def _photo_like(path):
+    """Deterministic non-trivial image: gradient + shapes (probe-verified)."""
+    from PIL import ImageDraw
+    img = Image.new("RGB", (400, 300))
+    px = img.load()
+    for y in range(300):
+        for x in range(400):
+            px[x, y] = (int(255 * x / 400), int(200 * y / 300), 128)
+    draw = ImageDraw.Draw(img)
+    rng = random.Random(7)
+    for _ in range(40):
+        x, y, r = rng.randint(0, 370), rng.randint(0, 270), rng.randint(8, 50)
+        draw.ellipse([x, y, x + r, y + r],
+                     fill=tuple(rng.randint(0, 255) for _ in range(3)))
+    draw.rectangle([50, 200, 350, 260], fill=(30, 30, 160))
+    img.save(path)
+    return img
+
+
+class TestExposureAndAnimatedGuards:
+    """Audit 2026-12-30: brightness re-uploads were missed; animations
+    sharing a first frame were false duplicates (data loss)."""
+
+    def test_brightness_and_contrast_reuploads_are_duplicates(self, tmp_path):
+        from PIL import ImageEnhance
+        base = tmp_path / "base.png"
+        img = _photo_like(str(base))
+        for name, variant in [
+                ("bright.png", ImageEnhance.Brightness(img).enhance(1.15)),
+                ("dark.png", ImageEnhance.Brightness(img).enhance(0.9)),
+                ("contrast.png", ImageEnhance.Contrast(img).enhance(1.2))]:
+            # fresh store per variant: keep-larger would otherwise chain
+            # the stored signature through each exposure change
+            store = DedupStore(db_path=str(tmp_path / f"{name}.sqlite3"))
+            try:
+                img.save(base)  # keep-larger may have replaced it last round
+                assert not store.check_and_add(str(base)).is_duplicate
+                p = tmp_path / name
+                variant.save(p)
+                res = store.check_and_add(str(p))
+                # duplicate, or kept as the larger copy replacing the old
+                assert res.is_duplicate or res.replaced_path, name
+            finally:
+                store.close()
+
+    def test_recolor_and_grayscale_stay_not_duplicates(self, tmp_path):
+        from PIL import ImageEnhance
+        store = DedupStore(db_path=str(tmp_path / "dedup.sqlite3"))
+        try:
+            base = tmp_path / "base.png"
+            img = _photo_like(str(base))
+            assert not store.check_and_add(str(base)).is_duplicate
+            gray = tmp_path / "gray.png"
+            img.convert("L").convert("RGB").save(gray)
+            assert not store.check_and_add(str(gray)).is_duplicate
+            desat = tmp_path / "desat.png"
+            ImageEnhance.Color(img).enhance(0.5).save(desat)
+            assert not store.check_and_add(str(desat)).is_duplicate
+        finally:
+            store.close()
+
+    def test_animations_sharing_first_frame_are_not_duplicates(self, tmp_path):
+        store = DedupStore(db_path=str(tmp_path / "dedup.sqlite3"))
+        try:
+            first = Image.new("RGB", (200, 150), (100, 150, 200))
+            anim_a = tmp_path / "a.gif"
+            anim_b = tmp_path / "b.gif"
+            first.save(anim_a, save_all=True,
+                       append_images=[Image.new("RGB", (200, 150), (255, 0, 0))],
+                       duration=100, loop=0)
+            first.save(anim_b, save_all=True,
+                       append_images=[Image.new("RGB", (200, 150), (0, 0, 0))],
+                       duration=100, loop=0)
+            assert not store.check_and_add(str(anim_a)).is_duplicate
+            assert not store.check_and_add(str(anim_b)).is_duplicate
+            # and a static copy of the first frame is not eaten either
+            still = tmp_path / "still.png"
+            first.save(still)
+            assert not store.check_and_add(str(still)).is_duplicate
+        finally:
+            store.close()

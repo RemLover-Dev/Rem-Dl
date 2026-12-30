@@ -314,3 +314,144 @@ def test_retitle_only_when_file_actually_moved(scene):
     old = os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg")
     if os.path.exists(old):
         assert "danbooru/soo_ou/safe/images/5377943.jpg" in paths
+
+
+def _photo(path, seed=7, size=(400, 300)):
+    import random
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", size)
+    px = img.load()
+    for y in range(size[1]):
+        for x in range(size[0]):
+            px[x, y] = (int(255 * x / size[0]), int(200 * y / size[1]), 128)
+    draw = ImageDraw.Draw(img)
+    rng = random.Random(seed)
+    for _ in range(40):
+        x = rng.randint(0, size[0] - 30)
+        y = rng.randint(0, size[1] - 30)
+        r = rng.randint(8, 50)
+        draw.ellipse([x, y, x + r, y + r],
+                     fill=tuple(rng.randint(0, 255) for _ in range(3)))
+    img.save(path)
+    return img
+
+
+def _clash_scene(scene, incoming_name="5377943.jpg"):
+    """images_ folder clashing with images, with a DB row for the incoming."""
+    root, db = scene
+    other = os.path.join(root, "danbooru/soo_ou/safe/images_")
+    os.makedirs(other, exist_ok=True)
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO gallery VALUES (?,?,?)",
+                (50, incoming_name,
+                 f"danbooru/soo_ou/safe/images_/{incoming_name}"))
+    con.commit()
+    con.close()
+    return root, db, other
+
+
+def test_merge_clash_row_follows_suffixed_file(scene):
+    """Different image, same name: both kept, incoming row points at the
+    suffixed file — never at the pre-existing twin."""
+    root, db, other = _clash_scene(scene)
+    _photo(os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg"), seed=1)
+    _photo(os.path.join(other, "5377943.jpg"), seed=2)
+
+    folder_policy.migrate_folder_policy(root, force=True)
+
+    target = os.path.join(root, "Danbooru/Soo Ou/Safe/Images")
+    assert os.path.isfile(os.path.join(target, "5377943.jpg"))
+    assert os.path.isfile(os.path.join(target, "5377943 (2).jpg"))
+    paths = _paths(db, "gallery")
+    assert "Danbooru/Soo Ou/Safe/Images/5377943 (2).jpg" in paths
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    fn = con.execute("SELECT filename FROM gallery WHERE id = 50").fetchone()[0]
+    con.close()
+    assert fn == "5377943 (2).jpg"
+
+
+def test_merge_duplicate_image_is_deduped(scene):
+    """Same image under a clashing name: duplicate deleted, row follows
+    the survivor (Hanekawa 2026-12-30)."""
+    root, db, other = _clash_scene(scene)
+    img = _photo(os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg"))
+    img.resize((200, 150)).save(os.path.join(other, "5377943.jpg"),
+                                "JPEG", quality=85)
+
+    folder_policy.migrate_folder_policy(root, force=True)
+
+    target = os.path.join(root, "Danbooru/Soo Ou/Safe/Images")
+    assert os.path.isfile(os.path.join(target, "5377943.jpg"))
+    assert not os.path.exists(os.path.join(target, "5377943 (2).jpg"))
+    assert "Danbooru/Soo Ou/Safe/Images/5377943.jpg" in _paths(db, "gallery")
+
+
+def test_merge_byte_identical_duplicate_is_deduped(scene):
+    root, db, other = _clash_scene(scene)
+    _photo(os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg"))
+    import shutil as _sh
+    _sh.copyfile(os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg"),
+                 os.path.join(other, "5377943.jpg"))
+
+    folder_policy.migrate_folder_policy(root, force=True)
+
+    target = os.path.join(root, "Danbooru/Soo Ou/Safe/Images")
+    assert sorted(os.listdir(target)) == ["5377943.jpg"]
+
+
+def test_merge_larger_duplicate_wins_the_name(scene):
+    """Keep-larger, as at download time: the bigger copy survives."""
+    root, db, other = _clash_scene(scene)
+    img = _photo(os.path.join(other, "5377943.jpg"), size=(800, 600))
+    img.resize((200, 150)).save(
+        os.path.join(root, "danbooru/soo_ou/safe/images/5377943.jpg"),
+        "JPEG", quality=85)
+
+    folder_policy.migrate_folder_policy(root, force=True)
+
+    target = os.path.join(root, "Danbooru/Soo Ou/Safe/Images")
+    assert sorted(os.listdir(target)) == ["5377943.jpg"]
+    from PIL import Image
+    with Image.open(os.path.join(target, "5377943.jpg")) as survivor:
+        assert survivor.size == (800, 600)
+
+
+def test_merge_suffix_recursion_and_case_clash(tmp_path):
+    """(2) taken -> (3); a case-only clash suffixes even on Linux so the
+    tree stays valid on Windows."""
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    dst.mkdir()
+    (dst / "Photo.jpg").write_bytes(b"a")
+    (dst / "photo (2).jpg").write_bytes(b"b")
+    (src / "photo.jpg").write_bytes(b"different, not an image")
+    moved, kept, failed, deduped, _moves = folder_policy._merge_dir(
+        str(src), str(dst))
+    assert (moved, kept, failed, deduped) == (1, 1, 0, 0)
+    assert (dst / "photo (3).jpg").read_bytes() == b"different, not an image"
+    assert not src.exists()
+
+
+def test_merge_partial_failure_keeps_leftovers(tmp_path, monkeypatch):
+    """A file that cannot move stays in src — never rmtree'd away — and
+    the rest of the merge still lands."""
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    dst.mkdir()
+    (src / "good.txt").write_bytes(b"good")
+    (src / "bad.txt").write_bytes(b"bad")
+    real_move = folder_policy._move_no_clobber
+
+    def flaky(s, d):
+        if os.path.basename(s) == "bad.txt":
+            raise PermissionError("locked")
+        return real_move(s, d)
+
+    monkeypatch.setattr(folder_policy, "_move_no_clobber", flaky)
+    moved, _kept, failed, _deduped, _moves = folder_policy._merge_dir(
+        str(src), str(dst))
+    assert (moved, failed) == (1, 1)
+    assert (dst / "good.txt").read_bytes() == b"good"
+    assert (src / "bad.txt").read_bytes() == b"bad"
