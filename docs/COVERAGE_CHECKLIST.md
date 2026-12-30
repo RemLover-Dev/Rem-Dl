@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 363 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -223,6 +223,7 @@ Total: 363 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
 - [x] `test/test_gallery_display_guards.py`
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
+- [x] `test/test_hunt_batch_c2.py` — hunt batch C2 deep-read (2026-12-30)
 - [x] `test/test_hunt_fixes.py`
 - [x] `test/test_icon_system.py` — icon system pinning
 - [x] `test/test_installer_setup.py` — Rem cycle 20 takeover (2026-12-30)

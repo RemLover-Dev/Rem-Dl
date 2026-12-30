@@ -31,7 +31,6 @@ import tempfile
 import time
 import urllib.parse
 from collections import Counter
-from typing import cast
 
 from core import shared
 
@@ -111,6 +110,10 @@ def _mark_dead(host):
 # re-querying a post the site genuinely does not have
 MISS_LIMIT = 2
 
+# hard ceiling for a full-size original fetched by _upgrade, whatever
+# file_size the API claims
+_MAX_CONTENT_BYTES = 512 * 1024 * 1024
+
 # gallery is written this often while running — a Ctrl-C or a shutdown mid-run
 # loses at most this many entries instead of the whole pass
 CHECKPOINT_EVERY = 10
@@ -120,7 +123,8 @@ class HostDead(Exception):
     """Both the proxy and direct route to this host failed this run."""
 
 
-def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None):
+def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None,
+         sink=None):
     """GET with the configured proxy first, direct second. First failure of a
     host marks it dead — every later lookup on it skips the network instead of
     burning two timeouts per remaining image."""
@@ -157,14 +161,23 @@ def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None):
                              allow_redirects=parse == "json")
             if r.status_code == 200:
                 if parse != "json":
-                    cap = max_bytes or 512 * 1024 * 1024
+                    # cap is API-influenced (post file_size): clamp it, and
+                    # stream to the caller's sink instead of accumulating
+                    # the whole body in RAM
+                    cap = min(max_bytes or _MAX_CONTENT_BYTES,
+                              _MAX_CONTENT_BYTES)
                     chunks, total = [], 0
                     for chunk in r.iter_content(1 << 20):
+                        if not chunk:
+                            continue
                         total += len(chunk)
                         if total > cap:
                             raise ValueError(f"download exceeds {cap} bytes")
-                        chunks.append(chunk)
-                    return b"".join(chunks)
+                        if sink is not None:
+                            sink.write(chunk)
+                        else:
+                            chunks.append(chunk)
+                    return total if sink is not None else b"".join(chunks)
                 try:
                     return r.json()
                 except ValueError:
@@ -394,18 +407,22 @@ def _upgrade(path, post):
     if ext and {ext, local_ext} - {"jpg", "jpeg"} and ext != local_ext:
         return False
     cap = post.get("file_size")
-    cap = int(cap) if isinstance(cap, int) and cap > 0 else 512 * 1024 * 1024
-    data = cast(bytes, _get(url, {}, parse="content", timeout=300, max_bytes=cap))
-    if hashlib.md5(data).hexdigest() != str(post["md5"]).lower():
-        return False
+    cap = min(int(cap), _MAX_CONTENT_BYTES) \
+        if isinstance(cap, int) and cap > 0 else _MAX_CONTENT_BYTES
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.',
                                   suffix='.fullsize', dir=os.path.dirname(path) or '.')
         with os.fdopen(fd, 'wb') as f:
-            f.write(data)
+            _get(url, {}, parse="content", timeout=300, max_bytes=cap, sink=f)
             f.flush()
             os.fsync(f.fileno())
+        digest = hashlib.md5()
+        with open(tmp, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != str(post["md5"]).lower():
+            return False
         os.replace(tmp, path)
         tmp = None
     finally:

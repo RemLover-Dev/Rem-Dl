@@ -19,7 +19,10 @@ from curl_cffi import requests as curl_requests
 
 from core import media_sandbox
 from core.shared import (
+    MAX_DOWNLOAD_BYTES,
     get_following_validated_redirects,
+    open_no_follow,
+    publish_no_clobber,
     validate_public_url,
     absorb_duplicate,
     check_duplicate,
@@ -1190,12 +1193,15 @@ class ZerochanWorker(BaseWorker):
                                for algo in ("md5", "sha1", "sha256")}
                     head, got = b"", 0
                     try:
-                        with open(part_path, "wb") as f:
+                        with open_no_follow(part_path) as f:
                             for chunk in resp.iter_content(65536):
                                 if not chunk:
                                     continue
                                 if self.stop_event.is_set():
                                     break
+                                if got + len(chunk) > MAX_DOWNLOAD_BYTES:
+                                    raise RuntimeError(
+                                        f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                                 f.write(chunk)
                                 for h in hashers.values():
                                     h.update(chunk)
@@ -1232,7 +1238,11 @@ class ZerochanWorker(BaseWorker):
                 if "text/html" in ctype and b"Just a moment" in head:
                     raise RuntimeError("Cloudflare challenge (HTTP 200 with JS check) — retrying")
 
-                os.replace(part_path, filepath)
+                if not publish_no_clobber(part_path, filepath):
+                    if os.path.exists(part_path): os.remove(part_path)
+                    self.enqueued_count -= 1
+                    self.skipped_count += 1
+                    return False
                 replaced = True
 
                 # persistent perceptual-hash dedup (see core/shared.py); all
@@ -1275,18 +1285,18 @@ class ZerochanWorker(BaseWorker):
                 if self.stop_event.is_set():
                     self.enqueued_count -= 1
                     break
-                if attempt < self.dl_retries - 1:
+                over_cap = "download exceeds" in str(e)
+                if attempt < self.dl_retries - 1 and not over_cap:
                     await self._sleep_or_stop(2)
                 else:
                     self.enqueued_count -= 1
                     err_msg = str(e).strip() or "HTTP error / File deleted from server"
                     self.log(f"[FAILED] {filename}: {err_msg}")
                     self.failed_count += 1
-                    try:
-                        if os.path.exists(filepath):
-                            os.remove(filepath)
-                    except Exception:
-                        pass
+                    # never remove filepath: not published by us, so any
+                    # file at that name belongs to someone else
+                    if over_cap:
+                        break
         return False
 
     async def scraper_task(self):

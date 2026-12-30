@@ -44,6 +44,7 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import cast
@@ -137,6 +138,10 @@ def hash_file(filepath: str) -> dict:
 #     are NOT caught — verified empirically 2026-12-30, see dedup tests) -----
 
 MAX_DIM = 512
+# in-process decode ceiling (same as display/JXL): header dims above
+# this are rejected before load(), so a decompression bomb never
+# materializes a frame here; the file is kept, just not deduped
+MAX_DECODE_PIXELS = 160_000_000
 HASH_SIZE = 16
 GRID = 4
 COLOR_BINS = 24
@@ -441,11 +446,42 @@ def _trim_content_rgb(rgb: Image.Image) -> Image.Image:
     return rgb
 
 
+def _check_decode_pixels(path: str, size=None) -> None:
+    """Reject over-cap header dims before any pixel decode. JXL needs
+    the header probe first: pillow_jxl decodes inside Image.open."""
+    if size is None and str(path).lower().endswith(".jxl"):
+        try:
+            from core import jxl_fast
+            with open(path, "rb") as fh:
+                size = jxl_fast.jxl_dimensions(fh.read(65536))
+        except Exception:
+            size = None
+    if size and size[0] > 0 and size[1] > 0 \
+            and size[0] * size[1] > MAX_DECODE_PIXELS:
+        raise ValueError(
+            f"image {size[0]}x{size[1]} exceeds the in-process pixel cap")
+
+
+@contextmanager
+def _open_capped(path: str):
+    """Image.open with the pixel cap enforced on header dims first;
+    PIL's own decompression-bomb error (dims past its limit, raised
+    inside open) becomes the same cap rejection."""
+    _check_decode_pixels(path)
+    try:
+        img = Image.open(path)
+    except Image.DecompressionBombError:
+        raise ValueError("image exceeds the in-process pixel cap") from None
+    with img:
+        _check_decode_pixels(path, img.size)
+        yield img
+
+
 def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, int, int]:
     """Bounded-RAM content extraction: downscale before alpha flatten & border trim,
     returning (trimmed_rgb, original_content_w, original_content_h)."""
     hook = _thumb_hook
-    with Image.open(path) as img:
+    with _open_capped(path) as img:
         orig_w, orig_h = img.size
         try:
             orient = img.getexif().get(0x0112, 1)
@@ -702,7 +738,9 @@ def is_animated(path: str) -> bool:
             return bool(getattr(img, "is_animated", False)) and \
                 getattr(img, "n_frames", 1) > 1
     except Exception:
-        return False
+        # fail safe: an unreadable header must not let a first-frame
+        # signature delete what might be an animation
+        return True
 
 
 # --- (de)serialization helpers for storing a Signature in SQLite ----------

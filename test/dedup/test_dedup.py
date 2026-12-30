@@ -283,7 +283,10 @@ class TestKeepLargerAcrossFormats:
             assert not store.check_and_add(
                 str(png), site="zerochan", post_id="1").is_duplicate
             jxl = tmp_path / "img.jxl"
-            jxl.write_bytes(b"x" * 64)          # converted: much smaller on disk
+            try:
+                Image.new("RGB", (300, 300), color=(100, 150, 200)).save(jxl)
+            except Exception:
+                pytest.skip("PIL without the JXL plugin")
             store.relocate_filepath(str(png), str(jxl))
             png.unlink()
             bigger = tmp_path / "img_big.png"
@@ -305,7 +308,10 @@ class TestKeepLargerAcrossFormats:
             assert not store.check_and_add(
                 str(png), site="gelbooru", post_id="1").is_duplicate
             jxl = tmp_path / "img.jxl"
-            jxl.write_bytes(b"x" * 64)
+            try:
+                Image.new("RGB", (300, 300), color=(100, 150, 200)).save(jxl)
+            except Exception:
+                pytest.skip("PIL without the JXL plugin")
             store.relocate_filepath(str(png), str(jxl))
             png.unlink()
             bigger = tmp_path / "img_big.png"

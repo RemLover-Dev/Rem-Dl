@@ -112,6 +112,14 @@ def browser_png(path, cache, difference_with=None):
                 _prune_browser_png_cache(cache, target)
                 return target
             temporary.unlink(missing_ok=True)
+        # In-process decode is the last resort (sandboxed paths failed,
+        # or the difference view has none): a file that killed the
+        # child must not be handed to PIL here without explicit opt-in.
+        if not media_sandbox.inprocess_decode_allowed():
+            raise ValueError(
+                'Comparison decode failed in the sandbox and in-process '
+                'decode is not enabled '
+                '(set REM_DL_ALLOW_INPROCESS_DECODE=1 to opt in)')
         from PIL import Image, ImageChops
 
         from core.jxl.codec import normalize

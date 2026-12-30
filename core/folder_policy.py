@@ -348,8 +348,10 @@ def _rename_tree(root, folder_component):
         mapping.setdefault(old, new)
     try:
         os.makedirs(DATABASE_DIR, exist_ok=True)
-        with open(MAPPING_FILE, "w", encoding="utf-8") as fh:
-            json.dump(mapping, fh, indent=1, sort_keys=True)
+        # atomic: a crash mid-write must not truncate the only record
+        # of the pre-rename names (reversibility depends on it)
+        from core.atomic_io import write_json
+        write_json(MAPPING_FILE, mapping, backup=False)
     except OSError:
         pass
 

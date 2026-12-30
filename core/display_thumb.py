@@ -700,8 +700,15 @@ def _thumb_want_fast(full):
         suffix = hint.get("suffix")
         if suffix in (".png", ".jpg") and hint.get("version") == _thumb_source_version(full):
             return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+        # hint exists but disagrees with the source (edited/replaced):
+        # the disk thumb is stale — fall through to _thumb_want, which
+        # drops it and regenerates, instead of fast-serving old pixels
+        # via the video/PNG guesses below
+        return None
+    except FileNotFoundError:
+        pass  # legacy entry, no hint: the guesses below still apply
     except (OSError, ValueError, AttributeError):
-        pass
+        return None  # unreadable/corrupt hint: regenerate, don't guess
     if os.path.splitext(full)[1].lower() in _cfg["ext_video"]:
         return _thumb_cache_path(full, ".jpg"), "image/jpeg"
     if os.path.isfile(_thumb_cache_path(full, ".png")):

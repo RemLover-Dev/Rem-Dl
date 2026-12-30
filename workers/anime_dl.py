@@ -10,7 +10,10 @@ from curl_cffi import requests as curl_requests
 
 from core.dedup_store import hash_file
 from core.shared import (
+    MAX_DOWNLOAD_BYTES,
     get_following_validated_redirects,
+    open_no_follow,
+    publish_no_clobber,
     absorb_duplicate,
     check_duplicate,
     folder_component,
@@ -181,6 +184,7 @@ class AnimeDlWorker(BaseWorker):
             expected_md5 = ""
 
         for attempt in range(self.dl_retries):
+            published = False
             try:
                 # first attempt stays quiet — [SUCCESS]/[FAILED] report the
                 # outcome; only retries earn a log line
@@ -219,15 +223,18 @@ class AnimeDlWorker(BaseWorker):
                 def _stream_body(resp=resp, total=total, loop=loop):
                     got = 0
                     try:
-                        with open(part_path, "wb") as f:
+                        with open_no_follow(part_path) as f:
                             # curl ignores chunk_size and picks its own chunking
                             for chunk in resp.iter_content():
                                 if not chunk:
                                     continue
                                 if self.stop_event.is_set():
                                     break
-                                f.write(chunk)
                                 got += len(chunk)
+                                if got > MAX_DOWNLOAD_BYTES:
+                                    raise RuntimeError(
+                                        f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
+                                f.write(chunk)
                                 now = time.monotonic()
                                 if total and now - self._last_progress_emit >= 0.2:
                                     self._last_progress_emit = now
@@ -256,7 +263,12 @@ class AnimeDlWorker(BaseWorker):
                     # wrong bytes for this post — fail (and retry) rather
                     # than filing them under this post's name/tags
                     raise RuntimeError("md5 mismatch with post detail")
-                os.replace(part_path, filepath)
+                if not publish_no_clobber(part_path, filepath):
+                    if os.path.exists(part_path): os.remove(part_path)
+                    self.enqueued_count -= 1
+                    self.skipped_count += 1
+                    return False
+                published = True
                 dup = await asyncio.to_thread(check_duplicate, filepath, self.name,
                                               source_md5=generated["md5"],
                                               generated_hashes=generated)
@@ -279,10 +291,17 @@ class AnimeDlWorker(BaseWorker):
                     groups, hair, eyes, rating, dup)
 
             except Exception as e:
+                if published:
+                    self.enqueued_count -= 1
+                    self.log(f"[FAILED] {filename}: post-download step "
+                             f"failed ({e}); file kept.")
+                    self.failed_count += 1
+                    return False
                 if self.stop_event.is_set():
                     self.enqueued_count -= 1
                     break
-                if attempt < self.dl_retries - 1:
+                over_cap = "download exceeds" in str(e)
+                if attempt < self.dl_retries - 1 and not over_cap:
                     await self._sleep_or_stop(2)
                 else:
                     self.enqueued_count -= 1
@@ -290,6 +309,8 @@ class AnimeDlWorker(BaseWorker):
                     err_msg = str(e).strip()
                     if not err_msg: err_msg = "Download failed"
                     self.log(f"[FAILED] {filename}: {err_msg}")
+                    if over_cap:
+                        break
         # a mid-stream failure leaves a partial .part behind (the old
         # buffered get never touched disk before the body was complete)
         if os.path.exists(part_path):

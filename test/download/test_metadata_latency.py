@@ -193,7 +193,6 @@ def test_held_publish_waits_for_its_own_conversion(monkeypatch, tmp_path):
 
     # first download holds forever (held flag set externally, as the hook does)
     fp_a = str(tmp_path / "a.jpg")
-    Image.new("RGB", (4, 4)).save(fp_a)
     payload_write = b"jpgbytes" * 100
     setattr(dl, "session", MockSession([MockResponse(200, {"Content-Length": str(len(payload_write))}, MockContent([payload_write]))]))
     assert asyncio.run(_download(fp_a, "a.jpg")) is True
@@ -201,7 +200,6 @@ def test_held_publish_waits_for_its_own_conversion(monkeypatch, tmp_path):
 
     # second download: its conversion finishes first — releasing B's spec only
     fp_b = str(tmp_path / "b.jpg")
-    Image.new("RGB", (4, 4)).save(fp_b)
     payload_write = b"jpgbytes" * 100
     setattr(dl, "session", MockSession([MockResponse(200, {"Content-Length": str(len(payload_write))}, MockContent([payload_write]))]))
     assert asyncio.run(_download(fp_b, "b.jpg")) is True

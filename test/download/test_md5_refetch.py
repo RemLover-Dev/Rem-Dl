@@ -408,7 +408,8 @@ def test_fullsize_swaps_a_reencode_for_the_original(tmp_path, monkeypatch):
     def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         if parse == "content":
             fetched.append(url)
-            return fresh
+            kw["sink"].write(fresh)
+            return len(fresh)
         return [post]
 
     monkeypatch.setattr(refetch, "_get", fake_get)
@@ -470,7 +471,8 @@ def test_a_degraded_download_never_overwrites_the_file(tmp_path, monkeypatch):
 
     def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         if parse == "content":
-            return b"what the CDN actually sent"   # md5 != claimed
+            kw["sink"].write(b"what the CDN actually sent")  # md5 != claimed
+            return 25
         return [post]
 
     monkeypatch.setattr(refetch, "_get", fake_get)

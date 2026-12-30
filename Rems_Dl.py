@@ -5015,6 +5015,7 @@ except (ValueError, OSError, AttributeError, RuntimeError):
 # sites; requests within one site stay strictly serialized
 ACTIVE_JOBS = {}      # site -> running job
 DOWNLOAD_QUEUES = {}  # site -> [waiting jobs]
+_MAX_QUEUE_PER_SITE = 1000  # junk-flood bound; real queues stay far under
 QUEUE_LOCK = threading.Lock()
 # finish_report needs to know whether a site's queue continues (shared can't
 # import us — attribute callback avoids the circular import)
@@ -5043,12 +5044,30 @@ def _normalize_job(data):
     .strip() tag and treat net_config as a dict."""
     if not isinstance(data.get("worker"), str) or not data["worker"]:
         return False
+    # unknown worker: reject at the boundary instead of queueing a job
+    # dispatch silently drops (and that blocks the site's queue slot)
+    from workers.contract import get_spec
+    spec = get_spec(data["worker"])
+    if spec is None:
+        return False
+    if "limit" in data:
+        # negative/junk -> worker default, never 0 (= unlimited); a
+        # valid limit keeps the client's exact form (queue snapshots)
+        clamped = shared.clamp_limit(data["limit"], spec.default_limit)
+        try:
+            valid = int(str(data["limit"]).strip()) == clamped
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            data["limit"] = clamped
     for key in ("tag", "category", "user_id", "rating", "method",
                 "sort_type", "sort_order", "format"):
         if key in data and not isinstance(data[key], str):
             return False
     if "net_config" in data and not isinstance(data["net_config"], dict):
         data["net_config"] = {}
+    if isinstance(data.get("net_config"), dict):
+        shared.clamp_net_config(data["net_config"])
     if "exclusions" in data:
         exc = data["exclusions"]
         data["exclusions"] = [e for e in exc if isinstance(e, str)] \
@@ -5191,8 +5210,8 @@ def _dispatch_worker(data):
         shared.log_msg("nekosia", "worker module missing — install it to use this source")
         shared.socketio_emit("worker_finished", shared.finish_report("nekosia", 0, 0, 0, False, lambda *_: None))
         return
-    amount = _safe_int(data.get("limit", spec.default_limit),
-                       spec.default_limit)
+    amount = shared.clamp_limit(data.get("limit", spec.default_limit),
+                                spec.default_limit)
     entry(*build_call_args(spec, data, amount, net_config))
 
 @socketio.on("get_queue")
@@ -5242,6 +5261,8 @@ def handle_start_worker(data):
                 # START with jobs already waiting runs the head of the queue;
                 # a fresh form payload joins the back instead of jumping the line
                 if has_payload and not settings_only:
+                    if len(q) >= _MAX_QUEUE_PER_SITE:
+                        return {"success": False, "error": "queue full"}
                     q.append(data)
                     entry = _queue_entry(data)
                     # count only jobs that stay behind — this one starts now
@@ -5269,6 +5290,8 @@ def handle_start_worker(data):
             accepted = True
         elif has_payload:
             q = DOWNLOAD_QUEUES.setdefault(site, [])
+            if len(q) >= _MAX_QUEUE_PER_SITE:
+                return {"success": False, "error": "queue full"}
             q.append(data)
             entry = _queue_entry(data)
             shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} ({len(q)} waiting) <<<")
@@ -5290,6 +5313,8 @@ def handle_queue_add(data):
         return {"success": False, "error": "nothing to queue"}
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.setdefault(site, [])
+        if len(q) >= _MAX_QUEUE_PER_SITE:
+            return {"success": False, "error": "queue full"}
         q.append(data)
         entry = _queue_entry(data)
         # nothing running: this job is the queue, not a waiter — a count of

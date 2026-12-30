@@ -1,8 +1,10 @@
 import asyncio
 import contextlib
+import errno
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -28,6 +30,108 @@ if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.pa
         pass
 HISTORY_LOCK = threading.Lock()
 STOP_EVENTS = {}
+
+# Generous per-file download ceiling: booru originals/videos stay far
+# under this, but a hostile or broken CDN streaming forever must not
+# fill the disk. (X stitching has its own tighter 80 MiB cap.)
+MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024
+# A limit of 0 means unlimited (the UI's min); anything above this is a
+# typo/junk value, not a real request.
+MAX_LIMIT = 100_000
+
+
+def clamp_limit(value, default):
+    """Job limit: junk/negative -> the worker default (never 0, which
+    means unlimited), huge -> MAX_LIMIT. 0 stays 0 (explicit unlimited)."""
+    if isinstance(value, bool):
+        return default
+    try:
+        amount = int(value) if isinstance(value, (int, float)) \
+            else int(str(value).strip())
+    except (ValueError, TypeError, OverflowError):
+        return default
+    if amount < 0:
+        return default
+    return min(amount, MAX_LIMIT)
+
+
+def clamp_net_config(net_config):
+    """Validate the numeric net_config knobs in place (bounds mirror
+    SettingsManager): junk pause/retries from the socket must neither
+    crash the worker (float('junk')) nor park it (pause=1e9, retries=1e9)."""
+    if not isinstance(net_config, dict):
+        return {}
+    if "anti_ban_pause" not in net_config and "download_retries" not in net_config:
+        return net_config
+    pause = net_config.get("anti_ban_pause", 3.0)
+    if isinstance(pause, bool):
+        pause = 3.0
+    else:
+        try:
+            pause = float(pause)
+        except (TypeError, ValueError):
+            pause = 3.0
+        if not math.isfinite(pause):
+            pause = 3.0
+    if "anti_ban_pause" in net_config:
+        net_config["anti_ban_pause"] = min(3600.0, max(0.0, pause))
+    retries = net_config.get("download_retries", 3)
+    if isinstance(retries, bool):
+        retries = 3
+    else:
+        try:
+            retries = int(str(retries).strip())
+        except (TypeError, ValueError):
+            retries = 3
+    if "download_retries" in net_config:
+        net_config["download_retries"] = min(100, max(1, retries))
+    return net_config
+
+
+def open_no_follow(path, mode="wb"):
+    """Open a .part/.meta temp for writing without following a symlink.
+
+    A planted symlink at the temp name would otherwise redirect the
+    download/metadata bytes onto an arbitrary file. Unlink the link
+    first (the target is never touched), then O_NOFOLLOW where the
+    platform has it closes the re-plant race."""
+    if os.path.islink(path):
+        os.unlink(path)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags |= os.O_APPEND if mode.startswith("a") else os.O_TRUNC
+    return os.fdopen(os.open(path, flags, 0o600), mode)
+
+
+def publish_no_clobber(part_path, filepath):
+    """Publish a finished .part under its real name; False if that name
+    already exists (a file that appeared after the enqueue check is
+    never overwritten or deleted by us). Hard-link + unlink is atomic;
+    filesystems without hard links fall back to O_EXCL create + copy."""
+    try:
+        os.link(part_path, filepath)
+    except FileExistsError:
+        return False
+    except OSError as e:
+        if e.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP,
+                           getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)):
+            raise
+        try:
+            fd = os.open(filepath, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return False
+        try:
+            with os.fdopen(fd, "wb") as out, open(part_path, "rb") as src:
+                shutil.copyfileobj(src, out, 1024 * 1024)
+                out.flush()
+                os.fsync(out.fileno())
+        except BaseException:
+            try:
+                os.unlink(filepath)  # only the file we just created
+            except OSError:
+                pass
+            raise
+    os.unlink(part_path)
+    return True
 
 # queue batch reporting — the app registers a callback telling us whether more
 # jobs are waiting for a site, so a queued run reports its totals once
@@ -1819,7 +1923,7 @@ def _write_mp4_metadata_streaming(filepath, payload):
     absolute stco/co64 chunk offset and makes the video undecodable
     (readers walk all top-level boxes, so trailing works)."""
     tmp = filepath + ".meta"
-    with open(filepath, "rb") as src, open(tmp, "wb") as out:
+    with open(filepath, "rb") as src, open_no_follow(tmp) as out:
         def copy_n(n):
             while n > 0:
                 chunk = src.read(min(n, 1 << 20))
@@ -1951,13 +2055,13 @@ def _embed_jpeg(filepath, data, meta_text):
     stripped = data[:2] + bytes(out) + body
     if len(payload) > 65531:
         tmp = filepath + ".meta"
-        with open(tmp, "wb") as f:
+        with open_no_follow(tmp) as f:
             f.write(stripped)
         os.replace(tmp, filepath)
         raise ValueError('JPEG tag metadata exceeds the COM segment limit')
     seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
     tmp = filepath + ".meta"
-    with open(tmp, "wb") as f:
+    with open_no_follow(tmp) as f:
         f.write(stripped[:2] + seg + stripped[2:])
     os.replace(tmp, filepath)
 
@@ -1993,7 +2097,7 @@ def _embed_png(filepath, data, meta_text):
             inserted = True
         i += 12 + ln
     tmp = filepath + ".meta"
-    with open(tmp, "wb") as f:
+    with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
 
@@ -2019,7 +2123,7 @@ def _embed_riff(filepath, data, meta_text, ext):
         out.append(0)
     out[4:8] = (len(out) - 8).to_bytes(4, "little")
     tmp = filepath + ".meta"
-    with open(tmp, "wb") as f:
+    with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
 
@@ -2038,7 +2142,7 @@ def _embed_gif(filepath, data, meta_text):
         rest += data[s:e]
     out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
     tmp = filepath + ".meta"
-    with open(tmp, "wb") as f:
+    with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
 
@@ -2085,7 +2189,7 @@ def _embed_mkv(filepath, data, meta_text):
                             (new_size | (1 << (7 * w))).to_bytes(w, "big") +
                             data[pstart:seg_end] + tags + data[seg_end:])
     tmp = filepath + ".meta"
-    with open(tmp, "wb") as f:
+    with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
 
@@ -2472,7 +2576,9 @@ def pace_session(session):
 
 def _write_prefetched(path, data):
     """Write worker-supplied bytes to the .part file (no transfer)."""
-    with open(path, "wb") as f:
+    if len(data) > MAX_DOWNLOAD_BYTES:
+        raise RuntimeError(f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
+    with open_no_follow(path) as f:
         f.write(data)
 
 
@@ -2539,8 +2645,10 @@ class BaseDownloader:
     def __init__(self, name, site_folder, amount, net_config):
         self.name = name
         self.site_folder = site_folder
-        self.amount = max(0, int(amount))
-        self.net_config = net_config
+        # negative/junk amount -> default, never 0 (= unlimited)
+        self.amount = clamp_limit(amount, 50)
+        self.net_config = clamp_net_config(
+            net_config if isinstance(net_config, dict) else {})
 
         self.stop_event = threading.Event()
         # ponytail: replace, not append — stale events from dead runs must never let
@@ -2944,17 +3052,20 @@ class BaseDownloader:
             except (TypeError, ValueError):
                 total_expected = 0
             total_expected = total_expected or file_size
-            with open(part_path, "wb") as f:
+            with open_no_follow(part_path) as f:
                 for chunk in r.iter_content(65536):
                     if not chunk:
                         continue
                     if self.stop_event.is_set():
                         break
+                    downloaded += len(chunk)
+                    if downloaded > MAX_DOWNLOAD_BYTES:
+                        raise RuntimeError(
+                            f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                     f.write(chunk)
                     h_md5.update(chunk)
                     h_sha1.update(chunk)
                     h_sha256.update(chunk)
-                    downloaded += len(chunk)
         finally:
             r.close()
         return downloaded, total_expected
@@ -2984,6 +3095,7 @@ class BaseDownloader:
         if session is None:
             raise RuntimeError("download session not initialized")
         for attempt in range(self.dl_retries):
+            published = False
             try:
                 h_md5, h_sha1, h_sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
                 if prefetched is not None:
@@ -2996,7 +3108,13 @@ class BaseDownloader:
                     # a truncated attempt keeps its .part — the retry resumes it
                     # with a Range request instead of restarting a big file at 0
                     headers = {"Referer": referer}
+                    if os.path.islink(part_path):
+                        os.unlink(part_path)  # never resume through a link
                     base = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+                    if base > MAX_DOWNLOAD_BYTES:
+                        os.remove(part_path)
+                        raise RuntimeError(
+                            f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                     if base:
                         headers["Range"] = f"bytes={base}-"
                     # ponytail: downloads need way more than the API's 30s total timeout
@@ -3040,7 +3158,7 @@ class BaseDownloader:
                                 # seed the incremental hashes with the bytes already on disk
                                 await asyncio.to_thread(
                                     _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
-                            f = await asyncio.to_thread(open, part_path, 'ab' if resumed else 'wb')
+                            f = await asyncio.to_thread(open_no_follow, part_path, 'ab' if resumed else 'wb')
                             # buffered writes: blocking f.write per 64KB chunk on the
                             # event loop stalls every other worker — flush ~1MB at a
                             # time in a thread instead
@@ -3049,6 +3167,9 @@ class BaseDownloader:
                                 try:
                                     async for chunk in resp.content.iter_chunked(65536):
                                         if self.stop_event.is_set(): break
+                                        if downloaded + len(chunk) > MAX_DOWNLOAD_BYTES:
+                                            raise RuntimeError(
+                                                f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                                         write_buf.append(chunk)
                                         write_len += len(chunk)
                                         if write_len >= (1 << 20):
@@ -3098,8 +3219,15 @@ class BaseDownloader:
                     raise RuntimeError("md5 mismatch: server sent a different/degraded file")
 
                 # publish under the real name only after full verification — a
-                # killed app must never leave a truncated file posing as complete
-                os.replace(part_path, filepath)
+                # killed app must never leave a truncated file posing as complete.
+                # No-clobber: a file that appeared since enqueue wins; our
+                # .part is dropped, theirs is never overwritten/deleted.
+                if not publish_no_clobber(part_path, filepath):
+                    if os.path.exists(part_path): os.remove(part_path)
+                    self.enqueued_count -= 1
+                    self.skipped_count += 1
+                    return False
+                published = True
 
                 # persistent perceptual-hash dedup: skip re-uploads/re-encodes
                 # already seen (any site, any session) before counting success.
@@ -3132,17 +3260,27 @@ class BaseDownloader:
                     groups, hair, eyes, rating, dup)
 
             except Exception as e:
+                if published:
+                    # post-publish failure (dedup/finish): the file on disk
+                    # is complete and ours — keep it, don't retry over it
+                    self.enqueued_count -= 1
+                    self.log(f"[FAILED] {filename}: post-download step "
+                             f"failed ({e}); file kept.")
+                    self.failed_count += 1
+                    return False
                 if self.stop_event.is_set():
                     if os.path.exists(part_path): os.remove(part_path)
                     self.enqueued_count -= 1
                     break
                 # truncated streams keep the .part so the next attempt resumes;
                 # HTTP-status rejections, md5 mismatches and unusable 206
-                # slices start over (the held bytes no longer match the file)
+                # slices start over (the held bytes no longer match the file).
+                # An over-cap body will not shrink on retry — fail at once.
+                over_cap = "download exceeds" in str(e)
                 if (isinstance(e, (aiohttp.ClientResponseError, _ResumeMismatch))
-                        or "md5 mismatch" in str(e)):
+                        or "md5 mismatch" in str(e) or over_cap):
                     if os.path.exists(part_path): os.remove(part_path)
-                if attempt < self.dl_retries - 1:
+                if attempt < self.dl_retries - 1 and not over_cap:
                     await asyncio.sleep(2)
                 else:
                     if os.path.exists(part_path): os.remove(part_path)
@@ -3151,7 +3289,10 @@ class BaseDownloader:
                     if not err_msg: err_msg = "HTTP 404 / File Deleted from Server"
                     self.log(f"[FAILED] {filename}: {err_msg}")
                     self.failed_count += 1
-                    if os.path.exists(filepath): os.remove(filepath)
+                    # never remove filepath here: we did not publish it, so
+                    # anything at that name is someone else's file
+                    if over_cap:
+                        break
         return False
 
     async def _download_worker(self):
