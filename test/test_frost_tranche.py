@@ -121,3 +121,15 @@ def test_reset_buttons_pink_like_before_stop_stays_red():
     assert "#e05252" not in reset and "#c0392b" not in reset
     # danger red still present for plain .stop-btn
     assert "linear-gradient(180deg,#e05252,#c0392b)!important" in CSS
+
+
+def test_saturated_buttons_no_white_ring():
+    # Hanekawa 2026-12-30: white ring around Add to queue. Frost primary
+    # and Reset borders were fill mixed 38% toward white plus a white
+    # inset highlight; border/highlight now stay in the fill's family.
+    primary = TRANCHE.split('.action-btn{', 1)[1].split('}', 1)[0]
+    assert "border:1px solid color-mix(in srgb,var(--btn-start-bg) 82%,#000)" in primary
+    assert "#ffffff" not in primary and "var(--frost-hi)" not in primary
+    reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0]
+    assert "border:1px solid color-mix(in srgb,var(--btn-stop-bg) 82%,#000)" in reset
+    assert "62%,#ffffff" not in reset and "rgba(255,255,255" not in reset
