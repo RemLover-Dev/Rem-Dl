@@ -80,7 +80,9 @@ local tag database you can search without hitting the sites again.
 - **Searchable local gallery** — booru-style search (`kafka, honkai`, `"exact tag"`, `-exclude`), source filters with per-site counts, newest/oldest sorting
 - **Tag, artist, character and copyright extraction** — stored per image and shown as category-colored tag pills
 - **Full-screen viewer** — pan/zoom (mouse wheel and +/−), keyboard navigation, GIF/animated playback, focus ("clean") mode, save to disk, delete-and-advance, and an auto-hiding metadata capsule
-- **Rating blur** — blur Safe/Sensitive/Questionable/Explicit thumbnails in gallery and logs, reveal on hover
+- **Gwenview-grade image display** — linear-light Lanczos3 downscaling on the GPU (CPU fallback included), Mitchell upscale below 400%, exact unfiltered 1:1, nearest-neighbour at 400%+, deep-zoom crop rendering past the raster cap, tiled rendering for images over 64 MP, alpha checkerboard, and animated GIF/APNG/WebP/AVIF/JXL playback. Shortcuts: `1` actual size, `W` fit width, `0` fit window
+- **Wide-gamut, HDR and deep-bit-depth pipeline** — wide-gamut sources are converted to Display-P3 (profile embedded) instead of being flattened to sRGB, >8-bit sources keep their depth in 16-bit display copies, and HDR stills (Ultra HDR gain-map JPEG, PNG cICP, AVIF/JXL/TIFF PQ/HLG) are served untouched so highlights above SDR white survive into a Display-P3 float16 canvas with extended tone mapping where the browser and monitor support it. On SDR displays the browser tone-maps; engines without P3 canvas (e.g. WebKitGTK) keep the plain sRGB path. Final 8-bit quantization is dithered so gradients don't band, pure black stays pure black (OLED/QD-OLED friendly), and idle viewer chrome dims against burn-in. How much of this reaches your eyes still depends on your browser, OS compositor and monitor — the app never limits gamut or bit depth itself
+- **Rating blur** — blur Safe/Sensitive/Questionable/Explicit thumbnails in gallery and logs, reveal on hover; rating filters **fail closed** — unknown or missing ratings never download or notify as safe
 - **Multi-select mode** — drag-paint selection, Ctrl+A, bulk copy (files, hashes, tags), bulk favourite and bulk delete
 - **Right-click context menu** — copy image, file, hash, tags or dimensions; favourite; delete; search tags by exact match or substring; copy/favourite/search individual tags
 - **Responsive grid** — adaptive tile sizing for 1080p, 1440p/2K and 4K displays
@@ -98,8 +100,8 @@ local tag database you can search without hitting the sites again.
 - **Per-site permanent tag excludes** — tags automatically excluded from every search on that site
 - **Download parameters** — API timeout, retry wait, anti-ban pause, download retries and request limit
 - **JPEG XL (JXL)** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or a folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), choose quality and effort, include subfolders, and **restore** files to their previous format; embedded tags are preserved and verified
-- **Appearance** — dark, light or system-auto themes; custom color palette (text, accents, tabs, start/stop buttons); per-tab wallpapers for dark and light modes; a filter box in the sidebar to jump straight to a source; lightweight (default) vs full visual effects
-- **Viewer controls** — fullscreen keybind and zoom speed
+- **Appearance** — dark, light or system-auto themes; Frost material with debanding; custom color palette (text, accents, tabs, start/stop buttons); pink danger buttons with hover-only symmetric glow; per-tab wallpapers for dark and light modes; a filter box in the sidebar to jump straight to a source; lightweight (default) vs full visual effects. The gallery grid fits its panel exactly and never scrolls inside itself
+- **Viewer controls** — fullscreen keybind, zoom speed, optional post-downscale sharpening (off by default, never at 1:1), and an HDR display toggle (auto/on by default; applies on next app load)
 - **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator and `Ctrl+S` to save settings
 - **Video previews** — hover video previews and video thumbnails when FFmpeg is installed
 - **Desktop integration** — native folder picker, cross-platform clipboard (images and file lists), custom icon, and a Linux `.desktop` installer
@@ -108,6 +110,8 @@ local tag database you can search without hitting the sites again.
 - **Headless / Docker mode** — long-running server that persists across browser tab closures; requires an access token (even on loopback) and an explicit host allowlist for non-loopback binding
 - **URL subpath support** — `REMS_BASE_PATH` for reverse-proxy deployments
 - **Local-first** — backend binds to `127.0.0.1` by default, settings stored locally, no telemetry, and SSRF-hardened notification thumbnails
+- **Hardened by audit** — strict CSP with zero inline handlers, per-login sessions (every new login invalidates previous ones), credential redaction in logs, sandboxed decoding of untrusted media, path-containment on every file operation, and local extensions quarantined behind integrity verification (panel hidden unless `REMS_ALLOW_LOCAL_EXT=1`)
+- **Fast parsing** — orjson fast path for worker/gallery/API JSON (stdlib fallback if orjson is missing), pooled connections and sliced HTML/XML parsing for tag fan-out; run `pip install -r requirements.txt` after updating to pick up orjson
 - **Light by default** — lightweight effects mode out of the box, WebSocket transport with polling fallback, cached static assets, and compressed wallpapers
 
 ### Gallery search syntax
@@ -136,7 +140,7 @@ finds `braid` and `long_bra`. Mix freely: `kafka, "braid", -ai_generated`.
 | **Safebooru** | Standard tag search, video support, artist extraction | No | May require proxy (Cloudflare) |
 | **Gelbooru** | Full search, format exclusions, video/GIF support, artist extraction | Yes | Danbooru-style rating system (Safe/Sensitive/Questionable/NSFW) |
 | **Danbooru** | Full tag search, rating filter, artist extraction, offline tag DB, video/image separation | Yes | Sorts into Safe/Sensitive/Questionable/NSFW folders, separates videos |
-| **Zerochan** | Tag search with live suggestions | No | Uses `gallery-dl` when credentials are set, with a built-in fallback; retries & rate limiting |
+| **Zerochan** | Tag search with live suggestions | No | Account session via `gallery-dl` when credentials are set (sees account-only posts), categorized artist/character/copyright tags, built-in fallback; watcher logs in too |
 | **Nekos.best** | Category-based (PNG / GIF) | No | Multiple format support |
 | **Nekos.life** | Category-based with type indicators (GIF/Static/Mixed) | Yes | Animated neko, hug, pat, cuddle, and more |
 | **Yande.re** | Full tag search, rating filter, artist extraction, local tag DB | Yes | Moebooru API, images only |
@@ -360,6 +364,9 @@ Rems Dl/
 │   ├── shared.py           # Tag engine, gallery store, BaseDownloader async pipeline
 │   ├── database.py         # JSON database manager (history, favorites, UI config)
 │   ├── dedup_store.py      # Perceptual + source-hash dedup index
+│   ├── color.py            # Display-P3 / deep-bit-depth display pipeline
+│   ├── display_thumb.py    # Display copies + thumbnails (HDR/wide routing)
+│   ├── fastjson.py         # orjson fast path with stdlib fallback
 │   ├── jxl/                # JPEG XL codec, metadata, worker, and routes
 │   ├── watchers/           # Tag / Pixiv / X watchers
 │   └── extensions.py       # Local extension loader
@@ -451,6 +458,9 @@ Install the Microsoft Visual C++ 2015-2022 Redistributable (x64). The installer 
 
 **The desktop window doesn't open on Linux.**
 Install WebKitGTK and PyGObject (see the Linux section). If they are absent, Rem-Dl falls back to opening in your default browser at `http://127.0.0.1:<port>`.
+
+**Does the viewer support wide-gamut and HDR images?**
+Yes, end to end: wide-gamut sources become Display-P3 display copies, HDR stills (gain-map JPEG, PQ/HLG AVIF/JXL/PNG/TIFF) are served untouched, and the viewer canvas runs Display-P3 float16 with extended tone mapping when your browser and monitor support it. On an SDR display the browser tone-maps HDR down; on engines without P3 canvas the viewer falls back to sRGB. The final step is always your OS compositor and monitor — the app itself does not limit gamut or bit depth. Toggle it in Settings → HDR display.
 
 **What is JPEG XL conversion?**
 An optional setting that re-encodes downloaded images to `.jxl` to save disk space. It is off by default, and JXL Lab can convert or restore images manually with lossless or lossy options.

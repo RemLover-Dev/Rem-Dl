@@ -4,18 +4,35 @@ All notable changes to Rems Dl will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [Unreleased] — tests branch, 2026-12-30/31
 
-### Security
-- **Media sandbox:** untrusted image/video decoding and re-encoding now runs in disposable, resource-limited child processes (`core/media_sandbox.py` + `--media-worker`): display copies, thumbnails, `browser_png` conversion, and metadata embedding decode in a child (ffmpeg first, PIL worker second, in-process only as last-resort fallback). All gallery media responses carry `Content-Security-Policy: default-src 'none'; sandbox`.
-- **TLS verification defaults ON** (was opt-in/off while credentials travel on those connections); the Settings toggle remains as an explicit opt-out.
-- **Hunt fixes F1–F11:** SSRF guard `validate_public_url` wired into download/thumbnail fetches, loopback Origin exact-port rule, documented-example token denylist, `.env` newline-injection rejection, extension-enable env gate, extension code fingerprints verified before exec, download/dedup/gallery deletes move files to trash folders instead of unlinking, ffmpeg/ffprobe `-protocol_whitelist` at every sink, decode-path trust boundary.
-- **Note:** worker-backed media paths are covered by automated tests and direct worker smoke tests, but have not yet had live visual verification in the running desktop app.
+Everything below landed on the `tests` branch (PR #13) after 6.0.0 and
+ships with the next release.
+
+### Added
+- **Wide-gamut / HDR / deep-bit-depth viewer pipeline (2026-12-31):** wide-gamut sources convert to Display-P3 with profile embedded (`core/color.py`; BT.2020/AdobeRGB colorimetrically via LCMS, never channel-clipped), sRGB stays sRGB, >8-bit sources keep depth in 16-bit PNG display copies. HDR stills (Ultra HDR gain-map JPEG, PNG cICP, AVIF/JXL/TIFF PQ/HLG) serve the original untouched; `.avif` joins the library image extensions. The viewer canvas probes and verifies Display-P3 + float16 (P3 unorm8 next, sRGB fallback for WebKitGTK), requests extended tone mapping unless HDR is turned off in Settings (default on/auto), and dithers final 8-bit quantization without ever lifting pure black. OLED/QD-OLED care: true-black letterbox, idle chrome auto-dim against burn-in, near-black steps preserved. Honest caps: browser image decode may truncate 16-bit PNG, and final HDR headroom is OS/compositor/monitor-dependent.
+- **Gwenview-parity viewer tranche (2026-12-30/31):** alpha checkerboard clipped to the image rect, animated JXL sniffing (codestream `have_animation`, naked and container), deep-zoom cropped GPU Lanczos3/Mitchell past the raster cap, tiled GPU fit for >64 MP sources, optional post-downscale sharpening in Settings (off by default, never at 1:1/nearest), and shortcuts `1` actual size / `W` fit width / `0` fit window with top-bar buttons.
+- **Zerochan account session end to end:** categorized gallery-dl tags (artist/character/copyright/meta/outfit) consumed directly, no redundant anonymous refetch that lost categories on account-only posts, login verified via account cookies with one re-auth retry, and the Zerochan watcher logs in with Settings credentials.
+- **Folder merge + dedup rules:** merging never silently deletes — filename clashes keep both (`name (2).ext`); duplicate images are removed by dedup with the larger copy surviving.
 
 ### Changed
-- **Marathon regression-proofing (tests branch):** CI now runs the suite on Ubuntu/Windows x Python 3.10/3.12 for `tests` pushes; worker contract tests pin every `enqueue_download` override (sankaku/zerochan dropped fields fixed); frontend syntax/asset/id/tag-balance checks, coverage checklist completeness, and root-docs version consistency are pinned in CI so updates fail loudly before release instead of after.
-- Display/thumbnail generation cluster extracted from `Rems_Dl.py` to `core/display_thumb.py` (same functions, imported back under the same names); fullscreen GPU Lanczos removed in favour of the tiled GPU path; viewer raster pipeline extracted to `web/js/viewer.js`.
-- First open of a JXL no longer decodes it twice server-side (header dimension probe + `X-Rems-Display-Full` skips the duplicate stage-2 decode in the viewer).
+- **Viewer resampling:** the GPU Lanczos path actually runs now (a per-tile viewport bug had made the startup probe reject it at multi-tile sizes, so the CPU did every fit render). Linear-light Lanczos3 downscale, Mitchell upscale below 400%, exact unfiltered 1:1, nearest at 400%+, ICC→sRGB display copies/thumbnails, animated AVIF `avis` sniffing, HiDPI device-pixel surface.
+- **Parsing/JSON speed:** orjson fast path (`core/fastjson.py`, stdlib fallback) across workers, gallery, settings/history and API responses — reinstall requirements to pick it up. Tag-type fan-out no longer sleeps inside its semaphore, connection pool widened, Zerochan HTML sliced before parsing, XML parsed from bytes. The bottom-right JXL conversion toast is gone.
+- **UI:** all danger buttons pink (`#ff9ff3`) with hover-only symmetric glow that follows rounded corners and is never cropped; gallery cards glow on hover/selection; gallery grid never scrolls inside itself; Frost debanding without darkening/zooming wallpapers; edge/focus-ring sweep (no white rings, no blue ring on mouse click, subtle keyboard `:focus-visible`); Extensions panel hidden unless `REMS_ALLOW_LOCAL_EXT=1` (backend unchanged).
+- **Structure:** unified worker contract (`workers/contract.py`, one spec per site, adapter dispatch, conformance tests); display/thumbnail cluster extracted to `core/display_thumb.py`; viewer raster pipeline in `web/js/viewer.js`; one Escape layer map for every keyboard guard; Docker image on Python 3.12 with healthcheck; CI actions SHA-pinned.
+- **Marathon regression-proofing:** CI runs the suite on Ubuntu/Windows x Python 3.10/3.12 for `tests` pushes and PRs, plus Pylint, CodeQL and Build gates; coverage checklist completeness and root-docs consistency are pinned in CI. First open of a JXL no longer decodes it twice server-side.
+
+### Fixed
+- **Windows symlink staging:** X-cookie import (and generated-token persistence) relied on `O_NOFOLLOW`, which Windows lacks — a planted symlink could redirect session cookies. Staged paths that are symlinks are now refused explicitly on every platform.
+- **Download/data-loss hardening:** negative/huge limits clamped, queue bounded, 2 GiB streaming cap on shared/anime/Zerochan paths, no-clobber publish (failure cleanup never deletes a pre-existing file), dedup header pixel cap, stale thumbnail regeneration, `.part`/`.meta` symlink refusal, atomic folder mapping.
+- **Watcher/durability fixes:** phantom notification cache, merge symlink escape, hung jobs, bounded X watcher window, rating label/blur-code fixes, wallpaper orphan cleanup, history paging default, autocomplete/tag-suggest bodies capped at 1 MiB streamed.
+
+### Security
+- **Rating filters fail closed:** unknown/missing/invalid ratings never download and never notify as safe, across Pixiv, moebooru/danbooru/gelbooru/safebooru/gsbooru watchers, Safebooru and Nekosia; notification cards carry canonical rating and blur unknown as explicit; MD5 refetch persists worst-wins rating.
+- **SSRF/auth hardening:** any-record DNS blocking incl. CGNAT/NAT64/mapped addresses, socket revocation on logout and session rotation (every new login invalidates previous sessions), sandbox children no longer inherit credentials, bearer guessing throttled, desktop port-squat token leak closed, credential headers stripped on cross-origin redirects, Zerochan proxy kept out of argv.
+- **CodeQL alerts closed with real fixes** (no dismissals/suppressions): partial-SSRF restriction guard on the Zerochan subtags URL, stack-trace exposure allowlist on extension install errors, Sankaku token cache key no longer a fast hash of credentials, plus the earlier path/command-injection barrier passes. The five pre-existing alerts on `main` close when PR #13 merges.
+- **Media sandbox:** untrusted image/video decoding and re-encoding runs in disposable, resource-limited child processes (`core/media_sandbox.py` + `--media-worker`); gallery media responses carry `Content-Security-Policy: default-src 'none'; sandbox`. CSP has zero inline handlers and no `'unsafe-inline'`.
+- **TLS verification defaults ON** (was opt-in/off while credentials travel on those connections); the Settings toggle remains as an explicit opt-out. PHPSESSID/ct0 added to log redaction.
 
 ---
 
