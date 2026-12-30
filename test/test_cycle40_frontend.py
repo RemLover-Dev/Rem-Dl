@@ -57,7 +57,7 @@ def test_light_frost_tokens_and_wallpaper():
     assert "box-shadow:var(--frost-hi),var(--frost-shadow)!important" in SHELL
     # light wallpaper brightness/opacity: upstream deband rule already
     # forces full brightness/opacity for frost in both themes
-    assert ':root[data-surface="frost"] .wp-bg{inset:0!important;transform:none!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important}' in SHELL
+    assert ':root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}' in SHELL
     assert '[data-theme="light"]:root[data-surface="frost"] .glass-panel-content{background:color-mix(in srgb,var(--bg) 22%,transparent)}' in SHELL
     assert '[data-theme="light"]:root[data-surface="frost"] .gallery-tab{background:var(--bg)}' in SHELL
     # white-on-white details use text-color mixes (same in dark)

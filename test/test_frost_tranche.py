@@ -24,7 +24,7 @@ def test_frost_smooth_no_wavy_double_blur():
     # tint on large surfaces, no transform scale, noise dither.
     # cycle41: pin the live !important deband rule (the shadowed
     # non-!important duplicate was deleted as zero-diff)
-    assert "inset:0!important;transform:none!important;opacity:1!important" in TRANCHE
+    assert "inset:0!important;transform:translateZ(0)!important;opacity:1!important" in TRANCHE
     assert "filter:blur(18px) brightness(1) saturate(1)!important" in TRANCHE
     assert "blur(16px) saturate(150%)" not in TRANCHE
     assert "background:linear-gradient(150deg" not in TRANCHE

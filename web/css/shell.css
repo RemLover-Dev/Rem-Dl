@@ -936,8 +936,12 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
    by an un-blurred noise dither overlay, not by dimming. The dither
    lives on body::after because a child of .wp-bg would be blurred by
    the wallpaper filter itself. */
-:root[data-surface="frost"] .wp-bg{inset:0!important;transform:none!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important}
-:root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* glitch specks: full-screen filter blur rasterizes in tiles; without
+   its own composited layer, stale/unblurred tile fragments show as
+   colored pixel specks over the frost. translateZ(0) promotes the
+   wallpaper to one layer rasterized once (no scale/zoom/darken). */
+:root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}
+:root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
 :root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:0 8px 30px rgba(224,82,82,.42)!important;background-clip:padding-box!important}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
