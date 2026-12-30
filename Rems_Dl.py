@@ -463,6 +463,67 @@ def _suggest_names(items, keys=("value", "name", "tag", "title", "label"),
     return list(dict.fromkeys(out))
 
 
+_SUGGEST_MAX_BYTES = 1024 * 1024
+
+
+def _suggest_bytes(resp):
+    """Autocomplete body capped at 1 MiB, streamed; None when over cap.
+
+    Callers pass stream=True so an unbounded/hostile upstream body is
+    never fully buffered. The body is cached on the response so a
+    JSON-then-XML fallback can re-read it after the stream is spent."""
+    if hasattr(resp, "_rems_suggest_body"):
+        return resp._rems_suggest_body  # may be None (over cap)
+    body = None
+    iter_content = getattr(resp, "iter_content", None)
+    if callable(iter_content):
+        chunks, total = [], 0
+        try:
+            for chunk in iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > _SUGGEST_MAX_BYTES:
+                    chunks = None
+                    break
+                chunks.append(chunk)
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+        if chunks is not None:
+            body = b"".join(chunks)
+    elif isinstance(getattr(resp, "content", None), (bytes, bytearray)):
+        if len(resp.content) <= _SUGGEST_MAX_BYTES:
+            body = bytes(resp.content)
+    else:
+        raw = str(getattr(resp, "text", "") or "").encode("utf-8", "replace")
+        if len(raw) <= _SUGGEST_MAX_BYTES:
+            body = raw
+    try:
+        resp._rems_suggest_body = body
+    except Exception:
+        pass
+    return body
+
+
+def _suggest_json(resp):
+    body = _suggest_bytes(resp)
+    if body is None:
+        raise ValueError("autocomplete response exceeds 1 MiB")
+    return json.loads(body)
+
+
+def _suggest_text(resp):
+    body = _suggest_bytes(resp)
+    if body is None:
+        return None
+    return body.decode(getattr(resp, "encoding", None) or "utf-8", "replace")
+
+
 _SUGGEST_HOSTS = frozenset({"safebooru.org", "konachan.com", "capi-v2.sankakucomplex.com"})
 
 
@@ -475,11 +536,11 @@ def _live_tag_suggest(session, target_url, params=None, timeout=5):
     if parts.scheme != "https" or parts.hostname not in _SUGGEST_HOSTS:
         return []
     try:
-        resp = session.get(target_url, params=params, timeout=timeout)
+        resp = session.get(target_url, params=params, timeout=timeout, stream=True)
         if resp.status_code != 200:
             return []
         try:
-            data = resp.json()
+            data = _suggest_json(resp)
         except Exception:
             return []
         # ponytail: autocomplete endpoints serve database junk ("1girl,") —
@@ -1676,15 +1737,16 @@ def get_zerochan_suggestions():
     try:
         session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
-        resp = session.get("https://www.zerochan.net/suggest", params={"q": query}, timeout=5)
+        resp = session.get("https://www.zerochan.net/suggest", params={"q": query}, timeout=5, stream=True)
         if resp.status_code == 200:
+            text = _suggest_text(resp) or ""
             try:
-                if "{" in resp.text or "[" in resp.text:
-                    sugs = resp.json()
+                if "{" in text or "[" in text:
+                    sugs = json.loads(text)
                 else:
-                    sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
+                    sugs = [s.strip() for s in text.splitlines() if s.strip()]
             except Exception:
-                sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
+                sugs = [s.strip() for s in text.splitlines() if s.strip()]
             cleaned = [c for c in dict.fromkeys(
                 n.split('|')[0].strip() for n in _suggest_names(sugs)) if c]
     except Exception: pass
@@ -1708,10 +1770,10 @@ def get_safe_suggestions():
                            params={"page": "dapi", "s": "tag", "q": "index",
                                    "name_pattern": query + "%", "orderby": "count",
                                    "order": "DESC", "limit": 50, "json": 1},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
             try:
-                payload = resp.json()
+                payload = _suggest_json(resp)
                 items = payload.get("tag", payload) if isinstance(payload, dict) else payload
                 scored = []
                 for t in items:
@@ -1726,7 +1788,7 @@ def get_safe_suggestions():
             except Exception:
                 import xml.etree.ElementTree as _et
                 try:
-                    root = _et.fromstring(resp.content)
+                    root = _et.fromstring(_suggest_bytes(resp) or b"")
                     names = [(html.unescape(el.get("name", "")), int(el.get("count", 0) or 0))
                              for el in root.iter("tag") if el.get("name")]
                     names = [n for n, _ in sorted(names, key=lambda nc: -nc[1])]
@@ -1743,18 +1805,18 @@ def get_rule34_suggestions():
     if len(query) < 2: return jsonify(_merge_learned_and_online("rule34", query, []))
     try:
         session = _suggest_session(data, "rule34")
-        resp = session.get("https://api.rule34.xxx/autocomplete.php", params={"q": query}, timeout=3)
+        resp = session.get("https://api.rule34.xxx/autocomplete.php", params={"q": query}, timeout=3, stream=True)
         if resp.status_code == 200:
-            live = _suggest_names(resp.json(), keys=("value",))
+            live = _suggest_names(_suggest_json(resp), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     try:
         session = _suggest_session(data, "rule34")
         resp = session.get("https://gelbooru.com/index.php",
                            params={"page": "autocomplete2", "term": query,
-                                   "type": "tag_query", "limit": 20}, timeout=5)
+                                   "type": "tag_query", "limit": 20}, timeout=5, stream=True)
         if resp.status_code == 200:
-            live = _suggest_names(resp.json(), keys=("value",))
+            live = _suggest_names(_suggest_json(resp), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     return jsonify(_merge_learned_and_online("rule34", query, []))
@@ -1770,9 +1832,9 @@ def get_zerochan_subtags():
     try:
         session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
-        resp = session.get("https://www.zerochan.net/" + urllib.parse.quote_plus(tag), timeout=10)
+        resp = session.get("https://www.zerochan.net/" + urllib.parse.quote_plus(tag), timeout=10, stream=True)
         if resp.status_code == 200:
-            return jsonify(parse_zerochan_subtags(resp.text)[:30])
+            return jsonify(parse_zerochan_subtags(_suggest_text(resp) or "")[:30])
     except Exception: pass
     return jsonify([])
 
@@ -1790,18 +1852,18 @@ def get_anime_dl_subtags():
         if net.get("use_proxy") and net.get("proxy_url"):
             s.proxies = {"http": net["proxy_url"], "https": net["proxy_url"]}
         s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
-        r = s.get("https://api.anime-pictures.net/api/v3/tags", params={"tag": tag, "lang": "en"}, timeout=20)
+        r = s.get("https://api.anime-pictures.net/api/v3/tags", params={"tag": tag, "lang": "en"}, timeout=20, stream=True)
         if r.status_code != 200:
             return jsonify([])
-        hits = [t for t in r.json().get("tags", []) if isinstance(t, dict) and str(t.get("tag", "")).lower() == tag]
+        hits = [t for t in _suggest_json(r).get("tags", []) if isinstance(t, dict) and str(t.get("tag", "")).lower() == tag]
         if not hits:
             return jsonify([])
-        r2 = s.get(f"https://api.anime-pictures.net/api/v3/tags/{hits[0]['id']}/children", params={"lang": "en"}, timeout=20)
+        r2 = s.get(f"https://api.anime-pictures.net/api/v3/tags/{hits[0]['id']}/children", params={"lang": "en"}, timeout=20, stream=True)
         if r2.status_code != 200:
             return jsonify([])
         kind: dict = {1: "character", 4: "artist", 5: "copyright", 7: "metadata"}
         out = []
-        for t in r2.json().get("tags", []):
+        for t in _suggest_json(r2).get("tags", []):
             if not isinstance(t, dict) or not t.get("tag"):
                 continue
             out.append({"name": t["tag"], "count": t.get("num_pub", t.get("num", 0)),
@@ -1820,9 +1882,9 @@ def get_yande_suggestions():
         session = _suggest_session(data, "yande")
         resp = session.get("https://yande.re/tag.json",
                            params={"name": query + "*", "order": "count", "limit": 20},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload if isinstance(payload, list) else payload.get("tags", [])
             names = [n for n in _suggest_names(items, keys=("name",))
                      if n.lower().startswith(query)]
@@ -1855,10 +1917,10 @@ def get_dan_subtags():
         _login, _key = os.environ.get("DANBOORU_LOGIN", ""), os.environ.get("DANBOORU_API_KEY", "")
         auth = (_login, _key) if _login and _key else None
         resp = session.get("https://danbooru.donmai.us/related_tag.json",
-                           params={"query": tag}, auth=auth, timeout=8)
+                           params={"query": tag}, auth=auth, timeout=8, stream=True)
         if resp.status_code != 200:
             return jsonify([])
-        payload = resp.json()
+        payload = _suggest_json(resp)
         seen = {}
         wiki = payload.get("wiki_page_tags", []) if isinstance(payload, dict) else []
         for t in wiki:
@@ -1889,9 +1951,9 @@ def get_dan_suggestions():
             auth = (_login, _key)
         resp = session.get("https://danbooru.donmai.us/autocomplete.json",
                            params={"search[query]": query + "*", "search[type]": "tag_query"},
-                           auth=auth, timeout=5)
+                           auth=auth, timeout=5, stream=True)
         if resp.status_code == 200:
-            names = _suggest_names(resp.json(), keys=("value",),
+            names = _suggest_names(_suggest_json(resp), keys=("value",),
                                    unescape=True)[:20]
     except Exception: pass
     return jsonify(_merge_learned_and_online("dan", query, names))
@@ -1907,9 +1969,9 @@ def get_sankaku_suggestions():
         resp = session.get("https://sankakuapi.com/tags/autosuggestCreating",
                            params={"lang": "en", "tag": query, "show_meta": 1,
                                    "target": "post", "show_rating": "true"},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload if isinstance(payload, list) else payload.get("tags", [])
             names = [n for n in _suggest_names(items, keys=("tagName", "name"))
                      if not n.endswith(",")]
@@ -1939,9 +2001,9 @@ def get_gelbooru_suggestions():
         if api_key and user_id:
             params["api_key"] = api_key
             params["user_id"] = user_id
-        resp = session.get("https://gelbooru.com/index.php", params=params, timeout=5)
+        resp = session.get("https://gelbooru.com/index.php", params=params, timeout=5, stream=True)
         if resp.status_code == 200:
-            data = resp.json()
+            data = _suggest_json(resp)
             tags = data.get("tag", data) if isinstance(data, dict) else data
             names = [html.unescape(t["name"]) for t in tags if isinstance(t, dict) and t.get("name")]
     except Exception: pass
@@ -1961,9 +2023,9 @@ def get_anime_dl_suggestions():
             s.proxies = {"http": net["proxy_url"], "https": net["proxy_url"]}
         s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
         r = s.get("https://api.anime-pictures.net/api/v3/tags:autocomplete",
-                  params={"tag": query, "lang": "en"}, timeout=10)
+                  params={"tag": query, "lang": "en"}, timeout=10, stream=True)
         if r.status_code == 200:
-            items = r.json().get("tags", [])
+            items = _suggest_json(r).get("tags", [])
             scored = []
             for t in items:
                 if not isinstance(t, dict) or not t.get("t"):
@@ -1987,9 +2049,9 @@ def get_eshuushuu_suggestions():
     try:
         session = _suggest_session(data, "eshuushuu")
         resp = session.get("https://e-shuushuu.net/api/v1/search",
-                           params={"q": query, "limit": 25}, timeout=8)
+                           params={"q": query, "limit": 25}, timeout=8, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload.get("hits", payload) if isinstance(payload, dict) else payload
             # ponytail: typed objects, not bare names — same title can be an
             # artist, a character and a general tag at once; the UI colors rows
@@ -2120,9 +2182,9 @@ def _refresh_nekosbest_endpoints(net_config):
         session = get_session("neko", net_config or {})
         # nekos.best Cloudflare-blocks bare Mozilla — same UA the worker sends
         session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)"})
-        resp = session.get("https://nekos.best/api/v2/endpoints", timeout=10)
+        resp = session.get("https://nekos.best/api/v2/endpoints", timeout=10, stream=True)
         if resp.status_code == 200:
-            raw = resp.json() or {}
+            raw = _suggest_json(resp) or {}
             eps = {k: str((v or {}).get("format", "png")).lower()
                    for k, v in raw.items() if isinstance(k, str)}
             if eps:
@@ -2148,9 +2210,9 @@ def get_nekosia_suggestions():
     if not _nekosia_tags_cache["tags"] or time.time() - _nekosia_tags_cache["at"] > 3600:
         try:
             session = _suggest_session(data, "nekosia")
-            resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10)
+            resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10, stream=True)
             if resp.status_code == 200:
-                tags = resp.json().get("tags", [])
+                tags = _suggest_json(resp).get("tags", [])
                 _nekosia_tags_cache["tags"] = [t for t in tags if isinstance(t, str)]
                 _nekosia_tags_cache["at"] = time.time()
         except Exception: pass
@@ -2170,9 +2232,9 @@ def get_gsbooru_suggestions():
             # prefix match, not substring: "*ram*" matches "frame"/"scaramouche"
             params={"tag_string": f"{query}*", "limit": 10, "sort": "post_count"},
             headers={"Authorization": f"Bearer {os.getenv('GSBOORU_API_KEY', '')}"},
-            timeout=8)
+            timeout=8, stream=True)
         if resp.status_code == 200:
-            items = resp.json().get("tags", [])
+            items = _suggest_json(resp).get("tags", [])
             names = _suggest_names(items, keys=("name",))
     except Exception: pass
     return jsonify(_merge_learned_and_online("gsbooru", query, names))

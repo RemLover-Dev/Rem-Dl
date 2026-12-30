@@ -48,14 +48,18 @@ def test_stale_disk_cache_triggers_live_fetch(tmp_path, monkeypatch):
     class _Resp:
         status_code = 200
 
-        def json(self):
-            return EPS
+        def iter_content(self, chunk_size=65536):
+            yield json.dumps(EPS).encode()
+
+        def close(self):
+            pass
 
     class _Sess:
         headers = {}
 
-        def get(self, url, timeout=None):
+        def get(self, url, timeout=None, stream=False):
             assert url == "https://nekos.best/api/v2/endpoints"
+            assert stream is True  # suggest bodies are size-capped streamed
             return _Resp()
 
     monkeypatch.setattr(Rems_Dl, "get_session", lambda site, cfg: _Sess())
