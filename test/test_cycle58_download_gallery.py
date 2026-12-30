@@ -2,6 +2,8 @@
 norm_cat bool, tags dedupe, dim/empty-quote search, suggest collapse."""
 import os
 
+import pytest
+
 import Rems_Dl
 from core import shared
 
@@ -13,6 +15,8 @@ def test_sanitize_byte_budget_and_trailing_dot():
     assert shared.sanitize_filename("image.jpg.") == "image.jpg"
 
 
+@pytest.mark.skipif(os.name == "nt",
+                    reason="a colon in a folder name cannot exist on Windows")
 def test_safe_ensure_dir_preserves_existing_master(tmp_path):
     master = tmp_path / "My:Folder"
     master.mkdir()
