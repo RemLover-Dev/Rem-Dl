@@ -207,14 +207,12 @@ class JxlService:
         joined = None
         for root in roots:
             root_str = str(root).rstrip(os.sep)
-            if lexical == root_str or lexical.startswith(root_str + os.sep):
-                candidate = safe_join(
-                    root_str, os.path.relpath(lexical, root_str))
-                if candidate is not None and (
-                        os.path.normcase(os.path.abspath(candidate))
-                        == os.path.normcase(lexical)
-                        or os.path.realpath(candidate)
-                        == os.path.realpath(lexical)):
+            if os.path.normcase(lexical) == os.path.normcase(root_str) or \
+                    os.path.normcase(lexical).startswith(
+                        os.path.normcase(root_str) + os.sep):
+                rel = os.path.relpath(lexical, root_str)
+                candidate = safe_join(root_str, *rel.split(os.sep))
+                if candidate is not None:
                     joined = candidate
                     break
         if joined is None:

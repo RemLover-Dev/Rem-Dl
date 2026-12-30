@@ -79,16 +79,16 @@ def _is_link(path):
     # require it to round-trip to the same lexical path.
     joined = None
     for root in roots:
-        if norm == root or norm.startswith(root + os.sep):
+        if os.path.normcase(norm) == os.path.normcase(root) or \
+                os.path.normcase(norm).startswith(
+                    os.path.normcase(root) + os.sep):
             rel = os.path.relpath(norm, root)
-            candidate = safe_join(root, rel)
-            if candidate is not None and (
-                    os.path.normcase(os.path.abspath(candidate))
-                    == os.path.normcase(norm)
-                    or os.path.realpath(candidate) == os.path.realpath(norm)):
+            candidate = safe_join(root, *rel.split(os.sep))
+            if candidate is not None:
                 joined = candidate
                 break
     if joined is None:
+        logger.debug("_is_link: %r outside allowed roots %r", norm, roots)
         return True
     if os.path.islink(joined):
         return True

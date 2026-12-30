@@ -242,12 +242,12 @@ def _install_source(local_path, ext_id):
     # trusted root + relative part, never the raw user string.
     _joined = None
     for _root in _roots:
-        if local_path == _root or local_path.startswith(_root + os.sep):
-            _candidate = safe_join(
-                _root, os.path.relpath(local_path, _root))
-            if _candidate is not None and os.path.normcase(
-                    os.path.realpath(_candidate)) == os.path.normcase(
-                        local_path):
+        if os.path.normcase(local_path) == os.path.normcase(_root) or \
+                os.path.normcase(local_path).startswith(
+                    os.path.normcase(_root) + os.sep):
+            _rel = os.path.relpath(local_path, _root)
+            _candidate = safe_join(_root, *_rel.split(os.sep))
+            if _candidate is not None:
                 _joined = _candidate
                 break
     if _joined is None:
