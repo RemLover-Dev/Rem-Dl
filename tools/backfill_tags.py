@@ -61,13 +61,32 @@ def main(argv):
     restored = embedded = unrecoverable = skipped = site_fixed = recatted = 0
     changed = []  # entries to persist (partial save: never prune others)
 
-    for img in gallery.get("images", []):
+    def with_tags(images):
+        # batch-prefetch stored tags chunk by chunk: entry_tags() per
+        # image was one store query per row (N+1), and holding every
+        # tag set resident at once is the growth the split prevents
+        for i in range(0, len(images), 500):
+            chunk = images[i:i + 500]
+            want = [img.get("id") or img.get("filename") for img in chunk
+                    if isinstance(img, dict) and img.get("tags") is None]
+            prefetched = shared.gallery_tags_for(
+                [w for w in want if w is not None])
+            for img in chunk:
+                tags = img.get("tags") if isinstance(img, dict) else None
+                if tags is None and isinstance(img, dict):
+                    tags = prefetched.get(
+                        img.get("id") or img.get("filename")) or {}
+                yield img, tags or {}
+
+    for img, gal_tags in with_tags(gallery.get("images", [])):
+        if not isinstance(img, dict):
+            skipped += 1
+            continue
         rel = img.get("filepath") or ""
         if not isinstance(rel, str) or not rel:
             skipped += 1
             continue
         path = os.path.join(shared.MASTER_FOLDER, rel)
-        gal_tags = shared.entry_tags(img)   # stored tags, not the tagless copy
         if not os.path.exists(path):
             skipped += 1
             continue
@@ -121,9 +140,16 @@ def main(argv):
 
     hist_recat = 0 if dry else DatabaseManager.recat_image_history(caches)
     if not dry and changed:
-        # partial save only: a full save prunes entries the running app
+        # one entry can be appended by several fixes above; save it once.
+        # Partial save only: a full save prunes entries the running app
         # added while this walk was in progress
-        shared.save_gallery_partial(changed)
+        unique, seen_ids = [], set()
+        for img in changed:
+            key = id(img)
+            if key not in seen_ids:
+                seen_ids.add(key)
+                unique.append(img)
+        shared.save_gallery_partial(unique)
     print(f"{'[dry] ' if dry else ''}restored from file meta: {restored} | "
           f"recategorized: {recatted} (+{hist_recat} history) | "
           f"embedded into files: {embedded} | site corrected: {site_fixed} | "
