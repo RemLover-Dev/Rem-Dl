@@ -59,6 +59,10 @@ def test_frost_corners_smooth():
     # under the 1px border arc.
     assert "--frost-hi:inset 0 1px 1px" in TRANCHE
     assert TRANCHE.count("background-clip:padding-box") >= 3
+    # Hanekawa 2026-12-30: corners still traced a light outline; the
+    # dark frost border/highlight are halved so no ring is drawn.
+    assert "--frost-line:rgba(255,255,255,.07)" in TRANCHE
+    assert "--frost-hi:inset 0 1px 1px rgba(255,255,255,.05)" in TRANCHE
 
 
 def test_gallery_black_background_and_no_stray_low_priority():

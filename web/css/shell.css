@@ -624,7 +624,10 @@ input,select,textarea{max-width:100%}
    ============================================================ */
 :root{
  --frost:rgba(13,17,27,.48); --frost-soft:rgba(13,17,27,.34);
- --frost-line:rgba(255,255,255,.14); --frost-hi:inset 0 1px 1px rgba(255,255,255,.10);
+ /* corner edge: 14% white border + 10% inset highlight traced a light
+    outline around rounded corners; halved so the edge reads as glass,
+    not a drawn ring (background/border/shadow share the same radius) */
+ --frost-line:rgba(255,255,255,.07); --frost-hi:inset 0 1px 1px rgba(255,255,255,.05);
  --frost-shadow:0 12px 36px rgba(0,0,0,.28);
  --ctl-h:40px; --ctl-r:12px; --card-r:18px;
 }
