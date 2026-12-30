@@ -1,0 +1,9 @@
+# Optional native engines (graceful absence: ffmpeg/Pillow fallbacks).
+# imagecodecs bundles libultrahdr/JXL/AVIF/HEIF/EXR codecs in the wheel.
+imagecodecs==2026.11.11
+numpy>=1.26,<3
+# pyvips also needs the libvips shared library:
+#   Windows: download libvips binaries, put bin/ on PATH
+#   Linux:   apt install libvips42 (or distro equivalent)
+#   macOS:   brew install vips
+pyvips>=3,<4

@@ -351,6 +351,9 @@ def _display_color_hint(full):
         return hit
     wide = deep = p3_like = False
     hdr = _is_hdr_source(contained, ext)
+    if ext in (".exr", ".heic", ".heif"):
+        deep = True
+        hdr = hdr or ext == ".exr"
     try:
         from core import color as _color
         if ext == ".png":
@@ -1604,8 +1607,14 @@ def make_pixel_buffer(full, long_edge=0):
         if meta is not None:
             return cache_base + ".f16", meta
     os.makedirs(_display_cache_dir(), exist_ok=True)
-    if info["gainmap"]:
-        meta = _pixel_via_worker(info, cache_base, long_edge, "gainmap")
+    if info["ext"] in (".heic", ".heif", ".exr"):
+        meta = _pixel_via_worker(info, cache_base, long_edge, "codecs")
+    elif info["gainmap"]:
+        # imagecodecs bundles libultrahdr; worker tries it first and
+        # falls back to our gain-map reconstruction when unavailable
+        meta = _pixel_via_worker(info, cache_base, long_edge, "codecs")
+        if meta is None:
+            meta = _pixel_via_worker(info, cache_base, long_edge, "gainmap")
     elif info["profile"] and _icc_zscale_route(info["profile"]) is None \
             and not info["hdr"]:
         meta = _pixel_via_worker(info, cache_base, long_edge, "icc")

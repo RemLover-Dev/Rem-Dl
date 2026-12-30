@@ -114,7 +114,7 @@ if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.pa
 
 load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
-from core import notifications, pixiv_notify, tag_excludes, watchers
+from core import library_features, notifications, pixiv_notify, tag_excludes, watchers
 from core.gallery_order import sort_gallery_images
 from core.privacy import print_redacted
 from core.database import DatabaseManager, SettingsManager
@@ -234,6 +234,7 @@ except Exception as _folder_policy_exc:
     print_redacted(f"Folder naming policy migration skipped: {_folder_policy_exc}")
 
 DATABASE_DIR = os.path.join(BASE_DIR, "database")
+library_features.configure(os.path.join(DATABASE_DIR, "library_features.json"))
 
 settings = SettingsManager(BASE_DIR)
 import core.database
@@ -2615,7 +2616,7 @@ def manage_favorites():
     return jsonify(DatabaseManager.load_favorites())
 
 
-EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif','.avif'}
+EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif','.avif','.heic','.heif','.exr'}
 EXTENSIONS_VIDEO = {'.mp4','.webm','.mov','.avi','.mkv'}
 
 def _walk_filepaths():
@@ -2973,7 +2974,9 @@ def _search_id_set(search):
     for q, neg, exact in terms:
         if neg:
             continue
-        found = shared.search_tag_ids(q, exact)
+        found = set()
+        for alias in library_features.expand_term(q):
+            found |= shared.search_tag_ids(alias, exact)
         keep = found if keep is None else (keep & found)
         if not keep:
             return set()
@@ -3001,10 +3004,18 @@ def _filter_gallery(images, search, site_filters, fav_only, type_filters,
     elementwise on the tagless copies.
     """
     ts_range = _parse_ts_range()
+    preds, search = library_features.parse_system_terms(search)
     keep = _search_id_set(search) if search else None
-    return _apply_gallery_filters(images, keep, site_filters, fav_only,
+    out = _apply_gallery_filters(images, keep, site_filters, fav_only,
                                   type_filters, rating_filters,
                                   ts_range=ts_range)
+    if preds:
+        dup_paths = ()
+        if any(p[0] == "duplicate" for p in preds):
+            dup_paths = _duplicate_filepaths()
+        out = library_features.apply_system_predicates(
+            out, preds, dup_paths=dup_paths)
+    return out
 
 _TAG_CHUNK = 500   # peak tags resident while reading: one chunk, not the whole library
 
@@ -3058,6 +3069,15 @@ def get_gallery():
     images = _filter_gallery(images, search, site_filters, fav_only,
                              type_filters, rating_filters)
 
+    if request.args.get("dedup") == "1":
+        _seen, _uniq = set(), []
+        for _img in images:
+            _key = (_img.get("md5") or _img.get("filename") or "").lower()
+            if _key and _key in _seen:
+                continue
+            _seen.add(_key)
+            _uniq.append(_img)
+        images = _uniq
     sort_gallery_images(images, sort_by, _image_timestamp)
 
     total = len(images)
@@ -3072,6 +3092,19 @@ def get_gallery():
         [p.get("id") or p.get("filename") for p in page_imgs])
     page_imgs = [dict(p, tags=page_tags.get(p.get("id") or p.get("filename")) or {})
                  for p in page_imgs]
+    # Placeholder hashes: lazy backfill from cached thumbs only,
+    # never decode originals or block the page on a missing hash.
+    for p in page_imgs:
+        if p.get("thumbhash") or not p.get("filepath"):
+            continue
+        for _ext in (".jpg", ".png"):
+            _tp = _thumb_cache_path(p["filepath"], _ext)
+            if os.path.isfile(_tp):
+                from core.thumbhash import encode_file as _th_encode
+                _hash = _th_encode(_tp)
+                if _hash:
+                    p["thumbhash"] = _hash
+                break
 
     return jsonify({
         "images": page_imgs,
@@ -4788,6 +4821,90 @@ def manage_ui_config():
         return jsonify({"success": True})
     return jsonify(DatabaseManager.load_ui_config())
 
+
+
+# ==========================================
+# === LIBRARY FEATURES (Hydrus/Grabber-inspired) ===
+# ==========================================
+def _duplicate_filepaths():
+    """Filepaths sharing a perceptual hash with another image."""
+    try:
+        from core.dedup_store import get_store
+        rows = get_store()._conn.execute(
+            "SELECT phash, filepath FROM image_hashes").fetchall()
+    except Exception:
+        return ()
+    by_hash = {}
+    for phash, fp in rows:
+        by_hash.setdefault(phash, []).append(fp)
+    return tuple(fp for fps in by_hash.values() if len(fps) > 1 for fp in fps)
+
+
+@app.route("/api/library/relations", methods=["GET", "POST"])
+def library_relations():
+    if request.method == "POST":
+        data = _json_dict() or {}
+        if not library_features.set_relation(
+                data.get("kind"), data.get("tag"), data.get("values") or []):
+            return jsonify({"error": "kind must be siblings|parents"}), 400
+    return jsonify(library_features.get_relations())
+
+
+@app.route("/api/library/source-filter", methods=["POST"])
+def library_source_filter():
+    data = _json_dict() or {}
+    library_features.set_source_filter(
+        data.get("source") or "", data.get("whitelist") or [],
+        data.get("blacklist") or [])
+    return jsonify({"success": True})
+
+
+@app.route("/api/library/duplicates", methods=["GET"])
+def library_duplicates():
+    """Perceptual-hash duplicate groups for the review queue."""
+    try:
+        from core.dedup_store import get_store
+        rows = get_store()._conn.execute(
+            "SELECT phash, filepath FROM image_hashes").fetchall()
+    except Exception:
+        rows = []
+    by_hash = {}
+    for phash, fp in rows:
+        by_hash.setdefault(phash, []).append(fp)
+    groups = [{"phash": h, "files": fps}
+              for h, fps in by_hash.items() if len(fps) > 1]
+    return jsonify({"groups": groups[:200], "total": len(groups)})
+
+
+@app.route("/api/subscriptions", methods=["GET", "POST"])
+def subscriptions():
+    """Saved-search subscriptions = tag watchers (schedule + download)."""
+    if request.method == "POST":
+        w, err = watchers.create(request.get_json(silent=True))
+        if err:
+            return jsonify({"error": err}), 400
+        return jsonify({"subscription": w})
+    return jsonify({"subscriptions": watchers.list_watchers()})
+
+
+@app.route("/api/library/backup", methods=["GET", "POST"])
+def library_backup():
+    if request.method == "POST":
+        data = _json_dict() or {}
+        if isinstance(data.get("ui_config"), dict):
+            filtered = filter_ui_config_changes(data["ui_config"])
+            if filtered:
+                DatabaseManager.update_ui_config(filtered)
+        rel = data.get("relations") or {}
+        for kind in ("siblings", "parents"):
+            for tag, vals in (rel.get(kind) or {}).items():
+                library_features.set_relation(kind, tag, vals)
+        return jsonify({"success": True})
+    gallery = shared.load_gallery()
+    favs = [i.get("id") for i in gallery.get("images", [])
+            if i.get("favourite")]
+    return jsonify(library_features.backup_payload(
+        DatabaseManager.load_ui_config(), favs, watchers.list_watchers()))
 
 # ==========================================
 # === PIXIV FOLLOWING NOTIFICATIONS ===

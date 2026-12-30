@@ -512,9 +512,14 @@ async function loadUIConfig() {
         const hdrBox = document.getElementById("viewerHdr");
         if (hdrBox) hdrBox.checked = uiConfig.viewer_hdr !== false;
         window.__viewerHdrEnabled = uiConfig.viewer_hdr !== false;
+        const intentSel = document.getElementById("viewerIntent");
+        if (intentSel) intentSel.value =
+            uiConfig.viewer_rendering_intent === "perceptual" ? "perceptual" : "relative";
         const hdrStatus = document.getElementById("viewerHdrStatus");
         if (hdrStatus && typeof viewerPipelineStatus === 'function')
             hdrStatus.textContent = viewerPipelineStatus().text;
+            if (typeof webgpuStatusText === 'function')
+                webgpuStatusText().then(t => { hdrStatus.textContent += ' ' + t; });
         await syncBlurSettings();
 
         let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
@@ -563,6 +568,163 @@ function saveViewerHdr() {
     // setting applies from the next app load.
     showToast("HDR " + (uiConfig.viewer_hdr ? "on" : "off") +
         " — applies on next app load.");
+}
+function saveViewerIntent() {
+    const sel = document.getElementById("viewerIntent");
+    const v = sel && sel.value === "perceptual" ? "perceptual" : "relative";
+    uiConfig.viewer_rendering_intent = v;
+    saveUiConfigPatch({viewer_rendering_intent: v})
+        .catch(() => showToast("Could not save rendering intent.", {warn:true}));
+}
+function saveFilenameTemplate() {
+    const el = document.getElementById("filenameTemplate");
+    const v = el ? el.value.trim() : "";
+    uiConfig.filename_template = v;
+    saveUiConfigPatch({filename_template: v})
+        .catch(() => showToast("Could not save filename template.", {warn:true}));
+}
+function saveTagBlacklistMode() {
+    const el = document.getElementById("tagBlacklistMode");
+    const v = el && el.value === "mark" ? "mark" : "hide";
+    uiConfig.tag_blacklist_mode = v;
+    saveUiConfigPatch({tag_blacklist_mode: v})
+        .catch(() => showToast("Could not save blacklist mode.", {warn:true}));
+}
+async function downloadLibraryBackup() {
+    const r = await fetch("/api/library/backup");
+    if (!r.ok) { showToast("Backup failed.", {warn:true}); return; }
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "rem-dl-backup.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+async function openDupReview() {
+    const el = document.getElementById("dupReview");
+    if (!el) return;
+    if (uiConfig.dup_review_mode === "skip") {
+        el.textContent = "Duplicate review skipped — dedup keeps the larger copy automatically.";
+        return;
+    }
+    el.textContent = "Loading duplicate groups…";
+    try {
+        const r = await fetch("/api/library/duplicates");
+        const data = await r.json();
+        if (!data.groups || !data.groups.length) {
+            el.textContent = "No perceptual-hash duplicate groups.";
+            return;
+        }
+        el.innerHTML = data.groups.slice(0, 20).map(g =>
+            '<div style="display:flex;gap:8px;margin:6px 0;">' +
+            g.files.slice(0, 4).map(f =>
+                '<span title="' + escapeHtml(f) + '">' +
+                escapeHtml(f.split(/[\\/]/).pop()) + '</span>').join(' vs ') +
+            '</div>').join('') +
+            '<p>' + data.total + ' group(s). Delete from the gallery as usual.</p>';
+    } catch (e) { el.textContent = "Duplicate review failed to load."; }
+}
+function saveDupReviewMode() {
+    const el = document.getElementById("dupReviewMode");
+    const v = el && el.value === "skip" ? "skip" : "manual";
+    uiConfig.dup_review_mode = v;
+    saveUiConfigPatch({dup_review_mode: v})
+        .catch(() => showToast("Could not save duplicate review mode.", {warn:true}));
+    if (v === "skip") openDupReview();
+}
+async function loadLibraryTab() {
+    const mode = document.getElementById("dupReviewMode");
+    if (mode) mode.value = uiConfig.dup_review_mode === "skip" ? "skip" : "manual";
+    try {
+        const [subs, rel] = await Promise.all([
+            fetch("/api/subscriptions").then(r => r.json()),
+            fetch("/api/library/relations").then(r => r.json())]);
+        const sl = document.getElementById("subscriptionList");
+        if (sl) sl.innerHTML = (subs.subscriptions || []).length
+            ? subs.subscriptions.map(w => '<div>' + escapeHtml(w.source || '') +
+                ': ' + escapeHtml(w.tags || w.query || '') + ' (every ' +
+                escapeHtml(String(w.interval_minutes || 5)) + ' min)</div>').join('')
+            : 'No subscriptions yet — add a tag watcher on a source tab.';
+        const rl = document.getElementById("relationList");
+        if (rl) {
+            const rows = [];
+            for (const [kind, map] of [['sibling', rel.siblings || {}],
+                                       ['parent', rel.parents || {}]])
+                for (const [tag, vals] of Object.entries(map))
+                    rows.push('<div>' + escapeHtml(tag) + ' → ' + kind + ': ' +
+                        escapeHtml(vals.join(', ')) + '</div>');
+            rl.innerHTML = rows.length ? rows.join('') : 'No relations yet.';
+        }
+    } catch (e) { /* tab still usable for edits */ }
+    if (uiConfig.dup_review_mode !== "skip") openDupReview();
+    else openDupReview();
+}
+async function saveTagRelation() {
+    const kind = document.getElementById("relationKind").value;
+    const tag = document.getElementById("relationTag").value.trim();
+    const values = document.getElementById("relationValues").value
+        .split(',').map(s => s.trim()).filter(Boolean);
+    if (!tag) { showToast("Tag required.", {warn:true}); return; }
+    const r = await fetch("/api/library/relations", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({kind, tag, values})});
+    if (r.ok) { showToast("Relation saved."); loadLibraryTab(); }
+    else showToast("Could not save relation.", {warn:true});
+}
+async function saveSourceFilter() {
+    const split = id => document.getElementById(id).value
+        .split(',').map(s => s.trim()).filter(Boolean);
+    const r = await fetch("/api/library/source-filter", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({source: document.getElementById("sourceFilterSite").value.trim(),
+            whitelist: split("sourceFilterWhite"),
+            blacklist: split("sourceFilterBlack")})});
+    showToast(r.ok ? "Source filter saved." : "Could not save source filter.",
+              r.ok ? {} : {warn:true});
+}
+async function restoreLibraryBackup() {
+    const input = document.getElementById("backupRestoreFile");
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    try {
+        const data = JSON.parse(await file.text());
+        const r = await fetch("/api/library/backup", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(data)});
+        showToast(r.ok ? "Backup restored." : "Restore failed.",
+                  r.ok ? {} : {warn:true});
+        if (r.ok) loadLibraryTab();
+    } catch (e) { showToast("Restore failed: invalid file.", {warn:true}); }
+}
+let _dupGroupIdx = 0;
+document.addEventListener('keydown', e => {
+    const lib = document.getElementById("Library");
+    if (!lib || lib.style.display === 'none') return;
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const groups = lib.querySelectorAll('#dupReview > div');
+    if (!groups.length) return;
+    if (e.key === 'j') _dupGroupIdx = Math.min(groups.length - 1, _dupGroupIdx + 1);
+    else if (e.key === 'k') _dupGroupIdx = Math.max(0, _dupGroupIdx - 1);
+    else if (e.key === 's') { groups[_dupGroupIdx].style.opacity = '.35'; _dupGroupIdx = Math.min(groups.length - 1, _dupGroupIdx + 1); }
+    else return;
+    groups.forEach((g, i) => g.style.outline = i === _dupGroupIdx ? '1px solid #ff9ff3' : '');
+    groups[_dupGroupIdx].scrollIntoView({block: 'nearest'});
+});
+function saveZoomPersistence() {
+    const v = document.getElementById("zoomPersistence").value;
+    uiConfig.zoom_persistence = v;
+    saveUiConfigPatch({zoom_persistence: v}).catch(() => {});
+}
+function saveUntaggedPolicy() {
+    const v = document.getElementById("untaggedPolicy").value;
+    uiConfig.untagged_policy = v;
+    saveUiConfigPatch({untagged_policy: v}).catch(() => {});
+}
+function saveHdrTonemap() {
+    localStorage.setItem('hdrExposure', document.getElementById("hdrExposure").value);
+    localStorage.setItem('hdrSaturation', document.getElementById("hdrSaturation").value);
+    localStorage.setItem('hdrHighlight', document.getElementById("hdrHighlight").value);
+    if (typeof applyHdrTonemap === 'function') applyHdrTonemap();
 }
 function getViewerZoomStep() {
     const fromConfig = Number(uiConfig.viewer_zoom_pct);
@@ -3462,6 +3624,7 @@ function openTab(tabName, btn) {
     if (tabName === "Notifications") loadNotifications();
     if (tabName === "TagExcludes") loadTagExcludes();
     if (tabName === "Planning") loadPlanning();
+    if (tabName === "Library") loadLibraryTab();
     if (tabName === "Options") loadExtensions();
 }
 
@@ -6270,6 +6433,10 @@ function galleryHoverPreview(card, on) {
 }
 function commitGalleryMarkup(grid, html) {
     if (grid._galleryMarkup === html) return;
+    if (typeof mountCardsChunked === 'function') {
+        mountCardsChunked(grid, html);
+        return;
+    }
     grid.querySelectorAll('[data-hover-src]').forEach(card => galleryHoverPreview(card, false));
     grid.innerHTML = html;
     grid._galleryMarkup = html;
@@ -6387,7 +6554,10 @@ function renderGallery() {
         const favCls = img.favourite ? ' is-fav' : '';
         const selBox = `<input type="checkbox" class="gallery-card-select" aria-label="Select ${escapeHtml(img.filename || 'image')}" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
 
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
+        const ph = (typeof thumbhashDataUrl === 'function' && img.thumbhash)
+            ? thumbhashDataUrl(img.thumbhash) : '';
+        const phStyle = ph ? ` style="background-image:url(${ph});background-size:cover;"` : '';
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}"${phStyle} aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
@@ -7213,7 +7383,7 @@ function loadViewerRaster(url, filename) {
         const image = prebuilt || await preloadViewerRaster(src);
         if (generation !== viewerResource.generation || controller.signal.aborted) return;
         if (!image || !image.naturalWidth) throw new Error("Image load failed");
-        viewerStageImage = image;
+        viewerStageImage = image; window.viewerStageImage = image;
         viewerStageFresh = true;
         painted = true;
         viewerNaturalWidth = image.naturalWidth;

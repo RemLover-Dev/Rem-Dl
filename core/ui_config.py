@@ -17,6 +17,9 @@ UI_CONFIG_KEYS = {
     "theme_mode", "performance_mode", "surface_style", "mute_auth_warnings",
     "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
     "viewer_zoom_pct", "fullscreen_key", "viewer_post_sharpen", "viewer_hdr",
+    "viewer_rendering_intent", "filename_template",
+    "tag_blacklist_mode", "dup_review_mode", "zoom_persistence",
+    "untagged_policy",
 }
 
 
@@ -122,6 +125,25 @@ def validate_ui_config_changes(changes):
          "Invalid viewer_post_sharpen"),
         ("viewer_hdr", lambda v: isinstance(v, bool),
          "Invalid viewer_hdr"),
+        ("filename_template",
+         lambda v: isinstance(v, str) and len(v) <= 200
+         and "/" not in v and "\\" not in v,
+         "Invalid filename_template"),
+        ("zoom_persistence",
+         lambda v: v in ("autofit", "keep", "per-image"),
+         "Invalid zoom_persistence"),
+        ("untagged_policy",
+         lambda v: v in ("srgb", "p3", "adobergb"),
+         "Invalid untagged_policy"),
+        ("dup_review_mode",
+         lambda v: v in ("manual", "skip"),
+         "Invalid dup_review_mode"),
+        ("tag_blacklist_mode",
+         lambda v: v in ("hide", "mark"),
+         "Invalid tag_blacklist_mode"),
+        ("viewer_rendering_intent",
+         lambda v: v in ("relative", "perceptual"),
+         "Invalid viewer_rendering_intent"),
     )
     for key, ok, message in checks:
         if key in changes and not ok(changes[key]):

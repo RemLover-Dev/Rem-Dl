@@ -87,6 +87,29 @@ again.
 - **Planning list** — stage searches before running them; bulk import, dedup, clear completed/all.
 - **Watchers** — new posts for a tag on 12 sites (including Pixiv), Pixiv follow notifications and an X account watcher, in one Notifications feed; baseline on creation, resumable scans.
 
+## Optional engines and library features
+
+- **Optional native engines** (`pip install -r requirements-optional.txt`):
+  pyvips/libvips streaming thumbnails + display copies when present
+  (Windows: libvips binaries on PATH; Linux: `libvips42`; macOS:
+  `brew install vips`), and imagecodecs native-depth decode for
+  Ultra HDR (libultrahdr bundled in the wheel — no separate native
+  dep), EXR, HEIF/HEIC. Absence is graceful: ffmpeg/Pillow paths
+  remain. License notices in `NOTICE.md`.
+- **Library:** tag siblings/parents expand searches, `system:`
+  predicates (`system:duplicate`, `system:filesize>2mb`,
+  `system:width>1920`, `system:rating=explicit`, `system:favourite`),
+  perceptual-hash duplicate review in Settings, saved-search
+  subscriptions (tag watchers), per-source import tag filters,
+  Grabber-style filename templates (`%artist% %character% %md5%
+  %ext%` …), blacklist hide/mark, settings/favourites backup.
+- **Viewer touches:** rendering-intent setting, histogram + pixel
+  picker (`H`), animated frame stepping (`,`/`.`), neighbor
+  preloading, WebGPU rgba16float Display-P3 extended probe with
+  float16-2D/WebGL2 fallback, placeholder hashes on gallery cards,
+  chunked card mounting, jSquash WASM fallback only where the
+  browser lacks JXL/AVIF (vendor modules under `web/vendor/jsquash/`).
+
 ## Viewer, color and HDR
 
 - **Full-screen viewer** — pan/zoom (wheel and +/−), keyboard navigation, GIF/animated playback, focus ("clean") mode, save to disk, delete-and-advance, auto-hiding metadata capsule. Shortcuts: `1` actual size, `W` fit width, `0` fit window.

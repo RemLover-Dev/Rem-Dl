@@ -386,7 +386,7 @@ class AccessGuard:
             # mode) never do and stay strict. The desktop UA is pinned by
             # pywebview.start(user_agent=...) in Rems_Dl.py.
             # cycle 23: zero inline handlers remain, so no 'unsafe-inline'
-            _script_src = "'self' " + self._login_script_hash
+            _script_src = "'self' 'wasm-unsafe-eval' " + self._login_script_hash
             # unsafe-eval only for the authenticated desktop session: the
             # User-Agent alone is client-controlled and proves nothing.
             _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')

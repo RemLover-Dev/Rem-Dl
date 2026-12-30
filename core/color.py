@@ -182,7 +182,7 @@ def is_deep_mode(mode):
     return mode in ("I;16", "I;16B", "I;16L", "I", "F")
 
 
-def convert_for_display(im):
+def convert_for_display(im, intent="relative"):
     """(image, wide, deep) prepared for a viewer display copy.
 
     Wide-gamut ICC sources convert to Display-P3 with the profile
@@ -211,7 +211,10 @@ def convert_for_display(im):
                   if wide else ImageCms.createProfile("sRGB"))
         converted = ImageCms.profileToProfile(
             inp, ImageCms.ImageCmsProfile(io.BytesIO(profile)),
-            target, outputMode="RGB")
+            target, outputMode="RGB",
+            renderingIntent=(ImageCms.Intent.PERCEPTUAL
+                             if intent == "perceptual"
+                             else ImageCms.Intent.RELATIVE_COLORIMETRIC))
         if converted is None:
             return im, False, False
         if alpha is not None:

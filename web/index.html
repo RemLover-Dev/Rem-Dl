@@ -61,6 +61,7 @@
             <div class="tab-group-content" id="group-settings">
                 <button class="tab-btn" data-action="open-tab" data-arg="Customize" data-short="Cu" aria-label="Customize" title="Customize">Customize</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="TagExcludes" data-short="TE" aria-label="Tag Excludes" title="Permanent tag excludes">Tag Excludes</button>
+                <button class="tab-btn" data-action="open-tab" data-arg="Library" data-short="Li" aria-label="Library" title="Library tools">Library</button>
                 <button class="tab-btn" data-action="open-tab" data-arg="Options" data-short="Se" aria-label="Settings">Settings<span id="jxlDot" class="notif-dot u-hidden" aria-hidden="true"></span><span id="settingsDirtyMark" hidden aria-hidden="true"> •</span></button>
             </div>
         </nav>
@@ -774,6 +775,27 @@
                             </div>
                             <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Wide-gamut / HDR images render in Display-P3 float where the browser and monitor support it; HDR highlights stay above SDR white on an HDR display and tone-map on SDR. Applies on next app load.</p>
                             <p id="viewerHdrStatus" style="font-size:12px;opacity:0.8;margin:4px 0 0;"></p>
+                            <div class="field-row u-row-center8-mt10">
+                                <label for="viewerIntent">Rendering intent</label>
+                                <select id="viewerIntent" data-action="call" data-arg="saveViewerIntent">
+                                    <option value="relative">Relative colorimetric</option>
+                                    <option value="perceptual">Perceptual</option>
+                                </select>
+                            </div>
+                            <h3 class="u-mt18">Library</h3>
+                            <div class="field-row"><label for="filenameTemplate">Filename template:</label><input type="text" id="filenameTemplate" placeholder="%artist% - %character% %md5%.%ext%" data-action="call" data-arg="saveFilenameTemplate" class="u-w320"></div>
+                            <p class="u-note12">Tokens: %artist% %copyright% %character% %md5% %ext% %site% %id% %rating% %filename%. Empty keeps current naming.</p>
+                            <div class="field-row u-row-center8-mt10">
+                                <label for="tagBlacklistMode">Blacklisted tags</label>
+                                <select id="tagBlacklistMode" data-action="call" data-arg="saveTagBlacklistMode">
+                                    <option value="hide">Hide</option>
+                                    <option value="mark">Mark only</option>
+                                </select>
+                            </div>
+                            <div class="field-row u-row-center8-mt10">
+                                <button class="action-btn" type="button" data-action="call" data-arg="downloadLibraryBackup">Backup settings/favourites</button>
+                                <button class="action-btn" type="button" data-action="call" data-arg="openDupReview">Duplicate review</button>
+                            </div>
                         </div>
 
                         <div class="settings-card" style="grid-column: 1 / -1;">
@@ -846,6 +868,84 @@
                         <button class="action-btn" data-action="call" data-arg="addTagExclude">Add</button>
                     </div>
                     <p id="tagExcludeHint" style="font-size: 12px; opacity: 0.7; margin-top: 10px;"></p>
+                </div>
+            </div>
+
+            <div id="Library" class="tab-content u-hidden">
+                <div class="options-scroll">
+                    <h2>Library</h2>
+                    <div class="settings-card">
+                        <h3>Duplicate review</h3>
+                        <div class="field-row u-row-center8-mt10">
+                            <label for="dupReviewMode">Mode</label>
+                            <select id="dupReviewMode" data-action="call" data-arg="saveDupReviewMode">
+                                <option value="manual">Review manually (never forced)</option>
+                                <option value="skip">Skip review — auto keep larger</option>
+                            </select>
+                            <button class="action-btn" type="button" data-action="call" data-arg="openDupReview">Load groups</button>
+                        </div>
+                        <p class="u-note12">Perceptual-hash groups, side by side. Keys: j/k next/previous group, s skip group. Skipping review never blocks downloads; dedup keeps the larger copy.</p>
+                        <div id="dupReview" class="u-note12"></div>
+                    </div>
+                    <div class="settings-card">
+                        <h3>Subscriptions</h3>
+                        <p class="u-note12">Saved searches re-run on schedule; new matches download automatically (tag watchers).</p>
+                        <div id="subscriptionList" class="u-note12">Loading…</div>
+                    </div>
+                    <div class="settings-card">
+                        <h3>Tag siblings &amp; parents</h3>
+                        <div class="field-row u-row-center8-mt10">
+                            <select id="relationKind"><option value="siblings">Sibling (alias)</option><option value="parents">Parent (implies)</option></select>
+                            <input type="text" id="relationTag" placeholder="tag" spellcheck="false" autocapitalize="none" autocomplete="off">
+                            <input type="text" id="relationValues" placeholder="comma, separated, tags">
+                            <button class="action-btn" type="button" data-action="call" data-arg="saveTagRelation">Save</button>
+                        </div>
+                        <div id="relationList" class="u-note12">Loading…</div>
+                    </div>
+                    <div class="settings-card">
+                        <h3>Per-source import filters</h3>
+                        <div class="field-row u-row-center8-mt10">
+                            <input type="text" id="sourceFilterSite" placeholder="source">
+                            <input type="text" id="sourceFilterWhite" placeholder="whitelist, tags">
+                            <input type="text" id="sourceFilterBlack" placeholder="blacklist, tags">
+                            <button class="action-btn" type="button" data-action="call" data-arg="saveSourceFilter">Save</button>
+                        </div>
+                    </div>
+                    <div class="settings-card">
+                        <h3>Viewer</h3>
+                        <div class="field-row u-row-center8-mt10">
+                            <label for="zoomPersistence">Zoom persistence</label>
+                            <select id="zoomPersistence" data-action="call" data-arg="saveZoomPersistence">
+                                <option value="autofit">Autofit each image</option>
+                                <option value="keep">Keep zoom + position</option>
+                                <option value="per-image">Remember per image</option>
+                            </select>
+                            <label for="untaggedPolicy">Untagged images as</label>
+                            <select id="untaggedPolicy" data-action="call" data-arg="saveUntaggedPolicy">
+                                <option value="srgb">sRGB</option>
+                                <option value="p3">Display-P3</option>
+                                <option value="adobergb">Adobe RGB</option>
+                            </select>
+                        </div>
+                        <div class="field-row u-row-center8-mt10">
+                            <label for="hdrExposure">HDR exposure (SDR fallback)</label>
+                            <input type="range" id="hdrExposure" min="-2" max="2" step="0.1" value="0" data-action="call" data-arg="saveHdrTonemap">
+                            <label for="hdrSaturation">Saturation</label>
+                            <input type="range" id="hdrSaturation" min="0.5" max="1.5" step="0.05" value="1" data-action="call" data-arg="saveHdrTonemap">
+                            <label for="hdrHighlight">Highlight compression</label>
+                            <input type="range" id="hdrHighlight" min="0.5" max="1.2" step="0.05" value="1" data-action="call" data-arg="saveHdrTonemap">
+                        </div>
+                        <p class="u-note12">Tone-map controls apply only when HDR falls back to an SDR display; extended HDR and SDR content are never altered. Viewer keys: H histogram/picker, M minimap, F fullscreen, ,/. frame step, Ctrl+K command palette.</p>
+                    </div>
+                    <div class="settings-card">
+                        <h3>Backup &amp; restore</h3>
+                        <div class="field-row u-row-center8-mt10">
+                            <button class="action-btn" type="button" data-action="call" data-arg="downloadLibraryBackup">Download backup</button>
+                            <label for="backupRestoreFile">Restore:</label>
+                            <input type="file" id="backupRestoreFile" accept="application/json" data-action="call" data-arg="restoreLibraryBackup">
+                        </div>
+                        <p class="u-note12">Settings, favourites, subscriptions and tag relations. Filename template and blacklist mode live in Settings → Library; viewer intent/HDR in Settings.</p>
+                    </div>
                 </div>
             </div>
 
@@ -1244,6 +1344,11 @@
     <script defer src="js/contextmenu.js"></script>
     <script defer src="js/gpu-lanczos.js"></script>
     <script defer src="js/viewer.js"></script>
+    <script defer src="js/thumbhash.js"></script>
+    <script defer src="js/virtual-grid.js"></script>
+    <script defer src="js/webgpu-viewer.js"></script>
+    <script defer src="js/viewer-tools.js"></script>
+    <script defer src="js/jsquash-fallback.js"></script>
     <script defer src="js/appearance.js"></script>
     <script defer src="js/script.js"></script>
     <script defer src="js/selection.js"></script>

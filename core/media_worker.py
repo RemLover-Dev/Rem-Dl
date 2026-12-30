@@ -136,6 +136,12 @@ def _to_srgb(im):
 
 def _task_display_copy(args):
     """args: {src, out, long_edge} -> writes out+'.png' or out+'.jpg'."""
+    from core import optional_engines
+    _le = max(16, min(8192, int(args["long_edge"])))
+    if not str(args["src"]).lower().endswith(".jxl"):
+        _v = optional_engines.vips_display_copy(args["src"], args["out"], _le)
+        if _v is not None:
+            return _result(True, ext=_v[0], wide=_v[1], deep=_v[2])
     from PIL import ImageOps
     from core import jxl_fast
     args["long_edge"] = max(16, min(8192, int(args["long_edge"])))
@@ -184,6 +190,12 @@ def _task_display_copy(args):
 
 def _task_thumb(args):
     """args: {src, out, thumb_px} -> writes args['out'], returns ext/mime."""
+    from core import optional_engines
+    _v = optional_engines.vips_thumbnail(
+        args["src"], args["out"],
+        max(16, min(8192, int(args["thumb_px"]))))
+    if _v is not None:
+        return _result(True, ext=_v[0], mime=_v[1])
     from PIL import ImageOps
     from core import jxl_fast
     px = max(16, min(8192, int(args["thumb_px"])))
@@ -414,9 +426,26 @@ def _task_pixels_gainmap(args, long_edge):
     return _result(True, width=w, height=h, format="p3-f16")
 
 
+def _task_pixels_codecs(args, long_edge):
+    from core import optional_engines
+    out = optional_engines.codecs_pixel_buffer(args["src"], long_edge)
+    if out is None:
+        return _result(False, reason="codecs_unavailable")
+    w, h, fmt, hdr, payload = out
+    if w * h > 64 * 1024 * 1024:
+        return _result(False, reason="too_large")
+    tmp = args["out"] + ".part"
+    with open(tmp, "wb") as fh:
+        fh.write(payload)
+    os.replace(tmp, args["out"])
+    return _result(True, width=w, height=h, format=fmt, hdr=hdr)
+
+
 def _task_pixels(args):
     """args: {src, out, long_edge, kind} -> float16 planar buffer."""
     long_edge = max(0, min(8192, int(args.get("long_edge") or 0)))
+    if args.get("kind") == "codecs":
+        return _task_pixels_codecs(args, long_edge)
     if args.get("kind") == "gainmap":
         return _task_pixels_gainmap(args, long_edge)
     return _task_pixels_icc(args, long_edge)

@@ -981,3 +981,27 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
  .queue-label{flex:1 1 110px}
  .queue-chip{max-width:100%}
 }
+
+.u-row-center8-mt10{flex-direction:row;align-items:center;gap:8px;margin-top:10px}
+.u-note12{font-size:12px;opacity:.8;margin:4px 0 0}
+.u-mt18{margin-top:18px}
+.u-w320{width:320px}
+@media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Rounded-corner glow (researched 2026-12-31): box-shadow follows
+ * border-radius, but a spread radius draws a second hard arc outside
+ * the border that stair-steps at corners. Glow = blur only, zero
+ * spread, on elements that carry their own radius; parents must not
+ * clip it (overflow visible + padding room in toolbar rows). */
+.action-btn,.gallery-dropdown-btn,.tab-btn,.gallery-card{border-radius:11px}
+.gallery-card{border-radius:16px}
+:root[data-surface="frost"] .action-btn:hover,
+.action-btn:hover,.gallery-dropdown-btn:hover{
+ box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),
+ 0 0 18px 0 color-mix(in srgb,var(--title-color) 45%,transparent)}
+input:focus,select:focus,textarea:focus{
+ box-shadow:0 0 16px 0 color-mix(in srgb,var(--title-color) 28%,transparent)!important}
+.gallery-toolbar,.gallery-filters{overflow:visible;padding:4px}
+/* Placeholder hides on focus, returns on blur when empty (pure CSS,
+ * keyboard focus included, typed text untouched). */
+input::placeholder,textarea::placeholder{transition:opacity .15s ease}
+input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0}

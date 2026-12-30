@@ -87,7 +87,7 @@ def test_no_inline_script_blocks():
 
 def test_script_src_has_no_unsafe_inline():
     src = (ROOT / "core/web_security.py").read_text(encoding="utf-8")
-    assert "_script_src = \"'self' \" + self._login_script_hash" in src
+    assert "_script_src = \"'self' 'wasm-unsafe-eval' \" + self._login_script_hash" in src
     assert "'unsafe-inline'\"" not in src.split("style-src")[0]
 
 
