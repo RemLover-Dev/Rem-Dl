@@ -155,6 +155,8 @@ def test_no_hard_shadow_rings_anywhere():
         assert "box-shadow: 0 0 0 1px" not in text, rel
         assert "box-shadow:0 0 0 1px" not in text, rel
         assert "box-shadow: 0 0 0 2px" not in text, rel
+        assert "box-shadow: 0 0 0 3px" not in text, rel
+        assert "box-shadow:0 0 0 3px" not in text, rel
     # focused inputs: title border softened to 55%, soft halo kept
     assert CSS.count("border-color: color-mix(in srgb, var(--title-color) 55%, transparent)") >= 2
     assert "border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important" in CSS

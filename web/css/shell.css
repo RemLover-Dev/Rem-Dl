@@ -33,7 +33,7 @@ body { background: var(--bg); font-size: 14px; }
 /* Keyboard focus ring: subtle, theme-matched. Mouse/programmatic
    focus gets no ring at all (the bright teal outline around every
    clicked button was explicitly rejected). */
-:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent); outline-offset: 2px; }
+:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 45%, transparent); outline-offset: 2px; }
 button:focus:not(:focus-visible), a:focus:not(:focus-visible),
 [tabindex]:focus:not(:focus-visible),
 input[type="checkbox"]:focus:not(:focus-visible),
@@ -74,7 +74,7 @@ input[type="radio"]:focus:not(:focus-visible) { outline: none !important; }
     background: var(--surface-2); border: 1px solid var(--line); color: var(--text-color); font-size: 13px; outline: none;
 }
 .nav-filter input::placeholder { color: var(--muted); }
-.nav-filter input:focus { border-color: color-mix(in srgb, var(--title-color) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--title-color) 22%, transparent); }
+.nav-filter input:focus { border-color: color-mix(in srgb, var(--title-color) 55%, transparent); box-shadow: 0 0 14px 2px color-mix(in srgb, var(--title-color) 24%, transparent); }
 .tab-group-title {
     font-size: 11px; font-weight: 650; letter-spacing: 0.09em;
     color: var(--muted); margin: 16px 8px 6px; padding-right: 0;
@@ -109,9 +109,12 @@ input[type="password"], input[type="search"], select, textarea { padding: 8px 12
     box-shadow: none; color: var(--text-color); font-size: 13.5px;
     transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
+/* focus highlight is a blurred halo, never a zero-blur spread ring:
+   a hard 3px ring makes a second arc a few px outside the border and
+   both stair-step at the corners (Hanekawa 2026-12-30) */
 input:focus, select:focus, textarea:focus {
     border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--title-color) 22%, transparent) !important;
+    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--title-color) 24%, transparent) !important;
 }
 input[type="checkbox"] { accent-color: var(--title-color); }
 .action-btn { box-shadow: var(--shadow);
@@ -603,8 +606,8 @@ input,select,textarea{max-width:100%}
 [data-theme="light"] .ctx-item:focus{background:rgba(0,210,211,.15);color:#000}
 .ctx-item.disabled:focus{background:transparent;color:inherit}
 .gallery-video-ctrls:focus-within{opacity:1;pointer-events:auto}
-.gv-progress-wrap:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px;border-radius:4px}
-.g-tag-pill[data-action]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px}
+.gv-progress-wrap:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px;border-radius:4px}
+.g-tag-pill[data-action]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px}
 @media (max-width:420px){
  .gallery-video-ctrls{width:calc(100vw - 24px);gap:4px;padding:8px}
  .gallery-video-ctrls .gv-progress-wrap{min-width:24px}
@@ -796,7 +799,7 @@ textarea{border-radius:var(--ctl-r)}
  background-size:100% 100%;box-shadow:none}
 #Customize .theme-mode-group label:has(input:checked){
  box-shadow:var(--frost-hi),0 0 12px color-mix(in srgb,var(--title-color) 35%,transparent)}
-#Customize .theme-mode-group input[type="radio"]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px}
+#Customize .theme-mode-group input[type="radio"]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){
  #Customize .theme-mode-group label,#Customize .theme-mode-group input[type="radio"]{transition:none}
 }
@@ -805,7 +808,7 @@ textarea{border-radius:var(--ctl-r)}
 #Customize .wp-box.light-mode{background:rgba(255,255,255,.78)}
 .extension-row{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
 /* gallery cards join the material; toolbar controls stop being black pills */
-.gallery-card{border-radius:16px;border:1px solid var(--frost-line);box-shadow:0 10px 28px rgba(0,0,0,.3)}
+.gallery-card{border-radius:16px;border:1px solid var(--frost-line);box-shadow:0 10px 28px rgba(0,0,0,.3);transform:translateZ(0)}
 .gallery-toolbar{gap:8px}
 @media (max-width:640px){
  .tab-content{padding:14px 12px}
@@ -893,7 +896,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 .gallery-viewer-top-btn.close .icon{width:1.25em;height:1.25em}
 .gallery-pagination .icon{width:1.35em;height:1.35em;vertical-align:0}
 .gallery-viewer-top-btn,.gallery-viewer-nav{transition:transform .15s ease,background-color .15s ease,color .15s ease,opacity .2s ease}
-.tag-sel-on{outline:1px solid color-mix(in srgb,currentColor 60%,transparent);outline-offset:1px}
+.tag-sel-on{outline:1px solid color-mix(in srgb,currentColor 45%,transparent);outline-offset:1px}
 .gallery-viewer-top-btn.zoom-label{gap:.35em}
 .g-expand-hint{display:inline-flex;align-items:center;gap:.3em}
 .gv-play-btn,.gv-vol-btn{display:inline-grid;place-items:center}
@@ -910,7 +913,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 #tagExcludeChips{min-height:30px}
 .v-tag{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:.3em}
 .v-tag:hover{filter:brightness(1.15)}
-.v-tag:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:1px}
+.v-tag:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:1px}
 @media (pointer:coarse){.v-tag{min-height:40px}}
 .custom-select .cs-trigger::after{opacity:.55}
 
@@ -923,7 +926,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 :root[data-surface="frost"] input:focus,:root[data-surface="frost"] select:focus,:root[data-surface="frost"] textarea:focus,
 [data-theme="light"] input:focus,[data-theme="light"] select:focus,[data-theme="light"] textarea:focus{
  border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important;
- box-shadow:0 0 0 3px color-mix(in srgb,var(--title-color) 22%,transparent)!important}
+ box-shadow:0 0 14px 2px color-mix(in srgb,var(--title-color) 24%,transparent)!important}
 @media (max-width:640px){
  button,.action-btn,.gallery-dropdown-btn{min-height:44px}
  .clear-log-btn{min-height:44px}
@@ -940,7 +943,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 .field-row input[type="checkbox"],.field-row input[type="radio"]{flex:none!important;width:18px!important;height:18px!important;min-height:18px}
 .u-col-start4 input{flex:none!important;height:var(--ctl-h)!important;min-height:var(--ctl-h)!important}
 .dl-params-grid input{height:var(--ctl-h)!important}
-input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 0 2px color-mix(in srgb,#ff9ff3 30%,transparent)}
+input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 8px 1px color-mix(in srgb,#ff9ff3 30%,transparent)}
 [data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
 /* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
    no crop/zoom from negative inset or scale); waves/banding are killed

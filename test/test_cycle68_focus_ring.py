@@ -27,5 +27,5 @@ def test_keyboard_ring_subtle_and_consistent():
     # no bright 2px solid ring anywhere
     assert not re.search(r"outline:\s*2px solid var\(--(title|accent)-color\)", ALL)
     # the one ring style, theme-matched via --title-color
-    assert ALL.count("color-mix(in srgb, var(--title-color) 60%, transparent)") >= 3
+    assert ALL.count("color-mix(in srgb, var(--title-color) 45%, transparent)") >= 3
     assert ":focus-visible {" in SHELL
