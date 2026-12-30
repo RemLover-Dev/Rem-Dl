@@ -563,3 +563,81 @@ def test_safebooru_calls_its_md5_field_hash(monkeypatch):
 
     assert stats["refetched"] == 1
     assert entry["tags"]["tag"] == ["someartist_(x)", "blue_hair"]
+
+
+def test_filepath_outside_gallery_is_never_read_or_touched(monkeypatch, tmp_path):
+    master = tmp_path / "gallery"
+    master.mkdir()
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"secret-bytes")
+    monkeypatch.setattr(shared, "MASTER_FOLDER", str(master))
+    entry = _entry(filename="dl.jpg")
+    entry["filepath"] = "../outside.jpg"
+    assert refetch.contained_path(entry) is None
+    assert refetch.md5_of(entry) is None
+    assert refetch._embed(str(outside), {"tag": ["x"]}, "gelbooru") is False
+    assert refetch._upgrade(str(outside), {"file_url": "https://x/y", "md5": "0" * 32}) is False
+    assert outside.read_bytes() == b"secret-bytes"
+    inside = master / "a.jpg"
+    inside.write_bytes(b"x")
+    entry["filepath"] = str(inside)
+    assert refetch.contained_path(entry) == str(inside.resolve())
+    entry["filepath"] = str(outside)
+    assert refetch.contained_path(entry) is None
+
+
+def test_symlink_escaping_gallery_is_refused(monkeypatch, tmp_path):
+    master = tmp_path / "gallery"
+    master.mkdir()
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"secret")
+    try:
+        (master / "link.jpg").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    monkeypatch.setattr(shared, "MASTER_FOLDER", str(master))
+    entry = _entry(filename="dl.jpg")
+    entry["filepath"] = "link.jpg"
+    assert refetch.contained_path(entry) is None
+    assert refetch.md5_of(entry) is None
+
+
+def test_one_bad_entry_does_not_abort_the_heal(monkeypatch):
+    good = _entry()
+    bad = _entry(filename=f"{'a' * 32}.png")
+    real_md5_of = refetch.md5_of
+    def exploding(img):
+        if img is bad:
+            raise ValueError("corrupt row")
+        return real_md5_of(img)
+    monkeypatch.setattr(refetch, "md5_of", exploding)
+    monkeypatch.setattr(refetch, "_get", _echo_get)
+    stats = refetch.refetch_entries([bad, good], caches=CACHES, embed=False)
+    assert stats["failed"] == 1
+    assert stats["refetched"] == 1
+    assert good["tags"]["artist"] == ["someartist_(x)"]
+
+
+def test_error_payload_is_not_a_miss(monkeypatch):
+    for payload in ({"success": False, "message": "bad key"},
+                    {"error": "rate limited"},
+                    {"status": "maintenance"},
+                    "garbage", None, 42, ["not-a-dict"]):
+        monkeypatch.setattr(refetch, "_get",
+                            lambda url, params, bearer=None, p=payload: p)
+        entry = _entry()
+        stats = refetch.refetch_entries([entry], caches=CACHES, embed=False)
+        assert stats["failed"] == 1, payload
+        assert stats["not_found"] == 0, payload
+        assert "md5_misses" not in entry, payload
+        assert refetch.worth_trying(entry)
+
+
+def test_wellformed_empty_still_counts_as_miss(monkeypatch):
+    for payload in ([], {"post": []}, {"data": []}):
+        monkeypatch.setattr(refetch, "_get",
+                            lambda url, params, bearer=None, p=payload: p)
+        entry = _entry()
+        stats = refetch.refetch_entries([entry], caches=CACHES, embed=False)
+        assert stats["not_found"] == 1, payload
+        assert entry["md5_misses"] == 1, payload

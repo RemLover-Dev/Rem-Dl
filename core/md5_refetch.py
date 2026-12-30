@@ -186,19 +186,41 @@ def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None):
     raise HostDead(f"{host}: {'; '.join(errors)}")
 
 
-def _posts(payload):
+def _payload_posts(payload):
+    """Post list from an API payload, or None when the payload is an
+    error/malformed answer rather than a legitimate "no posts".
+
+    An error body (bad key, rate limit, maintenance page parsed as JSON)
+    must never count as a miss: two of those used to retire a healthy
+    entry indefinitely. Only a well-formed empty result is a miss."""
     if isinstance(payload, list):
+        if payload and not any(isinstance(p, dict) for p in payload):
+            return None
         return payload
     if isinstance(payload, dict):
+        if payload.get("success") is False or payload.get("error"):
+            return None
         for key in ("post", "posts", "data", "results", "items"):
-            v = payload.get(key)
+            if key not in payload:
+                continue
+            v = payload[key]
             if isinstance(v, list):
+                if v and not any(isinstance(p, dict) for p in v):
+                    return None
                 return v
             if isinstance(v, dict):
                 # gelbooru returns a bare dict for a single-result page —
                 # the common case for an md5/id lookup
                 return [v]
-    return []
+            return None
+        # a dict with none of the known result keys is an error/status
+        # body, not an empty result page
+        return None
+    return None
+
+
+def _posts(payload):
+    return _payload_posts(payload) or []
 
 
 def _is_ours(post, md5, post_id=None):
@@ -299,12 +321,33 @@ def is_bare(img, tags=None):
     return _count(tags) <= 1
 
 
+def contained_path(img):
+    """Absolute gallery path for an entry, or None when it escapes
+    MASTER_FOLDER. Gallery filepaths are data, not trust: absolute or
+    ../ paths (or symlinks pointing out) must never be read, hashed to
+    an API, embedded into, or replaced by --fullsize bytes."""
+    filepath = str(img.get("filepath") or "")
+    if not filepath:
+        return None
+    root = os.path.realpath(shared.MASTER_FOLDER)
+    cand = os.path.realpath(os.path.join(root, filepath))
+    if not cand.startswith(root + os.sep):
+        return None
+    return cand
+
+
+def _path_contained(path):
+    root = os.path.realpath(shared.MASTER_FOLDER)
+    cand = os.path.realpath(path)
+    return cand.startswith(root + os.sep)
+
+
 def md5_of(img):
     stem = os.path.splitext(str(img.get("filename", "")))[0]
     if len(stem) == 32 and all(c in "0123456789abcdefABCDEF" for c in stem):
         return stem.lower()
-    path = os.path.join(shared.MASTER_FOLDER, img.get("filepath") or "")
-    if not os.path.isfile(path):
+    path = contained_path(img)
+    if path is None or not os.path.isfile(path):
         return None
     digest = hashlib.md5()
     with open(path, "rb") as f:
@@ -315,7 +358,8 @@ def md5_of(img):
 
 def _embed(path, tags, site):
     ext = os.path.splitext(path)[1].lower()
-    if ext not in shared.EMBEDDABLE or not os.path.isfile(path):
+    if ext not in shared.EMBEDDABLE or not _path_contained(path) \
+            or not os.path.isfile(path):
         return False
     old_sites = []
     # bounded reader first (unbounded loads whole videos into RAM); a
@@ -339,6 +383,8 @@ def _upgrade(path, post):
 
     Verified by md5 before the atomic replace: a CDN that served a degraded
     variant must never be allowed to overwrite the file it claims to fix."""
+    if not _path_contained(path):
+        return False
     url = post.get("file_url")
     if not url or not post.get("md5") or not os.path.isfile(path):
         return False
@@ -395,9 +441,16 @@ def _one_entry(img, *, dry, embed, caches, fullsize, tags_map, mutated, stats):
             except Exception as e:
                 outcome, detail = "failed", str(e)
             else:
-                post = next((p for p in _posts(payload)
-                             if isinstance(p, dict) and _is_ours(p, md5, post_id)), None)
-                if post is None:
+                posts = _payload_posts(payload)
+                if posts is None:
+                    # error/malformed answer — not evidence the
+                    # post is absent, never counts as a miss
+                    outcome, detail = "failed", "error payload"
+                    post = None
+                else:
+                    post = next((p for p in posts
+                                 if isinstance(p, dict) and _is_ours(p, md5, post_id)), None)
+                if posts is not None and post is None:
                     outcome = "not_found"
                     # posts that matched nothing = query not honored (or a
                     # blip); a second consecutive miss retires the entry —
@@ -406,7 +459,7 @@ def _one_entry(img, *, dry, embed, caches, fullsize, tags_map, mutated, stats):
                     if not dry and is_bare(img, tags_map.get(_gid(img)) if tags_map is not None else None):
                         img["md5_misses"] = miss_count(img) + 1
                         mutated.append(img)
-                else:
+                elif posts is not None:
                     tags = _buckets(post, site, caches)
                     if not _count(tags):
                         outcome = "empty"
@@ -416,9 +469,10 @@ def _one_entry(img, *, dry, embed, caches, fullsize, tags_map, mutated, stats):
                             img.pop("md5_misses", None)
                             img["tags"] = tags
                             mutated.append(img)
-                            path = os.path.join(shared.MASTER_FOLDER,
-                                                img.get("filepath") or "")
-                            if fullsize:
+                            path = contained_path(img)
+                            if path is None:
+                                detail = "filepath outside gallery, file untouched"
+                            elif fullsize:
                                 # fullsize mode keeps the bytes pristine
                                 # (embedding would change them and invite a
                                 # re-download on every future run)
