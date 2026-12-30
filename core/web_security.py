@@ -98,6 +98,13 @@ class AccessGuard:
         # invalidates all of them, same as before.
         self._sessions = {}
         self._session_lock = threading.Lock()
+        # Revocation listeners fn(revoked_session_keys): established
+        # Socket.IO clients authenticated under a session that a new
+        # login rotated away (or a logout revoked) must be dropped —
+        # the WSGI guard only sees new HTTP requests, so without this
+        # a revoked cookie's socket kept receiving events and could
+        # still drive queue/worker messages.
+        self._revocation_listeners = []
         # failed /auth attempts per client IP: after 5 misses each further
         # attempt must wait out an exponential window (answered 429, never a
         # blocking sleep — a sleep pinned one threading-mode thread per probe)
@@ -173,6 +180,31 @@ class AccessGuard:
     def _session_key(value):
         return hashlib.sha256(value.encode()).hexdigest()
 
+    def add_revocation_listener(self, fn):
+        self._revocation_listeners.append(fn)
+
+    def _notify_revoked(self, keys):
+        if not keys:
+            return
+        for fn in list(self._revocation_listeners):
+            try:
+                fn(set(keys))
+            except Exception:
+                pass  # a broken listener must not break login/logout
+
+    def session_key(self, value):
+        """Hash identifying a session cookie value (for socket tracking),
+        or None. The raw cookie never leaves the guard's callers."""
+        if not isinstance(value, str) or not value:
+            return None
+        return self._session_key(value)
+
+    def session_valid(self, value):
+        return self._session_valid(value)
+
+    def token_valid(self, value):
+        return self._valid(value, self.token)
+
     def _new_session(self):
         session_id = secrets.token_urlsafe(32)
         now = time.time()
@@ -181,8 +213,10 @@ class AccessGuard:
             # replace the whole set under the lock, so concurrent
             # logins serialize and exactly the last one stays valid —
             # the just-minted session is never the one evicted.
+            revoked = set(self._sessions)
             self._sessions = {self._session_key(session_id):
                               now + 30 * 24 * 3600}
+        self._notify_revoked(revoked)
         return session_id
 
     def _session_valid(self, value):
@@ -200,8 +234,11 @@ class AccessGuard:
 
     def _revoke_session(self, value):
         if isinstance(value, str) and value:
+            key = self._session_key(value)
             with self._session_lock:
-                self._sessions.pop(self._session_key(value), None)
+                existed = self._sessions.pop(key, None) is not None
+            if existed:
+                self._notify_revoked({key})
 
     @staticmethod
     def _cookie_secure(req):
@@ -209,24 +246,89 @@ class AccessGuard:
         return req.scheme == 'https' or (
             _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
 
-    def _auth_attempt(self, req, respond, candidate, client_ip):
+    def _backoff_remaining(self, client_ip):
+        """Seconds left in this IP's failure window (0 when not throttled).
+        Caller holds _auth_lock."""
+        fails = self._auth_fails.get(client_ip, 0)
+        if fails < 5:
+            return 0.0
+        wait = min(2 ** (fails - 5), 30)
+        return max(0.0, self._auth_last.get(client_ip, 0) + wait - time.time())
+
+    def _record_auth_fail(self, client_ip):
+        """Count one failed token guess (shared /auth + Bearer budget).
+        Caller holds _auth_lock. Returns the new fail count."""
+        if len(self._auth_fails) > 1000 and client_ip not in self._auth_fails:
+            # trim oldest, never bulk-clear: a reset lets an attacker
+            # clear their own backoff by spamming past the cap
+            for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
+                self._auth_fails.pop(k, None)
+                self._auth_last.pop(k, None)
+        fails = self._auth_fails.get(client_ip, 0) + 1
+        self._auth_fails[client_ip] = fails
+        self._auth_last[client_ip] = time.time()
+        return fails
+
+    def _bearer_ok(self, environ, req):
+        """Throttled Bearer check, memoized per request in environ.
+
+        Bearer guessing used to be unlimited (only /auth was throttled)
+        and secure_start's CSP difference was a second oracle for it.
+        Failures now share the /auth per-IP budget: after 5 misses each
+        further bad guess is delayed up to 1s before its 401. A correct
+        token is never delayed or blocked, and the fast path (valid
+        token, the every-API-call case) takes no lock. The delay sleeps
+        outside _auth_lock so one guesser cannot stall other logins.
+        """
+        cached = environ.get('rems.bearer_ok')
+        if cached is not None:
+            return cached
+        authorization = req.headers.get('Authorization', '')
+        candidate = authorization[7:] if authorization.startswith('Bearer ') else ''
+        if not candidate:
+            environ['rems.bearer_ok'] = False
+            return False
+        if self._valid(candidate, self.token):
+            client_ip = (req.remote_addr or 'unknown')[:64]
+            if client_ip in self._auth_fails:
+                with self._auth_lock:
+                    self._auth_fails.pop(client_ip, None)
+                    self._auth_last.pop(client_ip, None)
+            environ['rems.bearer_ok'] = True
+            return True
+        client_ip = (req.remote_addr or 'unknown')[:64]
+        with self._auth_lock:
+            # remaining BEFORE recording: the first 5 misses are free,
+            # delay starts with the 6th guess (same shape as /auth)
+            remaining = self._backoff_remaining(client_ip)
+            fails = self._record_auth_fail(client_ip)
+        self._log_blocked('bearer-fail',
+                          f"failed bearer attempt from {client_ip} "
+                          f"(fail #{fails})")
+        if remaining > 0:
+            time.sleep(min(remaining, 1.0))
+        environ['rems.bearer_ok'] = False
+        return False
+
+    def _auth_attempt(self, req, respond, candidate, client_ip,
+                      remaining=None):
         """One /auth evaluation, serialized by _auth_lock.
 
         Backoff applies to WRONG tokens only: checking it before the token
         let 5 bad guesses lock out every client sharing this address
         (behind a reverse proxy that is all of them). But evaluating
         guesses at full speed inside the window made the 429 cosmetic —
-        the oracle stayed open. So after 5 misses each evaluation is
-        delayed up to 1s inside the lock: guessing collapses to ~1/s
-        globally, a correct token is delayed at most that second and
-        never blocked.
+        the oracle stayed open. So after 5 misses each attempt is
+        delayed up to 1s before evaluation (the caller sleeps outside
+        the lock; evaluation itself stays serialized): a correct token
+        is delayed at most that second and never blocked.
         """
         fails = self._auth_fails.get(client_ip, 0)
-        if fails >= 5:
-            wait = min(2 ** (fails - 5), 30)
-            remaining = self._auth_last.get(client_ip, 0) + wait - time.time()
-            if remaining > 0:
-                time.sleep(min(remaining, 1.0))
+        if remaining is None:
+            remaining = self._backoff_remaining(client_ip)
+        # remaining is the PRE-sleep window: recomputing after the
+        # caller's outside-lock sleep would read ~0 and turn the
+        # in-window 429 back into a plain 401 oracle
         if not self._valid(candidate, self.token):
             self._log_blocked('auth-fail',
                               f"failed sign-in attempt from {client_ip} "
@@ -236,17 +338,9 @@ class AccessGuard:
                 # int() truncates a sub-second window to 0, which let
                 # one extra guess through every round.
                 blocked.headers['Retry-After'] = str(int(remaining) or 1)
-                self._auth_fails[client_ip] = fails + 1
-                self._auth_last[client_ip] = time.time()
+                self._record_auth_fail(client_ip)
                 return respond(blocked)
-            if len(self._auth_fails) > 1000:
-                # trim oldest, never bulk-clear: a reset lets an attacker
-                # clear their own backoff by spamming past the cap
-                for k in list(self._auth_fails)[:len(self._auth_fails) - 500]:
-                    self._auth_fails.pop(k, None)
-                    self._auth_last.pop(k, None)
-            self._auth_fails[client_ip] = fails + 1
-            self._auth_last[client_ip] = time.time()
+            self._record_auth_fail(client_ip)
             return respond(Response('Unauthorized', status=401))
         self._auth_fails.pop(client_ip, None)
         self._auth_last.pop(client_ip, None)
@@ -294,9 +388,10 @@ class AccessGuard:
             # unsafe-eval only for the authenticated desktop session: the
             # User-Agent alone is client-controlled and proves nothing.
             _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')
-            _bearer = req.headers.get('Authorization', '')[7:] if req.headers.get('Authorization', '').startswith('Bearer ') else ''
+            # throttled+memoized bearer check: this CSP branch was an
+            # unthrottled token oracle (unsafe-eval iff bearer valid)
             _authed = self._session_valid(req.cookies.get(self.cookie_name)) \
-                or self._valid(_bearer, self.token)
+                or self._bearer_ok(environ, req)
             if _desktop_ok and _authed:
                 _script_src += " 'unsafe-eval'"
             _present = {k.lower() for k, _ in headers}
@@ -404,14 +499,22 @@ class AccessGuard:
             except (ValueError, TypeError):
                 candidate = None
             client_ip = (req.remote_addr or 'unknown')[:64]
+            # backoff delay sleeps OUTSIDE _auth_lock: sleeping inside
+            # serialized every login behind one guesser's 1s. Parallel
+            # guessers now sleep concurrently, then evaluations still
+            # serialize under the lock and wrong guesses inside the
+            # window get 429 — the oracle stays closed.
             with self._auth_lock:
-                return self._auth_attempt(req, respond, candidate, client_ip)
+                _remaining = self._backoff_remaining(client_ip)
+            if _remaining > 0:
+                time.sleep(min(_remaining, 1.0))
+            with self._auth_lock:
+                return self._auth_attempt(req, respond, candidate, client_ip,
+                                          remaining=_remaining)
 
         if req.path == '/auth/logout' and req.method == 'POST':
-            _bearer = req.headers.get('Authorization', '')
             if not (self._session_valid(req.cookies.get(self.cookie_name))
-                    or (_bearer.startswith('Bearer ')
-                        and self._valid(_bearer[7:], self.token))):
+                    or self._bearer_ok(environ, req)):
                 return respond(Response('Unauthorized', status=401))
             self._revoke_session(req.cookies.get(self.cookie_name))
             response = Response(status=204)
@@ -421,10 +524,8 @@ class AccessGuard:
                                 max_age=0, path=self.base_path or '/')
             return respond(response)
 
-        authenticated = self._session_valid(req.cookies.get(self.cookie_name))
-        authorization = req.headers.get('Authorization', '')
-        if authorization.startswith('Bearer '):
-            authenticated = authenticated or self._valid(authorization[7:], self.token)
+        authenticated = self._session_valid(req.cookies.get(self.cookie_name)) \
+            or self._bearer_ok(environ, req)
         if not authenticated:
             # Loopback is NOT a credential: 127.0.0.1 is host-wide, so every
             # local account (and any same-host reverse proxy) shares it. The

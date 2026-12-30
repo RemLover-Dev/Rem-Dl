@@ -349,6 +349,50 @@ _BROWSER_FALLBACK = False
 shutdown_timer = None
 
 
+def _bind_listen_socket(host, port):
+    """Bind+listen NOW and hold the socket until the server adopts it.
+
+    Picking a free port, releasing it, then loading the token launch
+    URL into whatever bound the port in between let a local process
+    squat the port and harvest the access token from the fragment
+    exchange. Holding the bound socket from pick to serve closes the
+    race: the window/browser can only ever reach our listener.
+    Raises OSError when the port is taken — startup must fail loudly
+    instead of opening the token URL at a stranger's server."""
+    import socket as _socket
+    family = _socket.AF_INET6 if ":" in str(host) else _socket.AF_INET
+    sock = _socket.socket(family, _socket.SOCK_STREAM)
+    try:
+        if os.name == "posix":
+            # restart over TIME_WAIT on a fixed PORT; POSIX reuse never
+            # allows a second active listener (Windows reuse does, so
+            # it stays off there)
+            sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sock.bind((host, int(port)))
+        sock.listen(128)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _make_held_server(host, port, sock, wsgi_app=None):
+    """Werkzeug server adopting an already-bound listening socket."""
+    from werkzeug.serving import make_server
+    return make_server(host, port, app if wsgi_app is None else wsgi_app,
+                       threaded=True, request_handler=_KeepAliveHandler,
+                       fd=sock.fileno())
+
+
+def _serve_held(host, port, sock):
+    server = _make_held_server(host, port, sock)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        sock.close()
+
+
 def log_msg(worker_name, msg):
     from core.privacy import redact
     msg = redact(msg)
@@ -1643,9 +1687,47 @@ def _pixiv_session(cookie=None):
     return session
 
 
+def _pixiv_login_code(session, login_url, params):
+    """Follow the pixiv login redirect chain by hand, extracting the
+    auth code. The session carries a manually-set PHPSESSID Cookie
+    header, which requests would re-send to ANY redirect target —
+    so hops are only followed while they stay on pixiv.net hosts
+    (https), and the chain stops dead at a foreign host."""
+    current, hop_params = login_url, params
+    for _ in range(10):
+        resp = session.get(current, params=hop_params, timeout=30,
+                           allow_redirects=False)
+        location = resp.headers.get("Location", "") or ""
+        # a code is only trusted from a pixiv-host Location (or the
+        # pixiv URL we just fetched) — a foreign redirect must not be
+        # able to plant its own auth code into the exchange
+        _loc_host = (urllib.parse.urlsplit(
+            urllib.parse.urljoin(current, location)).hostname or "").lower() \
+            if location else ""
+        if location and (_loc_host == "pixiv.net"
+                         or _loc_host.endswith(".pixiv.net")):
+            cm = re.search(r"[?&]code=([^&#]+)", location)
+            if cm:
+                return urllib.parse.unquote(cm.group(1))
+        if resp.status_code not in (301, 302, 303, 307, 308) or not location:
+            cm = re.search(r"[?&]code=([^&#]+)", resp.text or "")
+            return urllib.parse.unquote(cm.group(1)) if cm else None
+        target = urllib.parse.urljoin(current, location)
+        parts = urllib.parse.urlsplit(target)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not (
+                host == "pixiv.net" or host.endswith(".pixiv.net")):
+            return None  # never carry PHPSESSID off pixiv hosts
+        current, hop_params = target, None
+    return None
+
+
 def _pixiv_token_post(session, code, verifier):
     resp = session.post(
         "https://oauth.secure.pixiv.net/auth/token",
+        # body holds client_secret + code_verifier and the session may
+        # carry the PHPSESSID cookie: a redirect must not re-post them
+        allow_redirects=False,
         headers={"User-Agent": "PixivAndroidApp/5.0.234 (Android 11; Pixel 5)"},
         data={
             "client_id": "MOBrBDS8blbauoSck0ZfDbtuzpyT",
@@ -1702,18 +1784,7 @@ def pixiv_exchange_cookie():
             login_url = "https://app-api.pixiv.net/web/v1/login"
             params = {"client": "pixiv-android", "code_challenge": challenge,
                       "code_challenge_method": "S256", "state": state}
-            resp = session.get(login_url, params=params, timeout=30, allow_redirects=True)
-
-            code = None
-            for r in [resp, *resp.history]:
-                loc = r.headers.get("Location", "") or r.url
-                cm = re.search(r"[?&]code=([^&#]+)", loc)
-                if cm:
-                    code = cm.group(1)
-                    break
-            if not code:
-                cm = re.search(r"[?&]code=([^&#]+)", resp.text)
-                code = cm.group(1) if cm else None
+            code = _pixiv_login_code(session, login_url, params)
             if not code:
                 return jsonify({"success": False, "error": "Login with this cookie failed (no auth code returned). The cookie may be expired — log "
                     "in to pixiv.net again and copy a fresh PHPSESSID."}), 400
@@ -4944,6 +5015,16 @@ def _close_stores():
 _CONNECTED_SIDS = set()
 _CONNECTED_LOCK = threading.Lock()
 _shutdown_claimed = False
+# sid -> AccessGuard session key (hash) it authenticated under, or None
+# for bearer-authenticated sockets. A new login rotates sessions and
+# logout revokes one; the guard notifies us so established sockets of
+# a dead session are disconnected instead of living on past revocation
+# (the WSGI guard only gates new HTTP requests).
+_SID_SESSION_KEYS = {}
+# sids we disconnected for revocation: their disconnect must not arm
+# the desktop no-tabs shutdown — the owner just logged in elsewhere,
+# the app must not kill itself 3s later
+_REVOKED_SIDS = set()
 
 
 def _request_sid():
@@ -4953,11 +5034,48 @@ def _request_sid():
         return None  # direct call outside a socket context (tests)
 
 
+def _disconnect_revoked_sockets(revoked_keys):
+    with _CONNECTED_LOCK:
+        doomed = [sid for sid, key in _SID_SESSION_KEYS.items()
+                  if key is not None and key in revoked_keys]
+        for sid in doomed:
+            _REVOKED_SIDS.add(sid)
+            _SID_SESSION_KEYS.pop(sid, None)
+            _CONNECTED_SIDS.discard(sid)
+    for sid in doomed:
+        try:
+            socketio.server.disconnect(sid)
+        except Exception:
+            pass
+
+
+access_guard.add_revocation_listener(_disconnect_revoked_sockets)
+
+
 @socketio.on("connect")
 def handle_connect():
     global shutdown_timer
+    cookie = None
+    try:
+        cookie = request.cookies.get(access_guard.cookie_name)
+    except Exception:
+        pass
+    if cookie and not access_guard.session_valid(cookie):
+        # session rotated/revoked between handshake auth and connect;
+        # a valid bearer header still authenticates the socket
+        _auth = ""
+        try:
+            _auth = request.headers.get("Authorization", "")
+        except Exception:
+            pass
+        if not (_auth.startswith("Bearer ")
+                and access_guard.token_valid(_auth[7:])):
+            return False
+        cookie = None
     with _CONNECTED_LOCK:
-        _CONNECTED_SIDS.add(_request_sid())
+        sid = _request_sid()
+        _CONNECTED_SIDS.add(sid)
+        _SID_SESSION_KEYS[sid] = access_guard.session_key(cookie)
         if shutdown_timer:
             shutdown_timer.cancel()
             shutdown_timer = None
@@ -4967,10 +5085,19 @@ def handle_connect():
 @socketio.on("disconnect")
 def handle_disconnect():
     global shutdown_timer
+    sid = _request_sid()
     with _CONNECTED_LOCK:
-        _CONNECTED_SIDS.discard(_request_sid())
+        _CONNECTED_SIDS.discard(sid)
+        _SID_SESSION_KEYS.pop(sid, None)
+        was_revoked = sid in _REVOKED_SIDS
+        _REVOKED_SIDS.discard(sid)
         if _CONNECTED_SIDS:
             return  # other tabs still open — one closed tab kills nothing
+    if was_revoked:
+        # we dropped this socket because its session was rotated/
+        # revoked (owner logged in elsewhere or logged out) — that is
+        # not "the user closed the app", so no shutdown timer
+        return
     if is_headless_mode() or _BROWSER_FALLBACK:
         # Headless, server, or Docker instances must stay running across tab
         # disconnects — and browser-fallback mode may be accessed remotely,
@@ -5673,12 +5800,6 @@ if __name__ == "__main__":
             pass
         raise SystemExit(1) from exc
 
-    def _pick_loopback_port():
-        import socket as _socket
-        with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", 0))
-            return int(s.getsockname()[1])
-
     _bg_started = []
     _bg_lock = threading.Lock()
 
@@ -5782,14 +5903,27 @@ if __name__ == "__main__":
     is_headless = is_headless_mode()
 
     try:
-        port = int(os.environ.get("PORT", 0)) or _pick_loopback_port()
-        if not 1 <= port <= 65535:
-            port = _pick_loopback_port()  # out-of-range PORT must not brick startup
+        port = int(os.environ.get("PORT", 0))
+        if not 0 <= port <= 65535:
+            port = 0  # out-of-range PORT must not brick startup
     except (TypeError, ValueError):
-        port = _pick_loopback_port()  # malformed PORT must not brick startup
+        port = 0  # malformed PORT must not brick startup
     host = os.environ.get("REMS_HOST", "127.0.0.1") if is_headless else "127.0.0.1"
     if host not in ("localhost", "127.0.0.1", "::1") and (not os.environ.get("REMS_ACCESS_TOKEN") or not os.environ.get("REMS_ALLOWED_HOSTS")):
         raise SystemExit("Network mode requires REMS_ACCESS_TOKEN (32+ characters) and REMS_ALLOWED_HOSTS.")
+    # Bind and HOLD the listening socket before any token URL exists:
+    # the old pick-release-rebind left a window where a local process
+    # could squat the port and receive the launch token. If the port
+    # is taken we exit here — the token URL is never opened anywhere.
+    bind_host = "127.0.0.1" if host == "localhost" else host
+    try:
+        _listen_sock = _bind_listen_socket(bind_host, port)
+    except OSError as _bind_err:
+        raise SystemExit(
+            f"Cannot bind {bind_host}:{port} ({_bind_err}). "
+            "Another program is using that port; refusing to start "
+            "rather than open the access-token URL at it.")
+    port = int(_listen_sock.getsockname()[1])
     url_host = "localhost" if host == "0.0.0.0" else "[::1]" if host in ("::", "::1") else host
     url = f"http://{url_host}:{port}"
 
@@ -5806,7 +5940,7 @@ if __name__ == "__main__":
         if host == "0.0.0.0":
             # the operator needs the LAN address to actually connect remotely
             print_redacted(f"Listening on all interfaces — reachable as http://<server-ip>:{port}", flush=True)
-        socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+        _serve_held(bind_host, port, _listen_sock)
         sys.exit(0)
 
     try:
@@ -5822,13 +5956,13 @@ if __name__ == "__main__":
             print_redacted("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
         _start_background()
         threading.Timer(1.0, lambda: webbrowser.open(launch_url)).start()
-        socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+        _serve_held(bind_host, port, _listen_sock)
         sys.exit(0)
 
     print_redacted(f"Starting Rems Dl desktop app ({url} on internal loopback) ...")
 
     def start_server():
-        socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+        _serve_held(bind_host, port, _listen_sock)
 
     server_thread = threading.Thread(target=start_server, daemon=True)
     server_thread.start()

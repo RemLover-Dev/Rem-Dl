@@ -124,6 +124,57 @@ class HostDead(Exception):
     """Both the proxy and direct route to this host failed this run."""
 
 
+_CRED_PARAMS = frozenset({
+    "api_key", "login", "password_hash", "password", "user_id",
+    "key", "token", "access_token", "auth",
+})
+
+
+def _get_no_cred_redirect(requests, url, params, headers, *, browser,
+                          timeout, verify, proxy, stream, follow):
+    """GET with manual redirects: credential query params (danbooru /
+    gelbooru api_key+login) and the Bearer header must not ride a
+    redirect to another host — curl_cffi, like requests, re-sends the
+    full URL and manually-set headers wherever Location points.
+    Content downloads (follow=False) never redirect: their host is
+    allowlisted by the caller."""
+    current, hdrs, hop_params = str(url), dict(headers), params
+    for _ in range(6):
+        r = requests.get(current, params=hop_params, headers=hdrs,
+                         impersonate="chrome" if browser else None,
+                         timeout=timeout, verify=verify, proxy=proxy,
+                         stream=stream, allow_redirects=False)
+        location = r.headers.get("Location") if follow and \
+            r.status_code in (301, 302, 303, 307, 308) else None
+        if not location:
+            return r
+        target = urllib.parse.urljoin(current, location)
+        parts = urllib.parse.urlsplit(target)
+        if parts.scheme not in ("http", "https"):
+            return r
+        def _origin(u):
+            p = urllib.parse.urlsplit(u)
+            return (p.scheme.lower(), (p.hostname or "").lower(),
+                    p.port or (443 if p.scheme == "https" else 80))
+        if _origin(current) != _origin(target):
+            kept = [(k, v) for k, v in urllib.parse.parse_qsl(
+                        parts.query, keep_blank_values=True)
+                    if k.lower() not in _CRED_PARAMS]
+            target = urllib.parse.urlunsplit(
+                (parts.scheme, parts.netloc, parts.path,
+                 urllib.parse.urlencode(kept), ""))
+            hdrs = {k: v for k, v in hdrs.items()
+                    if k.lower() not in ("authorization", "cookie",
+                                         "x-api-key")}
+        hop_params = None  # Location carries its own query now
+        try:
+            r.close()
+        except Exception:
+            pass
+        current = target
+    return r
+
+
 def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None,
          sink=None):
     """GET with the configured proxy first, direct second. First failure of a
@@ -153,13 +204,11 @@ def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None,
     for px in attempts:
         shared.pace_wait()
         try:
-            r = requests.get(url, params=params, headers=headers,
-                             impersonate="chrome" if browser else None,
-                             timeout=timeout, verify=verify, proxy=px,
-                             stream=parse != "json",
-                             # content downloads are host-allowlisted by
-                             # the caller; a redirect must not leave it
-                             allow_redirects=parse == "json")
+            r = _get_no_cred_redirect(requests, url, params, headers,
+                                      browser=browser, timeout=timeout,
+                                      verify=verify, proxy=px,
+                                      stream=parse != "json",
+                                      follow=parse == "json")
             if r.status_code == 200:
                 if parse != "json":
                     # cap is API-influenced (post file_size): clamp it, and

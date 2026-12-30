@@ -137,7 +137,10 @@ def test_cycle5_contextmenu_selection_viewer_entry():
     viewer = (ROOT / "web" / "js" / "viewer.js").read_text(encoding="utf-8")
     assert "clearViewerFitRaster();" in viewer.split("function releaseViewerCaches")[1][:400]
     entry = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
-    assert "1 <= port <= 65535" in entry
+    assert "0 <= port <= 65535" in entry
+    # bind-hold: socket bound before the token launch URL exists
+    assert entry.index("_bind_listen_socket(bind_host, port)") \
+        < entry.index("launch_url = access_guard.launch_url(url)")
 
 
 def test_cycle6_jxl_and_gpu_lanczos():

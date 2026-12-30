@@ -550,14 +550,21 @@ class ZerochanWorker(BaseWorker):
             "w", suffix=".json", prefix="rems-gdl-", delete=False)
         proc = None
         try:
-            _json.dump({"extractor": {"zerochan": {
-                "username": username, "password": password}}}, cfg)
-            cfg.close()
-            base_cmd.extend(["--config", cfg.name])
-
+            zerochan_cfg = {"username": username, "password": password}
             proxy_url = self.net_config.get("proxy_url")
             if self.net_config.get("use_proxy") and proxy_url:
-                base_cmd.extend(["--proxy", proxy_url])
+                # proxy URL can carry credentials: config file, never
+                # argv (ps-readable) — same rule as the login above
+                zerochan_cfg["proxy"] = proxy_url
+            _json.dump({"extractor": {"zerochan": zerochan_cfg},
+                        "downloader": {"proxy": zerochan_cfg.get("proxy", "")}
+                        if "proxy" in zerochan_cfg else {}}, cfg)
+            cfg.close()
+            try:
+                os.chmod(cfg.name, 0o600)
+            except OSError:
+                pass
+            base_cmd.extend(["--config", cfg.name])
 
             # Listing only: the whole tag in one request. The per-post page
             # fetch done by the caller then supplies the exact URL and

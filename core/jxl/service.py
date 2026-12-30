@@ -21,6 +21,7 @@ from werkzeug.security import safe_join
 
 from core.atomic_io import install_no_clobber
 from core.jxl import progress as jxl_progress
+from core.media_sandbox import child_env
 from core.runtime_paths import resource_root
 
 ENCODE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
@@ -37,6 +38,7 @@ def _kill_tree(process):
     else:
         subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env=child_env(),
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False)
         if process.poll() is None:
             process.kill()
@@ -334,8 +336,11 @@ class JxlService:
             request, response = directory / 'request.json', directory / 'response.json'
             request.write_text(json.dumps({'source': str(path), 'mode': mode, 'quality': quality,
                                           'effort': effort, 'threads': threads}), encoding='utf-8')
+            # scrubbed env: the worker decodes untrusted images and must
+            # not inherit REMS_ACCESS_TOKEN / API keys from the server
             process = subprocess.Popen(self.command(request, response), stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt',
+                                       stderr=subprocess.DEVNULL, env=child_env(),
+                                       start_new_session=os.name != 'nt',
                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             return {'path': path, 'work': work, 'response': response, 'process': process,
                     'started': time.monotonic(), 'cost': cost, 'threads': threads, 'slot': slot,
@@ -398,6 +403,7 @@ class JxlService:
             elif process.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env=child_env(),
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False)
                 if process.poll() is None:
                     process.terminate()

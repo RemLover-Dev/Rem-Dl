@@ -17,6 +17,36 @@ import subprocess
 import sys
 
 
+# Children decode untrusted files / fetch with gallery-dl: they must
+# not inherit the server's environment, which holds REMS_ACCESS_TOKEN,
+# site API keys and proxy credentials. Allowlist only what the tools
+# need to run (paths, temp, locale, TLS trust store, Windows system
+# dirs). Proxy variables are NOT inherited — a caller that needs a
+# proxy passes it explicitly (zerochan puts it in gallery-dl's config
+# file instead of argv/env).
+_CHILD_ENV_KEYS = frozenset({
+    "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
+    "LC_CTYPE", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE", "PYTHONHOME", "PYTHONUTF8",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LOCALAPPDATA",
+    "APPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+})
+
+
+def child_env(extra=None):
+    """Allowlisted environment for a sandbox/JXL child process.
+
+    ``extra`` is an explicit overlay for the rare caller that must add
+    a variable; it never re-adds the full parent environment."""
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in _CHILD_ENV_KEYS}
+    if extra:
+        env.update(extra)
+    return env
+
+
 def inprocess_decode_allowed():
     """Explicit operator opt-in for decoding untrusted media in the
     server process when the sandbox child fails/times out. Same env
@@ -105,7 +135,7 @@ def kill_media_tree(proc):
         elif os.name == "nt":
             subprocess.run(
                 ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                capture_output=True, timeout=10, check=False,
+                capture_output=True, timeout=10, check=False, env=child_env(),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             proc.kill()
@@ -119,6 +149,10 @@ def kill_media_tree(proc):
 
 def _spawn_kwargs(kwargs):
     kwargs.pop("shell", None)  # never: argv is list-form exec
+    # scrubbed environment, always: a caller-passed env is treated as
+    # an explicit overlay on the allowlist, never a full replacement
+    # that could smuggle the parent's secrets back in
+    kwargs["env"] = child_env(kwargs.pop("env", None))
     if os.name == "posix":
         # forced, not setdefault: killpg must target the child's group,
         # never the server's own

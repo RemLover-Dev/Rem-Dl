@@ -682,10 +682,48 @@ _SSRF_BLOCKED_HOSTS = frozenset({"metadata.google.internal", "metadata", "instan
 # host, so it must not count as "non-public" here.
 _FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
 
+# Explicit non-public ranges: ipaddress' is_private/is_global tables
+# differ between Python versions and miss some of these entirely
+# (100.64.0.0/10 CGNAT is neither private nor global; fec0::/10
+# site-local deprecated reads as global), so the guard cannot rely on
+# the flags alone.
+_SSRF_BLOCKED_NETS = tuple(ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+    "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+    "192.88.99.0/24", "192.168.0.0/16", "198.51.100.0/24",
+    "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+    "::/128", "::1/128", "100::/64", "2001::/23", "2001:db8::/32",
+    "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+))
+
+# NAT64 translation prefixes: the last 32 bits embed the IPv4 target,
+# so 64:ff9b::a9fe:a9fe reaches 169.254.169.254 through a translator
+# while looking like a global IPv6 address.
+_NAT64_NETS = (ipaddress.ip_network("64:ff9b::/96"),
+               ipaddress.ip_network("64:ff9b:1::/48"))
+
 
 def _ssrf_blocked_ip(ip):
+    if isinstance(ip, ipaddress.IPv6Address):
+        # IPv4-mapped / NAT64 / 6to4 / Teredo forms are judged by the
+        # IPv4 address they embed, not by the wrapper's own flags
+        # (::ffff:127.0.0.1, 64:ff9b::7f00:1, ...).
+        mapped = ip.ipv4_mapped
+        if mapped is not None:
+            return _ssrf_blocked_ip(mapped)
+        if any(ip in net for net in _NAT64_NETS):
+            return _ssrf_blocked_ip(
+                ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+        embedded = ip.sixtofour
+        if embedded is not None and _ssrf_blocked_ip(embedded):
+            return True
+        if ip.teredo is not None and _ssrf_blocked_ip(ip.teredo[0]):
+            return True
     if ip in _FAKE_IP_NET:
         return False
+    if any(ip.version == net.version and ip in net
+           for net in _SSRF_BLOCKED_NETS):
+        return True
     return (ip.is_loopback or ip.is_link_local or ip.is_multicast
             or ip.is_unspecified or ip.is_private)
 
@@ -748,12 +786,15 @@ def validate_public_url(url, resolve=True):
             resolved.append(ipaddress.ip_address(info[4][0]))
         except (ValueError, IndexError):
             continue
-    # Block only when EVERY record is non-public (the DNS-rebinding
-    # shape). One stray private/ULA record beside public ones is a
-    # misconfigured-but-legitimate host, not a rebinding attack.
     if not resolved:
         raise ValueError(f"Blocked unresolvable host: {host}")
-    if all(_ssrf_blocked_ip(ip) for ip in resolved):
+    # ANY non-public record blocks: the HTTP client picks which record
+    # to connect to (happy-eyeballs / resolver order), so a mixed
+    # public+private answer is a rebinding shape, not a legitimate
+    # host — validating "at least one public" left the private record
+    # reachable. The fake-IP exception above still lets TUN proxies
+    # hand out 198.18.0.0/15 for every name.
+    if any(_ssrf_blocked_ip(ip) for ip in resolved):
         raise ValueError(f"Blocked host resolving to non-public address: {host}")
     return None
 
