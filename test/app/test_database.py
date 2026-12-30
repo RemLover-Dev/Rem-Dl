@@ -38,13 +38,13 @@ class TestDatabaseManager:
         import json
         DatabaseManager.load_ui_config()  # seeds the defaults file
         path = os.path.join(db_env, "ui_config.json")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         wp = data["wallpapers"]
         wp["waifu"] = dict(wp["Neko"])   # legacy lowercase clone (Waifu site removed)
         wp["zero"] = dict(wp["Zero"])
         wp["myupload"] = {"dark": "user_a.png", "light": "user_a_l.png"}  # real orphan upload
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f)
 
         out = DatabaseManager.load_ui_config()["wallpapers"]

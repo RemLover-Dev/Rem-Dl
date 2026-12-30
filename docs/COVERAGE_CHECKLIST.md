@@ -161,6 +161,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_benchmarks_smoke.py` — cycle 52 (2026-12-30)
 - [x] `test/test_boundary_config_pins.py`
 - [x] `test/test_codeql_jxl_barriers.py`
+- [x] `test/test_conftest_isolation.py` — Rem cycle 33 takeover (2026-12-30)
 - [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
 - [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
 - [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)

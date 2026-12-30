@@ -1,7 +1,10 @@
+import hashlib
 import importlib
 import os
 import pkgutil
+import re
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -14,14 +17,65 @@ import core.shared
 _ENV_SNAPSHOT = dict(os.environ)
 
 
-@pytest.fixture(autouse=True)
-def _restore_env():
-    yield
+def _apply_env_snapshot():
     # diff-restore: clear() would also drop pytest's own runtime env vars
     for k in [k for k in os.environ
               if k not in _ENV_SNAPSHOT and not k.startswith("PYTEST")]:
         os.environ.pop(k, None)
     os.environ.update(_ENV_SNAPSHOT)
+
+
+@pytest.fixture(autouse=True)
+def _restore_env():
+    # Setup too: collection-time load_dotenv spill must not reach test #1.
+    _apply_env_snapshot()
+    yield
+    _apply_env_snapshot()
+
+
+_DATA_SUFFIXES = ("_FILE", "_DIR", "_PATH", "_DB")
+
+
+def _is_data_path(name, value):
+    """True for module/class constants pointing into the app database/ tree.
+
+    Accepts str and Path, either separator (forward slashes survive on
+    Windows), and *_FILE/*_DIR/*_PATH/*_DB names. The database segment must
+    be a whole path component, so 'my_database_backup/x' is untouched.
+    """
+    if not name.endswith(_DATA_SUFFIXES):
+        return False
+    if not isinstance(value, (str, os.PathLike)):
+        return False
+    parts = [seg for seg in re.split(r"[/\\]+", os.fspath(value)) if seg]
+    return "database" in parts
+
+
+def _redirect_target(tmp, owner, name, value):
+    """Session-temp target for a data constant, type preserved.
+
+    Directories (and file parents) are created so writers that assume
+    the dir exists keep working.
+    """
+    # Mirror the path from its database/ segment under a hash of the
+    # prefix before it: relationships survive (a *_DB inside *_DIR
+    # still joins equal), distinct data roots do not collide, and the
+    # same original path in two modules is the same temp file.
+    parts = [seg for seg in re.split(r"[/\\]+", os.fspath(value)) if seg]
+    if "database" in parts:
+        cut = parts.index("database")
+        scope = hashlib.sha1("/".join(parts[:cut]).encode()).hexdigest()[:10]
+        rel = parts[cut:]
+    else:
+        scope = owner.replace(".", "_")
+        rel = [parts[-1] if parts else name.lower()]
+    base = rel[-1]
+    target = os.path.join(tmp, scope, *rel)
+    if name.endswith("_DIR") or not os.path.splitext(base)[1]:
+        os.makedirs(target, exist_ok=True)
+    else:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+    return Path(target) if isinstance(value, os.PathLike) else target
 
 
 _SHARED_STATE_DICTS = (
@@ -76,9 +130,16 @@ def _isolate_data_files():
             except (ImportError, ModuleNotFoundError):
                 continue
             for name, value in list(vars(mod).items()):
-                if (name.endswith("_FILE") and isinstance(value, str)
-                        and f"{os.sep}database{os.sep}" in value):
-                    setattr(mod, name, os.path.join(tmp, os.path.basename(value)))
+                if _is_data_path(name, value):
+                    setattr(mod, name,
+                            _redirect_target(tmp, info.name, name, value))
+                elif (isinstance(value, type)
+                        and getattr(value, "__module__", None) == info.name):
+                    # Class-level path constants captured the real tree too.
+                    for cname, cvalue in list(vars(value).items()):
+                        if _is_data_path(cname, cvalue):
+                            setattr(value, cname, _redirect_target(
+                                tmp, f"{info.name}.{name}", cname, cvalue))
 
     from core import database
     database.SettingsManager._env_path = lambda self: os.path.join(tmp, ".env")
