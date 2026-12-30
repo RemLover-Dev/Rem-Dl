@@ -7,9 +7,16 @@ import pytest
 
 def test_hook_disabled_ignores_download(tmp_path, monkeypatch):
     import Rems_Dl
-    Rems_Dl.settings.config["auto_convert_jxl"] = False
     seen = []
-    monkeypatch.setattr(Rems_Dl, "_auto_jxl_queue", seen)
+
+    class _Q:
+        def put(self, item): seen.append(item)
+
+    # Patch the whole config dict (like the sibling tests) instead of
+    # mutating settings.config in place: the old form leaked
+    # auto_convert_jxl=False into every later test in the process.
+    monkeypatch.setattr(Rems_Dl.settings, "config", {"auto_convert_jxl": False})
+    monkeypatch.setattr(Rems_Dl, "_auto_jxl_queue", _Q())
     Rems_Dl._auto_jxl_hook(str(tmp_path / "x.png"))
     assert seen == []
 

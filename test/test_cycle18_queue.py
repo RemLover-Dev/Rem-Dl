@@ -30,9 +30,17 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def client():
+    old_testing = Rems_Dl.app.config.get("TESTING")
     Rems_Dl.app.config["TESTING"] = True
-    with Rems_Dl.app.test_client() as c:
-        yield c
+    try:
+        with Rems_Dl.app.test_client() as c:
+            yield c
+    finally:
+        # Restore, don't leak TESTING=True into later tests.
+        if old_testing is None:
+            Rems_Dl.app.config.pop("TESTING", None)
+        else:
+            Rems_Dl.app.config["TESTING"] = old_testing
 
 
 # --- encoding -------------------------------------------------------------

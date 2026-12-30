@@ -2410,6 +2410,8 @@ def manage_favorites():
         if not isinstance(site, str) or not site.strip() or not isinstance(tag, str) or not tag.strip():
             return jsonify({"success": False, "error": "site and tag required"}), 400
         site, tag = site.strip(), tag.strip()
+        if action is not None and action not in ("add", "remove"):
+            return jsonify({"success": False, "error": "unknown action"}), 400
         # serialize load-check-toggle: concurrent POSTs must not both
         # observe the same state and double-toggle
         with _FAVORITES_LOCK:
