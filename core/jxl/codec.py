@@ -64,7 +64,7 @@ def open_still(path, decode=True):
         with Image.open(path) as image:
             if image.format not in ('PNG', 'JPEG', 'WEBP', 'JXL'):
                 raise ValueError('Only still PNG, JPG/JPEG and WebP images are supported; GIFs and videos are excluded')
-            if image.width * image.height > MAX_PIXELS:
+            if image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_PIXELS:
                 raise ValueError('Image exceeds the 160 megapixel limit')
             if getattr(image, 'n_frames', 1) != 1 or getattr(image, 'is_animated', False):
                 raise ValueError('Animated and multi-page inputs are not supported')
@@ -147,7 +147,14 @@ def convert(source, output_directory, options=Options()):
     if options.mode == 'restore' and source.suffix.lower() != '.jxl':
         raise ValueError('Choose a .jxl file for this operation')
     if options.mode == 'restore':
+        # No header-only pre-check here: pillow_jxl's Image.open fully
+        # decodes in _open, so open_still(decode=False) would decode
+        # twice and still not bound memory. The job planner's pixel
+        # cap is the pre-decode gate; this post-check rejects bogus
+        # dimensions (incl. two negatives) before anything is written.
         jpeg, info, payload, _icc, _boxes = pillow_jxl.Decoder(num_threads=options.threads)(source.read_bytes())
+        if info.width <= 0 or info.height <= 0 or info.width * info.height > MAX_PIXELS:
+            raise ValueError('Image exceeds the 160 megapixel limit')
         if not jpeg:
             raise ValueError('This JXL has no reversible JPEG data. Use JXL → PNG instead.')
         if not payload.startswith(b'\xff\xd8'):

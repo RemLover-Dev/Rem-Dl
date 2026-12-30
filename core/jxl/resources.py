@@ -78,7 +78,7 @@ def plan(path, mode, budget=0):
                     with Image.open(path) as image:
                         pixels = image.width * image.height
                 except Exception:
-                    return budget, 0, 'lossless'
+                    return max(budget, memory_budget()), 0, 'lossless'
                 if not 0 < pixels <= MAX_PIXELS:
                     raise ValueError('Image exceeds the 160 megapixel limit')
                 return 128 * MIB + pixels * 32 + size * 3, pixels, 'lossless'
@@ -101,7 +101,7 @@ def plan(path, mode, budget=0):
                     pixels = max(pixels, image.width * image.height)
             except Exception:
                 if not pixels:
-                    return budget, 0, 'lossless'
+                    return max(budget, memory_budget()), 0, 'lossless'
 
         reversible = mode != 'display' and record.get('encoding') == 'jpeg'
     else:

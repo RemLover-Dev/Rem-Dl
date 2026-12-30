@@ -115,13 +115,22 @@ def _run(source, target, threads, options):
 
 
 def pixel_hash(source, width, height, threads):
-    """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer."""
+    """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer.
+
+    Same limits as _run (600s / 4096 MiB): a malformed image must not
+    hang or OOM the worker. stderr is discarded, never read, so it
+    cannot grow unbounded in a temp file.
+    """
+    if type(width) is not int or type(height) is not int or width <= 0 \
+            or height <= 0 or width * height > MAX_PIXELS:
+        raise ValueError('Invalid image dimensions')
     expected = width * height * 8
     digest, count = hashlib.sha256(), 0
-    with open(source, "rb") as fh, tempfile.TemporaryFile() as errors:
+    with open(source, "rb") as fh:
         process = media_sandbox.popen_media(_command(source, 'pipe:1', threads,
             ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdin=fh, stdout=subprocess.PIPE,
-            stderr=errors, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            stderr=subprocess.DEVNULL, timeout=600, mem_mb=4096,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert process.stdout is not None
         # no timeout here meant a crafted input could hang the worker
         # until the service's 1800 s kill (forever for direct callers)
@@ -161,7 +170,7 @@ def convert(source, directory, options):
     if not info or info['bit_depth'] != 16 or info['color_type'] not in FORMATS:
         raise ValueError('Expected a 16-bit still PNG')
     width, height = info['width'], info['height']
-    if not 0 < width * height <= MAX_PIXELS:
+    if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
         raise ValueError('Image exceeds the 160 megapixel limit')
     from PIL import Image
     with Image.open(source) as header:
@@ -216,7 +225,7 @@ def convert(source, directory, options):
 
 def restore(source, directory, record, threads):
     width, height = record.get('width'), record.get('height')
-    if type(width) is not int or type(height) is not int or not 0 < width * height <= MAX_PIXELS:
+    if type(width) is not int or type(height) is not int or width <= 0 or height <= 0 or width * height > MAX_PIXELS:
         raise ValueError('Invalid 16-bit image dimensions in conversion record')
     pixel_format = record.get('pixel_format')
     if pixel_format not in FORMATS.values():
