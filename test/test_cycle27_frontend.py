@@ -47,5 +47,6 @@ def test_label_scan_scoped():
 def test_contrast_fixes():
     assert ".custom-select .cs-item{color:var(--text-color)}" in SHELL
     assert "minmax(230px, 1fr)) !important" not in SHELL
-    assert "outline: 2px solid var(--title-color) !important" in STYLE
+    # cycle 68: subtle 1px theme-matched keyboard ring, no mouse ring
+    assert "outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent) !important" in STYLE
     assert ".action-btn:disabled" in SHELL

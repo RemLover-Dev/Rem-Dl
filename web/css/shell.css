@@ -30,7 +30,14 @@
 
 body { background: var(--bg); font-size: 14px; }
 ::selection { background: var(--title-color); color: #062a30; }
-:focus-visible { outline: 2px solid var(--title-color); outline-offset: 2px; }
+/* Keyboard focus ring: subtle, theme-matched. Mouse/programmatic
+   focus gets no ring at all (the bright teal outline around every
+   clicked button was explicitly rejected). */
+:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent); outline-offset: 2px; }
+button:focus:not(:focus-visible), a:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible),
+input[type="checkbox"]:focus:not(:focus-visible),
+input[type="radio"]:focus:not(:focus-visible) { outline: none !important; }
 
 /* wallpaper: present, not in charge */
 
@@ -595,8 +602,8 @@ input,select,textarea{max-width:100%}
 [data-theme="light"] .ctx-item:focus{background:rgba(0,210,211,.15);color:#000}
 .ctx-item.disabled:focus{background:transparent;color:inherit}
 .gallery-video-ctrls:focus-within{opacity:1;pointer-events:auto}
-.gv-progress-wrap:focus-visible{outline:2px solid var(--title-color);outline-offset:2px;border-radius:4px}
-.g-tag-pill[data-action]:focus-visible{outline:2px solid var(--title-color);outline-offset:2px}
+.gv-progress-wrap:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px;border-radius:4px}
+.g-tag-pill[data-action]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px}
 @media (max-width:420px){
  .gallery-video-ctrls{width:calc(100vw - 24px);gap:4px;padding:8px}
  .gallery-video-ctrls .gv-progress-wrap{min-width:24px}
@@ -777,7 +784,7 @@ textarea{border-radius:var(--ctl-r)}
  background-size:100% 100%;box-shadow:none}
 #Customize .theme-mode-group label:has(input:checked){
  box-shadow:var(--frost-hi),0 0 12px color-mix(in srgb,var(--title-color) 35%,transparent)}
-#Customize .theme-mode-group input[type="radio"]:focus-visible{outline:2px solid var(--title-color);outline-offset:2px}
+#Customize .theme-mode-group input[type="radio"]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){
  #Customize .theme-mode-group label,#Customize .theme-mode-group input[type="radio"]{transition:none}
 }
@@ -891,7 +898,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 #tagExcludeChips{min-height:30px}
 .v-tag{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:.3em}
 .v-tag:hover{filter:brightness(1.15)}
-.v-tag:focus-visible{outline:2px solid var(--title-color);outline-offset:1px}
+.v-tag:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 60%,transparent);outline-offset:1px}
 @media (pointer:coarse){.v-tag{min-height:40px}}
 .custom-select .cs-trigger::after{opacity:.55}
 

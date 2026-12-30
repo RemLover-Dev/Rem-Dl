@@ -543,7 +543,7 @@ input[type="checkbox"]:checked {
     background-size: 12px 12px;
     box-shadow: 0 0 0 2px var(--title-color);
 }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent); outline-offset: 2px; }
 select {
     -moz-appearance: none;
     cursor: pointer;
@@ -1316,8 +1316,7 @@ body { transition: color 0.3s ease; }
 .gallery-viewer-meta:hover .g-expand-hint, .gallery-viewer-meta.menu-pin .g-expand-hint, .gallery-viewer-meta.band-pin .g-expand-hint { display: none; }
 @keyframes gPulse { 0% {opacity: 0.4;} 50% {opacity: 1;} 100% {opacity: 0.4;} }
 
-.gallery-viewer-top-btn:focus,
-.gallery-viewer-top-btn:focus-visible { outline: 2px solid var(--title-color) !important; outline-offset: 2px; }
+.gallery-viewer-top-btn:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent) !important; outline-offset: 2px; }
 .gallery-viewer.focus.cursor-hidden,
 .gallery-viewer.focus.cursor-hidden * { cursor: none !important; }
 
@@ -1637,4 +1636,4 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 .gallery-roots-empty { padding: 6px 8px; font-size: 12px; opacity: .75; }
 
 /* cycle24: visible keyboard focus */
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--title-color) !important; outline-offset: 2px; }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 60%, transparent) !important; outline-offset: 2px; }
