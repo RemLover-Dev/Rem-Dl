@@ -91,9 +91,11 @@ class AccessGuard:
             # guessing only slowed, not stopped, entropy is the real control
             raise ValueError('REMS_ACCESS_TOKEN is too predictable; use a random value')
         # Per-login sessions: each /auth mints its own session id (only
-        # its hash is kept), so logout revokes one browser without
-        # kicking every other login — the old single shared cookie
-        # value could not be revoked at all short of a restart.
+        # its hash is kept) and invalidates every previous session, so
+        # a leaked cookie dies the moment the owner signs in again
+        # (Hanekawa, 2026-12-30: predictable and safe). Logout revokes
+        # the current session. Sessions live in memory only: a restart
+        # invalidates all of them, same as before.
         self._sessions = {}
         self._session_lock = threading.Lock()
         # failed /auth attempts per client IP: after 5 misses each further
@@ -175,13 +177,12 @@ class AccessGuard:
         session_id = secrets.token_urlsafe(32)
         now = time.time()
         with self._session_lock:
-            self._sessions = {k: exp for k, exp in self._sessions.items()
-                              if exp > now}
-            while len(self._sessions) >= 64:
-                oldest = min(self._sessions, key=self._sessions.get)
-                del self._sessions[oldest]
-            self._sessions[self._session_key(session_id)] = \
-                now + 30 * 24 * 3600
+            # New login invalidates all previous sessions atomically:
+            # replace the whole set under the lock, so concurrent
+            # logins serialize and exactly the last one stays valid —
+            # the just-minted session is never the one evicted.
+            self._sessions = {self._session_key(session_id):
+                              now + 30 * 24 * 3600}
         return session_id
 
     def _session_valid(self, value):

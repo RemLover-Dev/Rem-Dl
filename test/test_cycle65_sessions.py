@@ -1,4 +1,8 @@
-"""Cycle 65: per-login sessions + logout revocation."""
+"""Cycle 65: per-login sessions + logout revocation.
+
+Cookie rotation (Hanekawa, 2026-12-30): every new login invalidates
+all previous sessions; only the newest cookie works.
+"""
 import json
 
 from core.web_security import AccessGuard
@@ -43,20 +47,39 @@ def _login(guard):
     return set_cookie.split(";", 1)[0].split("=", 1)[1]
 
 
-def test_each_login_gets_own_session_and_logout_revokes_only_it():
+def test_new_login_invalidates_previous_sessions():
     guard = AccessGuard(_app, token=TOKEN)
-    one, two = _login(guard), _login(guard)
-    assert one != two
+    one = _login(guard)
     assert _call(guard, "GET", "/api/x", cookie=one)["status"] == 200
+    two = _login(guard)
+    assert one != two
+    # previous cookie dies immediately, newest works
+    assert _call(guard, "GET", "/api/x", cookie=one)["status"] == 401
     assert _call(guard, "GET", "/api/x", cookie=two)["status"] == 200
+    assert len(guard._sessions) == 1
 
-    r = _call(guard, "POST", "/auth/logout", cookie=one)
+    r = _call(guard, "POST", "/auth/logout", cookie=two)
     assert r["status"] == 204
     set_cookie = [v for k, v in r["headers"] if k.lower() == "set-cookie"][0]
     assert "Max-Age=0" in set_cookie
-    # revoked session is dead, the other login is untouched
-    assert _call(guard, "GET", "/api/x", cookie=one)["status"] == 401
-    assert _call(guard, "GET", "/api/x", cookie=two)["status"] == 200
+    # logged-out session is dead too
+    assert _call(guard, "GET", "/api/x", cookie=two)["status"] == 401
+
+
+def test_concurrent_logins_leave_exactly_one_valid():
+    import threading
+    guard = AccessGuard(_app, token=TOKEN)
+    cookies = []
+    threads = [threading.Thread(
+        target=lambda: cookies.append(_login(guard))) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    valid = [c for c in cookies
+             if _call(guard, "GET", "/api/x", cookie=c)["status"] == 200]
+    assert len(valid) == 1
+    assert len(guard._sessions) == 1
 
 
 def test_logout_requires_auth():
@@ -66,13 +89,15 @@ def test_logout_requires_auth():
                  cookie="bogus")["status"] == 401
 
 
-def test_session_cap_evicts_oldest():
+def test_many_logins_keep_only_latest():
     guard = AccessGuard(_app, token=TOKEN)
     first = _login(guard)
+    latest = first
     for _ in range(64):
-        _login(guard)
-    assert len(guard._sessions) == 64
+        latest = _login(guard)
+    assert len(guard._sessions) == 1
     assert _call(guard, "GET", "/api/x", cookie=first)["status"] == 401
+    assert _call(guard, "GET", "/api/x", cookie=latest)["status"] == 200
 
 
 def test_expired_session_rejected():

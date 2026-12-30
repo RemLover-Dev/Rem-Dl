@@ -91,8 +91,10 @@ invent an ETA.
   hidden in the frontend by default (Hanekawa, 2026-12-30): backend
   code and routes stay, but the panel only renders when
   `REMS_ALLOW_LOCAL_EXT=1` is set on the server.
-- AccessGuard: per-login sessions, logout revokes one session;
-  Bearer token auth stays for desktop/API use.
+- AccessGuard: per-login sessions; every new login invalidates all
+  previous sessions (cookie rotation, Hanekawa 2026-12-30), logout
+  revokes the current one, sessions are in-memory so a restart
+  invalidates all. Bearer token auth stays for desktop/API use.
 
 ## UI invariants Hanekawa explicitly wants preserved
 
