@@ -40,11 +40,11 @@ def test_multi_rating_joins_comma(master):
 
 
 def test_all_three_ratings_means_no_filter(master):
-    # the site only has these three (rating=e is empty live), so
-    # selecting them all is exactly "All"
+    # no server param needed for all three, but the client-side filter
+    # stays: an explicit post (rating=3) must not leak into g+s+q
     w = GsbooruWorker("rem", 10, "rating:g rating:s rating:q", [], NET_CONFIG)
     assert w.filter_code == ""
-    assert w.filter_words == set()
+    assert w.filter_words == {"general", "sensitive", "questionable"}
     assert w.rating_display == "Safe, Sensitive, Questionable"
 
 

@@ -678,7 +678,7 @@ class TestAdapters:
             "danbooru.py": 'source_md5=post.get("md5")',
             "rule34.py": 'source_md5=getattr(result, "hash", None)',
             "anime_dl.py": 'source_md5=detail.get("md5")',
-            "gsbooru.py": 'source_md5=post.get("md5")',
+            "gsbooru.py": 'source_md5=str_field(post, "md5")',
             "sankaku.py": 'source_md5=post.get("md5")',
         }
         base = os.path.join(os.path.dirname(__file__), "..", "..", "workers")
@@ -806,7 +806,7 @@ class TestAdapters:
         class CS:
             def get(self, *a, **k): return Resp()
         monkeypatch.setattr(w, "_ensure_curl_session", lambda: CS())
-        monkeypatch.setattr(w, "_verify_flag", lambda: True)
+        monkeypatch.setattr(w, "_verify_tls", lambda: True)
 
         seen = []
         w._emit_progress = lambda: seen.append(dict(w._inflight))

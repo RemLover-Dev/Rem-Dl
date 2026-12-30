@@ -95,7 +95,9 @@ class TestCookieString:
     def test_file_path(self, tmp_path):
         f = tmp_path / "cookies.json"
         f.write_text('[{"name":"auth_token","value":"abc"},{"name":"ct0","value":"def"}]')
-        assert XWorker.load_cookie_string(str(f)) == f.read_text().strip()
+        # JSON exports are converted to the header string twscrape parses,
+        # keeping only auth_token/ct0 (cycle54 cookie filtering)
+        assert XWorker.load_cookie_string(str(f)) == "auth_token=abc; ct0=def"
 
     def test_netscape_file(self, tmp_path):
         f = tmp_path / "cookies.txt"
@@ -105,7 +107,8 @@ class TestCookieString:
             ".x.com\tTRUE\t/\tTRUE\t1900000000\tct0\tdef\n"
             "other.example\tTRUE\t/\tFALSE\t1900000000\tjunk\tzzz\n")
         out = XWorker.load_cookie_string(str(f))
-        assert out == "auth_token=abc; ct0=def; junk=zzz"
+        # other.example rows are dropped: only x.com auth_token/ct0 import
+        assert out == "auth_token=abc; ct0=def"
 
     def test_httponly_rows(self, tmp_path):
         f = tmp_path / "cookies.txt"

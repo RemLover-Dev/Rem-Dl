@@ -48,6 +48,9 @@ class _Session:
 def _worker(tmp_path, monkeypatch):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
     w = ZerochanWorker("Ines (Arknights)", 0, {"anti_ban_pause": 0})
+    # listing GETs now go through validated redirects, which DNS-resolve
+    # unless proxied — fake sessions must not depend on live DNS
+    w.proxy = "http://127.0.0.1:9"
     logs = []
     setattr(w, "log", logs.append)
     setattr(w, "download_queue", asyncio.Queue())

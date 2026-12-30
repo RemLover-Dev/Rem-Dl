@@ -223,6 +223,9 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/watchers/test_watchers_pixiv_x.py`
 - [ ] `test/workers/test_anime_dl_rate.py`
 - [x] `test/workers/test_cycle53_workers.py` — cycle 53 (2026-12-30)
+- [x] `test/workers/test_cycle54_anime_eshuu.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle54_gsbooru_pixiv.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle54_x_zerochan.py` — cycle 54 (2026-12-30)
 - [ ] `test/workers/test_danbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_rating.py`
 - [ ] `test/workers/test_gelbooru_tag_cache.py`
@@ -326,20 +329,20 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/wallpaper/Rem_zero_d.png` (cycles 2-8, 2026-12-29)
 - [x] `web/wallpaper/Rem_zero_l.png` (cycles 2-8, 2026-12-29)
 - [x] `workers/__init__.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/anime_dl.py`
+- [x] `workers/anime_dl.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/danbooru.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/eshuushuu.py`
+- [x] `workers/eshuushuu.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/gelbooru.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/gsbooru.py`
+- [x] `workers/gsbooru.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/konachan.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/nekos_best.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/nekos_life.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/nekosapi.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/nekosia.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/pixiv.py`
+- [x] `workers/pixiv.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/rule34.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/safebooru.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/sankaku.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/x_twitter.py`
+- [x] `workers/x_twitter.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/yande.py` — cycle 53 deep-read (2026-12-30)
-- [ ] `workers/zerochan.py`
+- [x] `workers/zerochan.py` — cycle 54 deep-read (2026-12-30)
