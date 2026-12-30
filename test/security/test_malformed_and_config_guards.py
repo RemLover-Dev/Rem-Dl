@@ -122,6 +122,10 @@ def test_jxl_error_message_allowlist():
     assert _jxl_error_message(RuntimeError(known), "fallback") == known
     leaky = OSError("Permission denied: /home/rem/secret/path.png")
     assert _jxl_error_message(leaky, "fallback") == "fallback"
+    # service raise text and route allowlist stay in sync (pillow-jxl-plugin)
+    codec = ("JPEG XL codec is missing. Install pillow-jxl-plugin in the "
+             "environment running Rems-Dl, then restart.")
+    assert _jxl_error_message(ValueError(codec), "fallback") == codec
 
 
 def test_log_safe_strips_newlines():

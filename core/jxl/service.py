@@ -247,7 +247,7 @@ class JxlService:
             if self.thread is not None and self.thread.is_alive():
                 raise RuntimeError('A JPEG XL job is already running')
             if not self.available():
-                raise ValueError('JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.')
+                raise ValueError('JPEG XL codec is missing. Install pillow-jxl-plugin in the environment running Rems-Dl, then restart.')
             mode = data.get('mode', 'auto')
             if mode not in ('auto', 'lossless', 'lossy', 'restore'):
                 raise ValueError('Unknown conversion mode')

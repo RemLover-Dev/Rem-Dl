@@ -25,8 +25,8 @@ _KNOWN_JXL_ERRORS = {
     'Choose a path in the gallery, or use the desktop picker to select another '
         'location': 'Choose a path in the gallery, or use the desktop picker to select another location',
     'A JPEG XL job is already running': 'A JPEG XL job is already running',
-    'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then '
-        'restart.': 'JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.',
+    'JPEG XL codec is missing. Install pillow-jxl-plugin in the environment running Rems-Dl, then '
+        'restart.': 'JPEG XL codec is missing. Install pillow-jxl-plugin in the environment running Rems-Dl, then restart.',
     'Unknown conversion mode': 'Unknown conversion mode',
     'Quality must be 1–99 and effort 1–9': 'Quality must be 1–99 and effort 1–9',
     'Subfolder selection must be true or false': 'Subfolder selection must be true or false',

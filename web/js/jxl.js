@@ -100,7 +100,7 @@
             render(data.job);
             if (!data.codec_available && !active(job)) {
                 $('jxlStart').disabled = true;
-                $('jxlStatus').textContent = 'Install the JPEG XL add-on in the Python environment running Rems-Dl: python -m pip install -r requirements-jxl.txt, then restart.';
+                $('jxlStatus').textContent = 'Install the JPEG XL add-on in the Python environment running Rems-Dl: python -m pip install pillow-jxl-plugin, then restart.';
             }
             schedule();
         } catch (error) {

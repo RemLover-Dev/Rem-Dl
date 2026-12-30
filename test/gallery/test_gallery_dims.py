@@ -87,6 +87,26 @@ def test_store_missing_dims_never_match(seeded):
     assert "d" not in shared.search_gallery_dims([("width", "=", 800)])
 
 
+def test_store_missing_dims_requires_filepath(tmp_path):
+    # AND binds tighter than OR: a width-NULL row with no filepath must
+    # not be selected for a backfill that can only probe files
+    use_store_path(str(tmp_path / "gallery.db"))
+    store = get_store()
+    rows = [("nopath", None, 600, None), ("nowidth", "x/a.png", None, 600),
+            ("noheight", "x/b.png", 800, None), ("full", "x/c.png", 800, 600)]
+    for eid, fp, w, h in rows:
+        e = {"id": eid, "filename": eid + ".png", "filepath": fp,
+             "site": "konachan", "favourite": False, "tags": ["x"]}
+        if w is not None:
+            e["width"] = w
+        if h is not None:
+            e["height"] = h
+        store.insert_entry(e)
+    assert {gid for gid, _ in store.entries_missing_dims(10)} == {
+        "nowidth", "noheight"}
+    use_store_path(None)
+
+
 def test_store_missing_dims_selector(seeded):
     missing = get_store().entries_missing_dims(10)
     assert sorted(m for m, _ in missing) == ["d"]

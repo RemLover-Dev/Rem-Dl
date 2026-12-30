@@ -1189,7 +1189,7 @@ def _auto_jxl_convert_one(path, effort):
         if source.suffix.lower() not in ENCODE_EXTENSIONS or not source.is_file() or source.is_symlink():
             return
         if not jxl_service.available():
-            log_msg("jxl-auto", "JPEG XL codec missing (install requirements-jxl.txt); keeping original")
+            log_msg("jxl-auto", "JPEG XL codec missing (install pillow-jxl-plugin); keeping original")
             return
         try:
             _cost, pixels, kind = plan(source, 'auto')
@@ -3542,7 +3542,7 @@ def gallery_file(filepath):
             compatible = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             resp = send_file(compatible, mimetype='image/png', conditional=True)
         except Exception:
-            return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+            return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
     else:
         resp = send_file(full, conditional=True,
                          as_attachment=request.args.get('download') == '1',
@@ -3660,7 +3660,7 @@ def gallery_display(filepath):
                     copy = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
                     display_full = True  # browser_png is the full-size original bytes
                 except Exception:
-                    return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+                    return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
         prefer = copy or full  # unresizable (gif/apng/animated/small) → serve original
         if copy is None:
             display_full = True
@@ -3672,7 +3672,7 @@ def gallery_display(filepath):
                 from core.jxl.routes import browser_png
                 prefer = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             except Exception:
-                return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+                return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
         resp = send_file(prefer, conditional=True)
         resp.headers["Cache-Control"] = "private, no-cache"
         resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"

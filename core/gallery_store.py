@@ -647,7 +647,7 @@ class GalleryStore:
         with self._reader() as conn:
             return [(r[0], r[1]) for r in conn.execute(
                 "SELECT id, filepath FROM gallery "
-                "WHERE width IS NULL OR height IS NULL AND filepath IS NOT NULL "
+                "WHERE (width IS NULL OR height IS NULL) AND filepath IS NOT NULL "
                 "LIMIT ?", (limit,))]
 
     def reset_dim_sentinels(self):
