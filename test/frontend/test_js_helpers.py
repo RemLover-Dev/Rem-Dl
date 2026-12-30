@@ -398,7 +398,7 @@ def test_lanczos_viewer_parity_invariants():
     script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
     # viewport spans the frame; per-tile viewport double-transformed the
     # frame-relative quad and the probe rejected GPU at multi-tile sizes
-    assert "gl.viewport(0, 0, dw, sh)" in gpu and "gl.viewport(0, 0, dw, dh)" in gpu
+    assert "gl.viewport(0, 0, dw, midH)" in gpu and "gl.viewport(0, 0, dw, dh)" in gpu
     assert "gl.viewport(gx" not in gpu
     # probe-validated fast mode with mediump-safe fallback chain
     assert "SRGB8_ALPHA8" in gpu and "uHwDecode" in gpu
@@ -446,3 +446,98 @@ console.log('passed');
         capture_output=True, text=True, timeout=60, cwd=str(ROOT))
     assert r.returncode == 0, f"node harness failed:\n{r.stdout}\n{r.stderr}"
     assert "passed" in r.stdout
+
+
+def test_viewer_animated_sniff_jxl():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    # Header bytes from real libjxl encodes (ffmpeg libjxl/libjxl_anim):
+    # naked codestream, small-size and U32-size header paths.
+    harness = """
+const fs = require('fs');
+eval(fs.readFileSync(process.argv[1], 'utf8'));
+const animSmall = new Uint8Array([255,10,203,4,37,0,32,39,0,18,8,40,0,5,7,5]);
+const stillSmall = new Uint8Array([255,10,203,6,0,18,136,2,0,5,7,5,148,28,0,0]);
+const animBig = new Uint8Array([255,10,218,21,232,124,8,74,0,64,78,12,69,2,9,2]);
+const stillBig = new Uint8Array([255,10,218,21,232,124,12,12,69,2,9,2,0,104,2,0]);
+const box = (type, payload) => { const b = new Uint8Array(8 + payload.length);
+  const len = b.length; b[0]=len>>>24; b[1]=len>>>16; b[2]=len>>>8; b[3]=len;
+  for (let j=0;j<4;j++) b[4+j]=type.charCodeAt(j);
+  b.set(payload, 8); return b; };
+const cat = (...parts) => { const b = new Uint8Array(parts.reduce((n,p)=>n+p.length,0));
+  let o=0; for (const p of parts) { b.set(p,o); o+=p.length; } return b; };
+const ftyp = box('ftyp', new Uint8Array([0x6a,0x78,0x6c,0x20,0,0,0,0,0x6a,0x78,0x6c,0x20]));
+const cases = [
+  [animSmall, true], [stillSmall, false], [animBig, true], [stillBig, false],
+  [cat(ftyp, box('jxlc', animSmall)), true],
+  [cat(ftyp, box('jxlc', stillSmall)), false],
+  [cat(ftyp, box('jxlc', animSmall.subarray(2))), true],
+  [cat(ftyp, box('jxlc', stillSmall.subarray(2))), false],
+  [cat(ftyp, box('jxlp', cat(new Uint8Array([0,0,0,1]), animSmall))), true],
+  [new Uint8Array([255,10,203]), false],
+  [new Uint8Array([255,10]), false],
+];
+for (const [bytes, want] of cases) {
+  const got = viewerBytesAnimated(bytes);
+  if (got !== want) { console.error('mismatch', want, got, [...bytes]); process.exit(1); }
+}
+console.log('passed');
+"""
+    r = subprocess.run(
+        [node, "-e", harness, str(ROOT / "web" / "js" / "viewer.js")],
+        capture_output=True, text=True, timeout=60, cwd=str(ROOT))
+    assert r.returncode == 0, f"node harness failed:\n{r.stdout}\n{r.stderr}"
+    assert "passed" in r.stdout
+
+
+def test_viewer_unsharp_and_gwenview_tranche_wiring():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    harness = """
+const fs = require('fs');
+eval(fs.readFileSync(process.argv[1], 'utf8'));
+// flat field: unsharp is identity
+const flat = new Uint8ClampedArray(5*5*4).fill(128);
+for (let i=3;i<flat.length;i+=4) flat[i]=255;
+const flatBefore = [...flat];
+viewerApplyUnsharp(flat, 5, 5);
+if (JSON.stringify([...flat]) !== JSON.stringify(flatBefore)) { console.error('flat changed'); process.exit(1); }
+// step edge: contrast increases at the boundary, alpha untouched
+const step = new Uint8ClampedArray(6*6*4);
+for (let y=0;y<6;y++) for (let x=0;x<6;x++) { const i=(y*6+x)*4;
+  step[i]=step[i+1]=step[i+2]= x<3?80:176; step[i+3]=255; }
+viewerApplyUnsharp(step, 6, 6);
+const dark = step[(3*6+2)*4], bright = step[(3*6+3)*4];
+if (!(dark < 80 && bright > 176)) { console.error('no sharpen', dark, bright); process.exit(1); }
+// transparent neighbour: pixel skipped (no colour halo at alpha edges)
+const edge = new Uint8ClampedArray(6*6*4);
+for (let y=0;y<6;y++) for (let x=0;x<6;x++) { const i=(y*6+x)*4;
+  edge[i]=edge[i+1]=edge[i+2]= x<3?80:176; edge[i+3]= x<3?255:0; }
+viewerApplyUnsharp(edge, 6, 6);
+if (edge[(3*6+2)*4] !== 80) { console.error('alpha edge sharpened'); process.exit(1); }
+console.log('passed');
+"""
+    r = subprocess.run(
+        [node, "-e", harness, str(ROOT / "web" / "js" / "viewer.js")],
+        capture_output=True, text=True, timeout=60, cwd=str(ROOT))
+    assert r.returncode == 0, f"node harness failed:\n{r.stdout}\n{r.stderr}"
+    viewer = (ROOT / "web/js/viewer.js").read_text(encoding="utf-8")
+    gpu = (ROOT / "web/js/gpu-lanczos.js").read_text(encoding="utf-8")
+    script = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    # animated JXL sniffed by extension too
+    assert "png|webp|avif|jxl" in viewer
+    # alpha checkerboard both paint paths
+    assert "viewerCheckerFill" in viewer and "viewerCheckerFill(ctx" in script
+    assert "viewer-alpha-checker" in script
+    # deep-zoom crop + >64MP banded GPU, sharpen pass
+    assert "webgl2-crop-mitchell" in script and "opts.crop" in gpu or "{crop, sharpen}" in script
+    assert "banded" in gpu and "32 * 1024 * 1024" in gpu
+    assert "runSharpen" in gpu and "FS_S_SRC" in gpu
+    # post-sharpening: Settings toggle, off by default, downscale only
+    assert 'id="viewerPostSharpen"' in html and "saveViewerPostSharpen" in script
+    assert "uiConfig.viewer_post_sharpen === true" in script
+    assert "const sharpen = !mitchell" in script
+    assert "checked" not in html.split('id="viewerPostSharpen"')[1].split(">")[0]

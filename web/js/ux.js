@@ -48,6 +48,7 @@
         importXCookie: () => importXCookie(),
         savePerformanceMode: () => savePerformanceMode(),
         saveViewerZoomStep: () => saveViewerZoomStep(),
+        saveViewerPostSharpen: () => saveViewerPostSharpen(),
         saveAllSettings: () => saveAllSettings(),
         signOut: () => signOut(),
         loadTagExcludes: () => loadTagExcludes(),

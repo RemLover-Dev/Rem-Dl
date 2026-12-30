@@ -763,6 +763,11 @@
                             <h3>Keybinds</h3>
                             <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly autocomplete="off" value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
                             <div class="field-row"><label for="viewerZoomStep">Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
+                            <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
+                                <input class="u-check18" type="checkbox" id="viewerPostSharpen" data-action="call" data-arg="saveViewerPostSharpen">
+                                <label for="viewerPostSharpen" style="font-size: 13px; cursor: pointer;">Viewer post-sharpening</label>
+                            </div>
+                            <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Mild unsharp mask after downscaling in the image viewer. Off by default; never applied at 1:1 or pixel-peeping zoom.</p>
                         </div>
 
                         <div class="settings-card" style="grid-column: 1 / -1;">

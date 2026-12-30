@@ -1564,9 +1564,22 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     box-shadow: none !important;
     padding: 0 !important;
     margin: 0 !important;
-    background: transparent !important;
+    background: transparent;
     object-fit: contain !important;
     image-rendering: auto;
+}
+
+/* Alpha checkerboard behind transparent images (animated/fallback
+   <img> path; the canvas painter draws its own). Subtle theme grays. */
+#galleryViewerImg.viewer-alpha-checker {
+    background:
+        repeating-conic-gradient(#2b2b2b 0% 25%, #1d1d1d 0% 50%)
+        0 0 / 24px 24px;
+}
+[data-theme="light"] #galleryViewerImg.viewer-alpha-checker {
+    background:
+        repeating-conic-gradient(#e8e8e8 0% 25%, #cfcfcf 0% 50%)
+        0 0 / 24px 24px;
 }
 
 /* Restore the tag capsule's expand (up) + collapse (down) animation in normal

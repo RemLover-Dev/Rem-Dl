@@ -74,3 +74,12 @@ def test_wallpaper_filename_rejects_url_css_metachars():
         assert validate_ui_config_changes(changes) == "Invalid wallpapers", bad
     ok = {"wallpapers": {"Main": {"dark": "Rem_Main_d.jpg"}}}
     assert validate_ui_config_changes(ok) is None
+
+
+def test_viewer_post_sharpen_bool_only():
+    assert validate_ui_config_changes({"viewer_post_sharpen": True}) is None
+    assert validate_ui_config_changes({"viewer_post_sharpen": False}) is None
+    assert validate_ui_config_changes({"viewer_post_sharpen": "true"}) == \
+        "Invalid viewer_post_sharpen"
+    assert filter_ui_config_changes({"viewer_post_sharpen": True}) == \
+        {"viewer_post_sharpen": True}

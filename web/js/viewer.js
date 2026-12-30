@@ -10,15 +10,56 @@ let viewerStageImage = null;
 // them on frame 0 — so they render via the live <img> fallback path instead
 let viewerAnimatedRaster = false;
 
-// Animated WebP/APNG/AVIF often hide behind .webp/.png/.avif names: extension alone
-// misses them and the canvas painter freezes frame 0. Sniff the header
-// bytes (PNG acTL before IDAT; WebP VP8X animation flag / ANIM chunk;
-// AVIF 'avis' ftyp brand)
-// before reveal. Only png/webp/avif candidates pay the probe; gif/apng are
-// animated by extension, everything else is not sniffed.
+// Animated WebP/APNG/AVIF/JXL often hide behind still-looking names:
+// extension alone misses them and the canvas painter freezes frame 0.
+// Sniff the header bytes (PNG acTL before IDAT; WebP VP8X animation flag
+// / ANIM chunk; AVIF 'avis' ftyp brand; JXL codestream have_animation
+// bit) before reveal. Only png/webp/avif/jxl candidates pay the probe;
+// gif/apng are animated by extension, everything else is not sniffed.
 let viewerDisplayPinned = false; // display copy pinned only until stage 2 lands
 const VIEWER_ANIM_SNIFF_CAP = 64 * 1024;
 const _viewerAnimatedCache = new Map(); // url -> Promise<boolean>
+// JXL codestream header (ISO/IEC 18181-1): SizeHeader, then
+// ImageMetadata. Animation is one bit (have_animation) after the
+// optional orientation/intrinsic-size/preview fields; everything is
+// LSB-first bit-packed, U32 fields use a 2-bit distribution selector.
+// Any overrun or inconsistency reads as "not animated" — the still
+// path is the safe fallback, a false positive would lose the filter
+// pipeline for a still image.
+function viewerJxlCodestreamAnimated(b, offset) {
+    let pos = offset * 8;
+    const total = b.length * 8;
+    const bits = n => {
+        if (pos + n > total) throw new Error('jxl header truncated');
+        let v = 0;
+        for (let i = 0; i < n; i++, pos++) v |= ((b[pos >> 3] >> (pos & 7)) & 1) << i;
+        return v;
+    };
+    const u32 = dists => {
+        const d = dists[bits(2)];
+        return d[0] + (d[1] ? bits(d[1]) : 0);
+    };
+    const sizeHeader = () => {
+        if (bits(1)) { bits(5); bits(3); return; } // small: div8 height + ratio
+        u32([[1, 9], [1, 13], [1, 18], [1, 30]]);
+        if (bits(3) === 0) u32([[1, 9], [1, 13], [1, 18], [1, 30]]); // ratio 0: explicit width
+    };
+    try {
+        sizeHeader();
+        if (bits(1)) return false; // all_default metadata: no animation
+        if (!bits(1)) return false; // no extra fields: no animation either
+        bits(3); // orientation
+        if (bits(1)) sizeHeader(); // intrinsic size
+        if (bits(1)) { // preview header
+            if (bits(1)) { bits(5); if (bits(3) === 0) bits(5); }
+            else {
+                u32([[1, 6], [1, 8], [1, 10], [1, 12]]);
+                if (bits(3) === 0) u32([[1, 6], [1, 8], [1, 10], [1, 12]]);
+            }
+        }
+        return bits(1) === 1; // have_animation
+    } catch (e) { return false; }
+}
 function viewerBytesAnimated(b) {
     if (!b || b.length < 16) return false;
     const tag = (o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
@@ -36,11 +77,45 @@ function viewerBytesAnimated(b) {
     }
     // Animated AVIF: ISOBMFF ftyp major/compatible brand 'avis'. A still
     // AVIF ('avif'/'mif1' without avis) must not take the animated path.
+    // JXL container: ftyp brand 'jxl ' — animation lives in the
+    // codestream header inside the jxlc/jxlp box, parsed below.
     if (b.length >= 16 && tag(4) === 'ftyp') {
         const boxLen = Math.min(b.length, (b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) >>> 0);
-        for (let o = 8; o + 4 <= boxLen; o += 4) if (tag(o) === 'avis') return true;
+        let isJxl = false;
+        for (let o = 8; o + 4 <= boxLen; o += 4) {
+            if (tag(o) === 'avis') return true;
+            if (tag(o) === 'jxl ') isJxl = true;
+        }
+        if (!isJxl) return false;
+        // Walk top-level boxes to the codestream. jxlp payloads carry a
+        // 4-byte chunk index before the codestream bytes; the header
+        // sits in the first chunk, so one box is enough to decide.
+        let o = boxLen;
+        while (o + 8 <= b.length) {
+            let size = (b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]) >>> 0;
+            const type = tag(o + 4);
+            let head = 8;
+            if (size === 1) { // 64-bit largesize; header fields we need are small
+                if (o + 16 > b.length) return false;
+                size = (b[o + 8] << 24 | b[o + 9] << 16 | b[o + 10] << 8 | b[o + 11]) * 4294967296 +
+                    ((b[o + 12] << 24 | b[o + 13] << 16 | b[o + 14] << 8 | b[o + 15]) >>> 0);
+                head = 16;
+            } else if (size === 0) size = b.length - o;
+            if (size < head) return false;
+            if (type === 'jxlc' || type === 'jxlp') {
+                // Container codestreams omit the FF 0A signature (the
+                // signature box replaces it); tolerate encoders that
+                // include it anyway.
+                let start = o + head + (type === 'jxlp' ? 4 : 0);
+                if (b[start] === 0xff && b[start + 1] === 0x0a) start += 2;
+                return viewerJxlCodestreamAnimated(b, start);
+            }
+            o += size;
+        }
         return false;
     }
+    // Naked JXL codestream: FF 0A signature, then the bit-packed header.
+    if (b[0] === 0xff && b[1] === 0x0a) return viewerJxlCodestreamAnimated(b, 2);
     if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
         let o = 12;
         while (o + 8 <= b.length) {
@@ -62,8 +137,8 @@ function sniffViewerAnimated(url, filename) {
     // test BOTH names: an extension-less filename used to shadow a
     // .png/.webp URL and skip the sniff that unfreezes animated rasters
     const urlPath = String(url || '').split(/[?#]/)[0].toLowerCase();
-    if (!/\.(png|webp|avif)$/.test(String(filename || '').toLowerCase())
-            && !/\.(png|webp|avif)$/.test(urlPath)) return Promise.resolve(false);
+    if (!/\.(png|webp|avif|jxl)$/.test(String(filename || '').toLowerCase())
+            && !/\.(png|webp|avif|jxl)$/.test(urlPath)) return Promise.resolve(false);
     const hit = _viewerAnimatedCache.get(url);
     if (hit) return hit;
     const probe = (async () => {
@@ -105,6 +180,72 @@ function sniffViewerAnimated(url, filename) {
     _viewerAnimatedCache.set(url, probe);
     while (_viewerAnimatedCache.size > 128) _viewerAnimatedCache.delete(_viewerAnimatedCache.keys().next().value);
     return probe;
+}
+
+// Alpha checkerboard (Gwenview paints one behind transparent images):
+// subtle theme-aware grays, drawn only under the image rect so opaque
+// images cover it completely and letterbox stays clean. Pattern is
+// cached per theme; cell size is in device pixels at the call site.
+let _viewerCheckerPattern = null;
+let _viewerCheckerKey = '';
+function viewerCheckerFill(ctx, x, y, w, h, cell) {
+    if (!(w > 0) || !(h > 0)) return;
+    const light = typeof document !== 'undefined' &&
+        document.documentElement && document.documentElement.dataset.theme === 'light';
+    const key = (light ? 'light' : 'dark') + ':' + cell;
+    if (!_viewerCheckerPattern || _viewerCheckerKey !== key) {
+        const c = document.createElement('canvas');
+        c.width = c.height = cell * 2;
+        const g = c.getContext('2d');
+        if (!g) return;
+        g.fillStyle = light ? '#e8e8e8' : '#2b2b2b';
+        g.fillRect(0, 0, cell * 2, cell * 2);
+        g.fillStyle = light ? '#cfcfcf' : '#1d1d1d';
+        g.fillRect(0, 0, cell, cell);
+        g.fillRect(cell, cell, cell, cell);
+        _viewerCheckerPattern = ctx.createPattern(c, 'repeat');
+        _viewerCheckerKey = key;
+        c.width = c.height = 1;
+    }
+    if (!_viewerCheckerPattern) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = _viewerCheckerPattern;
+    // Anchor the pattern to the image origin so cells don't swim while
+    // panning: translate by the fractional remainder of the origin.
+    ctx.translate(x % (cell * 2), y % (cell * 2));
+    ctx.fillRect(x - (x % (cell * 2)), y - (y % (cell * 2)), w + cell * 2, h + cell * 2);
+    ctx.restore();
+}
+
+// Optional post-downscale sharpening (Settings, off by default): mild
+// unsharp mask against a 3x3 gaussian blur. Alpha is never touched and
+// pixels with any non-opaque neighbour are skipped, so transparent
+// edges don't grow colour halos. Mutates and returns the pixel array.
+function viewerApplyUnsharp(pixels, w, h) {
+    if (!pixels || w < 3 || h < 3) return pixels;
+    const src = new Uint8ClampedArray(pixels);
+    const amount = 0.4;
+    for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+            const i = (y * w + x) * 4;
+            if (src[i + 3] !== 255) continue;
+            let opaque = true;
+            for (let dy = -1; dy <= 1 && opaque; dy++)
+                for (let dx = -1; dx <= 1; dx++)
+                    if (src[i + (dy * w + dx) * 4 + 3] !== 255) { opaque = false; break; }
+            if (!opaque) continue;
+            for (let c = 0; c < 3; c++) {
+                const blur = (src[i - w * 4 - 4 + c] + 2 * src[i - w * 4 + c] + src[i - w * 4 + 4 + c] +
+                    2 * src[i - 4 + c] + 4 * src[i + c] + 2 * src[i + 4 + c] +
+                    src[i + w * 4 - 4 + c] + 2 * src[i + w * 4 + c] + src[i + w * 4 + 4 + c]) / 16;
+                pixels[i + c] = src[i + c] + amount * (src[i + c] - blur);
+            }
+        }
+    }
+    return pixels;
 }
 
 // Gwenview-style multiresolution raster (lib/documentview/rasterimageitem):
@@ -483,8 +624,10 @@ function terminateViewerLanczosWorker() {
 function ensureViewerLanczosWorker() {
     if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
     if (_viewerLanczosWorker) return _viewerLanczosWorker;
-    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
-        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+    const body = viewerLanczosResize.toString() + '\n' + viewerApplyUnsharp.toString() +
+        '\nonmessage = function(e) {' +
+        'const d=e.data; let p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+        'if (d.sharpen) p=viewerApplyUnsharp(p,d.dw,d.dh);' +
         'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
     let url;
     try {
@@ -507,14 +650,15 @@ function clearViewerFitRaster(keepKey) {
     viewerFitRaster = null;
     if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
 }
-function viewerPrepareFitRaster(image, width, height) {
+function viewerPrepareFitRaster(image, width, height, sharpen) {
     const generation = viewerResource.generation;
     if (viewerFitRaster && viewerFitRaster.image === image &&
         viewerFitRaster.width === width && viewerFitRaster.height === height &&
+        viewerFitRaster.sharpen === !!sharpen &&
         viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
     clearViewerFitRaster(true);
     const jobId = ++_viewerLanczosJobId;
-    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
+    const job = { image, width, height, sharpen: !!sharpen, generation, jobId, canvas: null, failed: false };
     viewerFitRaster = job;
     const sw = image.naturalWidth, sh = image.naturalHeight;
     // Native extraction allocates a full-size canvas + pixel copy (256 MiB
@@ -580,16 +724,16 @@ function viewerPrepareFitRaster(image, width, height) {
                         g2.drawImage(image, 0, 0);
                         const px = g2.getImageData(0, 0, sw, sh).data;
                         c.width = c.height = 1;
-                        finish(viewerLanczosResize(px, sw, sh, width, height));
+                        finish(sharpen ? viewerApplyUnsharp(viewerLanczosResize(px, sw, sh, width, height), width, height) : viewerLanczosResize(px, sw, sh, width, height));
                     } catch (fallbackError) { fail(fallbackError); }
                 }, 0);
             };
-            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
+            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height, sharpen: !!sharpen }, [pixels.buffer]);
         } else {
             // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
             setTimeout(() => {
                 if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
+                try { const p = viewerLanczosResize(pixels, sw, sh, width, height); finish(sharpen ? viewerApplyUnsharp(p, width, height) : p); }
                 catch (error) { fail(error); }
             }, 0);
         }

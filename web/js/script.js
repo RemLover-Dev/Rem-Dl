@@ -507,6 +507,8 @@ async function loadUIConfig() {
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");
         if (zs) zs.value = uiConfig.viewer_zoom_pct !== undefined ? uiConfig.viewer_zoom_pct : 15;
+        const ps = document.getElementById("viewerPostSharpen");
+        if (ps) ps.checked = uiConfig.viewer_post_sharpen === true;
         await syncBlurSettings();
 
         let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
@@ -533,6 +535,17 @@ function saveViewerZoomStep() {
     const zs = document.getElementById("viewerZoomStep");
     if (zs) zs.value = uiConfig.viewer_zoom_pct;
     saveUiConfigPatch({viewer_zoom_pct: uiConfig.viewer_zoom_pct}).catch(() => showToast("Could not save zoom step.", {warn:true}));
+}
+function saveViewerPostSharpen() {
+    const ps = document.getElementById("viewerPostSharpen");
+    uiConfig.viewer_post_sharpen = !!(ps && ps.checked);
+    saveUiConfigPatch({viewer_post_sharpen: uiConfig.viewer_post_sharpen})
+        .catch(() => showToast("Could not save post-sharpening.", {warn:true}));
+    // Repaint with the new setting: drop cached rasters so the next
+    // paint re-renders instead of blitting the previous variant.
+    clearViewerFitRaster();
+    if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
+    scheduleViewerPaint();
 }
 function getViewerZoomStep() {
     const fromConfig = Number(uiConfig.viewer_zoom_pct);
@@ -8040,6 +8053,7 @@ function toggleViewerFav() {
         if (image.src !== viewerStageImage.src) image.src = viewerStageImage.src;
         Object.assign(image.style, {display:'block', position:'absolute', left:(layout.offX - sx)+'px', top:(layout.offY - sy)+'px',
             width:layout.dispW+'px', height:layout.dispH+'px', maxWidth:'none', maxHeight:'none', transform:'none', pointerEvents:'none'});
+        image.classList.add('viewer-alpha-checker');
         // Keep the invisible canvas hit-testable so zoom, drag and fit-click
         // semantics work identically through the image fallback.
         canvas.style.opacity = '0';
@@ -8105,7 +8119,7 @@ function toggleViewerFav() {
         canvas.style.visibility = '';
         canvas.style.opacity = '';
         const fallback = document.getElementById('galleryViewerImg');
-        if (fallback && fallback !== canvas) fallback.style.display = 'none';
+        if (fallback && fallback !== canvas) { fallback.style.display = 'none'; fallback.classList.remove('viewer-alpha-checker'); }
         try {
         // Linear-light filter for every scaled view: Lanczos3 downscale
         // (GPU WebGL2 primary, CPU worker fallback), Mitchell upscale on
@@ -8119,37 +8133,85 @@ function toggleViewerFav() {
             !(Math.round(L.dispW * dpr) === stageW && Math.round(L.dispH * dpr) === stageH)) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
-            // Past ~4x the viewport area a full-size raster would stall the
-            // settle; the browser path below downscales in halving steps.
+            const mitchell = L.zoom * dpr >= 1;
+            // Post-sharpening: Settings toggle, off by default,
+            // downscale only (never 1:1/nearest/upscale).
+            const sharpen = !mitchell && uiConfig.viewer_post_sharpen === true;
+            const blitRaster = (raster, blitX, blitY, label) => {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, bw, bh);
+                // Alpha checkerboard under the image rect only;
+                // opaque images cover it completely.
+                viewerCheckerFill(ctx, blitX, blitY, raster.width, raster.height,
+                    Math.max(8, Math.round(12 * dpr)));
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(raster, blitX, blitY);
+                canvas.dataset.viewerRaster = label;
+                commitViewerBlur();
+            };
+            // Past ~4x the viewport area a full-size raster would stall
+            // the settle, so deep zoom renders only the visible crop
+            // (plus margin) on the GPU instead of browser-smooth.
+            if (fw * fh > bw * bh * 4 && window.viewerGpuLanczosTiled) {
+                const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                const imgX = Math.round((L.offX - sx) * dpr);
+                const imgY = Math.round((L.offY - sy) * dpr);
+                // Crop origin quantized to a 128px grid in raster
+                // space: small pans reuse the cached crop and just
+                // blit it shifted; zoom changes re-render on settle.
+                const margin = 128;
+                const cropDestX = Math.max(0, Math.min(fw - 1,
+                    Math.floor((Math.max(0, -imgX) - margin) / margin) * margin));
+                const cropDestY = Math.max(0, Math.min(fh - 1,
+                    Math.floor((Math.max(0, -imgY) - margin) / margin) * margin));
+                const cropDestW = Math.min(fw - cropDestX, bw + margin * 2);
+                const cropDestH = Math.min(fh - cropDestY, bh + margin * 2);
+                const crop = {
+                    x: Math.floor(cropDestX * stageW / fw),
+                    y: Math.floor(cropDestY * stageH / fh),
+                    w: Math.ceil(cropDestW * stageW / fw),
+                    h: Math.ceil(cropDestH * stageH / fh)
+                };
+                const outW = Math.max(1, Math.round(crop.w * fw / stageW));
+                const outH = Math.max(1, Math.round(crop.h * fh / stageH));
+                const key = ['crop', fw, fh, crop.x, crop.y, crop.w, crop.h,
+                    mitchell ? 'm' : 'l', sharpen ? 's' : '-'].join(':');
+                if (key === viewerRasterKey) {
+                    const gpuCanvas = window.viewerGpuLanczosTiled.render(
+                        viewerStageImage, outW, outH, mitchell, {crop, sharpen});
+                    if (gpuCanvas) {
+                        blitRaster(gpuCanvas,
+                            imgX + Math.round(crop.x * fw / stageW),
+                            imgY + Math.round(crop.y * fh / stageH),
+                            mitchell ? 'webgl2-crop-mitchell' : 'webgl2-crop-lanczos3');
+                        return;
+                    }
+                } else {
+                    viewerRasterKey = key;
+                    clearTimeout(viewerRasterSettle);
+                    viewerRasterSettle = setTimeout(() => { viewerRasterSettle = 0; paintViewer(); }, 120);
+                }
+            }
             if (fw * fh <= bw * bh * 4) {
-                const key = fw + 'x' + fh;
+                const key = fw + 'x' + fh + (sharpen ? ':s' : '');
                 if (viewerZoom === 1 || key === viewerRasterKey) {
                     // Tiled GPU (separate file, removable); null when the
                     // stack lacks WebGL2 or its probe fails -> CPU worker.
-                    const mitchell = L.zoom * dpr >= 1;
-                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh, mitchell);
+                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh, mitchell, {sharpen});
                     if (gpuCanvas) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
-                        ctx.setTransform(1, 0, 0, 1, 0, 0);
-                        ctx.clearRect(0, 0, bw, bh);
-                        ctx.imageSmoothingEnabled = false;
-                        ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = mitchell ? 'webgl2-tiled-mitchell' : 'webgl2-tiled-lanczos3';
-                        commitViewerBlur();
+                        blitRaster(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr),
+                            mitchell ? 'webgl2-tiled-mitchell' : 'webgl2-tiled-lanczos3');
                         return;
                     }
                     // CPU worker raster is downscale-only: an upscale raster
                     // at display size costs more than the browser smooth draw
                     // it would replace.
-                    const fitted = mitchell ? null : viewerPrepareFitRaster(viewerStageImage, fw, fh);
+                    const fitted = mitchell ? null : viewerPrepareFitRaster(viewerStageImage, fw, fh, sharpen);
                     if (fitted) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
-                        ctx.setTransform(1, 0, 0, 1, 0, 0);
-                        ctx.clearRect(0, 0, bw, bh);
-                        ctx.imageSmoothingEnabled = false;
-                        ctx.drawImage(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'software-linear-lanczos3-v3';
-                        commitViewerBlur();
+                        blitRaster(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr),
+                            'software-linear-lanczos3-v3');
                         return;
                     }
                     // At fit, hold the previous frame while the filter runs so
@@ -8197,6 +8259,13 @@ function toggleViewerFav() {
         const rw = Math.min(rep.width, Math.ceil(ix1 * repScale)) - rx;
         const rh = Math.min(rep.height, Math.ceil(iy1 * repScale)) - ry;
         if (rw <= 0 || rh <= 0) return;
+        // Alpha checkerboard under the image rect (device px, since
+        // the pattern is anchored in the current transform's space
+        // scaled by dpr via the cell size).
+        viewerCheckerFill(ctx,
+            Math.round((L.offX - sx + rx / repScale * L.zoom) * dpr) / dpr,
+            Math.round((L.offY - sy + ry / repScale * L.zoom) * dpr) / dpr,
+            rw / repScale * L.zoom, rh / repScale * L.zoom, 12);
         // Snap the dest origin to the device-pixel grid: a fractional
         // origin bilinear-blurs even an exact 1:1 view.
         viewerDrawScaled(ctx, rep, rx, ry, rw, rh,

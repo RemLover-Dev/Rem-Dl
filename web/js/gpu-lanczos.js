@@ -21,7 +21,12 @@
  * clearViewerFitRaster release). The CPU worker path is untouched.
  *
  * Exposes window.viewerGpuLanczosTiled =
- * { render(image, dw, dh[, mitchell]), release() }
+ * { render(image, dw, dh[, mitchell[, opts]]), release() }
+ * opts.crop {x,y,w,h} renders only that source rect (deep zoom past
+ * the full-raster cap); opts.sharpen adds a mild unsharp pass
+ * (downscale only, off by default in Settings). Sources past the
+ * 64 MP texture budget render in horizontal bands with kernel halo
+ * overlap instead of falling back to the stepped browser draw.
  * with the same contract as viewerGpuLanczos in script.js. A startup
  * probe (realistic 1024px case vs the CPU filter) disables it on stacks
  * where even the tiled math mismatches.
@@ -142,14 +147,47 @@ void main() {
     vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
     fragColor = vec4(linearToSrgb(lin), a);
 }`;
+    // Optional post-downscale unsharp (Settings, off by default): mild
+    // 0.4 amount against a 3x3 gaussian. Pixels with any non-opaque
+    // neighbour pass through untouched so alpha edges don't halo.
+    // Samples the V-pass texture in canvas layout (row 0 = bottom),
+    // so gl_FragCoord addresses it directly.
+    const FS_S_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uSrcSize;
+out vec4 fragColor;
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 center = texelFetch(uTex, p, 0);
+    if (center.a < 0.999 || p.x < 1 || p.y < 1 ||
+        p.x >= uSrcSize.x - 1 || p.y >= uSrcSize.y - 1) {
+        fragColor = center;
+        return;
+    }
+    vec3 blur = vec3(0.0);
+    float wsum = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec4 s = texelFetch(uTex, p + ivec2(dx, dy), 0);
+            if (s.a < 0.999) { fragColor = center; return; }
+            float w = (dx == 0 && dy == 0) ? 4.0 : (dx == 0 || dy == 0) ? 2.0 : 1.0;
+            blur += s.rgb * w;
+            wsum += w;
+        }
+    }
+    blur /= wsum;
+    fragColor = vec4(clamp(center.rgb + 0.4 * (center.rgb - blur), 0.0, 1.0), center.a);
+}`;
 
     let supported = null;
     let canvas = null, gl = null, maxTex = 0;
-    let progH = null, progV = null, vao = null, fbo = null;
-    let uH = null, uV = null;
+    let progH = null, progV = null, progS = null, vao = null, fbo = null;
+    let uH = null, uV = null, uS = null;
     let srcTex = null, srcImage = null, srcW = 0, srcH = 0;
     let fboTex = null, fboW = 0, fboH = 0;
-    let lastImage = null, lastDw = 0, lastDh = 0, lastMitchell = false;
+    let sharpTex = null, sharpW = 0, sharpH = 0;
+    let lastImage = null, lastDw = 0, lastDh = 0, lastKey = '';
     // Probe-validated mode: large tiles + hardware sRGB decode first,
     // small tiles / shader decode as the mediump-safe fallback.
     let tileLarge = true, srgbTex = true;
@@ -157,10 +195,10 @@ void main() {
     const failedImages = new WeakSet();
 
     function resetState() {
-        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
+        progH = progV = progS = vao = fbo = fboTex = srcTex = sharpTex = uH = uV = uS = null;
         srcImage = lastImage = null;
-        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
-        lastMitchell = false;
+        srcW = srcH = fboW = fboH = sharpW = sharpH = lastDw = lastDh = 0;
+        lastKey = '';
         tileLarge = true;
         srgbTex = true;
     }
@@ -207,9 +245,24 @@ void main() {
         return u;
     }
     // One filter pass-set over an already-uploaded source texture.
-    // H: srcTex (sw x sh) -> fboTex (dw x sh). V: fboTex -> canvas (dw x dh).
-    function runFilter(sw, sh, dw, dh, mitchell) {
-        const ratioX = sw / dw, ratioY = sh / dh;
+    // Region model: the crop rect (cropX/cropY/cropW/cropH in image
+    // coords) maps to dw x dh output; the texture holds image coords
+    // starting at (texX, texY) with size texW x texH (full image, or
+    // one horizontal band for >64 MP sources). H writes dw x midH
+    // intermediate rows starting at image row midY; V writes output
+    // rows [outY, outY+outH) of the dw x dh canvas (or the sharpen
+    // texture when opts.sharpenTarget). Defaults = whole image.
+    function runFilter(sw, sh, dw, dh, mitchell, opts) {
+        const o = opts || {};
+        const cropX = o.cropX || 0, cropY = o.cropY || 0;
+        const cropW = o.cropW || sw, cropH = o.cropH || sh;
+        const texX = o.texX || 0, texY = o.texY || 0;
+        const texW = o.texW || sw, texH = o.texH || sh;
+        const midH = o.midH || cropH;
+        const midY = o.midY !== undefined ? o.midY : cropY;
+        const outY = o.outY || 0, outH = o.outH || dh;
+        const outX = o.outX || 0, outW = o.outW || dw;
+        const ratioX = cropW / dw, ratioY = cropH / dh;
         // Small tiles keep centerRel <= ~64: at fp16 spacing there the
         // rounding error stays ~0.03px, well under probe tolerance.
         // Large tiles (probe-validated highp only) cap the kernel-center
@@ -229,13 +282,14 @@ void main() {
         gl.colorMask(true, true, true, true);
         gl.bindVertexArray(vao);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
         gl.useProgram(progH);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, srcTex);
         gl.uniform1i(uH.uTex, 0);
-        gl.uniform2i(uH.uSrcSize, sw, sh);
+        gl.uniform2i(uH.uSrcSize, texW, texH);
         gl.uniform1f(uH.uRatio, ratioX);
-        gl.uniform2i(uH.uFrameSize, dw, sh);
+        gl.uniform2i(uH.uFrameSize, dw, midH);
         gl.uniform1f(uH.uFlipY, 0);
         gl.uniform1i(uH.uHwDecode, srgbTex ? 1 : 0);
         gl.uniform1i(uH.uMitchell, mitchell ? 1 : 0);
@@ -244,38 +298,43 @@ void main() {
         // the tile transform twice and compressed/shifted every tile
         // after the first (the probe then rejected the GPU path at any
         // multi-tile size). Scissor alone clips each tile.
-        gl.viewport(0, 0, dw, sh);
-        for (let gy = 0; gy < sh; gy += step) {
-            const th = Math.min(step, sh - gy);
-            for (let gx = 0; gx < dw; gx += tileWX) {
-                const tw = Math.min(tileWX, dw - gx);
-                const center0 = (gx + 0.5) * ratioX - 0.5;
+        gl.viewport(0, 0, dw, midH);
+        for (let gy = 0; gy < midH; gy += step) {
+            const th = Math.min(step, midH - gy);
+            for (let gx = outX; gx < outX + outW; gx += tileWX) {
+                const tw = Math.min(tileWX, outX + outW - gx);
+                const center0 = cropX - texX + (gx + 0.5) * ratioX - 0.5;
                 const anchor = Math.floor(center0);
                 gl.scissor(gx, gy, tw, th);
                 gl.uniform2i(uH.uOrigin, gx, gy);
                 gl.uniform2i(uH.uTileSize, tw, th);
                 gl.uniform1i(uH.uAnchor, anchor);
                 gl.uniform1f(uH.uFrac, center0 - anchor);
-                gl.uniform1i(uH.uOriginY, gy);
+                gl.uniform1i(uH.uOriginY, midY - texY + gy);
                 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             }
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (o.sharpenTarget) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sharpTex, 0);
+        } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
         gl.useProgram(progV);
         gl.bindTexture(gl.TEXTURE_2D, fboTex);
         gl.uniform1i(uV.uTex, 0);
-        gl.uniform2i(uV.uSrcSize, dw, sh);
+        gl.uniform2i(uV.uSrcSize, dw, midH);
         gl.uniform1f(uV.uRatio, ratioY);
         gl.uniform2i(uV.uFrameSize, dw, dh);
         gl.uniform1f(uV.uFlipY, 1);
         gl.uniform1i(uV.uMitchell, mitchell ? 1 : 0);
         gl.viewport(0, 0, dw, dh);
-        for (let ry = 0; ry < dh; ry += tileHY) {
-            const th = Math.min(tileHY, dh - ry);
-            const center0 = (ry + 0.5) * ratioY - 0.5;
+        for (let ry = outY; ry < outY + outH; ry += tileHY) {
+            const th = Math.min(tileHY, outY + outH - ry);
+            const center0 = cropY - midY + (ry + 0.5) * ratioY - 0.5;
             const anchor = Math.floor(center0);
-            for (let gx = 0; gx < dw; gx += step) {
-                const tw = Math.min(step, dw - gx);
+            for (let gx = outX; gx < outX + outW; gx += step) {
+                const tw = Math.min(step, outX + outW - gx);
                 gl.scissor(gx, dh - (ry + th), tw, th);
                 gl.uniform2i(uV.uOrigin, gx, dh - (ry + th));
                 gl.uniform2i(uV.uTileSize, tw, th);
@@ -288,6 +347,43 @@ void main() {
         gl.disable(gl.SCISSOR_TEST);
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindVertexArray(null);
+    }
+    // Sharpen pass: sharpTex (V output, canvas layout) -> canvas.
+    function runSharpen(dw, dh) {
+        gl.disable(gl.BLEND);
+        gl.colorMask(true, true, true, true);
+        gl.bindVertexArray(vao);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(progS);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, sharpTex);
+        gl.uniform1i(uS.uTex, 0);
+        gl.uniform2i(uS.uSrcSize, dw, dh);
+        gl.uniform2i(uS.uOrigin, 0, 0);
+        gl.uniform2i(uS.uTileSize, dw, dh);
+        gl.uniform2i(uS.uFrameSize, dw, dh);
+        gl.uniform1f(uS.uFlipY, 0);
+        gl.viewport(0, 0, dw, dh);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindVertexArray(null);
+    }
+    function ensureSharp(dw, dh) {
+        if (sharpTex && sharpW >= dw && sharpH >= dh) return true;
+        let newW = Math.max(dw, sharpW), newH = Math.max(dh, sharpH);
+        if (newW * newH > 2 * dw * dh) { newW = dw; newH = dh; }
+        if (!sharpTex) sharpTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        bindParams(sharpTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, newW, newH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sharpTex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            sharpW = 0; sharpH = 0;
+            return false;
+        }
+        sharpW = newW; sharpH = newH;
+        return true;
     }
     function bindParams(tex) {
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -337,7 +433,7 @@ void main() {
             src[i + 3] = alphaGradient ? Math.round(x * 255 / (sw - 1)) : 255;
         }
         const tex = gl.createTexture();
-        const saved = { srcTex, srcImage, srcW, srcH, lastImage, lastDw, lastDh, lastMitchell };
+        const saved = { srcTex, srcImage, srcW, srcH, lastImage, lastDw, lastDh, lastKey };
         try {
             gl.activeTexture(gl.TEXTURE0);
             bindParams(tex);
@@ -386,7 +482,7 @@ void main() {
             srcTex = saved.srcTex; srcImage = saved.srcImage;
             srcW = saved.srcW; srcH = saved.srcH;
             lastImage = saved.lastImage; lastDw = saved.lastDw; lastDh = saved.lastDh;
-            lastMitchell = saved.lastMitchell;
+            lastKey = saved.lastKey;
             if (canvas) canvas.width = canvas.height = 1;
         }
     }
@@ -466,6 +562,10 @@ void main() {
             vao = ctx.createVertexArray();
             uH = uniforms(ctx, pH, 'uOriginY');
             uV = uniforms(ctx, pV, 'uOriginX');
+            // Sharpen program is optional: a stack that rejects it
+            // keeps the filter path, sharpening just stays unavailable.
+            progS = link(ctx, FS_S_SRC);
+            uS = progS ? uniforms(ctx, progS, 'uOriginX') : null;
             maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
             // Fastest mode first; each failing mode falls back one notch
             // (large tiles -> small, hardware decode -> shader pow) and
@@ -483,7 +583,8 @@ void main() {
                 ctx.deleteFramebuffer(testFbo);
                 if (vao) ctx.deleteVertexArray(vao);
                 if (fboTex) ctx.deleteTexture(fboTex);
-                progH = progV = vao = fbo = fboTex = uH = uV = null;
+                if (progS) ctx.deleteProgram(progS);
+                progH = progV = progS = vao = fbo = fboTex = uH = uV = uS = null;
                 fboW = fboH = 0;
                 gl = null;
                 supported = false;
@@ -496,6 +597,8 @@ void main() {
                 try {
                     if (progH) gl.deleteProgram(progH);
                     if (progV) gl.deleteProgram(progV);
+                    if (progS) gl.deleteProgram(progS);
+                    if (sharpTex) gl.deleteTexture(sharpTex);
                     if (vao) gl.deleteVertexArray(vao);
                     if (fbo) gl.deleteFramebuffer(fbo);
                     if (fboTex) gl.deleteTexture(fboTex);
@@ -511,9 +614,9 @@ void main() {
     function release() {
         lastImage = null;
         lastDw = lastDh = 0;
-        lastMitchell = false;
+        lastKey = '';
         srcImage = null;
-        srcW = srcH = fboW = fboH = 0;
+        srcW = srcH = fboW = fboH = sharpW = sharpH = 0;
         if (gl && !gl.isContextLost()) {
             try {
                 if (fbo) {
@@ -523,69 +626,131 @@ void main() {
                 }
                 if (srcTex) gl.deleteTexture(srcTex);
                 if (fboTex) gl.deleteTexture(fboTex);
+                if (sharpTex) gl.deleteTexture(sharpTex);
             } catch (e) {}
         }
         srcTex = null;
         fboTex = null;
+        sharpTex = null;
         if (canvas) { canvas.width = canvas.height = 1; }
     }
-    function render(image, dw, dh, mitchell) {
+    function uploadRegion(image, x, y, w, h) {
+        // Upload via a 2D canvas crop (no getImageData copy): the
+        // earlier aliasing was mediump precision, not upload — and
+        // the probe uploads the same way. No gl.getError(): it forces
+        // a GPU->CPU sync per upload; tainted uploads throw, sizes
+        // are pre-guarded, context loss is checked by the caller.
+        if (!srcTex) srcTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        bindParams(srcTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+        const uc = document.createElement('canvas');
+        uc.width = w; uc.height = h;
+        const ug = uc.getContext('2d');
+        if (!ug) { uc.width = uc.height = 1; return false; }
+        ug.drawImage(image, x, y, w, h, 0, 0, w, h);
+        if (uc.width !== w || uc.height !== h) { uc.width = uc.height = 1; return false; }
+        gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+            w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
+        uc.width = uc.height = 1;
+        return true;
+    }
+    function render(image, dw, dh, mitchell, opts) {
         if (!image || !Number.isInteger(dw) || !Number.isInteger(dh) || dw < 1 || dh < 1) return null;
         const sw = image.naturalWidth || image.width || 0;
         const sh = image.naturalHeight || image.height || 0;
         if (sw < 1 || sh < 1) return null;
+        const o = opts || {};
+        const crop = o.crop || null;
+        const cropX = crop ? Math.max(0, Math.min(sw - 1, crop.x | 0)) : 0;
+        const cropY = crop ? Math.max(0, Math.min(sh - 1, crop.y | 0)) : 0;
+        const cropW = crop ? Math.max(1, Math.min(sw - cropX, crop.w | 0)) : sw;
+        const cropH = crop ? Math.max(1, Math.min(sh - cropY, crop.h | 0)) : sh;
+        // Sharpening is downscale-only: at upscale/1:1 it would halo
+        // and distort pixels instead of restoring downscale detail.
+        const sharpen = !!o.sharpen && !mitchell;
         if (!init()) return null;
-        if (sw > Math.min(maxTex, 32767) || sh > Math.min(maxTex, 32767) || dw > Math.min(maxTex, 32767) || dh > Math.min(maxTex, 32767)) return null; // mediump int overflow past 32767
-        if (sw * sh > 64 * 1024 * 1024) return null; // pixel budget: CPU fallback beats tab OOM
-        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
-            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
+        const texCap = Math.min(maxTex, 32767); // mediump int overflow past 32767
+        if (dw > texCap || dh > texCap) return null;
+        if (Math.ceil(6 * Math.max(1, cropW / dw)) + 2 > MAX_TAPS ||
+            Math.ceil(6 * Math.max(1, cropH / dh)) + 2 > MAX_TAPS) return null;
         if (failedImages.has(image)) return null;
-        if (lastImage === image && lastDw === dw && lastDh === dh &&
-            lastMitchell === !!mitchell &&
+        const key = [mitchell ? 'm' : 'l', sharpen ? 's' : '-', cropX, cropY, cropW, cropH].join(':');
+        if (lastImage === image && lastDw === dw && lastDh === dh && lastKey === key &&
             gl && !gl.isContextLost() &&
-            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
+            canvas && canvas.width === dw && canvas.height === dh) {
             return canvas;
         }
         try {
-            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
-                if (!srcTex) srcTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                bindParams(srcTex);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                // Upload the 2D canvas element directly (no getImageData
-                // copy): the earlier aliasing was mediump precision, not
-                // upload — and the probe below uploads the same way.
-                const uc = document.createElement('canvas');
-                uc.width = sw; uc.height = sh;
-                const ug = uc.getContext('2d');
-                if (!ug) { uc.width = uc.height = 1; return null; }
-                ug.drawImage(image, 0, 0);
-                if (uc.width !== sw || uc.height !== sh) { uc.width = uc.height = 1; return null; }
-                gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-                    sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
-                uc.width = uc.height = 1;
-                // No gl.getError() here: it forces a GPU->CPU sync per new
-                // image. Tainted uploads throw synchronously (caught
-                // below), sizes are pre-guarded, and context loss is the
-                // remaining failure mode worth checking.
-                if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
-                srcImage = image;
-                srcW = sw;
-                srcH = sh;
-            }
-            if (!ensureMid(dw, sh)) return null;
+            if (sharpen && (!progS || !ensureSharp(dw, dh))) return null;
             if (canvas.width !== dw || canvas.height !== dh) {
                 canvas.width = dw;
                 canvas.height = dh;
             }
             if (canvas.width !== dw || canvas.height !== dh) { release(); return null; }
-            runFilter(sw, sh, dw, dh, !!mitchell);
+            const banded = sw * sh > 64 * 1024 * 1024 || cropW > texCap || cropH > texCap;
+            if (!banded) {
+                if (sh > texCap) return null;
+                if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
+                    if (!uploadRegion(image, 0, 0, sw, sh)) return null;
+                    if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
+                    srcImage = image;
+                    srcW = sw;
+                    srcH = sh;
+                }
+                if (!ensureMid(dw, cropH)) return null;
+                runFilter(sw, sh, dw, dh, !!mitchell, {
+                    cropX, cropY, cropW, cropH, sharpenTarget: sharpen
+                });
+            } else {
+                // >64 MP (or wider/taller than one texture): never
+                // upload the whole source. Render output tiles, each
+                // from a source tile with kernel halo overlap, so
+                // texture/canvas memory stays bounded by the tile
+                // cap instead of the image size.
+                const ratioX = cropW / dw, ratioY = cropH / dh;
+                const haloX = Math.ceil((mitchell ? 2 : 3) * Math.max(1, ratioX)) + 2;
+                const haloY = Math.ceil((mitchell ? 2 : 3) * Math.max(1, ratioY)) + 2;
+                let stripH = Math.min(dh, 512);
+                while (stripH > 1 && stripH * ratioY + 2 * haloY > texCap)
+                    stripH = Math.floor(stripH / 2);
+                const bandHmax = Math.min(cropH, Math.ceil(stripH * ratioY) + 2 * haloY);
+                const srcTileWcap = Math.min(texCap,
+                    Math.floor(32 * 1024 * 1024 / Math.max(1, bandHmax)));
+                if (srcTileWcap < 2 * haloX + Math.ceil(ratioX)) return null;
+                const tileW = Math.max(1, Math.min(dw,
+                    Math.floor((srcTileWcap - 2 * haloX) / Math.max(1, ratioX))));
+                srcImage = null; // tile uploads overwrite the cached texture
+                for (let outY = 0; outY < dh; outY += stripH) {
+                    const outH = Math.min(stripH, dh - outY);
+                    const bandY0 = Math.max(cropY, Math.floor(cropY + outY * ratioY) - haloY);
+                    const bandY1 = Math.min(cropY + cropH,
+                        Math.ceil(cropY + (outY + outH) * ratioY) + haloY);
+                    const bandH = bandY1 - bandY0;
+                    for (let outX = 0; outX < dw; outX += tileW) {
+                        const outW = Math.min(tileW, dw - outX);
+                        const srcX0 = Math.max(cropX, Math.floor(cropX + outX * ratioX) - haloX);
+                        const srcX1 = Math.min(cropX + cropW,
+                            Math.ceil(cropX + (outX + outW) * ratioX) + haloX);
+                        if (!uploadRegion(image, srcX0, bandY0, srcX1 - srcX0, bandH)) return null;
+                        if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
+                        if (!ensureMid(dw, bandH)) return null;
+                        runFilter(sw, sh, dw, dh, !!mitchell, {
+                            cropX, cropY, cropW, cropH,
+                            texX: srcX0, texY: bandY0, texW: srcX1 - srcX0, texH: bandH,
+                            midH: bandH, midY: bandY0, outX, outW, outY, outH,
+                            sharpenTarget: sharpen
+                        });
+                    }
+                }
+            }
+            if (sharpen) runSharpen(dw, dh);
             if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
             lastImage = image;
             lastDw = dw;
             lastDh = dh;
-            lastMitchell = !!mitchell;
+            lastKey = key;
             return canvas;
         } catch (e) {
             // Tainted/failed uploads must not retry at full size every paint.
