@@ -90,7 +90,12 @@ class AccessGuard:
             # length alone accepted 'a'*32 / repeated phrases; with online
             # guessing only slowed, not stopped, entropy is the real control
             raise ValueError('REMS_ACCESS_TOKEN is too predictable; use a random value')
-        self.cookie_value = secrets.token_urlsafe(32)
+        # Per-login sessions: each /auth mints its own session id (only
+        # its hash is kept), so logout revokes one browser without
+        # kicking every other login — the old single shared cookie
+        # value could not be revoked at all short of a restart.
+        self._sessions = {}
+        self._session_lock = threading.Lock()
         # failed /auth attempts per client IP: after 5 misses each further
         # attempt must wait out an exponential window (answered 429, never a
         # blocking sleep — a sleep pinned one threading-mode thread per probe)
@@ -162,6 +167,47 @@ class AccessGuard:
         return isinstance(value, str) and bool(value) and \
             hmac.compare_digest(value.encode(), expected.encode())
 
+    @staticmethod
+    def _session_key(value):
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    def _new_session(self):
+        session_id = secrets.token_urlsafe(32)
+        now = time.time()
+        with self._session_lock:
+            self._sessions = {k: exp for k, exp in self._sessions.items()
+                              if exp > now}
+            while len(self._sessions) >= 64:
+                oldest = min(self._sessions, key=self._sessions.get)
+                del self._sessions[oldest]
+            self._sessions[self._session_key(session_id)] = \
+                now + 30 * 24 * 3600
+        return session_id
+
+    def _session_valid(self, value):
+        if not isinstance(value, str) or not value:
+            return False
+        key = self._session_key(value)
+        with self._session_lock:
+            expiry = self._sessions.get(key)
+            if expiry is None:
+                return False
+            if expiry <= time.time():
+                del self._sessions[key]
+                return False
+            return True
+
+    def _revoke_session(self, value):
+        if isinstance(value, str) and value:
+            with self._session_lock:
+                self._sessions.pop(self._session_key(value), None)
+
+    @staticmethod
+    def _cookie_secure(req):
+        _o = urlsplit(req.headers.get('Origin') or '')
+        return req.scheme == 'https' or (
+            _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
+
     def _auth_attempt(self, req, respond, candidate, client_ip):
         """One /auth evaluation, serialized by _auth_lock.
 
@@ -208,13 +254,12 @@ class AccessGuard:
         # X-Forwarded-Proto), or when this very request carried a
         # validated exact-netloc https Origin (TLS-terminating proxy
         # without ProxyFix) — unvalidated Origins never set the flag.
-        _o = urlsplit(req.headers.get('Origin') or '')
-        secure = req.scheme == 'https' or (
-            _o.scheme == 'https' and (_o.netloc or '').lower() == req.host.lower())
-        # 30-day Max-Age: server-side validity is process-life either way,
-        # a browser-session cookie only forced token re-entry after every
+        secure = self._cookie_secure(req)
+        # 30-day Max-Age matching the server-side session expiry; a
+        # browser-session cookie only forced token re-entry after every
         # browser restart (or was silently resurrected by session-restore)
-        response.set_cookie(self.cookie_name, self.cookie_value, httponly=True,
+        response.set_cookie(self.cookie_name, self._new_session(),
+                            httponly=True,
                             samesite='Strict', secure=secure,
                             max_age=30 * 24 * 3600,
                             path=self.base_path or '/')
@@ -249,7 +294,7 @@ class AccessGuard:
             # User-Agent alone is client-controlled and proves nothing.
             _desktop_ok = 'RemsDlDesktopApp' in req.headers.get('User-Agent', '')
             _bearer = req.headers.get('Authorization', '')[7:] if req.headers.get('Authorization', '').startswith('Bearer ') else ''
-            _authed = self._valid(req.cookies.get(self.cookie_name), self.cookie_value) \
+            _authed = self._session_valid(req.cookies.get(self.cookie_name)) \
                 or self._valid(_bearer, self.token)
             if _desktop_ok and _authed:
                 _script_src += " 'unsafe-eval'"
@@ -272,7 +317,7 @@ class AccessGuard:
             # forced); images and fonts are content-stable and cache for a
             # week. Errors never get the long cache.
             _media = req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/'))
-            if req.path in ('/', '/auth') or (req.path.startswith('/api/') and not _media):
+            if req.path in ('/', '/auth', '/auth/logout') or (req.path.startswith('/api/') and not _media):
                 headers = [(k, v) for k, v in headers if k.lower() != 'cache-control']
                 headers.append(('Cache-Control', 'no-store'))
             elif _media:
@@ -361,7 +406,21 @@ class AccessGuard:
             with self._auth_lock:
                 return self._auth_attempt(req, respond, candidate, client_ip)
 
-        authenticated = self._valid(req.cookies.get(self.cookie_name), self.cookie_value)
+        if req.path == '/auth/logout' and req.method == 'POST':
+            _bearer = req.headers.get('Authorization', '')
+            if not (self._session_valid(req.cookies.get(self.cookie_name))
+                    or (_bearer.startswith('Bearer ')
+                        and self._valid(_bearer[7:], self.token))):
+                return respond(Response('Unauthorized', status=401))
+            self._revoke_session(req.cookies.get(self.cookie_name))
+            response = Response(status=204)
+            response.set_cookie(self.cookie_name, '', httponly=True,
+                                samesite='Strict',
+                                secure=self._cookie_secure(req),
+                                max_age=0, path=self.base_path or '/')
+            return respond(response)
+
+        authenticated = self._session_valid(req.cookies.get(self.cookie_name))
         authorization = req.headers.get('Authorization', '')
         if authorization.startswith('Bearer '):
             authenticated = authenticated or self._valid(authorization[7:], self.token)

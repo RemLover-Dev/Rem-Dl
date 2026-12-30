@@ -4101,6 +4101,10 @@ async function saveDownloadSettings() {
 }
 
 let _settingsSavePending = false;
+async function signOut() {
+    try { await fetch("/auth/logout", { method: "POST" }); } catch (e) { /* reload lands on login either way */ }
+    location.reload();
+}
 async function saveAllSettings() {
     if (_settingsSavePending) return;
     _settingsSavePending = true;

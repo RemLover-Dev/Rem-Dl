@@ -206,6 +206,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle62_deferred.py` — cycle 62 (2026-12-30)
 - [x] `test/test_cycle63_backfill.py` — cycle 63 (2026-12-30)
 - [x] `test/test_cycle64_ext_cache.py` — cycle 64 (2026-12-30)
+- [x] `test/test_cycle65_sessions.py` — cycle 65 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [x] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

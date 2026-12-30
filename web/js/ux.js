@@ -49,6 +49,7 @@
         savePerformanceMode: () => savePerformanceMode(),
         saveViewerZoomStep: () => saveViewerZoomStep(),
         saveAllSettings: () => saveAllSettings(),
+        signOut: () => signOut(),
         loadTagExcludes: () => loadTagExcludes(),
         addTagExclude: () => addTagExclude(),
         openPlanEntryModal: () => openPlanEntryModal(),
