@@ -102,40 +102,44 @@ class BaseWorker(BaseDownloader, ABC):
         retries and a tag that never comes back stays uncached."""
         # no cap: capping made every tag past #150 feed the folder
         # classifier as a miscategorized "tag"; the semaphore keeps the pace
-        uncached = [t for t in tag_names
-                    if isinstance(t, str) and t not in self.tag_cache
-                    and t not in self._absent_tags and t not in self._failed_tags]
+        uncached = list(dict.fromkeys(
+            t for t in tag_names
+            if isinstance(t, str) and t not in self.tag_cache
+            and t not in self._absent_tags and t not in self._failed_tags))
         if not uncached:
             return self.tag_cache
         # ponytail: concurrent — sequential per-tag requests stalled every page
         sem = asyncio.Semaphore(max(1, sem_limit))
 
         async def query_one(tag_name):
-            async with sem:
-                # ponytail: 3 attempts — a transient failure must not leave
-                # a tag miscategorized for this whole run
+            # ponytail: 3 attempts — a transient failure must not leave
+            # a tag miscategorized for this whole run. The semaphore wraps
+            # one attempt only: backoff sleeps used to hold a slot (plus a
+            # flat 0.2s tail per tag), so a slow host serialized the whole
+            # page behind sleeping tasks. Request pacing is the trace
+            # hook's job (core.shared pace), not a per-tag sleep.
+            fetched = False
+            for attempt in range(3):
                 fetched = False
-                for attempt in range(3):
-                    fetched = False
-                    try:
+                try:
+                    async with sem:
                         fetched = await attempt_one(tag_name)
-                    except Exception as e:
-                        # a bug in attempt_one must not look like a network
-                        # failure in the logs
-                        self.log(f"Tag-type fetch error for '{tag_name}': {type(e).__name__}: {e}")
-                        fetched = False
-                    if fetched:
-                        break
-                    if attempt < 2:
-                        await asyncio.sleep(0.5 * (attempt + 1))
-                # ponytail: a tag that never comes back stays uncached —
-                # caching a failure would mislabel it forever; only a 200
-                # that processed-and-found-nothing counts as absent
-                if fetched and tag_name not in self.tag_cache:
-                    self._absent_tags.add(tag_name)
-                elif not fetched:
-                    self._failed_tags.add(tag_name)
-                await asyncio.sleep(0.2)
+                except Exception as e:
+                    # a bug in attempt_one must not look like a network
+                    # failure in the logs
+                    self.log(f"Tag-type fetch error for '{tag_name}': {type(e).__name__}: {e}")
+                    fetched = False
+                if fetched:
+                    break
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+            # ponytail: a tag that never comes back stays uncached —
+            # caching a failure would mislabel it forever; only a 200
+            # that processed-and-found-nothing counts as absent
+            if fetched and tag_name not in self.tag_cache:
+                self._absent_tags.add(tag_name)
+            elif not fetched:
+                self._failed_tags.add(tag_name)
 
         await asyncio.gather(*[query_one(t) for t in uncached])
         # merge-on-save: concurrent same-site workers each save their whole

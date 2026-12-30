@@ -44,7 +44,8 @@ class KonachanWorker(BaseWorker):
         async def attempt_one(tag_name):
             async with self._session.get(
                 "https://konachan.com/tag.json",
-                params={"name": tag_name, "order": "count", "limit": 50}
+                params={"name": tag_name, "order": "count", "limit": 50},
+                timeout=8
             ) as resp:
                 if resp.status != 200:
                     return False

@@ -30,10 +30,10 @@ class SafebooruWorker(BaseWorker):
                 "page": "dapi", "s": "tag", "q": "index",
                 # safebooru tag search needs entity-encoded names (kal&#039;tsit_...); &#x27; doesn't match
                 "name": html.escape(tag_name, quote=False).replace("'", "&#039;"), "limit": 50
-            }) as resp:
+            }, timeout=8) as resp:
                 if resp.status != 200:
                     return False
-                root = ET.fromstring(await resp.text())
+                root = ET.fromstring(await resp.read())
             # ponytail: scan every row for the exact tag
             for tag_el in root.findall("tag"):
                 if tag_el.get("name", "").lower() == tag_name.lower():

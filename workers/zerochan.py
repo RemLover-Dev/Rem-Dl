@@ -114,6 +114,14 @@ def parse_zerochan_subtags(html):
           "url": "https://www.zerochan.net/Reze+%28Default+Outfit%29",
           "count": 235, "thumb": "https://...", "kind": "outfit"}, ...]
     """
+    # slice to the carousel block first: HTMLParser over a whole tag page
+    # (~200KB of nav/ads) measured ~68x slower than parsing the block
+    start = html.find("carousel")
+    if start >= 0:
+        start = html.rfind("<section", 0, start)
+        end = html.find("</section>", start)
+        if start >= 0 and end > start:
+            html = html[start:end + len("</section>")]
     parser = _ZerochanSubtagParser()
     try:
         parser.feed(html)
@@ -170,6 +178,13 @@ def parse_zerochan_tags(html):
     The category comes from the actual CSS class on the <li>, so new
     categories added by Zerochan are handled automatically.
     """
+    # same slice-first trick: only the <ul id="tags"> block is parsed
+    start = html.find('id="tags"')
+    if start >= 0:
+        start = html.rfind("<ul", 0, start)
+        end = html.find("</ul>", start)
+        if start >= 0 and end > start:
+            html = html[start:end + len("</ul>")]
     parser = _ZerochanTagParser()
     try:
         parser.feed(html)

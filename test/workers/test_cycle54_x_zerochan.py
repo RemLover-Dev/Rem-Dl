@@ -8,7 +8,8 @@ from PIL import Image
 pytestmark = pytest.mark.usefixtures("bypass_access_guard")
 
 from workers.x_twitter import XWorker, stitch_strips
-from workers.zerochan import ZerochanWorker, _allowed_img_url, _derive_img_url
+from workers.zerochan import (ZerochanWorker, _allowed_img_url, _derive_img_url,
+                             parse_zerochan_subtags, parse_zerochan_tags)
 
 NET = {"anti_ban_pause": 0}
 
@@ -226,3 +227,31 @@ def test_zerochan_empty_tag_aborts(tmp_path, monkeypatch):
     w.log = logs.append
     asyncio.run(w.scraper_task())
     assert any("Enter a tag" in m for m in logs)
+
+
+def test_zerochan_tag_parse_slices_block_and_keeps_result():
+    filler = "<div><p>nav filler</p></div>" * 500
+    html = (filler + '<ul id="tags">'
+            '<li class="character primary" data-tag="Kafka"></li>'
+            '<li class="copyright" data-tag="Honkai"></li></ul>' + filler)
+    assert parse_zerochan_tags(html) == [
+        {"tag": "Kafka", "category": "character", "primary": True,
+         "favorite": False},
+        {"tag": "Honkai", "category": "copyright", "primary": False,
+         "favorite": False},
+    ]
+    assert parse_zerochan_tags("<html>no tags here</html>") == []
+
+
+def test_zerochan_subtag_parse_slices_carousel_and_keeps_result():
+    filler = "<div><p>nav filler</p></div>" * 500
+    html = (filler + '<section class="carousel thumbs"><ul>'
+            '<li><a href="/Reze+%28Default+Outfit%29" title="235 entries">'
+            '<div class="thumb" data-src="t.jpg"></div>'
+            '<p class="outfit">Default Outfit</p></a><i>235</i></li>'
+            "</ul></section>" + filler)
+    got = parse_zerochan_subtags(html)
+    assert len(got) == 1
+    assert got[0]["name"] == "Reze (Default Outfit)"
+    assert got[0]["count"] == 235
+    assert parse_zerochan_subtags("<html>nothing</html>") == []

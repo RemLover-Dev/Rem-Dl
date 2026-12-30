@@ -46,10 +46,12 @@ class YandeWorker(BaseWorker):
         async def attempt(tag_name):
             async with self._session.get("https://yande.re/tag.xml", params={
                 "name": tag_name, "limit": 50
-            }) as resp:
+            }, timeout=8) as resp:
                 if resp.status != 200:
                     return False
-                root = ET.fromstring(await resp.text())
+                # bytes straight into the XML parser — resp.text() decoded
+                # the whole payload to str first for no gain
+                root = ET.fromstring(await resp.read())
             # ponytail: name= matches substrings and the exact
             # row can bury below row 1, so scan every row
             for tag_el in root.findall("tag"):

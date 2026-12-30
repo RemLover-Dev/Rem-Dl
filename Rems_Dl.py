@@ -1726,7 +1726,7 @@ def get_safe_suggestions():
             except Exception:
                 import xml.etree.ElementTree as _et
                 try:
-                    root = _et.fromstring(resp.text)
+                    root = _et.fromstring(resp.content)
                     names = [(html.unescape(el.get("name", "")), int(el.get("count", 0) or 0))
                              for el in root.iter("tag") if el.get("name")]
                     names = [n for n, _ in sorted(names, key=lambda nc: -nc[1])]

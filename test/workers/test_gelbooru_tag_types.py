@@ -23,11 +23,13 @@ class _Session:
 
     def __init__(self, fail_first=None):
         self.calls = []
+        self.timeouts = []
         self.fail_first = dict(fail_first or {})
 
-    def get(self, url, params=None):
+    def get(self, url, params=None, **kw):
         name = (params or {}).get("name", "")
         self.calls.append(name)
+        self.timeouts.append(kw.get("timeout"))
         if self.fail_first.get(name, 0) > 0:
             self.fail_first[name] -= 1
             return _Resp(500, {})
@@ -141,3 +143,49 @@ def test_base_session_wires_rate_pace(tmp_path, monkeypatch):
     cfgs = asyncio.run(_mk())
     assert cfgs
     assert len(cfgs[0].on_request_start) == 1
+
+
+def test_tag_fetch_attempts_have_short_timeout(tmp_path, monkeypatch):
+    """A dead tag host must not stall a page for 3 x 30s session timeouts."""
+    w = _worker(tmp_path, monkeypatch)
+    sess = _Session()
+    setattr(w, "session", sess)
+
+    asyncio.run(w._fetch_tag_types(["uof"]))
+
+    assert sess.timeouts == [8]
+
+
+def test_tag_fetch_backoff_does_not_hold_semaphore(tmp_path, monkeypatch):
+    """Retry backoff sleeps outside the semaphore: with sem_limit=1, a
+    failing tag in backoff must not block the next tag's first attempt."""
+    import time as _time
+
+    from workers import BaseWorker
+
+    w = _worker(tmp_path, monkeypatch)
+    order = []
+    attempts = {"slow": 0}
+
+    async def attempt2(tag):
+        order.append(tag)
+        if tag == "slow":
+            attempts["slow"] += 1
+            return attempts["slow"] > 1
+        return True
+
+    # real sleeps: backoff is 0.5s; if it held the only slot, "fast"
+    # could not run until slow's retry finished
+    async def _real_sleep(delay):
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        loop.call_later(delay, fut.set_result, None)
+        await fut
+
+    monkeypatch.setattr("workers.gelbooru.asyncio.sleep", _real_sleep)
+    start = _time.monotonic()
+    asyncio.run(BaseWorker._run_tag_fetch(
+        w, ["slow", "fast"], attempt2, str(tmp_path / "t.json"), sem_limit=1))
+    elapsed = _time.monotonic() - start
+    assert order.index("fast") < len(order) - 1  # fast ran before slow retry
+    assert elapsed < 1.0

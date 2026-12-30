@@ -1043,6 +1043,10 @@ function flushPendingThumbs() {
 function logToConsole(tabID, msg) {
     let boxMap = CONSOLE_BOX_MAP;
     let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "");
+    // jxl-auto conversion lines are background bookkeeping, not news:
+    // they used to fall through to the unmapped-worker toast below and
+    // pop up bottom-right after every download. Drop them here.
+    if (String(tabID).toLowerCase() === "jxl-auto") return;
     // no consoleLog_main element exists: an unmapped worker's line used
     // to vanish silently — surface it as a toast instead
     if (!cb) { if (typeof showToast === "function") showToast(hideFileNames(String(msg))); return; }

@@ -35,3 +35,13 @@ def test_light_theme_text_and_keyboard_actions():
 
 def test_watcher_interval_escaped():
     assert "escapeHtml(String(w.interval_minutes))" in read("web/js/script.js")
+
+def test_jxl_auto_log_lines_do_not_toast():
+    # the bottom-right "image -> x.jxl (tags, dates kept)" popup came from
+    # unmapped-worker log lines falling through to showToast
+    js = read("web/js/script.js")
+    guard = js.index('=== "jxl-auto") return;')
+    toast = js.index("showToast(hideFileNames(String(msg)))")
+    assert guard < toast
+    # notification toasts in general stay
+    assert "function showToast" in js

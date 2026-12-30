@@ -75,7 +75,7 @@ class GelbooruWorker(BaseWorker):
             if api_key and user_id:
                 params["api_key"] = api_key
                 params["user_id"] = user_id
-            async with self._session.get("https://gelbooru.com/index.php", params=params) as resp:
+            async with self._session.get("https://gelbooru.com/index.php", params=params, timeout=8) as resp:
                 if resp.status != 200:
                     return False
                 data = await resp.json()

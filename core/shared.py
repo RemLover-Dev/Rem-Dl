@@ -2628,7 +2628,11 @@ class BaseDownloader:
 
         connector = aiohttp.TCPConnector(
             ssl=self._verify_tls(),
-            limit=10,
+            # tag fan-out runs up to 32 wide (gelbooru); a 10-connection
+            # pool silently serialized it. Request starts stay paced by
+            # the trace hook, so a wider pool only overlaps waiting.
+            limit=32,
+            limit_per_host=16,
         )
         trace = aiohttp.TraceConfig()
         trace.on_request_start.append(_pace_on_request_start)
