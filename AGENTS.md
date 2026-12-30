@@ -103,7 +103,11 @@ invent an ETA.
 
 ## UI invariants Hanekawa explicitly wants preserved
 
-- Black gallery background. Viewer meta box (expanded form). Red
+- Black gallery background. The gallery grid never scrolls inside
+  itself (Hanekawa, 2026-12-30): rows/per-page are measured from the
+  grid's computed gap/padding so a page fits the panel exactly,
+  `#galleryGrid` is `overflow: hidden`, pagination moves between
+  pages. Viewer meta box (expanded form). Red
   danger glow blending with the cyan theme. Segmented-control
   animation. Frost material with debanding — never "fix" Frost
   waves by darkening or zooming/cropping the wallpaper.

@@ -736,22 +736,17 @@ select:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 1px var(--title
 
 #galleryGrid {
     flex: 1;
-    overflow-y: auto;
-    /* a grid of 1fr tracks never needs horizontal scrolling — an empty
-     * startup grid showed a stray horizontal scrollbar track as a line */
-    overflow-x: hidden;
+    /* the gallery never scrolls inside itself (Hanekawa, 2026-12-30):
+       JS sizes rows/per-page to fit the panel exactly, pagination moves
+       between pages — overflow hidden is the hard guarantee, no scrollbar */
+    overflow: hidden;
     display: grid;
     padding: 4px 2px;
     min-height: 0;
     /* JS sets --gal-row-h so rows fill the panel exactly (height kept within ±15%
        of square) — square tracks always leave a dead band; max-content = no-JS fallback */
     grid-auto-rows: var(--gal-row-h, max-content);
-    scrollbar-width: thin;
-    scrollbar-color: #2a3a5a #0a0e17;
 }
-#galleryGrid::-webkit-scrollbar { width: 6px; }
-#galleryGrid::-webkit-scrollbar-track { background: #0a0e17; }
-#galleryGrid::-webkit-scrollbar-thumb { background: #2a3a5a; border-radius: 3px; }
 
 .gallery-card {
     position: relative;
@@ -764,6 +759,8 @@ select:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 1px var(--title
     border: 1px solid rgba(45, 212, 191, 0.16);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
     width: 100%;
+    /* never force the row taller than its track */
+    min-height: 0;
     transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 .gallery-card::before {

@@ -5702,27 +5702,33 @@ function settleGalleryLayout(refresh = false) {
 // layout rather than geometry captured when an earlier fetch began.
 function measureGalleryLayout() {
     const grid = document.getElementById("galleryGrid");
-    const availW = getGridEstimatedWidth(grid);
     const targetW = getGalleryTargetTileWidth();
-    const cols = Math.max(2, Math.floor(availW / targetW));
     try {
-        const w = window.innerWidth;
-        const gap = w >= 3840 ? 14 : w >= 2560 ? 12 : w >= 1920 ? 10 : 8;
+        // Measure the grid as CSS actually lays it out. Guessing the gap
+        // from window width (8/10px) while shell.css sets 12px made every
+        // page a few px taller than the panel — a scrollbar inside the
+        // gallery, which must never scroll (Hanekawa, 2026-12-30).
+        const cs = grid ? getComputedStyle(grid) : null;
+        const gap = cs ? (parseFloat(cs.rowGap) || 0) : 12;
+        const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
+        const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
+        const availW = Math.max(60, getGridEstimatedWidth(grid) - padX);
+        const cols = Math.max(2, Math.floor(availW / targetW));
         // ponytail: grid is flex:1, so its box is a real measured height — guessing (-120)
         // overshoots on wrapped toolbars and forces a scroll
-        const cs = grid ? getComputedStyle(grid) : null;
-        const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
         const availH = (grid && grid.clientHeight > 80) ? grid.clientHeight - padY : getGridEstimatedHeight();
         const tile = Math.max(60, (availW - (cols - 1) * gap) / cols);
         const floorR = Math.max(1, Math.floor((availH + gap) / (tile + gap)));
-        const rowHFor = r => (availH - (r - 1) * gap) / r;
+        // floor to whole px: a fractional track height rounds up per row
+        // in the compositor and the last row spills past the panel
+        const rowHFor = r => Math.floor((availH - (r - 1) * gap) / r);
         // ponytail: square tiles always leave <1 row of dead space — try floor and floor+1
         // rows and take the one whose natural height stays within ±15% of square: that
         // fills the panel exactly; past that we'd rather keep cards near-square
         const cands = [floorR, floorR + 1]
             .map(r => ({ r: r, rh: rowHFor(r) }))
             .filter(c => c.rh >= tile * 0.85 && c.rh <= tile * 1.15);
-        let rows = floorR, rowH = Math.min(rowHFor(floorR), tile * 1.15);
+        let rows = floorR, rowH = Math.floor(Math.min(rowHFor(floorR), tile * 1.15));
         if (cands.length) {
             cands.sort((a, b) => Math.abs(a.rh - tile) - Math.abs(b.rh - tile));
             rows = cands[0].r;
@@ -5731,6 +5737,7 @@ function measureGalleryLayout() {
         // ponytail: no 24-item floor — it added a row the grid can't show, i.e. a scrollbar
         return { cols, rowH, perPage: Math.min(400, cols * rows) };
     } catch (e) {
+        const cols = Math.max(2, Math.floor(getGridEstimatedWidth(grid) / targetW));
         return { cols, rowH: null, perPage: Math.min(400, cols * Math.max(1, Math.floor((window.innerHeight - 240) / (targetW + 10)))) };
     }
 }
