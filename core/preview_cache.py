@@ -17,7 +17,8 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _locks = weakref.WeakValueDictionary()
 _no_audio: dict[str, bool] = {}
 _guard = threading.Lock()
-_original_fallback = {}
+_original_fallback = {}  # key -> failure ts; retried after _FALLBACK_TTL
+_FALLBACK_TTL = 3600
 
 
 def _contained_file(path):
@@ -42,7 +43,7 @@ def _has_audio(src: str) -> bool:
         return not cached
     contained = _contained_file(src)
     if contained is None:
-        return True  # unknown: be safe and strip
+        return True  # unknown: be safe and strip (not cached — may resolve)
     try:
         with open(contained, "rb") as fh:
             out = media_sandbox.run_media(
@@ -52,11 +53,14 @@ def _has_audio(src: str) -> bool:
                 creationflags=_NO_WINDOW).stdout
         audio = bool(json.loads(out).get("streams"))
     except Exception:
-        audio = True  # unknown: be safe and strip
+        # unknown: be safe and strip, but do NOT cache — a transient
+        # ffprobe failure must not brand a silent video "has audio" for
+        # the whole process lifetime
+        return True
     with _guard:
         # a no-audio video is never remuxed, so unmemoized it re-probed on
         # every hover forever; bound the dict the same way as _locks
-        if len(_no_audio) > 4096:
+        if len(_no_audio) >= 4096 and key not in _no_audio:
             _no_audio.pop(next(iter(_no_audio)))
         _no_audio[key] = not audio
     return audio
@@ -69,11 +73,24 @@ def _key(src: str, stat_info=None) -> str:
     else:
         mtime_ns, size = stat_info
     return hashlib.sha1(
-        f"{os.path.abspath(src)}:{mtime_ns}:{size}".encode()).hexdigest()
+        f"{os.path.abspath(src)}:{mtime_ns}:{size}".encode(
+            "utf-8", "surrogateescape")).hexdigest()
 
 
 def _cache_path(src: str, cache_dir: str, stat_info=None) -> str:
     return os.path.join(cache_dir, f"{_key(src, stat_info)}.mp4")
+
+
+def _ready(dst: str) -> bool:
+    try:
+        return os.path.isfile(dst) and os.path.getsize(dst) > 0
+    except OSError:
+        return False  # evicted/pruned between listing and serving
+
+
+def _fallback_active(key: str) -> bool:
+    failed_at = _original_fallback.get(key)
+    return failed_at is not None and 0 <= time.time() - failed_at < _FALLBACK_TTL
 
 
 def _touch(path: str) -> None:
@@ -101,6 +118,8 @@ def prune_older_than(cache_dir: str, days: int = 30) -> int:
     Last use is max(mtime, atime): serving stamps mtime, and where utime
     cannot write it the read still bumps atime, so a viewed preview survives.
     """
+    if days < 0:
+        return 0
     cutoff = time.time() - days * 86400
     try:
         names = os.listdir(cache_dir)
@@ -127,7 +146,17 @@ def evict(src: str, cache_dir: str, stat_info=None) -> bool:
     old file was removed and supply its pre-unlink ``(mtime_ns, size)`` pair.
     """
     try:
-        os.remove(_cache_path(src, cache_dir, stat_info))
+        key = _key(src, stat_info)
+    except OSError:
+        key = None
+    if key is not None:
+        with _guard:
+            _no_audio.pop(key, None)
+            _original_fallback.pop(key, None)
+    if key is None:
+        return False
+    try:
+        os.remove(os.path.join(cache_dir, f"{key}.mp4"))
         return True
     except OSError:
         return False
@@ -137,32 +166,42 @@ def ready_for(src: str, cache_dir: str):
     """Path to serve NOW: the cached no-audio copy, or src itself when it has
     no audio. None when the remux is not generated yet (side-effect-free —
     generation is the caller's business, on a thread that isn't a request)."""
-    dst = _cache_path(src, cache_dir)
-    if os.path.exists(dst):
+    try:
+        dst = _cache_path(src, cache_dir)
+        key = _key(src)
+    except OSError:
+        return None  # source vanished between listing and serving
+    if _ready(dst):
         _touch(dst)
         return dst
-    key = _key(src)
     with _guard:
         # No probing subprocess on a request thread: an unknown source is
-        # prepared by the preview pool. Failed remuxes serve the original.
-        if _no_audio.get(key) or key in _original_fallback:
+        # prepared by the preview pool. Failed remuxes serve the original
+        # until the failure ages out and the pool may retry.
+        if _no_audio.get(key) or _fallback_active(key):
             return src
     return None
 
 
 def preview_path(src: str, cache_dir: str) -> str:
     """Return a path to a video-only copy of src (or src itself if it has no audio)."""
-    dst = _cache_path(src, cache_dir)
-    if os.path.exists(dst):
+    try:
+        dst = _cache_path(src, cache_dir)
+    except OSError:
+        return src  # source vanished; let the route 404 on the original
+    if _ready(dst):
         _touch(dst)
         return dst
     with _lock(dst):
-        if os.path.exists(dst):
+        if _ready(dst):
             _touch(dst)
             return dst
-        key = _key(src)
+        try:
+            key = _key(src)
+        except OSError:
+            return src
         with _guard:
-            if key in _original_fallback:
+            if _fallback_active(key):
                 return src
         if not _has_audio(src):
             return src
@@ -179,12 +218,14 @@ def preview_path(src: str, cache_dir: str) -> str:
                      "-map", "0:v:0", "-an", "-c:v", "copy",
                      "-movflags", "+faststart", tmp],
                     stdin=fh, check=True, timeout=120, creationflags=_NO_WINDOW)
+            if os.path.getsize(tmp) == 0:
+                raise OSError("ffmpeg produced an empty preview")
             os.replace(tmp, dst)
         except Exception:
             with _guard:
-                if len(_original_fallback) >= 4096:
+                if len(_original_fallback) >= 4096 and key not in _original_fallback:
                     _original_fallback.pop(next(iter(_original_fallback)))
-                _original_fallback[key] = True
+                _original_fallback[key] = time.time()
             return src  # make the route's ready_for() fallback effective too
         finally:
             if os.path.exists(tmp):

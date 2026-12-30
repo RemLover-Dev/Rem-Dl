@@ -28,7 +28,7 @@ STATE = {
 }
 
 _check_lock = threading.Lock()   # held for a whole check (may sit in rate-limit waits)
-_state_lock = threading.Lock()   # guards pending_toast only — GET must never block
+_state_lock = threading.Lock()   # guards pending_toast/_starting — GET must never block
 _wakeup = threading.Event()
 _emit_fn = None
 _get_config_fn = dict
@@ -72,7 +72,9 @@ def last_check_ts():
 
 def seconds_until_due():
     interval = interval_minutes() * 60
-    return max(0, interval - (time.time() - last_check_ts()))
+    # clamp both ends: a future last_check (clock moved back) must not
+    # push the next scan past one interval
+    return min(interval, max(0, interval - (time.time() - last_check_ts())))
 
 
 def unread_count(items=None):
@@ -81,15 +83,30 @@ def unread_count(items=None):
     return sum(1 for i in items if not i.get("read"))
 
 
+def _id_str(v):
+    return str(v) if isinstance(v, (int, str)) and not isinstance(v, bool) and v else ""
+
+
+def _str(v):
+    return v if isinstance(v, str) else ""
+
+
 def entry_from_work(w):
-    u = w.get("user") or {}
+    if not isinstance(w, dict):
+        w = {}
+    u = w.get("user")
+    if not isinstance(u, dict):
+        u = {}
+    urls = w.get("image_urls")
+    if not isinstance(urls, dict):
+        urls = {}
     return {
-        "work_id": str(w.get("id") or ""),
-        "title": w.get("title") or "",
-        "artist_id": str(u.get("id") or ""),
-        "artist_name": u.get("name") or "",
-        "thumb": (w.get("image_urls") or {}).get("square_medium") or "",
-        "create_date": w.get("create_date") or "",
+        "work_id": _id_str(w.get("id")),
+        "title": _str(w.get("title")),
+        "artist_id": _id_str(u.get("id")),
+        "artist_name": _str(u.get("name")),
+        "thumb": _str(urls.get("square_medium")),
+        "create_date": _str(w.get("create_date")),
         "discovered_at": time.time(),
         "read": False,
     }
@@ -102,11 +119,10 @@ def known_ids():
 def ingest(works):
     """works: raw illust dicts, newest first. Returns the new entries."""
     entries = []
-    for w in works:
-        u = w.get("user") or {}
-        if (u.get("name") or "").strip().lower() in SKIP_ARTIST_NAMES:
-            continue
+    for w in works or []:
         e = entry_from_work(w)
+        if e["artist_name"].strip().lower() in SKIP_ARTIST_NAMES:
+            continue
         if e["work_id"]:
             e["external_id"] = e["work_id"]
             entries.append(e)
@@ -133,7 +149,7 @@ def interval_minutes():
 def _build_api(cfg):
     from workers.pixiv import PixivAppAPI  # local: pulls PIL and friends
     session = requests.Session()
-    if cfg.get("use_proxy") and cfg.get("proxy_url"):
+    if cfg.get("use_proxy") and isinstance(cfg.get("proxy_url"), str) and cfg["proxy_url"]:
         p = cfg["proxy_url"]
         session.proxies = {"http": p, "https": p}
     session.verify = cfg.get("verify_tls", True)
@@ -149,12 +165,17 @@ def _fetch_works(api, known):
     params = {"restrict": "all"}
     for _ in range(3):
         data = api._call(FOLLOW_ENDPOINT, params)
-        batch = data.get("illusts") or []
+        if not isinstance(data, dict):
+            break
+        batch = data.get("illusts")
+        if not isinstance(batch, list):
+            break
+        batch = [w for w in batch if isinstance(w, dict)]
         works.extend(batch)
-        if any(str(w.get("id")) in known for w in batch):
+        if any(_id_str(w.get("id")) in known for w in batch):
             break
         nxt = data.get("next_url")
-        if not nxt:
+        if not isinstance(nxt, str) or not nxt:
             break
         qs = parse_qs(nxt.rpartition("?")[2])
         params = {k: unquote(v[0]) for k, v in qs.items()}
@@ -182,7 +203,10 @@ def run_check():
                 # is a bare object — close only when present
                 sess = getattr(api, "session", None)
                 if sess is not None:
-                    sess.close()
+                    try:
+                        sess.close()
+                    except Exception:
+                        pass  # a close failure must not mask a good ingest
             STATE["error"] = ""
             STATE["last_new"] = len(fresh)
             _stamp_check(time.time())
@@ -229,28 +253,47 @@ def _notify(new_count):
 def _watch_loop():
     time.sleep(8)  # let the server + frontend come up first
     while True:
-        due = seconds_until_due()
-        if due <= 0:
-            res = run_check()
-            if res.get("new"):
-                _notify(res["new"])
+        try:
             due = seconds_until_due()
+            if due <= 0:
+                res = run_check()
+                if res.get("new"):
+                    _notify(res["new"])
+                due = seconds_until_due()
+        except Exception:
+            due = interval_minutes() * 60  # never let the watcher die silently
         # sleep the remaining wall-clock interval (manual checks reset it)
         _wakeup.wait(timeout=max(1, due))
         _wakeup.clear()
 
 
+_starting = False
+
+
 def check_now():
     """Manual check from the UI. Returns False if one is already running."""
-    if STATE["checking"]:
-        return False
+    global _starting
+    with _state_lock:
+        if STATE["checking"] or _starting:
+            return False
+        _starting = True
 
     def _run():
-        res = run_check()
-        if res.get("new"):
-            _notify(res["new"])
+        global _starting
+        try:
+            res = run_check()
+            if res.get("new"):
+                _notify(res["new"])
+        finally:
+            with _state_lock:
+                _starting = False
 
-    threading.Thread(target=_run, daemon=True).start()
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        with _state_lock:
+            _starting = False
+        return False
     return True
 
 

@@ -46,9 +46,9 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `core/media_sandbox.py`
 - [ ] `core/media_worker.py`
 - [x] `core/notifications.py`
-- [ ] `core/pixiv_notify.py`
+- [x] `core/pixiv_notify.py`
 - [ ] `core/planning_import.py`
-- [ ] `core/preview_cache.py`
+- [x] `core/preview_cache.py`
 - [x] `core/privacy.py` — cycle 43 deep-read (redaction gaps closed)
 - [x] `core/runtime_paths.py` — cycle 44 deep-read
 - [x] `core/shared.py` (deep-read, 2026-12-29)
@@ -149,7 +149,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/gallery/test_gallery_store_exact_identity.py`
 - [ ] `test/gallery/test_gallery_store_migration.py`
 - [ ] `test/gallery/test_history_search_prefilter.py`
-- [ ] `test/gallery/test_preview_cache.py`
+- [x] `test/gallery/test_preview_cache.py`
 - [ ] `test/gallery/test_prune_and_warm.py`
 - [ ] `test/jxl/test_auto_jxl.py`
 - [ ] `test/jxl/test_jxl_pipeline.py`
@@ -214,7 +214,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [ ] `test/watchers/test_danbooru_watcher.py`
 - [ ] `test/watchers/test_gelbooru_watcher.py`
 - [ ] `test/watchers/test_notif_prune.py`
-- [ ] `test/watchers/test_pixiv_notifications.py`
+- [x] `test/watchers/test_pixiv_notifications.py`
 - [ ] `test/watchers/test_watcher_adapters.py`
 - [ ] `test/watchers/test_watcher_scheduler.py`
 - [ ] `test/watchers/test_watchers_pixiv_x.py`

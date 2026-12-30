@@ -242,3 +242,81 @@ def test_opaque_thumbnail_is_jpeg(tmp_path, monkeypatch):
     data, ext, mime = Rems_Dl._generate_thumb_bytes(str(jpg))
     assert (ext, mime) == (".jpg", "image/jpeg")
     assert data[:2] == b"\xff\xd8"
+
+
+# --- cycle 47: transient failures must not stick for the process lifetime ---
+
+def test_ready_for_missing_source_returns_none(tmp_path):
+    from core.preview_cache import preview_path, ready_for
+    gone = str(tmp_path / "gone.mp4")
+    assert ready_for(gone, str(tmp_path / "cache")) is None
+    assert preview_path(gone, str(tmp_path / "cache")) == gone
+
+
+def test_zero_byte_cache_is_not_served(tmp_path):
+    from core.preview_cache import _cache_path, ready_for
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    cached = _cache_path(str(src), str(cache))
+    open(cached, "wb").close()  # crashed remux leftover
+    assert ready_for(str(src), str(cache)) is None
+
+
+def test_prune_negative_days_deletes_nothing(tmp_path):
+    from core.preview_cache import prune_older_than
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "a.mp4").write_bytes(b"x")
+    (cache / "dir.mp4").mkdir()
+    assert prune_older_than(str(cache), days=-1) == 0
+    assert (cache / "a.mp4").exists()
+    old = time.time() - 40 * 86400
+    os.utime(str(cache / "dir.mp4"), (old, old))
+    assert prune_older_than(str(cache), days=30) == 0
+    assert (cache / "dir.mp4").is_dir()
+
+
+def test_failed_remux_fallback_expires(tmp_path, monkeypatch):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    cache = str(tmp_path / "cache")
+    key = pc._key(str(src))
+    monkeypatch.setitem(pc._original_fallback, key, time.time())
+    assert pc.ready_for(str(src), cache) == str(src)  # fresh failure: original
+    monkeypatch.setitem(pc._original_fallback, key,
+                        time.time() - pc._FALLBACK_TTL - 1)
+    assert pc.ready_for(str(src), cache) is None  # aged out: pool may retry
+
+
+def test_probe_failure_is_not_cached(tmp_path, monkeypatch):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    key = pc._key(str(src))
+    pc._no_audio.pop(key, None)
+
+    def boom(*_a, **_k):
+        raise OSError("ffprobe missing")
+
+    monkeypatch.setattr(pc.media_sandbox, "run_media", boom)
+    assert pc._has_audio(str(src)) is True  # unknown -> strip
+    assert key not in pc._no_audio  # ...but never memoized
+
+
+def test_evict_clears_memo_state(tmp_path):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    key = pc._key(str(src))
+    pc._no_audio[key] = True
+    pc._original_fallback[key] = time.time()
+    try:
+        pc.evict(str(src), str(tmp_path / "cache"))
+        assert key not in pc._no_audio
+        assert key not in pc._original_fallback
+    finally:
+        pc._no_audio.pop(key, None)
+        pc._original_fallback.pop(key, None)

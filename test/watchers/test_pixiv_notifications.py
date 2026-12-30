@@ -302,3 +302,52 @@ def test_pixiv_session_proxy_respects_use_proxy(monkeypatch):
                         lambda k, d=None: {"use_proxy": True, "proxy_url": "http://127.0.0.1:10808"}.get(k, d))
     s = Rems_Dl._pixiv_session()
     assert s.proxies["https"] == "http://127.0.0.1:10808"
+
+
+# --- cycle 47: malformed API payloads / clock skew / close failures ---
+
+def test_ingest_skips_malformed_works(store):
+    fresh = pn.ingest([None, "x", 42, {"id": True}, {"id": 5, "user": "nope",
+                       "image_urls": [], "title": 9}, _work(6)])
+    assert [e["work_id"] for e in fresh] == ["5", "6"]
+    e5 = fresh[0]
+    assert e5["artist_name"] == "" and e5["thumb"] == "" and e5["title"] == ""
+    assert pn.ingest(None) == []
+
+
+def test_seconds_until_due_clamps_future_stamp(store):
+    pn._stamp_check(time.time() + 10 * 3600)  # clock moved backwards
+    assert pn.seconds_until_due() <= pn.interval_minutes() * 60
+
+
+def test_fetch_works_tolerates_malformed_pages(store):
+    class _API:
+        def __init__(self, pages):
+            self.pages = pages
+
+        def _call(self, *_a):
+            return self.pages.pop(0)
+
+    assert pn._fetch_works(_API([None]), set()) == []
+    assert pn._fetch_works(_API([{"illusts": "nope"}]), set()) == []
+    works = pn._fetch_works(
+        _API([{"illusts": [_work(1), None, "x"], "next_url": 42}]), set())
+    assert [w["id"] for w in works] == [1]
+
+
+def test_session_close_failure_does_not_mask_ingest(store, monkeypatch):
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
+
+    class _Sess:
+        def close(self):
+            raise OSError("close boom")
+
+    class _API:
+        session = _Sess()
+
+    monkeypatch.setattr(pn, "_build_api", lambda cfg: _API())
+    monkeypatch.setattr(pn, "_fetch_works", lambda api, known: [_work(1)])
+    res = pn.run_check()
+    assert res == {"new": 1, "error": ""}
+    assert pn.take_pending_toast() == 1
+
