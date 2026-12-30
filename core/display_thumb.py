@@ -35,6 +35,7 @@ except (ImportError, OSError):
 from core import jxl_fast, media_sandbox, shared
 from core.database import DATABASE_DIR, DatabaseManager
 from core.jobs import submit_shared
+from core.privacy import print_redacted
 from core.preview_cache import evict as evict_preview
 from core.preview_cache import preview_path
 
@@ -567,7 +568,7 @@ def _dedup_replaced_cleanup(old_path, stat_info=None):
     try:
         _evict_caches(old_path, stat_info=stat_info)
     except Exception as e:
-        print("Dedup replace cache-evict error:", e)
+        print_redacted("Dedup replace cache-evict error:", e)
 
     removed_id = None
     stored_path = None
@@ -589,7 +590,7 @@ def _dedup_replaced_cleanup(old_path, stat_info=None):
                     shared.drop_gallery_path_index(item)
                     break
     except Exception as e:
-        print("Dedup replace gallery cleanup error:", e)
+        print_redacted("Dedup replace gallery cleanup error:", e)
 
     try:
         for k in list(_cfg["ts_cache"]):
@@ -608,7 +609,7 @@ def _dedup_replaced_cleanup(old_path, stat_info=None):
             if not rel.startswith(".."):
                 DatabaseManager.remove_image_history_by_filepath(rel)
     except Exception as e:
-        print("Dedup replace history cleanup error:", e)
+        print_redacted("Dedup replace history cleanup error:", e)
 
     # Always announce the swap: without the row the UI never learns the file
     # died and its log card lingers (fallback path in the master-relative
@@ -1056,7 +1057,7 @@ def _warm_preview(full):
         _cfg["background_mute_hold"]()  # image opens own the box first
         preview_path(full, _preview_cache_dir())
     except Exception as e:
-        print("Preview remux failed:", full, e)
+        print_redacted("Preview remux failed:", full, e)
 
 
 def _queue_thumb_warm(full, background=False):

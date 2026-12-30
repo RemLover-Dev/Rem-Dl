@@ -107,14 +107,15 @@ MASTER_FOLDER = os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME)
 if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.path.isdir(MASTER_FOLDER):
     try:
         os.rename(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME), MASTER_FOLDER)
-        print(f"Migrated legacy '{LEGACY_DOWNLOAD_DIR_NAME}' folder to '{DOWNLOAD_DIR_NAME}'.")
+        print_redacted(f"Migrated legacy '{LEGACY_DOWNLOAD_DIR_NAME}' folder to '{DOWNLOAD_DIR_NAME}'.")
     except Exception as e:
-        print(f"Folder migration warning: {e}")
+        print_redacted(f"Folder migration warning: {e}")
 
 load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
 from core import notifications, pixiv_notify, tag_excludes, watchers
 from core.gallery_order import sort_gallery_images
+from core.privacy import print_redacted
 from core.database import DatabaseManager, SettingsManager
 from core.ui_config import (
     filter_ui_config_changes,
@@ -228,7 +229,7 @@ try:
     from core.folder_policy import migrate_folder_policy
     migrate_folder_policy(os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME))
 except Exception as _folder_policy_exc:
-    print(f"Folder naming policy migration skipped: {_folder_policy_exc}")
+    print_redacted(f"Folder naming policy migration skipped: {_folder_policy_exc}")
 
 DATABASE_DIR = os.path.join(BASE_DIR, "database")
 
@@ -318,7 +319,7 @@ extension_mgr = get_extension_manager(app, socketio)
 try:
     extension_mgr.load_all_enabled()
 except Exception as _ext_err:
-    print(f"[EXTENSIONS] Startup load error: {_ext_err}", flush=True)
+    print_redacted(f"[EXTENSIONS] Startup load error: {_ext_err}", flush=True)
 
 
 from werkzeug.serving import WSGIRequestHandler
@@ -352,7 +353,7 @@ def log_msg(worker_name, msg):
     msg = redact(msg)
     # control chars let a tag/error string forge log lines
     msg = msg.replace("\n", "\\n").replace("\r", "")
-    print(f"[{worker_name.upper()}] {msg}", flush=True)
+    print_redacted(f"[{worker_name.upper()}] {msg}", flush=True)
     try: socketio.emit("python_log", {"worker": worker_name, "msg": msg})
     except Exception: pass
 
@@ -370,14 +371,14 @@ def socketio_tag_handler(worker_name, filename, tags_list, artist_list,
         DatabaseManager.add_learned_tags(worker_name, (tags_list or [])[:10])
         socketio.emit("update_history")
     except Exception as e:
-        print("Image Tag Save Error:", e)
+        print_redacted("Image Tag Save Error:", e)
 
 shared.tag_callback = socketio_tag_handler
 shared.MASTER_FOLDER = MASTER_FOLDER
 
 def socketio_emit(event, data):
     try: socketio.emit(event, data)
-    except Exception: print(f"[SOCKETIO] emit failed: {event}")
+    except Exception: print_redacted(f"[SOCKETIO] emit failed: {event}")
 
 
 def _emit_notifications(payload):
@@ -1030,7 +1031,7 @@ def browse_folder():
         if not os.path.isdir(path):
             return jsonify({"error": "picked folder does not exist"}), 400
     except Exception as e:
-        print("Folder browse error:", e)
+        print_redacted("Folder browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
     MASTER_FOLDER = path
     shared.MASTER_FOLDER = path
@@ -1056,7 +1057,7 @@ def browse_gallery_root():
             return jsonify({"error": "picked folder does not exist"}), 400
         return jsonify({"path": path})
     except Exception as e:
-        print("Gallery root browse error:", e)
+        print_redacted("Gallery root browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
 
 
@@ -1110,7 +1111,7 @@ def browse_file():
     try:
         picked = _pick_image_file_desktop(kind)
     except Exception as e:
-        print("File browse error:", e)
+        print_redacted("File browse error:", e)
         return jsonify({"error": "file browse failed"}), 500
     if picked is None:
         return jsonify({"cancelled": True})
@@ -1437,7 +1438,7 @@ def set_clipboard():
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
-                print("Clipboard error:", e)
+                print_redacted("Clipboard error:", e)
                 return jsonify({"error": "internal clipboard error"}), 500
         return jsonify({"error": "no clipboard tool"}), 501
 
@@ -1463,7 +1464,7 @@ def set_clipboard():
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
-                print("Clipboard error:", e)
+                print_redacted("Clipboard error:", e)
                 return jsonify({"error": "internal clipboard error"}), 500
         return jsonify({"error": "no clipboard tool"}), 501
 
@@ -1488,7 +1489,7 @@ def set_clipboard():
             pass
         return jsonify({"ok": True})
     except Exception as e:
-        print("Clipboard error:", e)
+        print_redacted("Clipboard error:", e)
         return jsonify({"error": "internal clipboard error"}), 500
 
 # Secrets GET /api/api-settings must not return in plaintext; logins and the
@@ -1599,7 +1600,7 @@ def import_x_cookies():
         os.chmod(staged, 0o600)  # pre-existing files keep their old mode
         return jsonify({"success": True, "path": staged})
     except OSError as e:
-        print("X cookie import error:", e)
+        print_redacted("X cookie import error:", e)
         return jsonify({"success": False, "error": "could not stage the cookie file"}), 400
 
 _PIXIV_OAUTH = {"verifier": "", "at": 0.0}  # pending PKCE verifier, set by /api/pixiv/oauth/start
@@ -1739,7 +1740,7 @@ def pixiv_exchange_cookie():
         settings.save_api_settings(data)
         return jsonify({"success": True, "refresh_token": _SETTINGS_MASK})
     except Exception as e:
-        print("Pixiv auth error:", e)
+        print_redacted("Pixiv auth error:", e)
         return jsonify({"success": False, "error": "pixiv auth failed"}), 500
 
 @app.route("/api/tags/zerochan", methods=["POST"])
@@ -2638,7 +2639,7 @@ def _auto_cull_gallery(known_paths=None):
             if removed_names:
                 shared.save_gallery(gallery)
     except Exception as e:
-        print("Auto-cull error:", e)
+        print_redacted("Auto-cull error:", e)
         return
     if not removed_names:
         return
@@ -3049,7 +3050,7 @@ def get_extensions_catalog():
             "contributions": contributions
         })
     except Exception as e:
-        print("Extension catalog error:", e)
+        print_redacted("Extension catalog error:", e)
         return jsonify({"success": False, "error": "extension catalog failed"}), 500
 
 @app.route("/api/extensions/install", methods=["POST"])
@@ -3081,7 +3082,7 @@ def install_extension():
 
         return jsonify({"success": ok, "message": msg})
     except Exception as e:
-        print("Extension install error:", e)
+        print_redacted("Extension install error:", e)
         return jsonify({"success": False, "error": "extension install failed"}), 500
 
 @app.route("/api/extensions/toggle", methods=["POST"])
@@ -3109,7 +3110,7 @@ def toggle_extension():
 
         return jsonify({"success": ok, "enabled": enabled, "is_active": ext_id in mgr.active_plugins})
     except Exception as e:
-        print("Extension toggle error:", e)
+        print_redacted("Extension toggle error:", e)
         return jsonify({"success": False, "error": "extension toggle failed"}), 500
 
 @app.route("/api/extensions/uninstall", methods=["POST"])
@@ -3125,7 +3126,7 @@ def uninstall_extension():
         ok = mgr.uninstall_extension(ext_id)
         return jsonify({"success": ok, "message": f"Extension '{ext_id}' uninstalled successfully."})
     except Exception as e:
-        print("Extension uninstall error:", e)
+        print_redacted("Extension uninstall error:", e)
         return jsonify({"success": False, "error": "extension uninstall failed"}), 500
 
 @app.route("/api/extensions/check_update", methods=["POST"])
@@ -3147,7 +3148,7 @@ def check_extension_update():
         res = check_for_updates(ext_id, repo)
         return jsonify({"success": True, "update_info": res})
     except Exception as e:
-        print("Extension update check error:", e)
+        print_redacted("Extension update check error:", e)
         return jsonify({"success": False, "error": "extension update check failed"}), 500
 
 @app.route("/api/gallery/favourite_by_name", methods=["POST"])
@@ -3247,7 +3248,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
                 os.remove(full_path)
                 _evict_caches(full_path)
             except OSError as e:
-                print("Gallery file delete error:", e)
+                print_redacted("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
 
         try:
@@ -3256,7 +3257,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
             # retry can reconcile the already-removed physical file.
             shared._store().delete(gid)
         except Exception as e:
-            print("Gallery index delete error:", e)
+            print_redacted("Gallery index delete error:", e)
             return jsonify({"success": False,
                             "error": "File removed but gallery index update failed (details in server logs)"}), 500
         gallery["images"].pop(idx)
@@ -3276,14 +3277,14 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         DatabaseManager.remove_image_history_by_filepath(stored_path)
     except Exception as e:
         history_warning = True
-        print("History delete error:", e)
+        print_redacted("History delete error:", e)
     dedup_warning = False
     try:
         from core.dedup_store import get_store
         get_store().remove_by_filepath(full_path)
     except Exception as e:
         dedup_warning = True
-        print("Dedup cleanup error:", e)
+        print_redacted("Dedup cleanup error:", e)
     socketio.emit("image_deleted", {
         "id": gid, "filename": fn, "filepath": stored_path,
     })
@@ -3570,7 +3571,7 @@ def gallery_roots_manage():
         try:
             _ensure_root_link(p)
         except OSError as link_err:
-            print("Gallery root link error:", link_err)
+            print_redacted("Gallery root link error:", link_err)
             return jsonify(error="Cannot link folder into the library (details in server logs)"), 500
     else:
         path = str(payload.get("path", "")).strip()
@@ -3992,7 +3993,7 @@ def gallery_thumb(filepath):
     except Exception as e:
         if os.path.splitext(full)[1].lower() in EXTENSIONS_VIDEO:
             return "", 415
-        print("Thumb generation error:", e)
+        print_redacted("Thumb generation error:", e)
         # اگه ارور داد، همون عکس اصلی رو بفرست تا والپیپر سیاه نشون نده!
         # non-media (planted .html/.svg) must not render inline on our origin
         resp = send_file(full, as_attachment=(
@@ -4472,11 +4473,11 @@ def _hash_missing_dedup(gallery):
         n = get_store().add_missing(entries)
         set_rescan_thumb_hook(None)
         if n:
-            print(f"Backfilled {n} dedup records for unhashed images")
+            print_redacted(f"Backfilled {n} dedup records for unhashed images")
         get_store().backfill_source_hashes()
         return n
     except Exception as e:
-        print("Dedup backfill error:", e)
+        print_redacted("Dedup backfill error:", e)
         try:
             from core.dedup_store import set_rescan_thumb_hook
             set_rescan_thumb_hook(None)
@@ -4511,7 +4512,7 @@ def rescan_gallery():
                 from core.dedup_store import get_store
                 count_removed_records = get_store().count_missing_files()
             except Exception as e:
-                print("Dedup sweep error:", e)
+                print_redacted("Dedup sweep error:", e)
                 count_removed_records = 0
             # SAVE BEFORE the dedup backfill: hashing 11k newly found images
             # takes many minutes — closing the app mid-hash (daemon thread)
@@ -4532,7 +4533,7 @@ def rescan_gallery():
             _hash_missing_dedup(gallery)
             _heal_bare_gallery_tags()
         except Exception as e:
-            print("Rescan error:", e)
+            print_redacted("Rescan error:", e)
             socketio.emit("gallery_rescan_done", {"success": False})
         finally:
             _rescan_gate.release()
@@ -4953,7 +4954,7 @@ def handle_connect():
         if shutdown_timer:
             shutdown_timer.cancel()
             shutdown_timer = None
-    print("Browser Tab Connected!")
+    print_redacted("Browser Tab Connected!")
     _emit_queue_state()
 
 @socketio.on("disconnect")
@@ -4968,7 +4969,7 @@ def handle_disconnect():
         # disconnects — and browser-fallback mode may be accessed remotely,
         # where one closed tab must not kill the server for everyone
         return
-    print("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
+    print_redacted("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
 
     def shutdown_server():
         global _shutdown_claimed
@@ -4977,7 +4978,7 @@ def handle_disconnect():
                 return  # a tab reconnected after the timer was armed
             _shutdown_claimed = True  # claim before closing: a tab joining
             # during _close_stores must not cancel a kill already firing
-        print(">>> No active tabs. Killing Rems Dl Server... <<<")
+        print_redacted(">>> No active tabs. Killing Rems Dl Server... <<<")
         _close_stores()
         os._exit(0)
 
@@ -5099,7 +5100,7 @@ def _run_job(job):
     try:
         _dispatch_worker(job)
     except Exception as e:
-        print(f"Worker error ({job.get('worker')}): {e}", flush=True)
+        print_redacted(f"Worker error ({job.get('worker')}): {e}", flush=True)
     finally:
         job["_finished"] = True  # bump during teardown must not requeue a done job
         # heal old images: this run may have fetched categories the earlier
@@ -5107,9 +5108,9 @@ def _run_job(job):
         try:
             g, h = shared.recategorize_all()
             if g or h:
-                print(f"Tag recategorize: {g} gallery, {h} history entries fixed", flush=True)
+                print_redacted(f"Tag recategorize: {g} gallery, {h} history entries fixed", flush=True)
         except Exception as e:
-            print(f"Tag recategorize failed: {e}", flush=True)
+            print_redacted(f"Tag recategorize failed: {e}", flush=True)
         nxt = None
         with QUEUE_LOCK:
             # only hand off if we're still that site's active job — a
@@ -5151,7 +5152,7 @@ def _dispatch_worker(data):
                 if len(s) >= 2 and not s.startswith("-"):
                     DatabaseManager.add_learned_tag(worker, s)
         except Exception as e:
-            print("History Save Error:", e)
+            print_redacted("History Save Error:", e)
 
     # permanent per-site excludes ride along as '-' tokens, after the user's
     # query was recorded in history/learned tags
@@ -5431,18 +5432,18 @@ def _heal_bare_gallery_tags():
     no_api = sum(1 for i in bare if not md5_refetch.supports(i.get("site", "")))
     checked = sum(1 for i in bare
                   if md5_refetch.miss_count(i) >= md5_refetch.MISS_LIMIT)
-    print(f"Recovering tags for {len(todo)} gallery images that only know their folder "
+    print_redacted(f"Recovering tags for {len(todo)} gallery images that only know their folder "
           f"({len(bare)} bare: {no_api} no md5 API, {checked} checked absent)")
 
     def _run():
         try:
             stats = md5_refetch.refetch_gallery_bare(entries=todo, progress=print)
         except Exception as e:
-            print("md5 tag recovery error:", e)
+            print_redacted("md5 tag recovery error:", e)
             return
         if stats.get("refetched"):
             _invalidate_fp_cache()
-        print(f"Recovered tags for {stats.get('refetched', 0)} images "
+        print_redacted(f"Recovered tags for {stats.get('refetched', 0)} images "
               f"(not found: {stats.get('not_found', 0)}, "
               f"unsupported site: {stats.get('unsupported', 0)}, "
               f"failed: {stats.get('failed', 0)})")
@@ -5514,14 +5515,14 @@ def startup_rescan():
         gallery, count, _fixed, checked = _scan_and_merge_gallery()
         _TS_CACHE.clear()
         if count:
-            print(f"Rescanned {count} new images into gallery")
+            print_redacted(f"Rescanned {count} new images into gallery")
 
         # the rebind + save must not interleave with add_to_gallery's insert
         # or the download's row gets pruned with it
         with shared._GALLERY_LOCK:
             removed_names = _prune_dead_gallery_entries(gallery)
             if removed_names:
-                print(f"Pruned {len(removed_names)} dead gallery entries")
+                print_redacted(f"Pruned {len(removed_names)} dead gallery entries")
 
             # _fixed/checked are entry mutations too — skipping the save would throw
             # the restored tags (and every read marker) away until the next rescan
@@ -5536,9 +5537,9 @@ def startup_rescan():
         from core.dedup_store import get_store
         swept = get_store().count_missing_files()
         if swept:
-            print(f"Retained {swept} dedup records for moved/deleted images")
+            print_redacted(f"Retained {swept} dedup records for moved/deleted images")
     except Exception as e:
-        print(f"Dedup sweep error: {e}")
+        print_redacted(f"Dedup sweep error: {e}")
 
     # the startup scan can GROW the library (files dropped in manually) —
     # tell the frontend so a page jump made against the pre-scan count can
@@ -5548,7 +5549,7 @@ def startup_rescan():
             "success": True, "startup": True, "added": count,
             "removed_entries": len(removed_names), "removed_records": 0})
     except Exception as e:
-        print("startup rescan emit failed:", e)
+        print_redacted("startup rescan emit failed:", e)
 
     _hash_missing_dedup(gallery)
     _heal_bare_gallery_tags()
@@ -5625,7 +5626,7 @@ if __name__ == "__main__":
     except BlockingIOError as exc:
         # Terminal=false desktop launches hide the print — surface via
         # notification when possible, otherwise it's "nothing happened"
-        print("Rems Dl is already running — refusing to start a second "
+        print_redacted("Rems Dl is already running — refusing to start a second "
               "instance (close the other window first)", flush=True)
         try:
             subprocess.run(
@@ -5680,16 +5681,16 @@ if __name__ == "__main__":
             try:
                 pruned = prune_preview(PREVIEW_CACHE_DIR)
                 if pruned:
-                    print(f"Preview cache: removed {pruned} stale remuxes", flush=True)
+                    print_redacted(f"Preview cache: removed {pruned} stale remuxes", flush=True)
             except Exception as e:
-                print(f"Preview cache prune failed: {e}", flush=True)
+                print_redacted(f"Preview cache prune failed: {e}", flush=True)
             _cleanup_legacy_thumbs()
             try:
                 pruned = _prune_generated_caches(force=True)
                 if pruned:
-                    print(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
+                    print_redacted(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
             except Exception as e:
-                print(f"Image cache prune failed: {e}", flush=True)
+                print_redacted(f"Image cache prune failed: {e}", flush=True)
             try:
                 shared.load_gallery()
             except Exception:
@@ -5761,14 +5762,14 @@ if __name__ == "__main__":
     if is_headless:
         token_path = _persist_generated_access_token()
         if token_path:
-            print(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
+            print_redacted(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
         else:
-            print("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
+            print_redacted("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
         _start_background()
-        print(f"Starting Rems Dl in headless/server mode on {url} ...")
+        print_redacted(f"Starting Rems Dl in headless/server mode on {url} ...")
         if host == "0.0.0.0":
             # the operator needs the LAN address to actually connect remotely
-            print(f"Listening on all interfaces — reachable as http://<server-ip>:{port}", flush=True)
+            print_redacted(f"Listening on all interfaces — reachable as http://<server-ip>:{port}", flush=True)
         socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
         sys.exit(0)
 
@@ -5776,19 +5777,19 @@ if __name__ == "__main__":
         import webview as _pywebview
     except ImportError:
         _BROWSER_FALLBACK = True
-        print("NOTE: pywebview is not installed or GUI libraries are missing.")
-        print(f"Starting Rems Dl in web browser mode on {url} ...")
+        print_redacted("NOTE: pywebview is not installed or GUI libraries are missing.")
+        print_redacted(f"Starting Rems Dl in web browser mode on {url} ...")
         token_path = _persist_generated_access_token()
         if token_path:
-            print(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
+            print_redacted(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
         else:
-            print("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
+            print_redacted("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
         _start_background()
         threading.Timer(1.0, lambda: webbrowser.open(launch_url)).start()
         socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
         sys.exit(0)
 
-    print(f"Starting Rems Dl desktop app ({url} on internal loopback) ...")
+    print_redacted(f"Starting Rems Dl desktop app ({url} on internal loopback) ...")
 
     def start_server():
         socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
@@ -5924,7 +5925,7 @@ if __name__ == "__main__":
         time.sleep(0.3)
         os._exit(0)
     except Exception as e:
-        print(f"Desktop window could not be opened ({e}). Falling back to browser...")
+        print_redacted(f"Desktop window could not be opened ({e}). Falling back to browser...")
         _BROWSER_FALLBACK = True
         _start_background()
         webbrowser.open(launch_url)

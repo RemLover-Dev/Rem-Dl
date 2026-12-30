@@ -50,6 +50,8 @@ from typing import cast
 
 from PIL import Image, ImageChops, ImageOps
 
+from core.privacy import print_redacted
+
 try:
     import pillow_jxl  # noqa: F401  registers the JXL plugin for Image.open
 except ImportError:  # pragma: no cover - plugin is a hard requirement
@@ -581,7 +583,7 @@ def _make_pool(kind: str, workers: int):
             return ProcessPoolExecutor(max_workers=workers,
                                        mp_context=multiprocessing.get_context("spawn"))
         except Exception as e:
-            print(f"[DEDUP] process pool unavailable ({e}); using threads")
+            print_redacted(f"[DEDUP] process pool unavailable ({e}); using threads")
     return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="dedup-hash")
 
 
@@ -880,7 +882,7 @@ class DedupStore:
             if dropped:
                 # unparseable rows are excluded from matching — say so once
                 # instead of silently shrinking the dedup coverage
-                print(f"[DEDUP] {dropped} rows with unparseable phash skipped at startup")
+                print_redacted(f"[DEDUP] {dropped} rows with unparseable phash skipped at startup")
             return index
 
     def _index_put_locked(self, row_id: int, value: int):
@@ -925,7 +927,7 @@ class DedupStore:
                 for i in ids:
                     self._index_pop_locked(i)
             except Exception as e:
-                print(f"[DEDUP] Error pruning stale IDs: {e}")
+                print_redacted(f"[DEDUP] Error pruning stale IDs: {e}")
 
     def find_duplicate(self, sig: Signature) -> sqlite3.Row | None:
         candidate_ids = self._candidate_ids(sig.phash)
@@ -998,7 +1000,7 @@ class DedupStore:
             )
             return cur.rowcount > 0
         except Exception as e:
-            print(f"[DEDUP] source hash insert failed: {e}")
+            print_redacted(f"[DEDUP] source hash insert failed: {e}")
             return False
 
     def _commit_locked(self):
@@ -1235,7 +1237,7 @@ class DedupStore:
             self._conn.commit()
         except Exception as e:
             self._conn.rollback()
-            print(f"[DEDUP] keep-larger swap failed, keeping stored file: {e}")
+            print_redacted(f"[DEDUP] keep-larger swap failed, keeping stored file: {e}")
             return DedupResult(
                 is_duplicate=True, filepath=new_path, matched_path=old_path,
                 matched_site=match["site"], matched_post_id=match["post_id"])
@@ -1251,7 +1253,7 @@ class DedupStore:
                 # The DB points at the larger new file, but the stale file may
                 # still be present. Do not announce a completed replacement
                 # cleanup until its physical removal actually succeeded.
-                print(f"[DEDUP] could not remove replaced file {old_path}: {e}")
+                print_redacted(f"[DEDUP] could not remove replaced file {old_path}: {e}")
         return DedupResult(
             is_duplicate=False, filepath=new_path, matched_path=old_path,
             matched_site=match["site"], matched_post_id=match["post_id"],
@@ -1296,14 +1298,14 @@ class DedupStore:
                 if i in need_set:
                     _path, sig, err = next(gen)
                     if sig is None:
-                        print(f"[DEDUP] could not hash {it['filepath']}: {err}")
+                        print_redacted(f"[DEDUP] could not hash {it['filepath']}: {err}")
                         signature = _UNREADABLE
                     else:
                         signature = sig
                 try:
                     res = self.check_and_add(signature=signature, **it)
                 except Exception as e:
-                    print(f"[DEDUP] check failed for {it['filepath']}: {e}")
+                    print_redacted(f"[DEDUP] check failed for {it['filepath']}: {e}")
                     res = DedupResult(is_duplicate=False, filepath=it["filepath"])
                 results.append(res)
                 if progress:
@@ -1351,7 +1353,7 @@ class DedupStore:
         try:
             for row, (fp, sig, err) in zip(live, gen):
                 if sig is None:
-                    print(f"[DEDUP] rehash failed for {fp}: {err}")
+                    print_redacted(f"[DEDUP] rehash failed for {fp}: {err}")
                     continue
                 data = _sig_to_row(sig)
                 try:
@@ -1370,7 +1372,7 @@ class DedupStore:
                             if done % 50 == 0:
                                 self._conn.commit()
                 except Exception as e:  # store closed mid-run, etc.
-                    print(f"[DEDUP] rehash stopped: {e}")
+                    print_redacted(f"[DEDUP] rehash stopped: {e}")
                     break
         finally:
             gen.close()
@@ -1380,7 +1382,7 @@ class DedupStore:
         except Exception:
             pass
         if done:
-            print(f"[DEDUP] re-hashed {done} stored images with the current pipeline")
+            print_redacted(f"[DEDUP] re-hashed {done} stored images with the current pipeline")
         return done
 
     def add_missing(self, entries, workers=None) -> int:
@@ -1409,12 +1411,12 @@ class DedupStore:
                 if i and i % 4 == 0:
                     time.sleep(0.03)
                 if sig is None:
-                    print(f"[DEDUP] backfill failed for {fp}: {err}")
+                    print_redacted(f"[DEDUP] backfill failed for {fp}: {err}")
                     continue
                 try:
                     self.add(fp, sig, site=site)
                 except Exception as e:
-                    print(f"[DEDUP] backfill failed for {fp}: {e}")
+                    print_redacted(f"[DEDUP] backfill failed for {fp}: {e}")
                     continue
                 added += 1
         finally:
@@ -1450,7 +1452,7 @@ class DedupStore:
         try:
             for row, (filepath, hashes, err) in zip(live, gen):
                 if hashes is None:
-                    print(f"[DEDUP] source-hash generation failed for {filepath}: {err}")
+                    print_redacted(f"[DEDUP] source-hash generation failed for {filepath}: {err}")
                     continue
                 pairs = []
                 m = re.search(r'(?<![0-9a-f])([0-9a-f]{32})(?![0-9a-f])',
@@ -1469,7 +1471,7 @@ class DedupStore:
         finally:
             gen.close()
         if done:
-            print(f"[DEDUP] generated source hashes for {done} stored images")
+            print_redacted(f"[DEDUP] generated source hashes for {done} stored images")
         return done
 
     def relocate_filepath(self, old, new):
@@ -1498,7 +1500,7 @@ class DedupStore:
             except Exception as e:
                 # half a prune must never ride the next unrelated commit
                 self._conn.rollback()
-                print(f"[DEDUP] Error removing filepath: {e}")
+                print_redacted(f"[DEDUP] Error removing filepath: {e}")
 
     def count_missing_files(self) -> int:
         """Count records whose file is gone from disk. On request they are

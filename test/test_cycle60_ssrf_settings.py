@@ -68,3 +68,21 @@ def test_settings_bounds_and_bool():
     assert sm._coerce("anti_ban_pause", float("inf")) == (False, None)
     assert sm._coerce("api_timeout", 10**12)[1] == 3600
     assert sm._coerce("download_retries", 10**9)[1] == 100
+
+
+def test_redact_cookie_names():
+    assert "abc123" not in redact("PHPSESSID=abc123; other=1")
+    assert "def456" not in redact("ct0=def456")
+    assert "zzz" not in redact("https://x.example/?ct0=zzz&y=1")
+    assert "ghi789" not in redact("auth_token=ghi789")
+    assert redact("token_count=5") == "token_count=5"
+    assert redact("rating: safe") == "rating: safe"
+
+
+def test_print_redacted_scrubs_direct_print_paths(capsys):
+    from core.privacy import print_redacted
+
+    print_redacted("Pixiv auth error:", "PHPSESSID=abc123 ct0=def456")
+    out = capsys.readouterr().out
+    assert "abc123" not in out and "def456" not in out
+    assert out.startswith("Pixiv auth error: PHPSESSID=[redacted]")

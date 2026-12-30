@@ -7,6 +7,7 @@ import time
 import uuid
 
 from core.atomic_io import write_json, write_lines
+from core.privacy import print_redacted
 from core.runtime_paths import app_base_dir as _app_base_dir
 from core.ui_config import repair_ui_config
 
@@ -577,7 +578,7 @@ class DatabaseManager:
                 try:
                     DatabaseManager.save_ui_config(config)
                 except Exception as e:
-                    print(f"[UI-CONFIG] migration save failed: {e}")
+                    print_redacted(f"[UI-CONFIG] migration save failed: {e}")
             return config
 
     @staticmethod

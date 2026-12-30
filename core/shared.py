@@ -12,6 +12,7 @@ import zlib
 
 import aiohttp
 
+from core.privacy import print_redacted
 from core.runtime_paths import app_base_dir as _app_base_dir
 
 BASE_DIR = _app_base_dir()
@@ -68,7 +69,7 @@ def _start_publish_reaper():
         except Exception as e:
             # Never die silently with the started flag stuck True: that
             # wedged every later publish for the life of the process.
-            print(f"[PUBLISH] reaper stopped: {e}")
+            print_redacted(f"[PUBLISH] reaper stopped: {e}")
         finally:
             with _publish_reaper_lock:
                 _publish_reaper_started = False
@@ -80,7 +81,7 @@ def _start_publish_reaper():
             except Exception as e:
                 # Guard the scan itself too (bad spec shape, callback, ...):
                 # log and keep reaping instead of dying with the flag stuck.
-                print(f"[PUBLISH] reaper scan failed: {e}")
+                print_redacted(f"[PUBLISH] reaper scan failed: {e}")
                 _PUBLISH_WAKE.wait(timeout=0.5)
 
     def _reap_once():
@@ -130,7 +131,7 @@ def _start_publish_reaper():
             except Exception as e:
                 # One malformed spec / raising callback must not kill
                 # the sole reaper or block the other due specs.
-                print(f"[PUBLISH] publish failed for {fp}: {e}")
+                print_redacted(f"[PUBLISH] publish failed for {fp}: {e}")
 
     try:
         threading.Thread(target=_reap, name="rems-publish-reaper",
@@ -347,7 +348,7 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
     return payload
 
 # --- LOGGING & TAG SYSTEM ---
-def default_logger(worker_name, msg): print(f"[{worker_name.upper()}] {msg}")
+def default_logger(worker_name, msg): print_redacted(f"[{worker_name.upper()}] {msg}")
 log_callback = default_logger
 def log_msg(worker_name, msg):
     from core.privacy import redact
@@ -831,7 +832,7 @@ def _publish_spec(spec):
                   spec["outfits"], spec["groups"], spec["hair"], spec["eyes"])
     except Exception as e:
         failed.append("history")
-        print(f"[DEDUP] history publish failed for {filepath}: {e}")
+        print_redacted(f"[DEDUP] history publish failed for {filepath}: {e}")
     if spec.get("write_metadata", True):
         try:
             write_image_metadata(filepath, spec["tags_list"], spec["artists"], site,
@@ -842,7 +843,7 @@ def _publish_spec(spec):
                                                                spec["metadata_tags"], site))
         except Exception as e:
             failed.append("metadata")
-            print(f"[DEDUP] metadata write failed for {filepath}: {e}")
+            print_redacted(f"[DEDUP] metadata write failed for {filepath}: {e}")
     try:
         add_to_gallery(site, filename, rel_path, spec["tags_list"], spec["artists"],
                        spec["characters"], spec["copyrights"], spec["metadata_tags"],
@@ -850,7 +851,7 @@ def _publish_spec(spec):
                        spec.get("rating"))
     except Exception as e:
         failed.append("gallery")
-        print(f"[DEDUP] gallery publish failed for {filepath}: {e}")
+        print_redacted(f"[DEDUP] gallery publish failed for {filepath}: {e}")
     spec["log"](f"[SUCCESS] Downloaded {filename} {spec['count_head']} "
                 f"|PATH| {rel_path} |TAGS| {spec['top_tags']} |TAGD| {spec['tagd']}{dims_log_token(filepath)}")
     if failed:
@@ -961,12 +962,12 @@ def _retract_published(rel_path, filename):
             try:
                 _store().delete(gid)
             except Exception as e:
-                print("Retract gallery error:", e)
+                print_redacted("Retract gallery error:", e)
     if history_delete_hook:
         try:
             history_delete_hook(rel_path)
         except Exception as e:
-            print("Retract history error:", e)
+            print_redacted("Retract history error:", e)
     return gid
 
 def cleanup_replaced(old_path, stat_info=None):
@@ -1000,7 +1001,7 @@ def cleanup_replaced(old_path, stat_info=None):
             else:
                 hook(old_path)
     except Exception as e:
-        print("Dedup replace cleanup error:", e)
+        print_redacted("Dedup replace cleanup error:", e)
 
 TAG_TYPE_MAP = {0: "tag", 1: "artist", 3: "copyright", 4: "character", 5: "metadata"}
 
@@ -1109,7 +1110,7 @@ def start_dims_backfill(workers=2):
         try:
             _backfill_loop()
         except Exception as e:
-            print(f"[DIMS] backfill stopped: {e}")
+            print_redacted(f"[DIMS] backfill stopped: {e}")
         finally:
             # Reset so a later start_dims_backfill() can retry — a
             # transient store error used to wedge this for the process.
@@ -1131,7 +1132,7 @@ def start_dims_backfill(workers=2):
                 except Exception as e:
                     failures += 1
                     if failures >= 5:
-                        print(f"[DIMS] backfill giving up: {e}")
+                        print_redacted(f"[DIMS] backfill giving up: {e}")
                         return
                     time.sleep(min(5.0, 0.1 * 2 ** failures))
                     continue
@@ -1160,7 +1161,7 @@ def start_dims_backfill(workers=2):
                     # _backfill lets a later start try again.
                     failures += 1
                     if failures >= 5:
-                        print(f"[DIMS] backfill giving up: {e}")
+                        print_redacted(f"[DIMS] backfill giving up: {e}")
                         return
                     time.sleep(min(5.0, 0.1 * 2 ** failures))
                     continue
@@ -1216,7 +1217,7 @@ def save_gallery(data):
         _reindex_gallery_locked(data)
     if pruned:
         # a partial list would silently drop rows; make any prune visible
-        print(f"[GALLERY] save pruned {pruned} entries")
+        print_redacted(f"[GALLERY] save pruned {pruned} entries")
 
 def save_gallery_partial(entries):
     """Persist only the given entries — no prune, index kept warm.
@@ -1653,7 +1654,7 @@ def absorb_duplicate(dup, site, tags_list, artists, characters=None, copyrights=
                 _store().update_fields(gid, rec)
             return True
     except Exception as e:
-        print(f"[DEDUP] absorb failed for {getattr(dup, 'matched_path', '?')}: {e}")
+        print_redacted(f"[DEDUP] absorb failed for {getattr(dup, 'matched_path', '?')}: {e}")
         return False
 
 # --- container-level metadata helpers (byte injection, never re-encode) ---
@@ -2128,7 +2129,7 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None,
             _embed_mkv(filepath, data, meta_text)
         # bmp/tiff: no container mechanism to hang metadata on — stay skipped
     except Exception as e:
-        print(f"Metadata write error on {filepath}: {e}")
+        print_redacted(f"Metadata write error on {filepath}: {e}")
         # a failure mid-write leaves the .meta tmp behind — clean it so the
         # next write starts fresh
         try:
@@ -2228,7 +2229,7 @@ def read_image_metadata(filepath):
         if data[:4] == b"\x1a\x45\xdf\xa3":
             return _ebml_find_rems(data)
     except Exception as e:
-        print(f"Metadata read error on {filepath}: {e}")
+        print_redacted(f"Metadata read error on {filepath}: {e}")
     return None
 
 
@@ -2362,7 +2363,7 @@ def save_history(site_root, history_set):
             tmp = hist_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f: json.dump(payload, f)
             os.replace(tmp, hist_path)
-        except Exception as e: print(f"Error saving history: {e}")
+        except Exception as e: print_redacted(f"Error saving history: {e}")
 
 
 # --- PERSISTENT IMAGE DEDUP (SQLite-backed, cross-session) ---
@@ -2398,7 +2399,7 @@ def check_duplicate(filepath, site, post_id=None, source_md5=None, generated_has
                                           source_md5=source_md5,
                                           generated_hashes=generated_hashes)
     except Exception as e:
-        print(f"[DEDUP] check skipped for {filepath}: {e}")
+        print_redacted(f"[DEDUP] check skipped for {filepath}: {e}")
         return None
 
 
@@ -2712,7 +2713,7 @@ class BaseDownloader:
                 return True
             claimed, match = get_store().claim_source_md5(digest, filepath)
         except Exception as e:
-            print(f"[DEDUP] source claim skipped for {filepath}: {e}")
+            print_redacted(f"[DEDUP] source claim skipped for {filepath}: {e}")
             return True
         if not claimed:
             if match is not None:
@@ -2758,7 +2759,7 @@ class BaseDownloader:
                 store.release_source_md5(fp)
             except Exception as e:
                 # One failing release must not abort releasing the rest.
-                print(f"[DEDUP] claim release failed for {fp}: {e}")
+                print_redacted(f"[DEDUP] claim release failed for {fp}: {e}")
             finally:
                 self._src_claims.discard(fp)
 
@@ -2859,7 +2860,7 @@ class BaseDownloader:
                                     _notif.source_for_worker(self.name),
                                     url, filename, source_md5 or "")
         except Exception as e:
-            print(f"[NOTIF] prune skipped for {filename}: {e}")
+            print_redacted(f"[NOTIF] prune skipped for {filename}: {e}")
         # batched history: rewriting the whole file per download is
         # O(history) each time — _remember_filename flushes every 10
         await asyncio.to_thread(self._remember_filename, filename)

@@ -12,7 +12,7 @@ _SECRET_NAMES = (
 # One shared credential-name list for every pattern below — the per-pattern
 # copies drifted, which is how fragment/api-key/session values leaked.
 _CRED = (r'password[-_]?hash|password|passwd|api[-_]?key|access[-_]?token|refresh[-_]?token|session[-_]?id'
-         r'|client[-_]?secret|token|secret|session|cookie')
+         r'|client[-_]?secret|auth[-_]?token|phpsessid|ct0|token|secret|session|cookie')
 _PATTERNS = (
     # userinfo in any URL scheme (http/https/socks5/...): proxy URLs carry
     # credentials; greedy to last @ before path, passwords may contain @
@@ -20,7 +20,7 @@ _PATTERNS = (
     # query/fragment fields, incl. prefixed names like #rems-token=...
     (r'(?i)([?&#;][\w-]*?(?:' + _CRED + r')=)[^&\s#]+', r'\1[redacted]'),
     # bare form fields, quoted or not
-    (r"(?i)\b((?:" + _CRED + r')=)(?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s&"\']+)',
+    (r"(?i)\b((?:[\w-]*?(?:" + _CRED + r'))=)(?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s&"\']+)',
      r'\1[redacted]'),
     # JSON fields, escaped quotes included
     (r'(?i)(["\'](?:' + _CRED + r')["\']\s*:\s*")(?:\\.|[^"\\])*(")',
@@ -49,3 +49,11 @@ def redact(message):
     for pattern, replacement in _COMPILED:
         text = pattern.sub(replacement, text)
     return text
+
+
+def print_redacted(*args, sep=" ", end="\n", file=None, flush=False):
+    """print() for direct diagnostic paths that bypass log_msg: the
+    joined message goes through redact() first, so an exception string
+    carrying a credential-bearing URL/cookie cannot reach stdout raw."""
+    print(redact(sep.join(str(a) for a in args)), end=end, file=file,
+          flush=flush)

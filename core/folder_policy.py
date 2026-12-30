@@ -33,6 +33,7 @@ import shutil
 import sqlite3
 
 from core.gallery_store import DATABASE_DIR, GALLERY_DB_FILE
+from core.privacy import print_redacted
 
 MARKER_FILE = os.path.join(DATABASE_DIR, ".folder_policy_v2")
 MAPPING_FILE = os.path.join(DATABASE_DIR, "folder_rename_map.json")
@@ -520,7 +521,7 @@ def migrate_folder_policy(root, force=False):
         from core.gallery_store import get_store
         get_store()
     except Exception as exc:  # noqa: BLE001 — retry next start rather than strand rows
-        print(f"Folder policy migration deferred (gallery store not ready): {exc}")
+        print_redacted(f"Folder policy migration deferred (gallery store not ready): {exc}")
         return False
 
     try:
@@ -528,7 +529,7 @@ def migrate_folder_policy(root, force=False):
             _rename_tree(root, folder_component)
         rewritten, unresolved = _retitle_paths(root, folder_component, moves)
     except Exception as exc:  # noqa: BLE001 — one bad folder must never block app startup
-        print(f"Folder policy migration failed (will retry next start): {exc}")
+        print_redacted(f"Folder policy migration failed (will retry next start): {exc}")
         return False
 
     # Only mark done when nothing was skipped: a skipped folder (locked,
@@ -538,12 +539,12 @@ def migrate_folder_policy(root, force=False):
     if not skipped:
         _touch_marker()
     if renamed or merged or rewritten:
-        print(f"Folder naming policy applied: {renamed} folders renamed, "
+        print_redacted(f"Folder naming policy applied: {renamed} folders renamed, "
               f"{merged} merged ({kept} name clashes renamed, "
               f"{deduped} duplicate images removed), "
               f"{rewritten} stored paths retitled, {skipped} skipped.")
         if unresolved:
-            print(f"  {unresolved} stored paths still point at files that are not "
+            print_redacted(f"  {unresolved} stored paths still point at files that are not "
                   f"on disk (deleted before this update) — left untouched.")
     return True
 
