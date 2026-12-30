@@ -563,10 +563,15 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
     // 16-bit pipeline is not banded by the CPU fallback either. The
     // transfer curve is identical for sRGB and Display-P3 primaries.
     const isFloat = pixels instanceof Float32Array;
-    const decode = c => c <= 0.04045 ? c / 12.92
-        : Math.pow((c + 0.055) / 1.055, 2.4);
-    const encode = c => c <= 0.0031308 ? 12.92 * c
-        : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+    // sign-preserving: HDR >1 and out-of-gamut negatives survive
+    const decode = c => { const a = Math.abs(c);
+        const lin = a <= 0.04045 ? a / 12.92
+            : Math.pow((a + 0.055) / 1.055, 2.4);
+        return c < 0 ? -lin : lin; };
+    const encode = c => { const a = Math.abs(c);
+        const enc = a <= 0.0031308 ? 12.92 * a
+            : 1.055 * Math.pow(a, 1 / 2.4) - 0.055;
+        return c < 0 ? -enc : enc; };
     let srgbToLin = viewerLanczosResize._srgbToLin;
     let linToSrgb = viewerLanczosResize._linToSrgb;
     if (!srgbToLin) {
@@ -701,9 +706,9 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
             for (let x = 0; x < dw; x++) {
                 const i = x * 4, o = outBase + i;
                 // float: HDR highlights >1 pass; 8-bit clamps as before
-                let lr = acc[i]; if (lr < 0) lr = 0; else if (!isFloat && lr > 1) lr = 1;
-                let lg = acc[i + 1]; if (lg < 0) lg = 0; else if (!isFloat && lg > 1) lg = 1;
-                let lb = acc[i + 2]; if (lb < 0) lb = 0; else if (!isFloat && lb > 1) lb = 1;
+                let lr = acc[i]; if (!isFloat) lr = Math.min(1, Math.max(0, lr));
+                let lg = acc[i + 1]; if (!isFloat) lg = Math.min(1, Math.max(0, lg));
+                let lb = acc[i + 2]; if (!isFloat) lb = Math.min(1, Math.max(0, lb));
                 if (isFloat) {
                     out[o] = encode(lr);
                     out[o + 1] = encode(lg);
@@ -733,9 +738,9 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
                 const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
                 if (a > 1e-5) {
                     const inv = 1 / a;
-                    let lr = r * inv; if (lr < 0) lr = 0; else if (!isFloat && lr > 1) lr = 1;
-                    let lg = g * inv; if (lg < 0) lg = 0; else if (!isFloat && lg > 1) lg = 1;
-                    let lb = b * inv; if (lb < 0) lb = 0; else if (!isFloat && lb > 1) lb = 1;
+                    let lr = r * inv; if (!isFloat) lr = Math.min(1, Math.max(0, lr));
+                    let lg = g * inv; if (!isFloat) lg = Math.min(1, Math.max(0, lg));
+                    let lb = b * inv; if (!isFloat) lb = Math.min(1, Math.max(0, lb));
                     if (isFloat) {
                         out[o] = encode(lr);
                         out[o + 1] = encode(lg);
@@ -892,4 +897,150 @@ function viewerPrepareFitRaster(image, width, height, sharpen) {
         }
     } catch (error) { fail(error); }
     return null;
+}
+
+// --- Server-decoded float pixels (deep/wide/HDR) --------------------
+// <img> decode truncates 16-bit sources to 8 bits and tone-maps HDR
+// internally, so for those stills the server ships float16 planar
+// Display-P3 pixels (G,B,R,A planes) and we put them straight into
+// the float16 canvas. Plain sRGB 8-bit gets a 204 and keeps the
+// exact <img> path. Engines without a P3 canvas also keep <img>
+// (the browser color-manages to sRGB there; P3 planes would not).
+function viewerPixelUrl(url, longEdge) {
+    const u = typeof stripBase === 'function' ? stripBase(url) : url;
+    if (!u || !u.startsWith('/api/gallery/file/')) return '';
+    const px = u.replace('/api/gallery/file/', '/api/gallery/pixels/');
+    const withEdge = longEdge ? px + '?long_edge=' + longEdge : px;
+    return typeof withBase === 'function' ? withBase(withEdge) : withEdge;
+}
+let _viewerLinearEncodeLut = null;
+function viewerHalfToFloat(bits) {
+    const sign = (bits >> 15) & 1, exp = (bits >> 10) & 0x1f, frac = bits & 0x3ff;
+    if (exp === 0) return (sign ? -1 : 1) * (frac / 1024) * Math.pow(2, -14);
+    if (exp === 31) return frac ? NaN : (sign ? -Infinity : Infinity);
+    return (sign ? -1 : 1) * (1 + frac / 1024) * Math.pow(2, exp - 15);
+}
+function viewerLinearEncodeLut() {
+    // Linear HDR planes arrive in 100-nit units; SDR white = 1 is
+    // 80 nits, so scale 1.25, then P3/sRGB-TRC encode (sign-keeping,
+    // >1 highlights preserved). Only 65536 half values exist: LUT it.
+    if (_viewerLinearEncodeLut) return _viewerLinearEncodeLut;
+    const lut = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) {
+        const lin = viewerHalfToFloat(i) * 1.25;
+        const a = Math.abs(lin);
+        const enc = a <= 0.0031308 ? 12.92 * a
+            : 1.055 * Math.pow(a, 1 / 2.4) - 0.055;
+        lut[i] = lin < 0 ? -enc : enc;
+    }
+    _viewerLinearEncodeLut = lut;
+    return lut;
+}
+const _viewerPixelMiss = new Set(); // plain sRGB URLs: don't re-ask
+async function fetchViewerPixels(url, longEdge, signal) {
+    const pipe = viewerColorPipeline();
+    if (pipe.colorSpace !== 'display-p3') return null;
+    const pxUrl = viewerPixelUrl(url, longEdge);
+    if (!pxUrl || typeof Float16Array === 'undefined') return null;
+    if (_viewerPixelMiss.has(url)) return null;
+    let resp;
+    try { resp = await fetch(pxUrl, { signal }); }
+    catch (e) { if (e && e.name === 'AbortError') throw e; return null; }
+    if (resp.status === 204) {
+        _viewerPixelMiss.add(url);
+        while (_viewerPixelMiss.size > 512)
+            _viewerPixelMiss.delete(_viewerPixelMiss.values().next().value);
+        return null;
+    }
+    if (!resp.ok) return null;
+    const w = Number(resp.headers.get('x-rems-pixel-width'));
+    const h = Number(resp.headers.get('x-rems-pixel-height'));
+    const naturalW = Number(resp.headers.get('x-rems-pixel-natural-width')) || w;
+    const naturalH = Number(resp.headers.get('x-rems-pixel-natural-height')) || h;
+    const format = resp.headers.get('x-rems-pixel-format') || '';
+    const hdr = resp.headers.get('x-rems-pixel-hdr') === '1';
+    if (!(w > 0) || !(h > 0) || w * h > 64 * 1024 * 1024) return null;
+    const buf = await resp.arrayBuffer();
+    const n = w * h;
+    if (buf.byteLength !== n * 8) return null;
+    const planes = new Float16Array(buf); // G,B,R,A planes
+    const bits = new Uint16Array(buf);
+    const linear = format.indexOf('linear') === 0;
+    const lut = linear ? viewerLinearEncodeLut() : null;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = viewerCanvasContext(canvas);
+    if (!ctx) return null;
+    if (pipe.float16) {
+        const data = new ImageData(w, h,
+            { colorSpace: 'display-p3', pixelFormat: 'rgba-float16' });
+        const out = data.data;
+        for (let i = 0; i < n; i++) {
+            const o = i * 4;
+            if (linear) {
+                out[o] = lut[bits[2 * n + i]];
+                out[o + 1] = lut[bits[i]];
+                out[o + 2] = lut[bits[n + i]];
+            } else {
+                out[o] = planes[2 * n + i];
+                out[o + 1] = planes[i];
+                out[o + 2] = planes[n + i];
+            }
+            out[o + 3] = planes[3 * n + i];
+        }
+        ctx.putImageData(data, 0, 0);
+    } else {
+        const pixels = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) {
+            const o = i * 4;
+            if (linear) {
+                pixels[o] = lut[bits[2 * n + i]];
+                pixels[o + 1] = lut[bits[i]];
+                pixels[o + 2] = lut[bits[n + i]];
+            } else {
+                pixels[o] = planes[2 * n + i];
+                pixels[o + 1] = planes[i];
+                pixels[o + 2] = planes[n + i];
+            }
+            pixels[o + 3] = planes[3 * n + i];
+        }
+        ctx.putImageData(viewerPixelsImageData(pixels, w, h), 0, 0);
+    }
+    // Stage-image interface the painter expects from an <img>.
+    canvas.naturalWidth = w;
+    canvas.naturalHeight = h;
+    canvas.src = url;
+    const masteringPeak = Number(resp.headers.get('X-Rems-Pixel-Mastering-Peak')) || 0;
+    const maxCll = Number(resp.headers.get('X-Rems-Pixel-Max-Cll')) || 0;
+    const maxFall = Number(resp.headers.get('X-Rems-Pixel-Max-Fall')) || 0;
+    canvas._pixelMeta = { naturalW, naturalH, hdr, format,
+        masteringPeak, maxCll, maxFall,
+        full: w === naturalW && h === naturalH };
+    if (hdr) {
+        console.info('[viewer] HDR float pixels:', w + 'x' + h,
+            'extended tone mapping granted:', pipe.hdrExtended,
+            'dynamic-range high:', pipe.dynamicRangeHigh,
+            masteringPeak ? 'mastering peak ' + masteringPeak + ' nits' : '',
+            maxCll ? 'MaxCLL ' + maxCll + ' nits' : '',
+            maxFall ? 'MaxFALL ' + maxFall + ' nits' : '');
+    }
+    return canvas;
+}
+function viewerPipelineStatus() {
+    const pipe = viewerColorPipeline();
+    const hdrWant = typeof window === 'undefined' ||
+        window.__viewerHdrEnabled !== false;
+    let text;
+    if (pipe.colorSpace !== 'display-p3')
+        text = 'Display pipeline: sRGB (this engine has no Display-P3 canvas).';
+    else if (!pipe.float16)
+        text = 'Display pipeline: Display-P3 8-bit (no float16 canvas here).';
+    else if (!hdrWant)
+        text = 'Display pipeline: Display-P3 float16, HDR off in Settings.';
+    else if (pipe.hdrExtended)
+        text = 'Display pipeline: Display-P3 float16, extended HDR granted by the display.';
+    else
+        text = 'Display pipeline: Display-P3 float16; HDR highlights are ' +
+            'tone-mapped by the OS/display (no extended headroom granted here).';
+    return { ...pipe, hdrEnabled: hdrWant, text };
 }

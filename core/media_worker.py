@@ -238,11 +238,196 @@ def _task_embed(args):
     return _result(True)
 
 
+
+
+def _f16_planes_write(out, channels_rgba):
+    """Write G,B,R,A float16 planes (the wire format) atomically."""
+    import struct as _struct
+    g, b, r, a = (channels_rgba[1], channels_rgba[2],
+                  channels_rgba[0], channels_rgba[3])
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(out)),
+        prefix=os.path.basename(out) + ".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            for plane in (g, b, r, a):
+                values = plane.tobytes()  # 'F' float32 LE
+                count = len(values) // 4
+                fh.write(_struct.pack(
+                    "<%de" % count,
+                    *_struct.unpack("<%df" % count, values)))
+        os.replace(tmp, out)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _plane_from_u16(raw, size, index, channels=4):
+    """One channel of interleaved uint16 raw -> normalized 'F' plane."""
+    from array import array
+    from PIL import Image, ImageMath
+    samples = array("H")
+    samples.frombytes(raw)
+    plane = Image.frombytes("I;16", size, samples[index::channels].tobytes())
+    return ImageMath.lambda_eval(lambda a: a["x"] / 65535,
+                                 x=plane.convert("F"))
+
+
+def _plane_from_u8(image, index):
+    from PIL import ImageMath
+    plane = image.split()[index].convert("F")
+    return ImageMath.lambda_eval(lambda a: a["x"] / 255, x=plane)
+
+
+def _target_dims(size, long_edge):
+    w, h = size
+    if not long_edge or max(w, h) <= long_edge:
+        return w, h
+    scale = long_edge / max(w, h)
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def _task_pixels_icc(args, long_edge):
+    """Arbitrary-ICC deep/wide still: ffmpeg decodes at 16-bit,
+    core.color converts primaries/TRC at float precision (the LCMS
+    path through Pillow truncated RGB to 8 bits)."""
+    import subprocess
+    from PIL import Image, ImageOps
+    from core import color
+    src = args["src"]
+    if os.path.getsize(src) > MAX_SRC_BYTES:
+        raise ValueError("source file exceeds size cap")
+    try:
+        import pillow_jxl  # noqa: F401
+    except Exception:
+        pass
+    with Image.open(src) as header:
+        _validate_size(header.size)
+        if getattr(header, "n_frames", 1) > 1:
+            return _result(False, reason="animated")
+        profile = header.info.get("icc_profile")
+        natural = header.size
+        try:
+            orientation = header.getexif().get(0x0112)
+        except Exception:
+            orientation = None
+    if orientation in (5, 6, 7, 8):
+        natural = (natural[1], natural[0])
+    if not long_edge and natural[0] * natural[1] > 64 * 1024 * 1024:
+        return _result(False, reason="too_large")
+    w, h = _target_dims(natural, long_edge)
+    vf = f"scale={w}:{h}:flags=lanczos,format=rgba64le"
+    with open(src, "rb") as fh:
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error",
+             "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0",
+             "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
+            stdin=fh, capture_output=True, timeout=240, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    raw = proc.stdout or b""
+    if proc.returncode != 0 or len(raw) != w * h * 8:
+        return _result(False, reason="ffmpeg_failed")
+    planes = [_plane_from_u16(raw, (w, h), i) for i in range(4)]
+    converted = color.channels_to_p3_encoded(
+        planes[:3], profile=profile, space="srgb")
+    if converted is None:
+        return _result(False, reason="icc_unreadable")
+    _f16_planes_write(args["out"], [*converted, planes[3]])
+    return _result(True, width=w, height=h, format="p3-f16")
+
+
+def _gainmap_secondary(data):
+    """The gain-map JPEG appended after the primary (MPF layout):
+    scan SOI markers, keep candidates Pillow can open as JPEG."""
+    from PIL import Image
+    import io
+    candidates = []
+    start = 2
+    while True:
+        idx = data.find(b"\xff\xd8\xff", start)
+        if idx < 0:
+            break
+        try:
+            with Image.open(io.BytesIO(data[idx:])) as im:
+                if im.format == "JPEG":
+                    candidates.append((idx, im.size))
+        except Exception:
+            pass
+        start = idx + 2
+    return candidates
+
+
+def _task_pixels_gainmap(args, long_edge):
+    """Ultra HDR: reconstruct linear HDR from base + gain map at
+    float precision, convert to Display-P3 encoded float16 planes.
+    Full reconstruction; display tone mapping stays downstream."""
+    import io
+    from PIL import Image, ImageOps
+    from core import color
+    src = args["src"]
+    if os.path.getsize(src) > MAX_SRC_BYTES:
+        raise ValueError("source file exceeds size cap")
+    with open(src, "rb") as fh:
+        data = fh.read()
+    meta = color.parse_gainmap_metadata(data)
+    if meta is None:
+        return _result(False, reason="no_gainmap_metadata")
+    with Image.open(io.BytesIO(data)) as base_im:
+        _validate_size(base_im.size)
+        profile = base_im.info.get("icc_profile")
+        base = ImageOps.exif_transpose(base_im).convert("RGB")
+    if not long_edge and base.width * base.height > 64 * 1024 * 1024:
+        return _result(False, reason="too_large")
+    candidates = _gainmap_secondary(data)
+    if not candidates:
+        return _result(False, reason="no_gainmap_image")
+    # The gain map is the appended secondary, never larger than base.
+    idx = candidates[-1][0]
+    with Image.open(io.BytesIO(data[idx:])) as gain_im:
+        gain = gain_im.convert("RGB")
+    w, h = _target_dims(base.size, long_edge)
+    if (w, h) != base.size:
+        base = base.resize((w, h), Image.Resampling.LANCZOS)
+    if gain.size != (w, h):
+        gain = gain.resize((w, h), Image.Resampling.BILINEAR)
+    base_planes = [_plane_from_u8(base, i) for i in range(3)]
+    gain_planes = [_plane_from_u8(gain, i) for i in range(3)]
+    if meta.get("BaseRenditionIsHDR"):
+        # Primary already carries HDR linear (rare inverted layout):
+        # decode its TRC only, the gain map recovers SDR instead.
+        from PIL import ImageMath
+        linear = tuple(
+            ImageMath.lambda_eval(
+                lambda a: color._decode_operand(a["x"], ("srgb",)), x=p)
+            for p in base_planes)
+    else:
+        linear = color.reconstruct_gainmap(base_planes, gain_planes, meta)
+    converted = color.channels_to_p3_encoded(
+        linear, profile=profile, space="srgb",
+        linear_input=True, scale=1.0)
+    if converted is None:
+        converted = color.channels_to_p3_encoded(
+            linear, space="srgb", linear_input=True, scale=1.0)
+    from PIL import Image as _Image
+    alpha = _Image.new("F", (w, h), 1.0)
+    _f16_planes_write(args["out"], [*converted, alpha])
+    return _result(True, width=w, height=h, format="p3-f16")
+
+
+def _task_pixels(args):
+    """args: {src, out, long_edge, kind} -> float16 planar buffer."""
+    long_edge = max(0, min(8192, int(args.get("long_edge") or 0)))
+    if args.get("kind") == "gainmap":
+        return _task_pixels_gainmap(args, long_edge)
+    return _task_pixels_icc(args, long_edge)
+
+
 _TASKS = {
     "display_copy": _task_display_copy,
     "thumb": _task_thumb,
     "normalize_png": _task_normalize_png,
     "embed": _task_embed,
+    "pixels": _task_pixels,
 }
 
 

@@ -193,6 +193,7 @@ _ALPHA_HINT_MAX = 4096
 
 
 _probe_cache = {}
+_hdr_meta_cache = {}
 
 
 def _probe_stream(contained):
@@ -205,34 +206,69 @@ def _probe_stream(contained):
         st = os.stat(contained)
         key = (contained, st.st_mtime_ns, st.st_size)
     except OSError:
-        return None, "", "", ""
+        return None, "", "", "", "", ""
     hit = _probe_cache.get(key)
     if hit is not None:
         return hit
-    dims, fmt, transfer, primaries = None, "", "", ""
+    dims, fmt, transfer, primaries, space, color_range = None, "", "", "", "", ""
     try:
         with open(contained, "rb") as fh:
             proc = media_sandbox.run_media(
                 ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                  "-select_streams", "v:0",
-                 "-show_entries", "stream=width,height,pix_fmt,color_transfer,color_primaries",
-                 "-of", "csv=p=0", "pipe:0"],
+                 "-show_entries", "stream=width,height,pix_fmt,color_transfer,color_primaries,color_space,color_range:stream_side_data=max_luminance,max_content,max_average",
+                 # key=value, not csv: ffprobe csv field order is the
+                 # stream's internal order, not the requested order
+                 "-of", "default=nw=1", "pipe:0"],
                 stdin=fh, capture_output=True, text=True, timeout=20, check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        parts = (proc.stdout or "").strip().split(",")
-        if len(parts) >= 3:
-            dims = (int(parts[0]), int(parts[1]))
-            fmt = parts[2].strip().lower()
-            if len(parts) > 3:
-                transfer = parts[3].strip().lower()
-            if len(parts) > 4:
-                primaries = parts[4].strip().lower()
+        fields = {}
+        for line in (proc.stdout or "").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                fields[k.strip()] = v.strip().lower()
+        if "width" in fields and "height" in fields:
+            dims = (int(fields["width"]), int(fields["height"]))
+            fmt = fields.get("pix_fmt", "")
+            transfer = fields.get("color_transfer", "")
+            primaries = fields.get("color_primaries", "")
+            space = fields.get("color_space", "")
+            color_range = fields.get("color_range", "")
+        hdr_meta = {}
+        for _k, _name in (("max_luminance", "mastering_peak_nits"),
+                          ("max_content", "max_cll_nits"),
+                          ("max_average", "max_fall_nits")):
+            _v = fields.get(_k, "")
+            try:
+                _num = float(_v.split("/")[0])
+                _den = float(_v.split("/")[1]) if "/" in _v else 1.0
+                if _den and _num / _den > 0:
+                    hdr_meta[_name] = round(_num / _den)
+            except (ValueError, IndexError):
+                pass
+        _hdr_meta_cache[key] = hdr_meta
     except Exception:
         pass
     if len(_probe_cache) >= _ALPHA_HINT_MAX:
         _probe_cache.clear()
-    _probe_cache[key] = (dims, fmt, transfer, primaries)
-    return dims, fmt, transfer, primaries
+    _probe_cache[key] = (dims, fmt, transfer, primaries, space, color_range)
+    return dims, fmt, transfer, primaries, space, color_range
+
+
+def _probe_hdr_meta(contained):
+    """Mastering peak / MaxCLL / MaxFALL (nits), parsed by the merged
+    _probe_stream ffprobe. Surfaced for honesty; never used to
+    pre-tone-map — the display/compositor does final mapping."""
+    try:
+        st = os.stat(contained)
+        key = (contained, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    hit = _hdr_meta_cache.get(key)
+    if hit is not None:
+        return hit
+    _probe_stream(contained)
+    return _hdr_meta_cache.get(key, {})
 
 
 def _fast_image_dimensions(full, ext):
@@ -330,7 +366,7 @@ def _display_color_hint(full):
                 p3_like = _color.is_p3_like(profile)
                 deep = deep or _color.is_deep_mode(im.mode)
         if ext in (".avif", ".jxl", ".tif", ".tiff"):
-            _dims, fmt, transfer, _prim = _probe_stream(contained)
+            _dims, fmt, transfer, _prim, _space, _range = _probe_stream(contained)
             deep = deep or any(tag in fmt for tag in
                                ("10", "12", "14", "16", "float", "half"))
             hdr = hdr or transfer in ("smpte2084", "arib-std-b67")
@@ -673,6 +709,12 @@ def _evict_caches(full, stat_info=None):
         for suf in (".png", ".jpg"):
             try:
                 os.remove(_display_cache_path_raw(full, suf, stat_info, version=ver))
+            except OSError:
+                pass
+    for long_edge in (0, VIEWER_DISPLAY_LONG_EDGE):
+        for suf in (".f16", ".json"):
+            try:
+                os.remove(_pixel_cache_path(full, long_edge, stat_info) + suf)
             except OSError:
                 pass
 
@@ -1265,3 +1307,313 @@ def redirect_to_thumb(full_path):
         return _send_thumb(path, mime)
     except Exception:
         return "Thumbnail generation failed", 415
+
+
+# --- Float pixel buffer (deep/wide/HDR viewer path) ------------------
+# Browsers truncate 16-bit PNG decode to 8 bits and tone-map HDR
+# inside <img>, so deep/wide/HDR stills bypass browser decode: the
+# server decodes in a sandbox child and ships float16 planar pixels
+# (G,B,R,A planes, Display-P3 primaries) the frontend puts straight
+# into its float16 canvas. Plain sRGB 8-bit returns None and keeps
+# the exact <img> path. Full-size buffers cap at 64 MP / 16384 px
+# (the existing GPU raster budget); past that the fit-size buffer
+# still serves and deep zoom keeps the tiled <img> path.
+
+PIXEL_MAX_PIXELS = 64 * 1024 * 1024
+PIXEL_MAX_DIM = 16384
+
+
+def _pixel_cache_path(full, long_edge, stat_info=None):
+    if stat_info is None:
+        st = os.stat(full)
+        size, mtime_ns = st.st_size, st.st_mtime_ns
+    else:
+        mtime_ns, size = stat_info
+    identity = (f"pixels-v1:{os.path.realpath(full)}:{size}:{mtime_ns}"
+                f":{int(long_edge)}")
+    return os.path.join(
+        _display_cache_dir(),
+        hashlib.sha256(identity.encode()).hexdigest()[:24] + "-px")
+
+
+def _is_animated_source(contained, ext):
+    """Header sniff mirroring the frontend: animated rasters keep the
+    live <img> path, never a frozen float frame."""
+    if ext in (".gif", ".apng"):
+        return True
+    if ext not in (".png", ".webp", ".avif", ".jxl"):
+        return False
+    try:
+        with open(contained, "rb") as fh:
+            head = fh.read(64 * 1024)
+    except OSError:
+        return False
+    if ext == ".png":
+        o = 8
+        while o + 8 <= len(head):
+            length = int.from_bytes(head[o:o + 4], "big")
+            ctype = head[o + 4:o + 8]
+            if ctype == b"acTL":
+                return True
+            if ctype in (b"IDAT", b"IEND") or length > len(head):
+                return False
+            o += 12 + length
+        return False
+    if ext == ".webp":
+        return b"ANIM" in head or b"ANMF" in head
+    if ext == ".avif":
+        return b"avis" in head[:64]
+    # JXL: PIL/plugin frame count is a decode; the worker/ffmpeg paths
+    # check n_frames, and the frontend sniff already gated the open.
+    return False
+
+
+_ZSCALE_PRIMARIES = {
+    "bt709": "bt709", "smpte432": "smpte432", "bt2020": "bt2020",
+    "smpte431": "smpte431", "smpte428": "smpte428", "film": "film",
+    "bt470m": "bt470m", "bt470bg": "bt470bg", "jedec-p22": "jedec-p22",
+}
+_ZSCALE_TRANSFER = {
+    "smpte2084": "smpte2084", "arib-std-b67": "arib-std-b67",
+    "iec61966-2-1": "iec61966-2-1", "bt709": "bt709",
+    "linear": "linear", "bt2020-10": "bt2020-10",
+    "bt2020-12": "bt2020-12", "smpte170m": "smpte170m",
+    "bt470m": "bt470m", "bt470bg": "bt470bg",
+}
+# ICC primaries (D50 PCS chromaticities are close to xy) -> zscale name
+# + expected TRC kind; anything else goes through the float ICC path.
+_ICC_KNOWN = (
+    ("bt709", ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060)), "srgb"),
+    ("smpte432", ((0.680, 0.320), (0.265, 0.690), (0.150, 0.060)), "srgb"),
+    ("bt2020", ((0.708, 0.292), (0.170, 0.797), (0.131, 0.046)), "bt2020"),
+    ("jedec-p22", ((0.640, 0.330), (0.210, 0.710), (0.150, 0.060)), "gamma2.2"),
+)
+
+
+def _icc_zscale_route(profile):
+    """(primaries, transfer) when zscale can carry this ICC exactly,
+    else None (float ICC conversion in the worker)."""
+    from core import color as _color
+    primaries = _color.icc_primaries(profile)
+    spec = _color.icc_float_spec(profile)
+    if primaries is None or spec is None:
+        return None
+    for name, known, trc in _ICC_KNOWN:
+        if not all(abs(px - qx) < 0.03 and abs(py - qy) < 0.03
+                   for (px, py), (qx, qy) in zip(primaries, known)):
+            continue
+        trc_spec = spec[1][0]
+        if trc == "srgb" and trc_spec[0] in ("para", "table"):
+            return name, "iec61966-2-1"
+        if trc == "gamma2.2" and trc_spec[0] == "gamma" \
+                and abs(trc_spec[1] - 2.2) < 0.05:
+            return name, "bt470m"
+        if trc == "bt2020":
+            return name, "bt2020-10"
+        return None
+    return None
+
+
+def _pixel_classify(full):
+    """Routing dict for the float buffer, or None for plain sRGB
+    8-bit / animated / video (the <img> path stays exact there)."""
+    contained = _contained_path(full)
+    if contained is None:
+        return None
+    ext = os.path.splitext(contained)[1].lower()
+    if ext in _cfg["ext_video"] or ext not in _cfg["ext_image"]:
+        return None
+    if _is_animated_source(contained, ext):
+        return None
+    wide, deep, _p3, hdr = _display_color_hint(contained)
+    gainmap = hdr and ext in (".jpg", ".jpeg")
+    if not (wide or deep or hdr):
+        return None
+    dims = _fast_image_dimensions(contained, ext)
+    profile = None
+    orientation = None
+    if ext != ".jxl":
+        try:
+            with Image.open(contained) as im:
+                profile = im.info.get("icc_profile")
+                if getattr(im, "n_frames", 1) > 1:
+                    return None
+                try:
+                    orientation = im.getexif().get(0x0112)
+                except Exception:
+                    orientation = None
+                if dims is None:
+                    dims = im.size
+        except Exception:
+            pass
+    probe = (None, "", "", "", "", "")
+    if ext in (".avif", ".jxl", ".tif", ".tiff", ".png"):
+        probe = _probe_stream(contained)
+        if dims is None:
+            dims = probe[0]
+    if not dims or dims[0] <= 0 or dims[1] <= 0:
+        return None
+    natural = dims
+    if orientation in (5, 6, 7, 8):
+        natural = (dims[1], dims[0])
+    return {
+        "path": contained, "ext": ext, "wide": wide, "deep": deep,
+        "hdr": hdr, "gainmap": gainmap, "dims": dims,
+        "natural": natural, "profile": profile,
+        "primaries": probe[3], "transfer": probe[2],
+        "space": probe[4], "range": probe[5], "pix_fmt": probe[1],
+        "hdr_meta": _probe_hdr_meta(contained) if hdr else {},
+    }
+
+
+def _pixel_target_dims(natural, long_edge):
+    w, h = natural
+    if not long_edge or max(w, h) <= long_edge:
+        return w, h
+    scale = long_edge / max(w, h)
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def _write_pixel_meta(cache_base, meta):
+    import json
+    tmp = f"{cache_base}.{threading.get_ident()}.json.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(meta, fh)
+    os.replace(tmp, cache_base + ".json")
+
+
+def _read_pixel_meta(cache_base):
+    import json
+    try:
+        with open(cache_base + ".json", encoding="utf-8") as fh:
+            meta = json.load(fh)
+        expected = meta["width"] * meta["height"] * 8
+        if os.path.getsize(cache_base + ".f16") == expected:
+            return meta
+    except Exception:
+        pass
+    return None
+
+
+def _pixel_via_ffmpeg(info, cache_base, long_edge):
+    """zscale conversion to Display-P3 float16 planar. HDR transfers
+    (PQ/HLG) convert to linear (100-nit units; frontend scales by
+    1.25 to SDR-white=1 and encodes) so highlights >1 survive;
+    SDR converts primaries at 16-bit+ precision, never 8-bit."""
+    contained = info["path"]
+    route = _icc_zscale_route(info["profile"]) if info["profile"] else None
+    if info["profile"] and route is None and not info["hdr"]:
+        return None  # arbitrary ICC: float conversion in the worker
+    primaries_in = (route[0] if route else
+                    _ZSCALE_PRIMARIES.get(info["primaries"], "bt709"))
+    transfer_in = (route[1] if route else
+                   _ZSCALE_TRANSFER.get(info["transfer"],
+                                        "iec61966-2-1"))
+    if info["hdr"] and transfer_in not in ("smpte2084", "arib-std-b67"):
+        return None  # HDR without a known transfer: worker/original
+    matrix_in = {"gbr": "gbr", "bt2020nc": "2020_ncl",
+                 "bt2020c": "2020_cl", "bt709": "bt709",
+                 "smpte170m": "smpte170m"}.get(info["space"], "gbr")
+    if info["ext"] in (".avif",) and matrix_in == "gbr":
+        matrix_in = "2020_ncl" if primaries_in == "bt2020" else "bt709"
+    w, h = _pixel_target_dims(info["natural"], long_edge)
+    vf = (f"zscale=w={w}:h={h}:filter=lanczos"
+          f":primariesin={primaries_in}:transferin={transfer_in}"
+          f":matrixin={matrix_in}"
+          f":rangein={'limited' if info['range'] == 'tv' else 'full'}"
+          f":primaries=smpte432"
+          f":transfer={'linear' if info['hdr'] else 'iec61966-2-1'}"
+          f":matrix=gbr:range=full,format=gbrapf16le")
+    tmp = f"{cache_base}.{threading.get_ident()}.tmp"
+    try:
+        with open(contained, "rb") as fh:
+            proc = media_sandbox.run_media(
+                ["ffmpeg", "-nostdin", "-v", "error",
+                 "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0",
+                 "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
+                stdin=fh, capture_output=True, timeout=180, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        payload = proc.stdout or b""
+        if proc.returncode != 0 or len(payload) != w * h * 8:
+            return None
+        with open(tmp, "wb") as fh:
+            fh.write(payload)
+        os.replace(tmp, cache_base + ".f16")
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return None
+    meta = {"width": w, "height": h,
+            "natural_width": info["natural"][0],
+            "natural_height": info["natural"][1],
+            "format": "linear-p3-f16" if info["hdr"] else "p3-f16",
+            "hdr": bool(info["hdr"]), "wide": bool(info["wide"]),
+            "deep": bool(info["deep"]),
+            **(info.get("hdr_meta") or {})}
+    _write_pixel_meta(cache_base, meta)
+    return meta
+
+
+def _pixel_via_worker(info, cache_base, long_edge, kind):
+    tmp = f"{cache_base}.{threading.get_ident()}.tmp"
+    res = media_sandbox.run_media_python(
+        "pixels", {"src": info["path"], "out": tmp,
+                   "long_edge": int(long_edge or 0), "kind": kind},
+        timeout=300, fsize_mb=700)
+    if not res or not res.get("ok"):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return None
+    try:
+        if os.path.getsize(tmp) != res["width"] * res["height"] * 8:
+            os.remove(tmp)
+            return None
+        os.replace(tmp, cache_base + ".f16")
+    except OSError:
+        return None
+    meta = {"width": res["width"], "height": res["height"],
+            "natural_width": info["natural"][0],
+            "natural_height": info["natural"][1],
+            "format": res.get("format", "p3-f16"),
+            "hdr": bool(info["hdr"]), "wide": bool(info["wide"]),
+            "deep": bool(info["deep"]),
+            **(info.get("hdr_meta") or {})}
+    _write_pixel_meta(cache_base, meta)
+    return meta
+
+
+def make_pixel_buffer(full, long_edge=0):
+    """(cache_path, meta) float16 planar buffer for deep/wide/HDR
+    stills, or None when the <img> path is correct (plain sRGB
+    8-bit, animated, video, over the full-size cap, decode failed).
+    Cached on disk beside the display copies."""
+    info = _pixel_classify(full)
+    if info is None:
+        return None
+    if not long_edge:
+        w, h = info["natural"]
+        if w * h > PIXEL_MAX_PIXELS or max(w, h) > PIXEL_MAX_DIM:
+            return None
+    cache_base = _pixel_cache_path(info["path"], long_edge)
+    if os.path.exists(cache_base + ".f16"):
+        meta = _read_pixel_meta(cache_base)
+        if meta is not None:
+            return cache_base + ".f16", meta
+    os.makedirs(_display_cache_dir(), exist_ok=True)
+    if info["gainmap"]:
+        meta = _pixel_via_worker(info, cache_base, long_edge, "gainmap")
+    elif info["profile"] and _icc_zscale_route(info["profile"]) is None \
+            and not info["hdr"]:
+        meta = _pixel_via_worker(info, cache_base, long_edge, "icc")
+    else:
+        meta = _pixel_via_ffmpeg(info, cache_base, long_edge)
+        if meta is None and not info["hdr"]:
+            meta = _pixel_via_worker(info, cache_base, long_edge, "icc")
+    if meta is None:
+        return None
+    _prune_generated_caches()
+    return cache_base + ".f16", meta

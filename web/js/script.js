@@ -512,6 +512,9 @@ async function loadUIConfig() {
         const hdrBox = document.getElementById("viewerHdr");
         if (hdrBox) hdrBox.checked = uiConfig.viewer_hdr !== false;
         window.__viewerHdrEnabled = uiConfig.viewer_hdr !== false;
+        const hdrStatus = document.getElementById("viewerHdrStatus");
+        if (hdrStatus && typeof viewerPipelineStatus === 'function')
+            hdrStatus.textContent = viewerPipelineStatus().text;
         await syncBlurSettings();
 
         let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
@@ -7206,8 +7209,8 @@ function loadViewerRaster(url, filename) {
     // copy; stage 2 swaps in the original for full-res zooming. Same aspect
     // ratio and the same uncapped fit → the box never moves.
     let painted = false;
-    const revealViewer = async (src, keepZoom) => {
-        const image = await preloadViewerRaster(src);
+    const revealViewer = async (src, keepZoom, prebuilt) => {
+        const image = prebuilt || await preloadViewerRaster(src);
         if (generation !== viewerResource.generation || controller.signal.aborted) return;
         if (!image || !image.naturalWidth) throw new Error("Image load failed");
         viewerStageImage = image;
@@ -7266,6 +7269,52 @@ function loadViewerRaster(url, filename) {
             if (generation !== viewerResource.generation || controller.signal.aborted) return null;
             if (!full) throw new Error("Image load failed");
             await revealViewer(url, false);
+            return null;
+        }
+        // Deep/wide/HDR stills: server-decoded float pixels, never the
+        // browser's truncating <img> decode. 204 (plain sRGB 8-bit)
+        // falls through to the display-copy flow below, unchanged.
+        const pxStage = await fetchViewerPixels(url, 2560, controller.signal)
+            .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
+        if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+        if (pxStage) {
+            await revealViewer(url, false, pxStage);
+            if (!pxStage._pixelMeta.full) {
+                // settle before the full-size float fetch, same as stage 2
+                await new Promise(res => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        if (viewerStage2Trigger === trigger) viewerStage2Trigger = null;
+                        res();
+                    };
+                    const timer = setTimeout(done, 650);
+                    const trigger = () => done();
+                    trigger.cancel = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        res();
+                    };
+                    viewerStage2Trigger = trigger;
+                });
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                const pxFull = await fetchViewerPixels(url, 0, controller.signal)
+                    .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                if (pxFull) {
+                    await revealViewer(url, true, pxFull);
+                } else {
+                    // Over the 64 MP float cap: tiled <img> deep zoom.
+                    const full = await preloadViewerRaster(url);
+                    if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                    if (full) await revealViewer(url, true);
+                }
+            }
+            viewerDisplayPinned = false;
+            trimViewerCaches();
             return null;
         }
         // stage 1: small display copy — ships and decodes fast even for

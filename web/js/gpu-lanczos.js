@@ -94,9 +94,11 @@ uniform int uOriginY;
 uniform int uHwDecode;
 out vec4 fragColor;
 vec3 srgbToLinear(vec3 c) {
-    vec3 lo = c / 12.92;
-    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
-    return mix(lo, hi, step(vec3(0.04045), c));
+    // sign-preserving: out-of-gamut negatives and HDR >1 pass through
+    vec3 a = abs(c);
+    vec3 lo = a / 12.92;
+    vec3 hi = pow((a + 0.055) / 1.055, vec3(2.4));
+    return sign(c) * mix(lo, hi, step(vec3(0.04045), a));
 }
 void main() {
     int lx = int(vLocal.x);
@@ -129,10 +131,12 @@ uniform int uOriginX;
 uniform int uDither;
 out vec4 fragColor;
 vec3 linearToSrgb(vec3 c) {
-    c = max(c, vec3(0.0)); // HDR highlights >1 pass (float target); 8-bit buffer clamps at present
-    vec3 lo = 12.92 * c;
-    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
-    return mix(lo, hi, step(vec3(0.0031308), c));
+    // no SDR ceiling: HDR highlights >1 and out-of-gamut negatives
+    // pass (float target); an 8-bit surface clamps only at present
+    vec3 a = abs(c);
+    vec3 lo = 12.92 * a;
+    vec3 hi = 1.055 * pow(a, vec3(1.0 / 2.4)) - 0.055;
+    return sign(c) * mix(lo, hi, step(vec3(0.0031308), a));
 }
 void main() {
     int ly = int(vLocal.y);
@@ -156,7 +160,7 @@ void main() {
     }
     vec4 norm = wsum > 1e-8 ? acc / wsum : vec4(0.0);
     float a = clamp(norm.a, 0.0, 1.0);
-    vec3 lin = (a > 1e-5) ? max(norm.rgb / a, vec3(0.0)) : vec3(0.0);
+    vec3 lin = (a > 1e-5) ? norm.rgb / a : vec3(0.0);
     vec3 enc = linearToSrgb(lin);
     if (uDither == 1) {
         // Final quantization to an 8-bit surface: ordered Bayer

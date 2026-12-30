@@ -207,6 +207,7 @@ _evict_caches = _display_thumb._evict_caches
 _generate_thumb_bytes = _display_thumb._generate_thumb_bytes
 _jxl_display_image = _display_thumb._jxl_display_image
 _make_display_copy = _display_thumb._make_display_copy
+make_pixel_buffer = _display_thumb.make_pixel_buffer
 _open_display_source = _display_thumb._open_display_source
 _preserve_converted_thumb = _display_thumb._preserve_converted_thumb
 _prune_cache_dir = _display_thumb._prune_cache_dir
@@ -3725,6 +3726,55 @@ def gallery_file(filepath):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
+
+@app.route("/api/gallery/pixels/<path:filepath>")
+def gallery_pixels(filepath):
+    # Float16 planar pixels for deep/wide/HDR stills: browsers
+    # truncate 16-bit decode to 8 bits inside <img> and tone-map HDR
+    # there, so the viewer fetches server-decoded Display-P3 float
+    # planes instead. 204 = plain sRGB 8-bit / animated / over cap:
+    # the <img> path is correct and pixel-identical there.
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
+    root = None if full is None else _allowed_image_base(full)
+    # bare startswith is CodeQL's containment barrier (a helper call is not)
+    if err == 403 or root is None or not full.startswith(root + os.sep):
+        return "Forbidden", 403
+    if err == 404:
+        return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+        return "Forbidden", 403
+    try:
+        long_edge = int(request.args.get("long_edge") or 0)
+    except ValueError:
+        return "Bad long_edge", 400
+    if long_edge not in (0, VIEWER_DISPLAY_LONG_EDGE):
+        return "Bad long_edge", 400
+    _open_priority_enter(full)
+    try:
+        made = make_pixel_buffer(full, long_edge)
+    finally:
+        _open_priority_exit(full)
+    if made is None:
+        return "", 204
+    cache_path, meta = made
+    resp = send_file(cache_path, mimetype="application/octet-stream",
+                     conditional=True)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    resp.headers["X-Rems-Pixel-Format"] = meta["format"]
+    resp.headers["X-Rems-Pixel-Width"] = str(meta["width"])
+    resp.headers["X-Rems-Pixel-Height"] = str(meta["height"])
+    resp.headers["X-Rems-Pixel-Natural-Width"] = str(meta["natural_width"])
+    resp.headers["X-Rems-Pixel-Natural-Height"] = str(meta["natural_height"])
+    resp.headers["X-Rems-Pixel-Hdr"] = "1" if meta["hdr"] else "0"
+    for _key, _hdr in (("mastering_peak_nits", "X-Rems-Pixel-Mastering-Peak"),
+                       ("max_cll_nits", "X-Rems-Pixel-Max-Cll"),
+                       ("max_fall_nits", "X-Rems-Pixel-Max-Fall")):
+        if meta.get(_key):
+            resp.headers[_hdr] = str(meta[_key])
+    return resp
+
 
 @app.route("/api/gallery/preview/<path:filepath>")
 def gallery_preview(filepath):
