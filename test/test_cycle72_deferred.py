@@ -76,10 +76,10 @@ def test_atomic_write_commits_through_pinned_dir(tmp_path):
 
 
 def test_css_important_ceiling():
-    # !important only ever goes down: 199 occurrences at cycle 72,
+    # !important only ever goes down: 199 at cycle 72, 125 at cycle 73
     # most are theme/viewer-state overrides that need proof before
     # removal. New ones must remove an old one.
     total = 0
     for css in (ROOT / 'web' / 'css').glob('*.css'):
         total += css.read_text(encoding='utf-8').count('!important')
-    assert total <= 199
+    assert total <= 125

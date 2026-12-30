@@ -16,7 +16,7 @@ def test_gallery_columns_js_owned():
 
 
 def test_frost_primary_button_theme_vars():
-    assert "color:var(--btn-start-text)!important" in SHELL
+    assert "color:var(--btn-start-text)" in SHELL  # !important proven redundant cycle73
     assert "--btn-start-bg: #004d4d" in STYLE  # light override
     assert "background-color:var(--frost-soft)!important" in SHELL  # chevron survives
 

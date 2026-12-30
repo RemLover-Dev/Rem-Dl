@@ -287,15 +287,15 @@ label:has(> input[type="radio"]) {
    ============================================================ */
 h2, h3, h4 { color: var(--text-color) !important; text-shadow: none !important; }
 h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
-.settings-card h3 { border-bottom: none !important; padding-bottom: 0 !important; }
+.settings-card h3 { border-bottom: none; padding-bottom: 0;}
 p { line-height: 1.55; }
 
 /* all cards, every tab */
 .settings-card, .dual-progress-container, .console-wrapper, .image-card-log {
-    border-radius: 16px !important;
+    border-radius: 16px;
     padding: 20px 22px;
 }
-.console-wrapper { padding: 0 !important; overflow: hidden; }
+.console-wrapper { padding: 0; overflow: hidden;}
 .image-card-log { padding: 14px 16px; }
 
 /* checkboxes: modern, aligned, accent when checked */
@@ -322,15 +322,15 @@ select {
 /* console + logs */
 .console-log { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; line-height: 1.6; }
 .clear-log-btn {
-    background: color-mix(in srgb, #ffffff 10%, transparent) !important;
-    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent) !important;
-    color: var(--text-color) !important;
+    background: color-mix(in srgb, #ffffff 10%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
+    color: var(--text-color);
 }
 .clear-log-btn:hover { background: color-mix(in srgb, #ffffff 18%, transparent) !important; }
 
 /* dropdowns */
 .gallery-dropdown-menu, .autosuggest-dropdown {
-    border-radius: 14px !important; padding: 6px;
+    border-radius: 14px; padding: 6px;
 }
 .dd-item { border-radius: 9px; padding: 8px 10px; }
 
@@ -353,15 +353,15 @@ select {
 /* settings/customize page rhythm */
 .options-scroll { width: 100%; }
 .settings-cards-grid { gap: 18px; align-items: start; }
-@media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr !important; } }
+@media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr;}}
 
 :root[data-surface="glass"][data-effects="full"] .tab-buttons,
 :root[data-surface="glass"][data-effects="full"] .settings-card,
 :root[data-surface="glass"][data-effects="full"] .dual-progress-container,
 :root[data-surface="glass"][data-effects="full"] .console-wrapper,
 :root[data-surface="glass"][data-effects="full"] .image-card-log {
-    backdrop-filter: blur(12px) saturate(140%) !important;
-    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
 }
 
 /* glass wallpaper softening (frost's lives in the tranche below) */
@@ -393,8 +393,8 @@ select {
 }
 
 /* every page uses the full window width, no centered column */
-.options-scroll { max-width: none !important; margin: 0 !important; }
-.tab-content { max-width: none !important; }
+.options-scroll { max-width: none; margin: 0;}
+.tab-content { max-width: none;}
 
 /* gallery fills the window: bigger thumbs, no dead margins */
 #galleryGrid { width: 100%; }
@@ -403,11 +403,11 @@ select {
 
 /* gallery: original thumb size, container box fills the window */
 #galleryGrid {
-    gap: 12px !important;
+    gap: 12px;
 }
 #Gallery, .gallery-tab {
-    width: 100% !important; max-width: none !important;
-    margin: 0 !important; padding: 0 !important;
+    width: 100%; max-width: none;
+    margin: 0; padding: 0;
 }
 
 /* no empty corners: content fills edge to edge */
@@ -416,8 +416,8 @@ select {
 
 /* gallery covers all sides: no padding around it, padding inside instead */
 .glass-panel-content:has(#Gallery[style*="block"]),
-.glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0 !important; }
-#Gallery.gallery-tab { margin: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+.glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0;}
+#Gallery.gallery-tab { margin: 0; width: 100%; height: 100%; border-radius: 0;}
 
 /* gallery box sticks to sidebar + top/bottom, no crop:
    content area loses its padding, gallery flexes to fill */
@@ -426,27 +426,27 @@ select {
 
 /* kill the old 95%/94vh panel cap everywhere, incl. media queries */
 .glass-panel {
-    max-width: none !important; max-height: none !important;
-    margin: 0 !important;
+    max-width: none; max-height: none;
+    margin: 0;
 }
-body { margin: 0 !important; padding: 0 !important; }
+body { margin: 0; padding: 0;}
 
 /* 100vw overflows past the scrollbar and crops the sidebar: use 100% */
-.glass-panel { width: 100% !important; height: 100% !important; }
+.glass-panel { width: 100%; height: 100%;}
 html, body { width: 100%; height: 100%; overflow: hidden; }
 
 /* all tabs edge-to-edge; sidebar buttons never cropped */
-.glass-panel-content { padding: 0 !important; }
+.glass-panel-content { padding: 0;}
 .tab-content { height: 100%; overflow-y: auto; }
 #Gallery.gallery-tab { overflow: hidden; }
-.tab-buttons { width: 238px !important; max-width: 238px !important; min-width: 238px; box-sizing: border-box; }
+.tab-buttons { width: 238px; max-width: 238px; min-width: 238px; box-sizing: border-box;}
 .tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 860px) { .tab-buttons { width: 196px !important; max-width: 196px !important; min-width: 196px; } }
-@media (max-width: 640px) { .tab-buttons { width: 64px !important; max-width: 64px !important; min-width: 64px; } }
+@media (max-width: 860px) { .tab-buttons { width: 196px; max-width: 196px; min-width: 196px;}}
+@media (max-width: 640px) { .tab-buttons { width: 64px; max-width: 64px; min-width: 64px;}}
 
 /* buttons never touch/crop at edges: inner padding on every tab */
-.tab-content { padding: 18px 20px 16px !important; box-sizing: border-box; }
-#Gallery.gallery-tab { padding: 14px 16px !important; }
+.tab-content { padding: 18px 20px 16px; box-sizing: border-box;}
+#Gallery.gallery-tab { padding: 14px 16px;}
 .gallery-toolbar { padding: 2px 2px 12px; }
 .input-group { padding-right: 2px; }
 .action-btn, .gallery-dropdown-btn, .clear-log-btn { flex: none; }
@@ -670,12 +670,12 @@ input,select,textarea{max-width:100%}
 :root[data-surface="frost"] .ctx-menu,
 :root[data-surface="frost"] .gallery-select-bar,
 :root[data-surface="frost"] .toast-item{
- background:var(--frost)!important;
- background-clip:padding-box!important;
- border:1px solid var(--frost-line)!important;
- box-shadow:var(--frost-hi),var(--frost-shadow)!important;
- backdrop-filter:blur(14px) saturate(120%)!important;
- -webkit-backdrop-filter:blur(14px) saturate(120%)!important;
+ background:var(--frost);
+ background-clip:padding-box;
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);
+ backdrop-filter:blur(14px) saturate(120%);
+ -webkit-backdrop-filter:blur(14px) saturate(120%);
 }
 /* lite effects: no backdrop blur anywhere (the static wallpaper blur
    is one cached layer); popovers go more opaque so text stays readable */
@@ -686,9 +686,9 @@ input,select,textarea{max-width:100%}
 :root:not([data-effects="full"])[data-surface="frost"] .ctx-menu,
 :root:not([data-effects="full"])[data-surface="frost"] .gallery-select-bar,
 :root:not([data-effects="full"])[data-surface="frost"] .toast-item{
- background:color-mix(in srgb,var(--surface) 88%,transparent)!important;
- backdrop-filter:none!important;
- -webkit-backdrop-filter:none!important;
+ background:color-mix(in srgb,var(--surface) 88%,transparent);
+ backdrop-filter:none;
+ -webkit-backdrop-filter:none;
 }
 /* glass+lite: blur is full-only, so 38% cards over a 92% unblurred
    wallpaper were unreadable — compensate like frost+lite popovers */
@@ -697,7 +697,7 @@ input,select,textarea{max-width:100%}
 :root:not([data-effects="full"])[data-surface="glass"] .dual-progress-container,
 :root:not([data-effects="full"])[data-surface="glass"] .console-wrapper,
 :root:not([data-effects="full"])[data-surface="glass"] .image-card-log{
- background:color-mix(in srgb,var(--surface) 84%,transparent)!important;
+ background:color-mix(in srgb,var(--surface) 84%,transparent);
 }
 :root:not([data-effects="full"])[data-surface="glass"] .wp-bg{opacity:0.78}
 :root:not([data-effects="full"])[data-surface="glass"] .glass-panel-content{
@@ -744,10 +744,10 @@ input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
  background-size:6px 6px;background-repeat:no-repeat}
 textarea{border-radius:var(--ctl-r)}
 :root[data-surface="frost"] .action-btn{
- background:linear-gradient(180deg,color-mix(in srgb,var(--btn-start-bg) 88%,#fff),var(--btn-start-bg))!important;
- border:1px solid color-mix(in srgb,var(--btn-start-bg) 62%,#ffffff)!important;color:var(--btn-start-text)!important;
- box-shadow:var(--frost-hi),0 8px 30px color-mix(in srgb,var(--title-color) 38%,transparent)!important;
- backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ background:linear-gradient(180deg,color-mix(in srgb,var(--btn-start-bg) 88%,#fff),var(--btn-start-bg));
+ border:1px solid color-mix(in srgb,var(--btn-start-bg) 62%,#ffffff);color:var(--btn-start-text);
+ box-shadow:var(--frost-hi),0 8px 30px color-mix(in srgb,var(--title-color) 38%,transparent);
+ backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 :root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07)}
 :root[data-surface="frost"] .stop-btn{background:linear-gradient(180deg,#e05252,#c0392b)!important;background-clip:padding-box!important;color:#fff!important;
@@ -756,12 +756,12 @@ textarea{border-radius:var(--ctl-r)}
  border:1px solid rgba(224,82,82,.78)!important;
  box-shadow:inset 0 1px 1px rgba(255,170,155,.28),0 8px 30px rgba(224,82,82,.42)!important}
 .action-btn[aria-busy="true"]{cursor:progress;filter:saturate(.75) brightness(.92)}
-:root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft)!important;border:1px solid var(--frost-line)!important;backdrop-filter:none!important}
+:root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft);border:1px solid var(--frost-line);backdrop-filter:none}
 /* sidebar nav: same pill language as controls */
 .tab-btn{height:38px;border-radius:11px;padding:0 12px}
 :root[data-surface="frost"] .tab-btn:hover{background:color-mix(in srgb,var(--text-color) 9%,transparent)}
 :root[data-surface="frost"] .tab-btn.active{
- background:color-mix(in srgb,var(--title-color) 20%,transparent)!important;
+ background:color-mix(in srgb,var(--title-color) 20%,transparent);
  border:1px solid color-mix(in srgb,var(--title-color) 42%,transparent);
  box-shadow:var(--frost-hi);color:var(--title-color)}
 .brand-icon{border-radius:11px;box-shadow:var(--frost-hi),0 6px 16px rgba(0,0,0,.3)}
@@ -797,7 +797,7 @@ textarea{border-radius:var(--ctl-r)}
 .gallery-card{border-radius:16px;border:1px solid var(--frost-line);box-shadow:0 10px 28px rgba(0,0,0,.3)}
 .gallery-toolbar{gap:8px}
 @media (max-width:640px){
- .tab-content{padding:14px 12px!important}
+ .tab-content{padding:14px 12px}
  .tab-content>h2{font-size:21px}
  :root[data-surface="frost"] .gallery-toolbar{padding:8px}
  #Customize .theme-mode-group label{flex:1;justify-content:center;padding:0 10px}
@@ -893,7 +893,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 
 /* log cards + tag excludes fixes */
 .console-wrapper .console-log{padding-top:48px}
-.clear-log-btn{background:var(--surface-2)!important;border:1px solid var(--line)!important;color:var(--text-color)}
+.clear-log-btn{background:var(--surface-2);border:1px solid var(--line);color:var(--text-color)}
 .img-card-tags{max-height:calc(2*1.3em + 4px);overflow-wrap:anywhere;min-width:0}
 .tag-exclude-empty{background:none!important;border:none!important;padding:4px 2px!important;opacity:.6;font-size:12px}
 #tagExcludeChips{min-height:30px}
@@ -921,10 +921,10 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 }
 
 /* cycle40 screenshot fixes */
-.autosuggest-dropdown{padding:0!important;overflow-x:hidden}
+.autosuggest-dropdown{padding:0;overflow-x:hidden}
 .autosuggest-item{width:100%;box-sizing:border-box;margin:0;border-radius:0}
 .autosuggest-item:hover,.autosuggest-item.active{width:100%}
-.nav-dl-icon{color:#22c55e!important;display:inline-flex;margin-left:auto}
+.nav-dl-icon{color:#22c55e;display:inline-flex;margin-left:auto}
 .nav-dl-icon .icon{color:#22c55e}
 .field-row input[type="checkbox"],.field-row input[type="radio"]{flex:none!important;width:18px!important;height:18px!important;min-height:18px}
 .u-col-start4 input{flex:none!important;height:var(--ctl-h)!important;min-height:var(--ctl-h)!important}
@@ -938,7 +938,7 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
    the wallpaper filter itself. */
 :root[data-surface="frost"] .wp-bg{inset:0!important;transform:none!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important}
 :root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
-:root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%)!important;-webkit-backdrop-filter:blur(16px) saturate(100%)!important}
+:root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
 :root[data-surface="frost"] .stop-btn{border:1px solid #c0392b!important;box-shadow:0 8px 30px rgba(224,82,82,.42)!important;background-clip:padding-box!important}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
 .color-pop{position:fixed;z-index:10000;width:232px;padding:14px;border-radius:16px;background:var(--surface-2,#171c26);color:var(--text-color,#fff);border:1px solid var(--line,#333);box-shadow:0 18px 50px rgba(0,0,0,.5)}

@@ -660,8 +660,8 @@ select:hover { box-shadow: 0 0 6px rgba(0, 210, 211, 0.3), 0 0 0 1px var(--title
     border: 1px solid transparent;
     box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.3);
     border-radius: 8px;
-    gap: 0 !important;
-    flex-direction: column !important;
+    gap: 0;
+    flex-direction: column;
     height: 100%;
 }
 .gallery-toolbar { display: flex; align-items: center; flex-shrink: 0; }
@@ -1322,14 +1322,14 @@ body { transition: color 0.3s ease; }
 
 /* ===== FIX DATALIST & DROPDOWN TRANSPARENCY ===== */
 datalist, option {
-    background-color: #1a1c29 !important;
-    color: #ffffff !important;
-    opacity: 1 !important;
+    background-color: #1a1c29;
+    color: #ffffff;
+    opacity: 1;
     font-weight: 600;
 }
 [data-theme="light"] datalist, [data-theme="light"] option {
-    background-color: #f0f0f0 !important;
-    color: #1a1a2e !important;
+    background-color: #f0f0f0;
+    color: #1a1a2e;
 }
 
 /* ===== RESPONSIVE SIZING FOR ALL MONITORS ===== */

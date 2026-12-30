@@ -19,7 +19,7 @@ def test_exact_dead_full_rules_removed_winners_kept():
     # early frost block in shell.css was fully shadowed by the later
     # "frost, properly" block; only one copy of each winner remains
     assert "blur(28px)" not in SHELL
-    assert "blur(12px) saturate(140%);" not in SHELL  # winner is !important
+    assert "backdrop-filter: blur(12px) saturate(140%);" in SHELL  # glass winner, !important proven redundant cycle73
     assert ".gallery-tab, #Gallery { max-width: none !important; width: 100%; }" not in SHELL
     # winners still present
     assert ".tab-btn:hover" in SHELL

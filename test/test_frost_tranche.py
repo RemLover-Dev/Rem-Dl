@@ -12,7 +12,7 @@ def test_frost_tokens_and_single_control_size():
 
 def test_blur_only_on_large_surfaces_not_controls():
     # popovers over content keep a gentle backdrop blur
-    assert "backdrop-filter:blur(14px) saturate(120%)!important" in TRANCHE
+    assert "backdrop-filter:blur(14px) saturate(120%);" in TRANCHE  # !important proven redundant cycle73
     # controls share the tint but carry no private backdrop blur
     assert TRANCHE.count("backdrop-filter:none!important") >= 3
 
