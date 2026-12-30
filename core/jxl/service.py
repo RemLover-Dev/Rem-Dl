@@ -200,18 +200,14 @@ class JxlService:
         # helper call is not). Symlink escapes are caught by the
         # resolved-path recheck below.
         lexical = os.path.abspath(os.path.expanduser(value))
-        lexical_root = None
+        path = None
         for root in roots:
             if lexical == str(root) or lexical.startswith(
                     str(root).rstrip(os.sep) + os.sep):
-                lexical_root = root
+                path = Path(lexical).resolve(strict=True)
                 break
-        if lexical_root is None or not (
-                lexical == str(lexical_root)
-                or lexical.startswith(
-                    str(lexical_root).rstrip(os.sep) + os.sep)):
+        if path is None:
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
-        path = Path(lexical).resolve(strict=True)
         # bare startswith is CodeQL's containment barrier (a helper call is not);
         # negative-guard form mirroring the gallery routes in Rems_Dl.py
         matched = None

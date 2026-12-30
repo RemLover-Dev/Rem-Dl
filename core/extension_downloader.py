@@ -229,6 +229,20 @@ def _safe_extract_zip(zip_path: str, extract_to: str) -> bool:
 
 
 def _install_source(local_path, ext_id):
+    # Source must live under home, temp, or beside the extensions
+    # root; bare startswith guards dominate every sink below.
+    import tempfile as _tempfile
+    local_path = os.path.realpath(local_path)
+    _roots = (os.path.realpath(os.path.expanduser("~")),
+              os.path.realpath(_tempfile.gettempdir()),
+              os.path.dirname(os.path.realpath(EXTENSIONS_DIR)))
+    _contained = False
+    for _root in _roots:
+        if local_path == _root or local_path.startswith(_root + os.sep):
+            _contained = True
+            break
+    if not _contained:
+        raise SecurityError("Local path must be inside your home folder")
     manager = get_extension_manager()
     ext_id = _clean_ext_id(ext_id)
     if not ext_id:
@@ -360,8 +374,8 @@ def _install_source(local_path, ext_id):
                     manager.set_enabled(ext_id, previous_enabled)
                     if previous_active and not manager.load_extension(ext_id):
                         logger.warning(
-                            "Extension %r restored but failed to reload",
-                            ext_id)
+                            "Extension '%s' restored but failed to reload",
+                            ext_id.replace("\r", "_").replace("\n", "_"))
                 elif not os.path.exists(backup):
                     manager.set_enabled(ext_id, False)
                 raise

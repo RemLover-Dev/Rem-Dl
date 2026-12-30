@@ -81,8 +81,7 @@ def test_bak_symlink_not_written_through_and_mode_tight(tmp_path):
 
 def test_env_uppercase_gets_no_bak_and_600(tmp_path):
     env = tmp_path / ".ENV"
-    env.write_text("A=1\n")
-    os.chmod(env, 0o640)
+    env.write_text("A=1\n")  # default mode; write must tighten to 600
     atomic_io.write_lines(str(env), ["A=2\n"])
     assert not (tmp_path / ".ENV.bak").exists()
     if os.name == "posix":

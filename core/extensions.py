@@ -59,11 +59,27 @@ _EXT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
 def _is_link(path):
     """Symlink or Windows junction (islink is False for junctions,
-    yet they redirect outside the extension folder just the same)."""
-    if os.path.islink(path):
+    yet they redirect outside the extension folder just the same).
+    Paths outside the extensions root, home, and temp dir are
+    treated as links (refused) without touching the filesystem."""
+    import tempfile
+    # Lexical normalization only: realpath would resolve the very
+    # symlink/junction this function exists to detect.
+    norm = os.path.abspath(path)
+    roots = (os.path.abspath(EXTENSIONS_DIR),
+             os.path.abspath(os.path.expanduser("~")),
+             os.path.abspath(tempfile.gettempdir()))
+    contained = False
+    for root in roots:
+        if norm == root or norm.startswith(root + os.sep):
+            contained = True
+            break
+    if not contained:
+        return True
+    if os.path.islink(norm):
         return True
     isjunction = getattr(os.path, "isjunction", None)
-    return bool(isjunction and isjunction(path))
+    return bool(isjunction and isjunction(norm))
 
 
 def remove_tree(folder):
