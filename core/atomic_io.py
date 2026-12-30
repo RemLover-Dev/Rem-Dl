@@ -2,6 +2,7 @@
 import errno
 import json
 import os
+import secrets
 import shutil
 import stat
 import tempfile
@@ -58,6 +59,25 @@ def _write(path, writer):
     path = os.path.abspath(path)
     parent = os.path.dirname(path)
     os.makedirs(parent, exist_ok=True)
+    # Pin the parent directory where the platform allows it: creating
+    # the temp and committing the rename relative to a dir_fd means a
+    # swapped parent symlink mid-write cannot redirect the commit.
+    # Windows has no dir_fd rename; it keeps the path-based flow.
+    dir_fd = None
+    if os.name != 'nt' and hasattr(os, 'O_DIRECTORY'):
+        try:
+            dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError:
+            dir_fd = None
+    try:
+        _write_in(path, parent, dir_fd, writer)
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
+
+
+def _write_in(path, parent, dir_fd, writer):
+    name = os.path.basename(path)
     # A "clean temp files" utility can delete the freshly created *.tmp in
     # the milliseconds between mkstemp and os.replace — the rename then
     # fails ENOENT and the destination keeps stale content (seen in the
@@ -65,7 +85,13 @@ def _write(path, writer):
     for attempt in (1, 2):
         # short fixed prefix: embedding the basename made near-255-char
         # store names fail ENAMETOOLONG on every write
-        fd, temporary = tempfile.mkstemp(prefix='.rems-', suffix='.tmp', dir=parent)
+        if dir_fd is not None:
+            temporary = f'.rems-{secrets.token_hex(8)}.tmp'
+            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                         0o600, dir_fd=dir_fd)
+        else:
+            fd, temporary = tempfile.mkstemp(prefix='.rems-', suffix='.tmp',
+                                             dir=parent)
         try:
             try:
                 mode = stat.S_IMODE(os.stat(path).st_mode)
@@ -78,13 +104,20 @@ def _write(path, writer):
                     mode = 0o600
             except FileNotFoundError:
                 mode = 0o600
-            os.chmod(temporary, mode)
+            if hasattr(os, 'fchmod'):
+                os.fchmod(fd, mode)
+            else:  # Windows: no fchmod, path chmod as before
+                os.chmod(temporary, mode)
             with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
                 fd = None
                 writer(stream)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, path)
+            if dir_fd is not None:
+                os.replace(temporary, name, src_dir_fd=dir_fd,
+                           dst_dir_fd=dir_fd)
+            else:
+                os.replace(temporary, path)
             return
         except OSError as e:
             if e.errno != errno.ENOENT or attempt == 2:
@@ -92,11 +125,13 @@ def _write(path, writer):
         finally:
             if fd is not None:
                 os.close(fd)
-            if os.path.exists(temporary):
-                try:
+            try:
+                if dir_fd is not None:
+                    os.unlink(temporary, dir_fd=dir_fd)
+                elif os.path.exists(temporary):
                     os.unlink(temporary)
-                except FileNotFoundError:
-                    pass
+            except FileNotFoundError:
+                pass
 
 
 def _is_env(path):

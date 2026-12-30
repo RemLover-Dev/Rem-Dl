@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -168,7 +169,9 @@ class JxlService:
         self.cancel_event = threading.Event()
         self.job: dict[str, Any] = {}
         self.thread = None
-        self.grants = set()
+        # picker grants, least-recently-used first: a set evicted an
+        # arbitrary grant at the cap, possibly the one just picked
+        self.grants = OrderedDict()
         self.walk_errors = []
         atexit.register(self.close)
 
@@ -181,10 +184,10 @@ class JxlService:
     def allow_selection(self, path):
         with self.lock:
             grant = str(Path(path).resolve())
-            if grant not in self.grants:
-                while len(self.grants) >= 32:
-                    self.grants.pop(next(iter(self.grants)))  # evict one, not all 32
-                self.grants.add(grant)
+            self.grants[grant] = None
+            self.grants.move_to_end(grant)
+            while len(self.grants) > 32:
+                self.grants.popitem(last=False)  # evict LRU, not arbitrary
 
     def allowed_path(self, value):
         if not isinstance(value, str) or not value.strip() or '\x00' in value:
@@ -211,6 +214,9 @@ class JxlService:
                 break
         if matched is None:
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
+        with self.lock:  # using a grant keeps it alive at the cap
+            if str(matched) in self.grants:
+                self.grants.move_to_end(str(matched))
         return path
 
     def snapshot(self):

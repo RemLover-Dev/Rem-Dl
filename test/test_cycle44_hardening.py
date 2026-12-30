@@ -54,12 +54,12 @@ def test_write_lines_generator_survives_tmp_race(tmp_path, monkeypatch):
     real_replace = os.replace
     calls = {"n": 0}
 
-    def flaky(src, dst):
+    def flaky(src, dst, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            os.unlink(src)
+            os.unlink(src, dir_fd=kwargs.get("src_dir_fd"))
             raise FileNotFoundError(errno.ENOENT, "tmp vanished")
-        return real_replace(src, dst)
+        return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(os, "replace", flaky)
     atomic_io.write_lines(target, (x for x in ["a\n", "b\n"]))

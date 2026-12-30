@@ -71,12 +71,14 @@ def test_atomic_write_survives_tmp_deletion_race(tmp_path, monkeypatch):
     calls = {"n": 0}
     real_replace = os.replace
 
-    def cleaner_eats_tmp(src, dst):
+    def cleaner_eats_tmp(src, dst, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            os.unlink(src)  # the cleaner deletes the fresh tmp file
+            # the cleaner deletes the fresh tmp file (dir_fd-relative
+            # on POSIX, plain path on Windows)
+            os.unlink(src, dir_fd=kwargs.get("src_dir_fd"))
             raise FileNotFoundError(errno.ENOENT, "tmp vanished mid-replace")
-        return real_replace(src, dst)
+        return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(os, "replace", cleaner_eats_tmp)
     write_json(target, {"x": 1})

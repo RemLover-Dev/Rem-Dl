@@ -215,6 +215,7 @@ Total: 363 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle69_escape_autosuggest.py` — cycle 69 (2026-12-30)
 - [x] `test/test_cycle70_planning_escape.py` — cycle 70 (2026-12-30)
 - [x] `test/test_cycle71_layer_guards.py` — cycle 71 (2026-12-30)
+- [x] `test/test_cycle72_deferred.py` — cycle 72 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [x] `test/test_extensions_panel_hidden.py` — authored + read (2026-12-30)
 - [x] `test/test_favorites_convert_window.py`

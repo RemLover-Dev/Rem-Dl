@@ -112,6 +112,17 @@ invent an ETA.
   (restored byte-for-byte 2026-12-30 after marathon recompression).
 - No blue/teal focus ring on mouse click, anywhere. Keyboard focus
   keeps a subtle 1px theme-matched ring (`:focus-visible` only).
+- Layered Escape: one press peels exactly one layer. Every Escape
+  handler and keyboard guard (Ctrl+A, Delete, Ctrl+S, `/`, panel
+  scrolling) asks the named layer map in `web/js/script.js`
+  (`_ESC_LAYERS`, `_escLayerOpen`, `_escAnyOpen`,
+  `_topEscLayerOpen`, `_escBail` for IME/repeat/modifier bails) —
+  never hand-roll a popup selector list; those drift (a context
+  menu over the JXL modal used to close the modal instead of the
+  menu). A new popup layer gets a name in `_ESC_LAYERS` and every
+  guard below it names it. Both autosuggest engines register via
+  `registerSuggestBox`; one shared registry owns click-away,
+  Tab, and Escape closing.
 - Blur behaviour for rated content as configured; do not change
   defaults silently.
 - Visual fixes change **only** what was named and preserve what was
