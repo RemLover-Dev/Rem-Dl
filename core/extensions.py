@@ -88,7 +88,8 @@ def _is_link(path):
                 joined = candidate
                 break
     if joined is None:
-        logger.debug("_is_link: %r outside allowed roots %r", norm, roots)
+        logger.debug("_is_link: %s outside allowed roots",
+                     _log_safe(norm).replace("\r", "_").replace("\n", "_"))
         return True
     if os.path.islink(joined):
         return True
