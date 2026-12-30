@@ -23,8 +23,10 @@ import argparse
 import hashlib
 import html
 import os
+import re
 import signal
 import sys
+import threading
 import tempfile
 import time
 import urllib.parse
@@ -44,7 +46,11 @@ _API_UA = "RemsDlDesktopApp/1.0"
 def _danbooru_id(img):
     """danbooru filenames are the post id ("<id>.jpg"), never md5-bearing."""
     stem = os.path.splitext(str(img.get("filename") or ""))[0]
-    return stem if stem.isdigit() and len(stem) < 32 else None
+    # ASCII digits only (isdigit() accepts e.g. Arabic-Indic digits the
+    # API rejects), bounded so id: stays in range, leading zeros folded
+    if stem.isascii() and stem.isdigit() and len(stem) <= 18:
+        return str(int(stem))
+    return None
 
 
 def _query(site, md5, post_id=None):
@@ -114,7 +120,7 @@ class HostDead(Exception):
     """Both the proxy and direct route to this host failed this run."""
 
 
-def _get(url, params, bearer=None, parse="json", timeout=20):
+def _get(url, params, bearer=None, parse="json", timeout=20, max_bytes=None):
     """GET with the configured proxy first, direct second. First failure of a
     host marks it dead — every later lookup on it skips the network instead of
     burning two timeouts per remaining image."""
@@ -138,15 +144,27 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
     if not browser:
         headers.setdefault("User-Agent", _API_UA)
     errors = []
+    last_status = None
     for px in attempts:
         shared.pace_wait()
         try:
             r = requests.get(url, params=params, headers=headers,
                              impersonate="chrome" if browser else None,
-                             timeout=timeout, verify=verify, proxy=px)
+                             timeout=timeout, verify=verify, proxy=px,
+                             stream=parse != "json",
+                             # content downloads are host-allowlisted by
+                             # the caller; a redirect must not leave it
+                             allow_redirects=parse == "json")
             if r.status_code == 200:
                 if parse != "json":
-                    return r.content
+                    cap = max_bytes or 512 * 1024 * 1024
+                    chunks, total = [], 0
+                    for chunk in r.iter_content(1 << 20):
+                        total += len(chunk)
+                        if total > cap:
+                            raise ValueError(f"download exceeds {cap} bytes")
+                        chunks.append(chunk)
+                    return b"".join(chunks)
                 try:
                     return r.json()
                 except ValueError:
@@ -156,8 +174,14 @@ def _get(url, params, bearer=None, parse="json", timeout=20):
                         return []
                     raise
             errors.append(f"HTTP {r.status_code}")
+            last_status = r.status_code
         except Exception as e:
             errors.append(str(e)[:100])
+    if last_status in (404, 410, 422):
+        # about THIS post, not the host: condemning the host would fail
+        # every remaining entry; 401/403/429 stay host-wide (bad key /
+        # rate limit must not be retried per entry)
+        raise HostDead(f"{host}: HTTP {last_status}")
     _mark_dead(host)
     raise HostDead(f"{host}: {'; '.join(errors)}")
 
@@ -189,7 +213,9 @@ def _is_ours(post, md5, post_id=None):
     if got:
         return str(got).lower() == md5
     for key in ("file_url", "image", "image_url", "url", "filename", "path"):
-        if md5 in str(post.get(key) or "").lower():
+        # boundary-aware: the md5 inside a longer hash proves nothing
+        if re.search(r"(?<![0-9a-f])" + re.escape(md5) + r"(?![0-9a-f])",
+                     str(post.get(key) or "").lower()):
             return True
     return False
 
@@ -211,7 +237,10 @@ def _buckets(post, site, caches):
         return tags
     raw = post.get("tags")
     names = raw if isinstance(raw, list) else _split(raw)
-    tags = {"tag": [t for t in names if t]}
+    # str-only, no whitespace/newlines: a tag must not inject fake
+    # site:/artist: lines into the embedded metadata block
+    tags = {"tag": [t for t in names
+                    if isinstance(t, str) and t and not any(c.isspace() for c in t)]}
     shared.recategorize_tags(tags, site, caches)
     return tags
 
@@ -289,7 +318,12 @@ def _embed(path, tags, site):
     if ext not in shared.EMBEDDABLE or not os.path.isfile(path):
         return False
     old_sites = []
-    old = shared.read_image_metadata(path)
+    # bounded reader first (unbounded loads whole videos into RAM); a
+    # miss on a small file may be metadata outside the window, and
+    # overwriting without the old site list would lose it
+    old = shared.read_image_metadata_bounded(path)
+    if old is None and os.path.getsize(path) <= 32 * 1024 * 1024:
+        old = shared.read_image_metadata(path)
     if old:
         old_sites, _t = shared.parse_meta(old)
     shared.write_image_metadata(
@@ -306,9 +340,20 @@ def _upgrade(path, post):
     Verified by md5 before the atomic replace: a CDN that served a degraded
     variant must never be allowed to overwrite the file it claims to fix."""
     url = post.get("file_url")
-    if not url or not post.get("md5"):
+    if not url or not post.get("md5") or not os.path.isfile(path):
         return False
-    data = cast(bytes, _get(url, {}, parse="content", timeout=300))
+    parsed = urllib.parse.urlparse(str(url))
+    # file_url is API-controlled: https + danbooru CDN only, never a
+    # LAN/localhost target; extension must match the file it replaces
+    if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".donmai.us"):
+        return False
+    ext = str(post.get("file_ext") or "").lower().lstrip(".")
+    local_ext = os.path.splitext(path)[1].lower().lstrip(".")
+    if ext and {ext, local_ext} - {"jpg", "jpeg"} and ext != local_ext:
+        return False
+    cap = post.get("file_size")
+    cap = int(cap) if isinstance(cap, int) and cap > 0 else 512 * 1024 * 1024
+    data = cast(bytes, _get(url, {}, parse="content", timeout=300, max_bytes=cap))
     if hashlib.md5(data).hexdigest() != str(post["md5"]).lower():
         return False
     tmp = None
@@ -330,8 +375,83 @@ def _upgrade(path, post):
     return True
 
 
+def _one_entry(img, *, dry, embed, caches, fullsize, tags_map, mutated, stats):
+    """One entry; returns (outcome, detail, site). May raise — the
+    caller counts it failed and moves on."""
+    site = shared.normalize_site(img.get("site", ""))
+    detail = ""
+    md5 = md5_of(img)
+    post_id = _danbooru_id(img) if site == _DANBOORU else None
+    if not md5 and not post_id:
+        outcome = "no_md5"
+    else:
+        query = _query(site, md5, post_id)
+        if not query:
+            outcome = "unsupported"
+        else:
+            url, params, _kind = query
+            try:
+                payload = _get(url, params)
+            except Exception as e:
+                outcome, detail = "failed", str(e)
+            else:
+                post = next((p for p in _posts(payload)
+                             if isinstance(p, dict) and _is_ours(p, md5, post_id)), None)
+                if post is None:
+                    outcome = "not_found"
+                    # posts that matched nothing = query not honored (or a
+                    # blip); a second consecutive miss retires the entry —
+                    # but only a bare candidate (a tagged entry that's gone
+                    # needs no retiring: it is never asked again anyway)
+                    if not dry and is_bare(img, tags_map.get(_gid(img)) if tags_map is not None else None):
+                        img["md5_misses"] = miss_count(img) + 1
+                        mutated.append(img)
+                else:
+                    tags = _buckets(post, site, caches)
+                    if not _count(tags):
+                        outcome = "empty"
+                    else:
+                        outcome = "refetched"
+                        if not dry:
+                            img.pop("md5_misses", None)
+                            img["tags"] = tags
+                            mutated.append(img)
+                            path = os.path.join(shared.MASTER_FOLDER,
+                                                img.get("filepath") or "")
+                            if fullsize:
+                                # fullsize mode keeps the bytes pristine
+                                # (embedding would change them and invite a
+                                # re-download on every future run)
+                                try:
+                                    if md5 and md5 != str(post.get("md5") or "").lower() \
+                                            and _upgrade(path, post):
+                                        stats["fullsize"] += 1
+                                except Exception as e:
+                                    detail = str(e)
+                            elif embed:
+                                _embed(path, tags, site)
+    return outcome, detail, site
+
+
+_RUN_LOCK = threading.Lock()
+
+
 def refetch_entries(entries, *, dry=False, embed=True, caches=None, progress=None,
                     checkpoint=None, fullsize=False, tags_map=None):
+    # single-flight: two rescans must not run two heals over the same
+    # resident entries (double misses, colliding .meta writes)
+    if not _RUN_LOCK.acquire(blocking=False):
+        return Counter({"busy": 1})
+    try:
+        return _refetch_entries(entries, dry=dry, embed=embed, caches=caches,
+                                progress=progress, checkpoint=checkpoint,
+                                fullsize=fullsize, tags_map=tags_map)
+    finally:
+        _RUN_LOCK.release()
+
+
+def _refetch_entries(entries, *, dry=False, embed=True, caches=None, progress=None,
+                     checkpoint=None, fullsize=False, tags_map=None):
     """Recover tags for entries whose only tag is the folder name.
 
     Mutates each entry's tags in place (the caller owns the gallery dict and
@@ -361,58 +481,15 @@ def refetch_entries(entries, *, dry=False, embed=True, caches=None, progress=Non
         for idx, img in enumerate(entries, 1):
             if STOP:
                 raise KeyboardInterrupt
-            site = shared.normalize_site(img.get("site", ""))
-            detail = ""
-            md5 = md5_of(img)
-            post_id = _danbooru_id(img) if site == _DANBOORU else None
-            if not md5 and not post_id:
-                outcome = "no_md5"
-            else:
-                query = _query(site, md5, post_id)
-                if not query:
-                    outcome = "unsupported"
-                else:
-                    url, params, _kind = query
-                    try:
-                        payload = _get(url, params)
-                    except Exception as e:
-                        outcome, detail = "failed", str(e)
-                    else:
-                        post = next((p for p in _posts(payload)
-                                     if isinstance(p, dict) and _is_ours(p, md5, post_id)), None)
-                        if post is None:
-                            outcome = "not_found"
-                            # posts that matched nothing = query not honored (or a
-                            # blip); a second consecutive miss retires the entry —
-                            # but only a bare candidate (a tagged entry that's gone
-                            # needs no retiring: it is never asked again anyway)
-                            if not dry and is_bare(img, tags_map.get(_gid(img)) if tags_map is not None else None):
-                                img["md5_misses"] = miss_count(img) + 1
-                                mutated.append(img)
-                        else:
-                            tags = _buckets(post, site, caches)
-                            if not _count(tags):
-                                outcome = "empty"
-                            else:
-                                outcome = "refetched"
-                                if not dry:
-                                    img.pop("md5_misses", None)
-                                    img["tags"] = tags
-                                    mutated.append(img)
-                                    path = os.path.join(shared.MASTER_FOLDER,
-                                                        img.get("filepath") or "")
-                                    if fullsize:
-                                        # fullsize mode keeps the bytes pristine
-                                        # (embedding would change them and invite a
-                                        # re-download on every future run)
-                                        try:
-                                            if md5 and md5 != str(post.get("md5") or "").lower() \
-                                                    and _upgrade(path, post):
-                                                stats["fullsize"] += 1
-                                        except Exception as e:
-                                            detail = str(e)
-                                    elif embed:
-                                        _embed(path, tags, site)
+            try:
+                outcome, detail, site = _one_entry(
+                    img, dry=dry, embed=embed, caches=caches,
+                    fullsize=fullsize, tags_map=tags_map,
+                    mutated=mutated, stats=stats)
+            except Exception as e:  # KeyboardInterrupt is BaseException, passes through
+                # one poison entry (unreadable file, malformed tags/site)
+                # must not abort the heal for everything after it, every launch
+                outcome, detail, site = "failed", str(e)[:200], "?"
             stats[outcome] += 1
             if len(mutated) >= CHECKPOINT_EVERY:
                 _commit()
@@ -452,8 +529,8 @@ def refetch_gallery_bare(limit=None, dry=False, entries=None, progress=None,
     for start in range(0, len(ids), shared._TAG_CHUNK):
         tagmap.update(shared.gallery_tags_for(ids[start:start + shared._TAG_CHUNK]))
     entries = [i for i in candidates if worth_trying(i, tagmap.get(_gid(i)))]
-    if limit:
-        entries = entries[:limit]
+    if limit is not None:
+        entries = entries[:max(0, limit)]
     # checkpointed saves, not one at the end: a shutdown mid-run keeps the
     # tags it already fetched instead of starting the next launch from zero
     stats = refetch_entries(entries, dry=dry, progress=progress, fullsize=fullsize,
@@ -487,7 +564,9 @@ def main(argv=None):
     absent = sum(1 for i in bare
                  if supports(i.get("site", "")) and miss_count(i) >= MISS_LIMIT)
     recoverable = [i for i in bare if worth_trying(i)]
-    todo = recoverable[:args.limit] if args.limit else recoverable
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be >= 0")
+    todo = recoverable[:args.limit] if args.limit is not None else recoverable
     # fullsize reaches beyond bare candidates: already-tagged danbooru copies
     # are re-encodes too, and their tags must not keep them from upgrading
     extra = []

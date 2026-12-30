@@ -58,7 +58,10 @@ def read_record(path):
             if kind == BOX:
                 if size - length > MAX_METADATA:
                     raise ValueError('Rems tag metadata exceeds 4 MiB')
-                record = json.loads(stream.read(size - length).decode('utf-8'))
+                try:
+                    record = json.loads(stream.read(size - length).decode('utf-8'))
+                except RecursionError as exc:
+                    raise ValueError('Rems tag metadata is nested too deeply') from exc
                 if not isinstance(record, dict) or record.get('schema') != 'Rems_Dl/JXL/1':
                     raise ValueError('Unknown Rems JXL metadata schema')
                 if record.get('text') is not None and not isinstance(record['text'], str):

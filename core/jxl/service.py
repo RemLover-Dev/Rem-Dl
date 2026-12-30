@@ -169,6 +169,7 @@ class JxlService:
         self.job: dict[str, Any] = {}
         self.thread = None
         self.grants = set()
+        self.walk_errors = []
         atexit.register(self.close)
 
     def available(self):
@@ -179,9 +180,11 @@ class JxlService:
 
     def allow_selection(self, path):
         with self.lock:
-            if len(self.grants) >= 32:
-                self.grants.clear()
-            self.grants.add(str(Path(path).resolve()))
+            grant = str(Path(path).resolve())
+            if grant not in self.grants:
+                while len(self.grants) >= 32:
+                    self.grants.pop(next(iter(self.grants)))  # evict one, not all 32
+                self.grants.add(grant)
 
     def allowed_path(self, value):
         if not isinstance(value, str) or not value.strip() or '\x00' in value:
@@ -194,7 +197,8 @@ class JxlService:
         # helper call is not). Symlink escapes are caught by the
         # resolved-path recheck below.
         lexical = os.path.abspath(os.path.expanduser(value))
-        if not any(lexical == str(root) or lexical.startswith(str(root) + os.sep)
+        if not any(lexical == str(root)
+                   or lexical.startswith(str(root).rstrip(os.sep) + os.sep)
                    for root in roots):
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
         path = Path(lexical).resolve(strict=True)
@@ -202,7 +206,7 @@ class JxlService:
         # negative-guard form mirroring the gallery routes in Rems_Dl.py
         matched = None
         for root in roots:
-            if path == root or str(path).startswith(str(root) + os.sep):
+            if path == root or str(path).startswith(str(root).rstrip(os.sep) + os.sep):
                 matched = root
                 break
         if matched is None:
@@ -260,7 +264,10 @@ class JxlService:
                 raise ValueError('Choose a JXL file to restore' if mode == 'restore' else 'Choose a still PNG, JPG/JPEG or WebP image')
             return [source]
         files = []
-        for root, dirs, names in os.walk(source, followlinks=False):
+        walk_errors = []
+        for root, dirs, names in os.walk(
+                source, followlinks=False,
+                onerror=lambda e: walk_errors.append(str(e))):
             if self.cancel_event.is_set():
                 break
             dirs[:] = (sorted(d for d in dirs
@@ -274,6 +281,9 @@ class JxlService:
                     files.append(path)
                     if len(files) > MAX_FILES:
                         raise ValueError('Select a smaller folder: maximum 100,000 images per job')
+        # unreadable subfolders are surfaced on the job, not fatal:
+        # converting the readable rest beats converting nothing
+        self.walk_errors = walk_errors
         return files
 
     def command(self, request, response):
@@ -388,6 +398,11 @@ class JxlService:
         active = []
         try:
             files = self.discover(source, mode, recursive)
+            if self.walk_errors:
+                with self.lock:
+                    self.job['error'] = (
+                        f"{len(self.walk_errors)} folder(s) could not be read "
+                        f"and were skipped: {self.walk_errors[0]}")
             budget = memory_budget()
             allocations = parallel_threads(len(files), budget)
             cpu_total = sum(allocations)

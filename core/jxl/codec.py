@@ -37,9 +37,9 @@ class Options:
     def validate(self):
         if self.mode not in MODES:
             raise ValueError('Unknown conversion mode')
-        if not 1 <= self.quality <= 99:
+        if type(self.quality) is not int or not 1 <= self.quality <= 99:
             raise ValueError('Lossy quality must be between 1 and 99')
-        if not 1 <= self.effort <= 9:
+        if type(self.effort) is not int or not 1 <= self.effort <= 9:
             raise ValueError('Effort must be between 1 and 9')
         if type(self.threads) is not int or not 1 <= self.threads <= MAX_THREADS:
             raise ValueError(f'Threads must be between 1 and {MAX_THREADS}')

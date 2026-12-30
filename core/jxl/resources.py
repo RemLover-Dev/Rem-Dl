@@ -32,7 +32,9 @@ def available_memory():
     try:
         for line in Path('/proc/meminfo').read_text(encoding="utf-8").splitlines():
             if line.startswith('MemAvailable:'):
-                amounts.append(int(line.split()[1]) * 1024)
+                parts = line.split()
+                if len(parts) > 1:
+                    amounts.append(int(parts[1]) * 1024)
     except (OSError, ValueError):
         pass
     if not amounts:
@@ -82,10 +84,25 @@ def plan(path, mode, budget=0):
                 return 128 * MIB + pixels * 32 + size * 3, pixels, 'lossless'
             raise ValueError('This JXL has no Rems conversion record')
         width, height = record.get('width'), record.get('height')
-        if type(width) is not int or type(height) is not int:
-            return budget, 0, 'lossless'
+        if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+            if mode != 'display':
+                raise ValueError('This JXL conversion record has invalid dimensions')
+            # display: fall through to the header probe below via pixels=0
+            width = height = 0
         highbit = record.get('bit_depth') == 16
         pixels = width * height
+        if mode == 'display':
+            # the record is file-controlled data: a lying 10x10 record on
+            # a gigapixel codestream must not bypass the pixel bound
+            try:
+                import pillow_jxl  # noqa: F401 - registers the JXL codec
+                from PIL import Image
+                with Image.open(path) as image:
+                    pixels = max(pixels, image.width * image.height)
+            except Exception:
+                if not pixels:
+                    return budget, 0, 'lossless'
+
         reversible = mode != 'display' and record.get('encoding') == 'jpeg'
     else:
         from PIL import Image

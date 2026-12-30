@@ -405,7 +405,7 @@ def test_fullsize_swaps_a_reencode_for_the_original(tmp_path, monkeypatch):
     post = _dan_post(12038425, hashlib.md5(fresh).hexdigest())
     fetched = []
 
-    def fake_get(url, params, bearer=None, parse="json", timeout=20):
+    def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         if parse == "content":
             fetched.append(url)
             return fresh
@@ -429,7 +429,7 @@ def test_fullsize_leaves_an_already_original_file_alone(tmp_path, monkeypatch):
     entry, path = _fullsize_setup(tmp_path, monkeypatch, fresh)
     post = _dan_post(12038425, hashlib.md5(fresh).hexdigest())
 
-    def fake_get(url, params, bearer=None, parse="json", timeout=20):
+    def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         assert parse != "content"          # bytes never requested
         return [post]
 
@@ -448,7 +448,7 @@ def test_fullsize_dry_run_never_touches_the_bytes(tmp_path, monkeypatch):
     entry, path = _fullsize_setup(tmp_path, monkeypatch, stale)
     post = _dan_post(12038425, hashlib.md5(b"original bytes").hexdigest())
 
-    def fake_get(url, params, bearer=None, parse="json", timeout=20):
+    def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         assert parse != "content"
         return [post]
 
@@ -468,7 +468,7 @@ def test_a_degraded_download_never_overwrites_the_file(tmp_path, monkeypatch):
     claimed = hashlib.md5(b"the real original").hexdigest()
     post = _dan_post(12038425, claimed)
 
-    def fake_get(url, params, bearer=None, parse="json", timeout=20):
+    def fake_get(url, params, bearer=None, parse="json", timeout=20, **kw):
         if parse == "content":
             return b"what the CDN actually sent"   # md5 != claimed
         return [post]

@@ -29,6 +29,9 @@ def _open_image(src, long_edge=None):
     from PIL import Image
     if str(src).lower().endswith(".jxl"):
         try:
+            import os
+            if os.path.getsize(src) > 512 * 1024 * 1024:
+                raise ValueError("JXL exceeds 512 MiB")
             from core import jxl_fast
             with open(src, "rb") as fh:
                 return jxl_fast.decode_jxl_image(
@@ -45,8 +48,9 @@ def _open_image(src, long_edge=None):
 
 def _task_display_copy(args):
     """args: {src, out, long_edge} -> writes out+'.png' or out+'.jpg'."""
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
     from core import jxl_fast
+    args["long_edge"] = max(16, min(8192, int(args["long_edge"])))
     opened = _open_image(args["src"], args["long_edge"])
     if opened is None:
         return _result(False, reason="animated")
@@ -55,8 +59,11 @@ def _task_display_copy(args):
             return _result(False, reason="animated")
         if max(src.size) <= args["long_edge"] and not str(args["src"]).lower().endswith(".jxl"):
             return _result(False, reason="already_small")
+        # transpose only when orientation demands it: exif_transpose
+        # forces a full-frame load+copy even for unrotated images
         try:
-            src = ImageOps.exif_transpose(src)
+            if src.getexif().get(0x0112) not in (None, 1):
+                src = ImageOps.exif_transpose(src)
         except Exception:
             pass
         alpha = "A" in src.getbands() or "transparency" in src.info
@@ -81,9 +88,9 @@ def _task_display_copy(args):
 
 def _task_thumb(args):
     """args: {src, out, thumb_px} -> writes args['out'], returns ext/mime."""
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
     from core import jxl_fast
-    px = int(args["thumb_px"])
+    px = max(16, min(8192, int(args["thumb_px"])))
     opened = _open_image(args["src"], px)
     if opened is None:
         return _result(False, reason="animated")
@@ -93,14 +100,16 @@ def _task_thumb(args):
             orientation = img.getexif().get(0x0112)
         except Exception:
             orientation = None
-        if orientation:
+        alpha = "A" in img.getbands() or "transparency" in img.info
+        # draft BEFORE any load: after exif_transpose the frame is already
+        # fully decoded and draft is a no-op
+        img.draft("RGB", (px * 2, px * 2))
+        img = jxl_fast.downscale(img, px)  # before convert: no full-frame copy
+        if orientation and orientation != 1:
             try:
                 img = ImageOps.exif_transpose(img)
             except Exception:
                 pass
-        alpha = "A" in img.getbands() or "transparency" in img.info
-        img.draft("RGB", (px * 2, px * 2))
-        img = jxl_fast.downscale(img, px)  # before convert: no full-frame copy
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
@@ -149,7 +158,12 @@ def main(argv):
         print(json.dumps({"ok": False, "error": f"unknown task {argv[2]!r}"}))
         return 2
     try:
-        args = json.loads(sys.stdin.read() or "{}")
+        raw = sys.stdin.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("worker args too large")
+        args = json.loads(raw or "{}")
+        if not isinstance(args, dict):
+            raise ValueError("worker args must be a JSON object")
         return task(args)
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}), flush=True)

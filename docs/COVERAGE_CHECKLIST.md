@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 337 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -31,20 +31,20 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `core/gallery_store.py` (deep-read, 2026-12-29)
 - [x] `core/jobs.py` — cycle 50 deep-read (2026-12-30)
-- [ ] `core/jxl/__init__.py`
-- [ ] `core/jxl/codec.py`
-- [ ] `core/jxl/cpu.py`
-- [ ] `core/jxl/highbit.py`
-- [ ] `core/jxl/metadata.py`
-- [ ] `core/jxl/progress.py`
-- [ ] `core/jxl/resources.py`
-- [ ] `core/jxl/routes.py`
-- [ ] `core/jxl/service.py`
-- [ ] `core/jxl/worker.py`
+- [x] `core/jxl/__init__.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/codec.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/cpu.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/highbit.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/metadata.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/progress.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/resources.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/routes.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/service.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/worker.py` — cycle 51 deep-read (2026-12-30)
 - [x] `core/jxl_fast.py` (jxl-fast cycle, 2026-12-29)
-- [ ] `core/md5_refetch.py`
-- [ ] `core/media_sandbox.py`
-- [ ] `core/media_worker.py`
+- [x] `core/md5_refetch.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/media_sandbox.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/media_worker.py` — cycle 51 deep-read (2026-12-30)
 - [x] `core/notifications.py`
 - [x] `core/pixiv_notify.py`
 - [x] `core/planning_import.py` — cycle 48 deep-read
@@ -54,7 +54,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/shared.py` (deep-read, 2026-12-29)
 - [x] `core/tag_excludes.py` — cycle 48 deep-read
 - [x] `core/ui_config.py` — cycle 43 deep-read (type validation)
-- [ ] `core/watchers/__init__.py`
+- [x] `core/watchers/__init__.py` — cycle 51 deep-read (2026-12-30)
 - [x] `core/watchers/anime_dl.py` — cycle 50 deep-read (2026-12-30)
 - [x] `core/watchers/danbooru.py` — cycle 50 deep-read (2026-12-30)
 - [x] `core/watchers/eshuushuu.py` — cycle 50 deep-read (2026-12-30)
@@ -196,6 +196,7 @@ Total: 326 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
 - [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
 - [x] `test/test_cycle50_watcher_adapters.py` — cycle 50 (watcher adapter payload guards)
+- [x] `test/test_cycle51_core_guards.py` — cycle 51 (2026-12-30)
 - [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
 - [ ] `test/test_favorites_convert_window.py`
 - [x] `test/test_frost_tranche.py` — frost tranche pinning

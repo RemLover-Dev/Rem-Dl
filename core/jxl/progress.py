@@ -5,6 +5,7 @@ only per-image percentage available is an inference: a measured seconds-per-
 pixel rate turns elapsed time into a fraction of the current file. Rates are
 learned per (kind, effort) after the first completed file of that shape.
 """
+import math
 import threading
 from pathlib import Path
 
@@ -36,7 +37,7 @@ def _key(kind, effort):
 
 def eta_seconds(pixels, kind, effort=5):
     """Expected encode seconds for this image; 0 when the size is unknown."""
-    if pixels <= 0:
+    if not math.isfinite(pixels) or pixels <= 0:
         return 0.0
     seed = _SEED.get(kind, 0.1) * (max(1, int(effort or 5)) / 5) ** 1.5
     with _LOCK:
@@ -46,8 +47,8 @@ def eta_seconds(pixels, kind, effort=5):
 
 def observe(kind, effort, seconds, pixels):
     """Feed one completed encode back into the rate estimate."""
-    if pixels <= 0 or seconds <= 0:
-        return
+    if not (math.isfinite(pixels) and math.isfinite(seconds)) or pixels <= 0 or seconds <= 0:
+        return  # NaN/inf would poison the learned rate for the process
     sample = seconds / (pixels / 1_000_000)
     with _LOCK:
         key = _key(kind, effort)
@@ -56,6 +57,6 @@ def observe(kind, effort, seconds, pixels):
 
 def fraction(started, eta, now):
     """Fraction of the current file done, capped so it never reads complete."""
-    if not eta or eta <= 0:
+    if not eta or not math.isfinite(eta) or eta <= 0:
         return 0.0
     return max(0.0, min(MAX_FRACTION, (now - started) / eta))

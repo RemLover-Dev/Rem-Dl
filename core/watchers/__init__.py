@@ -24,7 +24,9 @@ Test seam: each adapter's fetch() is monkeypatchable directly
 """
 
 import datetime
+import math
 import os
+import re
 import threading
 import time
 import uuid
@@ -38,7 +40,10 @@ MAX_PAGES_PER_CHECK = 10   # bounded scan per check (resumable via scan_pid)
 # ponytail: unreachable checkpoint after 100 pages -> re-baseline instead
 # of paging through a site's whole history forever
 MAX_CYCLE_PAGES = 100
-ANTI_BAN_PAUSE = env_float("ANTI_BAN_PAUSE", 3.0)
+# operator env, but a negative/NaN/inf pause would raise inside every
+# multi-page check after page 0 and wedge the checkpoint
+_pause = env_float("ANTI_BAN_PAUSE", 3.0)
+ANTI_BAN_PAUSE = min(60.0, max(0.0, _pause)) if math.isfinite(_pause) else 3.0
 
 from core.watchers import (  # noqa: E402
     anime_dl,
@@ -86,12 +91,46 @@ _POOL = None
 
 # ---------- store ----------
 
+def _num(v, default=0.0):
+    try:
+        out = float(v)
+    except (TypeError, ValueError):
+        return default
+    return out if math.isfinite(out) else default
+
+
 def _load():
+    """Load + repair the store shape. Valid JSON with the wrong shape
+    (hand-edit, legacy migration, partial restore) must not kill the
+    scheduler thread or 500 the CRUD routes: non-list/non-dict entries
+    are dropped and numeric runtime fields are coerced/clamped."""
     with _lock:
         raw = DatabaseManager.load_json(WATCHERS_FILE)
         if not isinstance(raw, dict):
             raw = {}
-        raw.setdefault("watchers", [])
+        ws = raw.get("watchers")
+        clean = []
+        for w in ws if isinstance(ws, list) else []:
+            if not isinstance(w, dict) or not w.get("watcher_id"):
+                continue
+            w = dict(w)
+            w["interval_minutes"] = max(5, min(1440, int(_num(w.get("interval_minutes"), 5)) or 5))
+            w["last_checked_at"] = max(0.0, _num(w.get("last_checked_at")))
+            w["scan_pid"] = max(0, int(_num(w.get("scan_pid"))))
+            if w.get("baseline_at") is not None:
+                w["baseline_at"] = _num(w.get("baseline_at")) or None
+            if w.get("last_seen_post_id") is not None:
+                w["last_seen_post_id"] = str(w["last_seen_post_id"])
+            if w.get("scan_newest_id") is not None:
+                w["scan_newest_id"] = str(w["scan_newest_id"])
+            w["tags"] = [t for t in w["tags"] if isinstance(t, str)] \
+                if isinstance(w.get("tags"), list) else []
+            w["ratings"] = [r for r in w["ratings"] if isinstance(r, str)] \
+                if isinstance(w.get("ratings"), list) else []
+            if isinstance(w.get("enabled"), str):
+                w["enabled"] = w["enabled"].strip().lower() in ("1", "true", "yes", "on")
+            clean.append(w)
+        raw["watchers"] = clean
         return raw
 
 
@@ -118,9 +157,13 @@ def _set_runtime(wid, fields, snapshot=None):
         raw = _load()
         for w in raw["watchers"]:
             if w["watcher_id"] == wid:
-                if (snapshot is not None
-                        and snapshot.get("initialized")
-                        and not w.get("initialized")):
+                if snapshot is not None and (
+                        (snapshot.get("initialized") and not w.get("initialized"))
+                        # reconfigured mid-check (incl. during baseline):
+                        # baseline_at/tags/ratings moved under us, so this
+                        # verdict belongs to the old query
+                        or int(_num(snapshot.get("config_rev")))
+                        != int(_num(w.get("config_rev")))):
                     return None
                 w.update(fields)
                 _save(raw)
@@ -140,12 +183,14 @@ def _clean(data):
         tags = [t.strip().lower() for t in raw_tags if t.strip()]
         if not tags:
             return None, "at least one tag is required"
+        if len(tags) > 50 or any(len(t) > 200 for t in tags):
+            return None, "too many tags (max 50, 200 chars each)"
         out["tags"] = tags
     if "ratings" in data:
         raw_ratings = data.get("ratings")
         if not isinstance(raw_ratings, list) or not all(isinstance(r, str) for r in raw_ratings):
             return None, "ratings must be a list of strings"
-        ratings = [r.strip() for r in raw_ratings if r.strip()]
+        ratings = list(dict.fromkeys(r.strip() for r in raw_ratings if r.strip()))
         bad = [r for r in ratings if r not in RATING_TOKENS]
         if bad:
             return None, f"unknown rating: {bad[0]}"
@@ -153,11 +198,13 @@ def _clean(data):
     if "interval_minutes" in data:
         try:
             iv = int(data["interval_minutes"])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None, "interval must be a number of minutes"
         out["interval_minutes"] = max(5, min(1440, iv))
     if "enabled" in data:
-        out["enabled"] = bool(data["enabled"])
+        if not isinstance(data["enabled"], bool):
+            return None, "enabled must be true or false"
+        out["enabled"] = data["enabled"]
     return out, None
 
 
@@ -178,7 +225,7 @@ def create(data):
         "tags": fields["tags"],
         "ratings": fields.get("ratings") or [],
         "interval_minutes": fields.get("interval_minutes") or 5,
-        "enabled": True,
+        "enabled": fields.get("enabled", True),
         "initialized": False,
         "baseline_at": time.time(),
         "last_seen_post_id": None,
@@ -211,7 +258,8 @@ def update(wid, data):
             # a different result set needs a fresh baseline: no flood of
             # old posts, no stale checkpoint from the old query
             w.update({"initialized": False, "last_seen_post_id": None,
-                      "baseline_at": time.time(),
+                      "baseline_at": time.time(), "last_checked_at": 0,
+                      "config_rev": int(_num(w.get("config_rev"))) + 1,
                       "scan_pid": 0, "scan_newest_id": None, "error": ""})
         _save(raw)
         out = dict(w)
@@ -236,8 +284,12 @@ def remove(wid):
 # ---------- shared check engine ----------
 
 def _source(src):
-    """Per-site adapter module. Unknown source falls back to gelbooru's."""
-    return _ADAPTERS.get(src) or _ADAPTERS["gelbooru"]
+    """Per-site adapter module. Unknown source is an error, never a
+    silent query against a different site under the wrong name."""
+    mod = _ADAPTERS.get(src)
+    if mod is None:
+        raise ValueError(f"unsupported watcher source: {src!r}")
+    return mod
 
 
 def _ts_flex(v):
@@ -246,10 +298,17 @@ def _ts_flex(v):
         return 0.0
     if isinstance(v, (int, float)):
         return float(v)
-    s = str(v)
+    s = str(v).strip()
     try:
-        return datetime.datetime.fromisoformat(
-            s.replace("Z", "+00:00")).timestamp()
+        epoch = float(s)  # numeric-string epoch
+        return epoch if math.isfinite(epoch) else 0.0
+    except ValueError:
+        pass
+    try:
+        dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:  # sites emit UTC; local-time reading shifts baseline
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
     except ValueError:
         pass
     try:
@@ -262,12 +321,15 @@ def _ts_flex(v):
 def _collect(posts, checkpoint, fresh, keep):
     """Append until the checkpoint id appears (feed is newest-first)."""
     for p in posts:
-        if not isinstance(p, dict):
-            continue
+        if not isinstance(p, dict) or p.get("id") is None:
+            continue  # id-less posts can never checkpoint or dedup
         if str(p.get("id")) == checkpoint:
             return fresh, True
-        if keep and not keep(p):
-            continue
+        try:
+            if keep and not keep(p):
+                continue
+        except Exception:
+            continue  # one malformed post must not wedge the watcher
         fresh.append(p)
     return fresh, False
 
@@ -277,7 +339,12 @@ def _entries(w, posts):
     fields = _source(w.get("source")).fields
     out = []
     for p in posts:
-        thumb, rating, url = fields(p)
+        if not isinstance(p, dict) or p.get("id") is None:
+            continue
+        try:
+            thumb, rating, url = fields(p)
+        except Exception:
+            continue
         out.append({
             "external_id": str(p.get("id")),
             "watcher_id": w["watcher_id"],
@@ -285,19 +352,29 @@ def _entries(w, posts):
             "read": False,
             "title": title,
             # cheap thumb: the site's own preview, never the full-res file
-            "thumb": thumb,
+            "thumb": str(thumb)[:2000] if thumb else thumb,
             "rating": rating,
             "metadata": {"tags": w.get("tags") or [],
                          "ratings": w.get("ratings") or [],
                          "post_id": str(p.get("id")),
-                         "url": url},
+                         "url": str(url)[:2000] if url else url},
         })
     return out
 
 
+def _still_current(w):
+    """False when the watcher was reconfigured/deleted mid-check: its
+    results belong to the old query and must not be ingested."""
+    cur = next((x for x in list_watchers() if x["watcher_id"] == w["watcher_id"]), None)
+    return (cur is not None
+            and int(_num(cur.get("config_rev"))) == int(_num(w.get("config_rev"))))
+
+
 def check_watcher(w):
     """One watcher check. Never raises; returns {new, error}."""
-    wid = w["watcher_id"]
+    wid = w.get("watcher_id")
+    if not wid:
+        return {"new": 0, "error": "watcher has no id"}
     src = w.get("source")
     mod = None
     try:
@@ -320,13 +397,20 @@ def check_watcher(w):
             if fetch_pages:
                 # cursor-paged sites (X): the adapter returns the whole new
                 # window at once, so there is no page cursor to resume
-                posts = fetch_pages(api_tag, w)
+                # no truncation: the adapter already materialized the
+                # window, and cutting it would advance the checkpoint
+                # past posts that were never notified
+                posts = fetch_pages(api_tag, w) or []
                 pages_done = MAX_PAGES_PER_CHECK
             else:
-                posts = mod.fetch(api_tag, 0)
+                # a site ignoring `limit` must not blow up memory: the
+                # page bound is ours to enforce, not the adapter's promise
+                posts = (mod.fetch(api_tag, 0) or [])[:limit]
                 pages_done = 1
+            posts = [p for p in posts if isinstance(p, dict) and p.get("id") is not None]
             if not posts:
-                _set_runtime(wid, {"last_checked_at": time.time(), "error": ""})
+                _set_runtime(wid, {"last_checked_at": time.time(), "error": ""},
+                             snapshot=w)
                 return {"new": 0, "error": ""}
             if not w.get("initialized"):
                 # baseline: only notify posts uploaded after baseline_at
@@ -336,13 +420,17 @@ def check_watcher(w):
                 # ponytail: window = newest page only; a busier
                 # tag offline longer loses the tail -- paginate the
                 # baseline if that ever bites
-                cutoff = float(w.get("baseline_at") or 0)
-                fresh = [p for p in posts
-                         if 0 < cutoff <= _ts_flex(p.get("created_at"))
-                         and (not keep or keep(p))]
+                cutoff = _num(w.get("baseline_at"))
+                fresh = []
+                for p in posts:
+                    try:
+                        if 0 < cutoff <= _ts_flex(p.get("created_at")) and (not keep or keep(p)):
+                            fresh.append(p)
+                    except Exception:
+                        continue
                 new_entries = (notifications.ingest(w["source"],
                                                     _entries(w, fresh))
-                               if fresh else [])
+                               if fresh and _still_current(w) else [])
                 _set_runtime(wid, {"initialized": True,
                                    "last_seen_post_id": str(posts[0]["id"]),
                                    "last_checked_at": time.time(), "error": ""},
@@ -350,8 +438,10 @@ def check_watcher(w):
                 return {"new": len(new_entries), "error": ""}
             cycle_newest = str(posts[0]["id"])
             if fetch_pages:
-                # the adapter already bounded the window (new posts only)
-                fresh = [p for p in posts if not keep or keep(p)]
+                # window overlaps the checkpoint (X starts before it):
+                # collect up to the checkpoint like paged sources, or
+                # baseline-swallowed posts re-notify as "new"
+                fresh, _reached = _collect(posts, checkpoint, fresh, keep)
                 reached = True
             else:
                 fresh, reached = _collect(posts, checkpoint, fresh, keep)
@@ -359,7 +449,7 @@ def check_watcher(w):
 
         while not reached and not exhausted and pages_done < MAX_PAGES_PER_CHECK:
             time.sleep(ANTI_BAN_PAUSE)
-            posts = mod.fetch(api_tag, pid)
+            posts = (mod.fetch(api_tag, pid) or [])[:limit]
             pages_done += 1
             if not posts:
                 exhausted = True
@@ -369,7 +459,8 @@ def check_watcher(w):
 
         if reached or exhausted:
             # only here, after successful fetches, does the checkpoint move
-            new_entries = notifications.ingest(w["source"], _entries(w, fresh))
+            new_entries = (notifications.ingest(w["source"], _entries(w, fresh))
+                           if _still_current(w) else [])
             _set_runtime(wid, {"last_seen_post_id": cycle_newest or checkpoint,
                                "initialized": True, "scan_pid": 0,
                                "scan_newest_id": None,
@@ -379,7 +470,8 @@ def check_watcher(w):
 
         # cap hit: collected posts are notified (dedup makes re-notify
         # impossible); checkpoint stays put so nothing below is skipped
-        new_entries = notifications.ingest(w["source"], _entries(w, fresh))
+        new_entries = (notifications.ingest(w["source"], _entries(w, fresh))
+                       if _still_current(w) else [])
         if pid > MAX_CYCLE_PAGES:
             err = (f"checkpoint unreachable after {pid * limit} posts "
                    "- re-baselined")
@@ -399,11 +491,18 @@ def check_watcher(w):
     except Exception as e:  # watcher failures must never take anything down
         # name the site with its display capitalization ("Danbooru: HTTP 403")
         name = getattr(mod, "NAME", str(src).title())
-        err = str(e)
+        # requests errors embed the full URL+query — api_key/login/
+        # password_hash must never reach disk, the API, or the log
+        err = re.sub(r"([?&](?:api_key|login|password_hash|user_id|key|token)=)[^&\s'\"]+",
+                     r"\1<redacted>", str(e))
         if not err.lower().startswith(name.lower()):
             err = f"{name}: {err}"
         err = err[:300]
-        _set_runtime(wid, {"last_checked_at": time.time(), "error": err})
+        try:
+            _set_runtime(wid, {"last_checked_at": time.time(), "error": err},
+                         snapshot=w)
+        except Exception:
+            pass  # never-raise contract, even when the store write fails
         return {"new": 0, "error": err}
 
 
@@ -430,6 +529,11 @@ def check_now(source=None):
                     continue
                 try:
                     res = check_watcher(w)
+                except Exception as exc:  # one watcher must not skip the rest
+                    _log(f"[{w.get('source')}] check failed: {exc}")
+                    _release(wid)
+                    continue
+                try:
                     if res.get("error"):
                         _log(f"[{w['source']}] {res['error']}")
                     if res.get("new"):
@@ -528,24 +632,33 @@ def _submit(w):
         finally:
             _release(wid)
 
-    assert _POOL is not None
-    _POOL.submit(run)
+    try:
+        assert _POOL is not None
+        _POOL.submit(run)
+    except Exception:
+        _release(wid)  # else the watcher stays claimed forever
+        raise
 
 
 def _loop():
     time.sleep(8)  # let the server + frontend come up first
     while True:
-        for w in _idle_due():
-            _submit(w)
-        _wakeup.wait(timeout=_seconds_until_due())
+        try:
+            for w in _idle_due():
+                _submit(w)
+            timeout = _seconds_until_due()
+        except Exception as exc:  # a bad record must not kill the scheduler
+            _log(f"watcher scheduler: {exc}")
+            timeout = 60.0
+        _wakeup.wait(timeout=timeout)
         _wakeup.clear()
 
 
 def _pool_size():
     """Watcher concurrency follows the user's Settings request limit."""
     try:
-        return max(1, int(float(get_settings().get("req_rate_limit", 4))))
-    except (TypeError, ValueError):
+        return max(1, min(16, int(float(get_settings().get("req_rate_limit", 4)))))
+    except (TypeError, ValueError, OverflowError):
         return 4
 
 
@@ -553,8 +666,9 @@ def start_scheduler(emit_fn, log_fn=None):
     global _emit_fn, _log_fn, _POOL
     _emit_fn = emit_fn
     _log_fn = log_fn
-    if _STATE["running"]:
-        return
-    _STATE["running"] = True
-    _POOL = ThreadPoolExecutor(max_workers=_pool_size(), thread_name_prefix="rems-watcher")
+    with _lock:
+        if _STATE["running"]:
+            return
+        _POOL = ThreadPoolExecutor(max_workers=_pool_size(), thread_name_prefix="rems-watcher")
+        _STATE["running"] = True
     threading.Thread(target=_loop, daemon=True).start()

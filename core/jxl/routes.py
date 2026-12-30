@@ -45,10 +45,16 @@ def _jxl_error_message(exc, fallback):
 def _prune_browser_png_cache(cache, keep):
     """Bound optional disk copies. A large original pair is allowed, but old
     comparisons are discarded. No image is regenerated in an idle loop."""
-    files = sorted(cache.glob('*.png'), key=lambda p: p.stat().st_mtime, reverse=True)
+    def _stat(p):
+        try:
+            st = p.stat()
+            return st.st_mtime, st.st_size
+        except OSError:
+            return 0, 0
+    files = sorted(cache.glob('*.png'), key=lambda p: _stat(p)[0], reverse=True)
     total = 0
     for index, p in enumerate(files):
-        total += p.stat().st_size
+        total += _stat(p)[1]
         if p != keep and (index >= 3 and (index >= 12 or total > 256 * 1024 * 1024)):
             p.unlink(missing_ok=True)
 
@@ -80,12 +86,15 @@ def browser_png(path, cache, difference_with=None):
             # server. (Wide-gamut ICC sources keep raw pixels on this path;
             # normalize() below would convert — booru downloads are
             # overwhelmingly sRGB.) Any failure falls through to PIL.
-            temporary = target.with_suffix('.tmp')
+            # ffmpeg infers the muxer from the suffix: '.tmp' can never
+            # succeed, '.tmp.png' can
+            temporary = target.with_suffix('.tmp.png')
             try:
-                proc = subprocess.run(
+                proc = media_sandbox.run_media(
                     ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
                      "-y", "-i", str(source), "-frames:v", "1", str(temporary)],
-                    capture_output=True, timeout=180, check=False)
+                    capture_output=True, timeout=180, check=False,
+                    fsize_mb=700)
                 if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 0:
                     os.replace(temporary, target)
                     _prune_browser_png_cache(cache, target)
@@ -179,7 +188,9 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
     def jxl_reveal():
         # xdg-open fires on the SERVER's desktop — a remote client gets
         # nothing visible, so tell them to copy the path instead
-        if request.remote_addr not in ('127.0.0.1', '::1'):
+        is_local = (local_only() if local_only is not None
+                    else request.remote_addr in ('127.0.0.1', '::1'))
+        if not is_local:
             return jsonify(error='Reveal runs on the server machine — copy the folder path instead'), 501
         snapshot = service.snapshot()
         path = Path(snapshot.get('output', ''))

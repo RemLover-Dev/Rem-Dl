@@ -1,7 +1,9 @@
 """Portable conversion thread budget; a share of cores, not a CPU usage quota."""
 import os
 
-MAX_THREADS = 1024
+# highbit's ffmpeg command builder rejects >256 threads; a larger cap
+# here made every 16-bit conversion fail on very-many-core machines
+MAX_THREADS = 256
 
 
 def available_cpu_count():

@@ -7,6 +7,7 @@ import hashlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -117,12 +118,16 @@ def pixel_hash(source, width, height, threads):
     """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer."""
     expected = width * height * 8
     digest, count = hashlib.sha256(), 0
-    fh = open(source, "rb")
-    with tempfile.TemporaryFile() as errors:
+    with open(source, "rb") as fh, tempfile.TemporaryFile() as errors:
         process = media_sandbox.popen_media(_command(source, 'pipe:1', threads,
             ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdin=fh, stdout=subprocess.PIPE,
             stderr=errors, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert process.stdout is not None
+        # no timeout here meant a crafted input could hang the worker
+        # until the service's 1800 s kill (forever for direct callers)
+        deadline = threading.Timer(600, media_sandbox.kill_media_tree, args=(process,))
+        deadline.daemon = True
+        deadline.start()
         try:
             while True:
                 block = process.stdout.read(1024 * 1024)
@@ -135,10 +140,10 @@ def pixel_hash(source, width, height, threads):
             if process.wait() or count != expected:
                 raise ValueError('Could not verify all 16-bit pixel samples')
         finally:
-            fh.close()
+            deadline.cancel()
             process.stdout.close()
             if process.poll() is None:
-                process.kill()
+                media_sandbox.kill_media_tree(process)
             process.wait()
     return digest.hexdigest()
 
