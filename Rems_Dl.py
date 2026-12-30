@@ -1929,6 +1929,11 @@ def get_zerochan_subtags():
     if any(c in tag for c in "/\\?#%") or tag in (".", "..") or ".." in tag.split():
         return jsonify([])
     url = "https://www.zerochan.net/" + urllib.parse.quote_plus(tag)
+    # Restriction guard on the final URL string: fixed scheme/host and a
+    # single encoded path segment (quote_plus output charset only).
+    if not re.fullmatch(
+            r"https://www\.zerochan\.net/[A-Za-z0-9+._~%-]+", url):
+        return jsonify([])
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or parsed.netloc != "www.zerochan.net":
         return jsonify([])
