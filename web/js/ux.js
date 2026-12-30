@@ -458,7 +458,7 @@
             }
         });
         navFilter.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && navFilter.value) { event.preventDefault(); event.stopPropagation(); navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
+            if (event.key === 'Escape' && navFilter.value && !(typeof _escBail === 'function' && _escBail(event))) { event.preventDefault(); event.stopPropagation(); navFilter.value = ''; navFilter.dispatchEvent(new Event('input')); }
             if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229
                     && navFilter.value.trim()) {
                 const first = [...document.querySelectorAll('.tab-buttons .tab-btn:not([hidden])')]

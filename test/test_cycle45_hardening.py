@@ -93,7 +93,7 @@ def test_jxl_in_top_esc_layer():
 
 def test_hp_and_plan_yield_to_confirm():
     assert "_escAnyOpen('confirm', 'ctx'" in SCRIPT.split("hp.onKey = ")[1][:300]
-    assert "if (document.querySelector('.custom-confirm-overlay')) return;" in PLAN
+    assert "overlays.indexOf(ov) < overlays.length - 1" in PLAN  # cycle70: yield only upward
 
 
 def test_ctx_hover_flag_and_pre_focus():

@@ -105,7 +105,11 @@ function planModal(inner, escHandler, onClose) {
         if (e.key === "Escape") {
             // an open custom-select menu inside the modal eats Escape first
             if (typeof _escBail === 'function' && _escBail(e)) return;
-            if (document.querySelector('.custom-confirm-overlay')) return;
+            // yield only to an overlay opened above this modal: plan
+            // modals reuse the confirm-overlay class, so a plain
+            // selector matched our own overlay and Escape never closed
+            const overlays = [...document.querySelectorAll('.custom-confirm-overlay')];
+            if (overlays.indexOf(ov) < overlays.length - 1) return;
             const openSel = panel.querySelector(".custom-select.open");
             if (openSel) {
                 e.preventDefault(); e.stopImmediatePropagation();
