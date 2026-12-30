@@ -30,3 +30,21 @@ x_accounts.db*
 *.sqlite3-wal
 *.pem
 *.key
+# docs, tests tooling and agent notes are not runtime files
+docs/
+tools/
+AGENTS.md
+*.md
+dist/
+build/
+.venv/
+venv/
+node_modules/
+htmlcov/
+.coverage
+.mypy_cache/
+downloads/
+gallery/
+credentials*
+*secret*
+*token*
