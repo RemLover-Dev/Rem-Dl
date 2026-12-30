@@ -10,7 +10,10 @@ import pathlib
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("bypass_access_guard")
+# bypass_access_guard is requested only where a route/socket is actually
+# exercised (the client fixture below and the disconnect test), not
+# module-wide: pure queue/resolver/encoding tests run with the real
+# AccessGuard in place (cycle-38 queue #2).
 
 _ENV_KEYS = ["API_TIMEOUT", "RETRY_WAIT", "ANTI_BAN_PAUSE",
              "DOWNLOAD_RETRIES", "USE_PROXY", "PROXY_URL", "VERIFY_TLS"]
@@ -29,7 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def client():
+def client(bypass_access_guard):
     old_testing = Rems_Dl.app.config.get("TESTING")
     Rems_Dl.app.config["TESTING"] = True
     try:
@@ -81,17 +84,21 @@ def test_api_settings_partial_post_never_wipes(client, monkeypatch):
                           "x_username": "rem", "pixiv_cookie": "sess"})
     monkeypatch.setattr(Rems_Dl, "settings", stub)
 
-    client.post("/api/api-settings", json={}, headers=H)
+    r = client.post("/api/api-settings", json={}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert stub.data["gelbooru_api_key"] == "keepme"
 
     # unknown keys and non-string values are dropped, stored values kept
-    client.post("/api/api-settings",
-                json={"evil": "x", "gelbooru_api_key": 123}, headers=H)
+    r = client.post("/api/api-settings",
+                    json={"evil": "x", "gelbooru_api_key": 123}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert "evil" not in stub.data
     assert stub.data["gelbooru_api_key"] == "keepme"
 
     # an explicitly posted empty string still clears that one field
-    client.post("/api/api-settings", json={"gelbooru_api_key": ""}, headers=H)
+    r = client.post("/api/api-settings", json={"gelbooru_api_key": ""},
+                    headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert stub.data["gelbooru_api_key"] == ""
     assert stub.data["pixiv_cookie"] == "sess"
 
@@ -156,6 +163,7 @@ def test_queue_bump_duplicate_target_identity_runs_once(queue_state):
 
 # --- disconnect refcount ------------------------------------------------------
 
+@pytest.mark.usefixtures("bypass_access_guard")
 def test_one_tab_disconnect_does_not_kill_app(monkeypatch):
     timers = []
 
@@ -271,6 +279,7 @@ def test_suggest_zerochan_pipe_and_dict(suggest):
     client, install, _ = suggest
     install([{"value": "rem|extra"}, "rem", {"name": "ram"}])
     r = client.post("/api/tags/zerochan", json={"query": "re"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["rem", "ram"]
 
 
@@ -278,12 +287,15 @@ def test_suggest_rule34_and_dan_values(suggest):
     client, install, _ = suggest
     install([{"value": "rem"}, {"value": "rem"}, {"other": 1}])
     r = client.post("/api/tags/rule34", json={"query": "re"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["rem"]
     install([{"value": "a&amp;b"}, "bare"])
     r = client.post("/api/tags/dan", json={"query": "a"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     # dan needs >=2 chars: short query short-circuits to learned-only
     assert r.get_json() == []
     r = client.post("/api/tags/dan", json={"query": "ab"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["a&b", "bare"]
 
 
@@ -291,12 +303,15 @@ def test_suggest_yande_sankaku_gsbooru_names(suggest):
     client, install, _ = suggest
     install([{"name": "rem"}, {"name": "ram"}, {"name": "zzz"}])
     r = client.post("/api/tags/yande", json={"query": "re"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["rem"]
     install([{"tagName": "rem"}, {"name": "junk,"}, {"tagName": "rem"}])
     r = client.post("/api/tags/sankaku", json={"query": "re"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["rem"]
     install({"tags": [{"name": "rem"}, {"name": "ram"}]})
     r = client.post("/api/tags/gsbooru", json={"query": "re"}, headers=H)
+    assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json() == ["rem", "ram"]
 
 

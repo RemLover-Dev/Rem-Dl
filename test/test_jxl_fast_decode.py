@@ -4,10 +4,13 @@ Single-threaded by design (num_threads=1 everywhere here): the speed
 comes from not decoding/probing repeatedly, not from more cores/GPU.
 """
 import io
+import pathlib
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("bypass_access_guard")
+# No Flask route is exercised here, so no bypass_access_guard: the real
+# AccessGuard stays in place for this module (cycle-38 queue #2).
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 from core import jxl_fast
 
@@ -67,13 +70,13 @@ def test_native_decode_and_downscale():
 
 def test_media_worker_entry_before_heavy_imports():
     """--media-worker must dispatch before Flask/app imports (~0.9s/job)."""
-    src = open("Rems_Dl.py", encoding="utf-8").read()
+    src = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
     assert src.index("--media-worker") < src.index("from flask import")
     assert src.index("--media-worker") < src.index("import requests")
 
 
 def test_display_thumb_jxl_worker_first_and_merged_probe():
-    src = open("core/display_thumb.py", encoding="utf-8").read()
+    src = (ROOT / "core" / "display_thumb.py").read_text(encoding="utf-8")
     # one merged ffprobe (dims+pix_fmt), not separate spawns
     assert src.count('"ffprobe"') == 1
     assert "stream=width,height,pix_fmt" in src
