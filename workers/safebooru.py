@@ -149,9 +149,10 @@ class SafebooruWorker(BaseWorker):
                 file_url = str_field(post, "file_url")
                 if not file_url:
                     continue
-                # defense in depth: never file a non-safe post under Safe
+                # defense in depth: never file a non-safe post under
+                # Safe — a missing/unknown rating is not proof of safe
                 post_rating = str_field(post, "rating").strip().lower()
-                if post_rating and post_rating not in ("s", "g", "safe", "general"):
+                if post_rating not in ("s", "g", "safe", "general"):
                     continue
 
                 ext = file_url.split('?')[0].split('#')[0].rsplit('.', 1)[-1].lower()
@@ -189,6 +190,7 @@ class SafebooruWorker(BaseWorker):
                     characters,
                     copyrights,
                     metadata_tags,
+                    rating="safe",
                     source_md5=post.get("hash")):
                     collected_count += 1
 

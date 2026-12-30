@@ -1442,7 +1442,11 @@ async function saveGelWatcher() {
     const body = {
         source: watcherSourceId(),
         tags: watcherTags,
-        ratings: (document.getElementById("watcherGelRating").value || "").split(/\s+/).filter(Boolean),
+        // rating-less sources hide the dropdown; its stale value must
+        // not ride along (the server rejects ratings it cannot apply)
+        ratings: (NOTIF_SOURCES[watcherSourceId()] || {}).ratings === false
+            ? []
+            : (document.getElementById("watcherGelRating").value || "").split(/\s+/).filter(Boolean),
         interval_minutes: parseInt(document.getElementById("watcherInterval").value, 10) || 5,
     };
     const url = editingWatcherId ? "/api/watchers/" + editingWatcherId : "/api/watchers";
@@ -3582,9 +3586,27 @@ function updateNotifStatus(d) {
     el.innerHTML = parts.join("  ·  ");
 }
 
+// canonical blur rating for a notification card. Stored ratings use
+// each source vocabulary (moebooru s = safe, danbooru s = sensitive,
+// gelbooru words, pixiv letters/canonical); rule34 is all-explicit.
+// Unknown/missing on a source that can carry explicit content blurs
+// as explicit (fail closed); safe-only sources stay unblurred.
+function notifRatingCanon(n) {
+    const src = String((n && n.source) || "").toLowerCase();
+    if (src === "rule34") return "explicit";
+    const r = String((n && n.rating) || "").trim().toLowerCase();
+    const moe = ["konachan", "yande", "sankaku"].includes(src);
+    const map = moe
+        ? { s: "safe", safe: "safe", g: "safe", general: "safe", q: "questionable", questionable: "questionable", e: "explicit", explicit: "explicit" }
+        : { g: "safe", general: "safe", safe: "safe", s: "sensitive", sensitive: "sensitive", suggestive: "sensitive", q: "questionable", questionable: "questionable", e: "explicit", explicit: "explicit" };
+    if (map[r]) return map[r];
+    return ["safebooru", "zerochan", "eshuushuu"].includes(src) ? "safe" : "explicit";
+}
+
 function notifCardShell(n, idx, body, flashTitle) {
+    const canon = notifRatingCanon(n);
     return `
-        <div class="image-card-log" style="position: relative; align-items: stretch; ">
+        <div class="image-card-log${ratingBlurred(canon) ? " is-nsfw" : ""}" data-rating="${canon}" style="position: relative; align-items: stretch; ">
             ${body}
             <button data-action="flash-notif" data-arg="${idx}" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
         </div>`;

@@ -326,6 +326,29 @@ def _buckets(post, site, caches):
     return tags
 
 
+_RATING_CANON = {
+    "g": "safe", "general": "safe", "safe": "safe",
+    "s": "sensitive", "sensitive": "sensitive",
+    "q": "questionable", "questionable": "questionable",
+    "e": "explicit", "explicit": "explicit",
+}
+# moebooru letters differ: s is safe there, not sensitive
+_RATING_CANON_MOE = {**_RATING_CANON, "s": "safe"}
+_RATING_RANK = {"safe": 0, "sensitive": 1, "questionable": 2,
+                "explicit": 3}
+
+
+def _post_rating(post, site):
+    """Canonical gallery rating from a refetched post, or None when
+    the post carries no recognized rating."""
+    raw = post.get("rating")
+    if not isinstance(raw, str):
+        return None
+    table = _RATING_CANON_MOE if site in ("yande", "konachan") \
+        else _RATING_CANON
+    return table.get(raw.strip().lower())
+
+
 def _count(tags):
     return sum(len(v) for v in tags.values() if isinstance(v, list))
 
@@ -531,6 +554,17 @@ def _one_entry(img, *, dry, embed, caches, fullsize, tags_map, mutated, stats):
                         if not dry:
                             img.pop("md5_misses", None)
                             img["tags"] = tags
+                            # persist the post's own rating too: a
+                            # healed entry kept whatever rating the
+                            # rescan guessed (often none/safe), so an
+                            # explicit post could sit unblurred.
+                            # Worst-wins: never lower a known rating.
+                            canon = _post_rating(post, site)
+                            if canon and _RATING_RANK[canon] >= \
+                                    _RATING_RANK.get(
+                                        str(img.get("rating") or "")
+                                        .strip().lower(), -1):
+                                img["rating"] = canon
                             mutated.append(img)
                             path = contained_path(img)
                             if path is None:

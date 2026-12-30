@@ -80,15 +80,29 @@ def fetch(api_tag, pid):
     return posts
 
 
+def _restrict(p):
+    """x_restrict as int 0/1/2, or None when missing/invalid. Missing
+    used to read as 0 (all-ages), leaking unrated works into a
+    Safe-only watcher; bool is not a rating either."""
+    v = p.get("x_restrict")
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v in (0, 1, 2) else None
+    if isinstance(v, str) and v.strip() in ("0", "1", "2"):
+        return int(v.strip())
+    return None
+
+
 def keep(w, p):
-    codes = {str(r).rsplit(":", maxsplit=1)[-1].lower() for r in (w.get("ratings") or [])}
+    codes = {str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+             for r in (w.get("ratings") or []) if str(r).strip()}
     if codes:
-        allowed = set().union(*(X_BY_CODE.get(c, {0}) for c in codes))
-        try:
-            restrict = int(p.get("x_restrict") or 0)
-        except (TypeError, ValueError):
-            restrict = 0
-        if restrict not in allowed:
+        # an unrecognized code contributes nothing (it used to default
+        # to {0}/safe); codes with no known mapping match nothing
+        allowed = set().union(*(X_BY_CODE.get(c, set()) for c in codes))
+        restrict = _restrict(p)
+        if restrict is None or restrict not in allowed:
             return False
     ex = {str(t)[1:].lower() for t in (w.get("tags") or [])
           if str(t).startswith("-") and len(str(t)) > 1}
@@ -107,4 +121,7 @@ def fields(p):
     thumb = urls.get("square_medium") or urls.get("medium") or ""
     url = (meta.get("original_image_url") or urls.get("large")
            or urls.get("medium") or "")
-    return thumb, "", url
+    # rating letter for the notification card's blur mark; unknown
+    # stays "" and the card blurs fail-closed
+    letter = {0: "g", 1: "q", 2: "e"}.get(_restrict(p), "")
+    return thumb, letter, url

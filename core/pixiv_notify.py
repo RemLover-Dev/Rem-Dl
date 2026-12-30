@@ -114,6 +114,12 @@ def entry_from_work(w):
         "artist_id": _id_str(u.get("id")),
         "artist_name": _str(u.get("name")),
         "thumb": _str(urls.get("square_medium")),
+        # canonical rating for the card's blur mark; missing/invalid
+        # x_restrict stays "" (unknown) and the card blurs fail-closed
+        "rating": {0: "safe", 1: "questionable", 2: "explicit"}.get(
+            w.get("x_restrict")
+            if isinstance(w.get("x_restrict"), int)
+            and not isinstance(w.get("x_restrict"), bool) else -1, ""),
         "create_date": _str(w.get("create_date")),
         "discovered_at": time.time(),
         "read": False,

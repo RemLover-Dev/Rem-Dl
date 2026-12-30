@@ -27,6 +27,10 @@ class NekosiaWorker(BaseWorker):
                        "sensitive": "suggestive"}.get(r, "safe")
         self.rating_label = "Sensitive" if self.rating == "suggestive" else "Safe"
         self.rating_canon = "sensitive" if self.rating == "suggestive" else "safe"
+        # per-image dirs: the API stamps each image with its own rating
+        # and a suggestive run may still return safe images (docs), so
+        # the requested rating must never be stamped onto a file
+        self._rating_dirs = {}
         self.api_base = "https://api.nekosia.cat/api/v1/images"
         safe_tag_folder = folder_component(self.tag, fallback="catgirl")
         self.tag_dir = os.path.join(self.site_root, safe_tag_folder)
@@ -106,6 +110,26 @@ class NekosiaWorker(BaseWorker):
             for img in fresh:
                 if self.stop_event.is_set() or collected >= need: break
 
+                # the image's OWN rating decides folder + stored rating;
+                # missing/unknown fails closed, and suggestive never
+                # passes a Safe run even if the API leaks it
+                img_rating = img.get("rating")
+                img_rating = img_rating.strip().lower() \
+                    if isinstance(img_rating, str) else ""
+                if img_rating not in ("safe", "suggestive"):
+                    continue
+                if self.rating == "safe" and img_rating != "safe":
+                    continue
+                img_label = "Sensitive" if img_rating == "suggestive" else "Safe"
+                img_canon = "sensitive" if img_rating == "suggestive" else "safe"
+                img_dir = self._rating_dirs.get(img_label)
+                if img_dir is None:
+                    img_dir = os.path.join(
+                        self.tag_dir,
+                        folder_component(img_label, fallback="Safe"))
+                    safe_ensure_dir(img_dir)
+                    self._rating_dirs[img_label] = img_dir
+
                 if wanted:
                     raw_t = img.get("tags")
                     img_tags = [t.lower() for t in raw_t if isinstance(t, str)] \
@@ -132,7 +156,7 @@ class NekosiaWorker(BaseWorker):
                 if ext not in {"jpg", "jpeg", "png", "webp", "gif", "bmp", "tiff"}:
                     ext = "jpg"
                 filename = sanitize_filename(f"{img_id}.{ext}", fallback=f"nekosia_{img_id}.jpg")
-                filepath = os.path.join(self.rating_dir, filename)
+                filepath = os.path.join(img_dir, filename)
 
                 raw_t = img.get("tags")
                 tags = [t for t in raw_t if isinstance(t, str) and t] \
@@ -146,7 +170,7 @@ class NekosiaWorker(BaseWorker):
                 copyrights = [copyright_str] if isinstance(copyright_str, str) and copyright_str else []
 
                 if await self.enqueue_download(url, filepath, filename, tags, artists,
-                                               copyrights=copyrights, rating=self.rating_canon):
+                                               copyrights=copyrights, rating=img_canon):
                     collected += 1
 
             # fresh IDs that are all already on disk: progress-based stop,

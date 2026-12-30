@@ -35,8 +35,16 @@ def query(tags, ratings):
     return tag, (",".join(codes) if codes and len(codes) < 3 else "")
 
 
+_WORD_TO_LETTER = {"general": "g", "safe": "g", "sensitive": "s",
+                   "questionable": "q", "explicit": "e"}
+
+
 def keep(w, p):
-    desired = _desired(w.get("ratings") or [])
+    ratings = [r for r in (w.get("ratings") or []) if str(r).strip()]
+    desired = _desired(ratings)
+    if ratings and len(desired) != len(
+            {str(r).strip().lower() for r in ratings}):
+        return False  # unrecognized rating token: fail closed
     if desired:
         r = p.get("rating")
         if isinstance(r, bool):
@@ -44,7 +52,8 @@ def keep(w, p):
         elif isinstance(r, int) or (isinstance(r, str) and r.isdigit()):
             letter = RATING_BY_INT.get(int(r), "")
         else:
-            letter = str(r or "").strip().lower()
+            letter = _WORD_TO_LETTER.get(str(r or "").strip().lower(),
+                                         str(r or "").strip().lower())
         if letter not in desired:
             return False
     ex = {str(t)[1:] for t in (w.get("tags") or [])

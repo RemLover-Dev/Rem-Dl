@@ -226,6 +226,7 @@ Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_gallery_display_guards.py`
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `test/test_hunt_batch_a_security.py` — hunt batch A (2026-12-30)
+- [x] `test/test_hunt_batch_b_rating.py` — hunt batch B (2026-12-30)
 - [x] `test/test_hunt_batch_c2.py` — hunt batch C2 deep-read (2026-12-30)
 - [x] `test/test_hunt_fixes.py`
 - [x] `test/test_icon_system.py` — icon system pinning

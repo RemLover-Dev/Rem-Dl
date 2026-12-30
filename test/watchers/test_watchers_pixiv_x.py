@@ -150,7 +150,7 @@ def test_pixiv_keep_ratings_and_exclusions():
 def test_pixiv_fields_picks_preview_and_original():
     thumb, rating, url = pixiv.fields(ILLUST)
     assert thumb == "https://i.pximg.net/sq.jpg"
-    assert rating == ""
+    assert rating == "g"  # ILLUST is x_restrict 0; card blur letter
     assert url == "https://i.pximg.net/orig.jpg"
 
 

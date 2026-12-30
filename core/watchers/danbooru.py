@@ -19,6 +19,20 @@ def query(tags, ratings):
     return tag
 
 
+def keep(w, p):
+    ratings = [r for r in (w.get("ratings") or []) if str(r).strip()]
+    if not ratings:
+        return True
+    codes = {str(r).strip().lower().rsplit(":", maxsplit=1)[-1]
+             for r in ratings
+             if str(r).strip().lower() in RATING_TOKENS}
+    if len(codes) != len({str(r).strip().lower() for r in ratings}):
+        return False  # unrecognized rating token: fail closed
+    # local check on top of the server metatag: missing/unknown post
+    # rating never passes an active filter
+    return str(p.get("rating") or "").strip().lower() in codes
+
+
 def fetch(api_tag, pid):
     """One danbooru page (page param is 1-based; pid stays 0-based)."""
     params = {"tags": api_tag, "page": pid + 1, "limit": LIMIT}

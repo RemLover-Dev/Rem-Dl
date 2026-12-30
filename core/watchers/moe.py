@@ -29,8 +29,19 @@ def query(tags, ratings):
 
 
 def keep(w, p):
-    letters = letters_of(w.get("ratings") or [])
-    return len(letters) <= 1 or p.get("rating") in letters
+    ratings = [r for r in (w.get("ratings") or []) if str(r).strip()]
+    if not ratings:
+        return True
+    letters = letters_of(ratings)
+    if not letters:
+        return False  # typed-but-unrecognized rating: fail closed
+    # never trust the server-side metatag alone: a site that ignores
+    # rating:s (or answers a malformed post) notified explicit under
+    # Safe-only because single-rating keep() returned True blindly
+    post = str(p.get("rating") or "").strip().lower()
+    if post == "g":
+        post = "s"
+    return post in letters
 
 
 fields = std_fields

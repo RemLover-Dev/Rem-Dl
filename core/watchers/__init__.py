@@ -78,6 +78,13 @@ _ADAPTERS = {
     "x": x_twitter,
 }
 SOURCES = tuple(_ADAPTERS)
+# sources whose adapter actually applies a rating filter; the rest
+# (rule34/zerochan/eshuushuu/anime_dl/x) ignore ratings entirely, so
+# accepting ratings for them silently notified explicit posts under
+# a Safe-only selection
+RATING_SOURCES = frozenset(
+    {"gelbooru", "danbooru", "safebooru", "konachan", "yande",
+     "sankaku", "gsbooru", "pixiv"})
 
 _lock = threading.RLock()
 _wakeup = threading.Event()
@@ -232,6 +239,8 @@ def create(data):
     fields, err = _clean(data)
     if err or fields is None:
         return None, err
+    if fields.get("ratings") and source not in RATING_SOURCES:
+        return None, f"ratings are not supported by {source}"
     if not fields.get("tags"):
         return None, "at least one tag is required"
     w = {
@@ -266,6 +275,8 @@ def update(wid, data):
         w = next((x for x in raw["watchers"] if x["watcher_id"] == wid), None)
         if w is None:
             return None, "watcher not found"
+        if fields.get("ratings") and w.get("source") not in RATING_SOURCES:
+            return None, f"ratings are not supported by {w.get('source')}"
         config_changed = any(k in fields and fields[k] != w.get(k)
                              for k in ("tags", "ratings"))
         w.update(fields)
@@ -426,6 +437,13 @@ def _check_watcher(w):
     mod = None
     try:
         mod = _source(src)
+        if w.get("ratings") and src not in RATING_SOURCES:
+            # stored before the create/update guard (or hand-edited):
+            # the adapter would ignore the filter, so fail the check
+            # instead of notifying unfiltered
+            raise ValueError(
+                "ratings are not supported by this source; "
+                "clear the rating selection")
         api_tag = mod.query(w.get("tags") or [], w.get("ratings") or [])
         keep_fn = getattr(mod, "keep", None)
         # adapter contract is keep(watcher, post) -- it may read the

@@ -83,8 +83,9 @@ def test_anime_dl_and_zerochan_shape_guards(monkeypatch):
 
 
 def test_pixiv_keep_and_fields_junk():
-    assert pixiv.keep({"ratings": ["rating:g"], "tags": []},
-                      {"x_restrict": "junk", "tags": []})
+    # junk x_restrict fails closed (batch B): unknown is never safe
+    assert not pixiv.keep({"ratings": ["rating:g"], "tags": []},
+                          {"x_restrict": "junk", "tags": []})
     assert not pixiv.keep({"ratings": ["rating:g"], "tags": []},
                           {"x_restrict": 1, "tags": []})
     assert pixiv.fields({"image_urls": "junk",
