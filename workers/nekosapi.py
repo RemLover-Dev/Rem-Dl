@@ -1,19 +1,18 @@
 import os
 
 from core.shared import (
-    BaseDownloader,
     folder_component,
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import INVALID_RATING, parse_rating_codes
+from workers import BaseWorker, INVALID_RATING, parse_rating_codes
 
 # API rating codes -> canonical gallery ratings (API words differ from the
 # gallery's safe/sensitive/questionable/explicit: suggestive, borderline)
 NEKOSAPI_RATING_CANON = {"safe": "safe", "suggestive": "sensitive",
                          "borderline": "questionable", "explicit": "explicit"}
 
-class NekosApiWorker(BaseDownloader):
+class NekosApiWorker(BaseWorker):
     def __init__(self, tags, amount, rating, net_config):
         super().__init__("nekosapi", "NekosAPI", amount, net_config)
         self.tags = [t.strip() for t in str(tags or "").split(",") if t.strip()]

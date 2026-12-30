@@ -2,14 +2,14 @@ import os
 from urllib.parse import quote
 
 from core.shared import (
-    BaseDownloader,
     folder_component,
     safe_ensure_dir,
     sanitize_filename,
 )
+from workers import BaseWorker
 
 
-class NekosiaWorker(BaseDownloader):
+class NekosiaWorker(BaseWorker):
     def __init__(self, tag, amount, rating, net_config):
         super().__init__("nekosia", "Nekosia", amount, net_config)
         self.tag = str(tag or "").strip().lower() or "catgirl"

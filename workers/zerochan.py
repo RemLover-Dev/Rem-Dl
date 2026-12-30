@@ -19,7 +19,6 @@ from curl_cffi import requests as curl_requests
 
 from core import media_sandbox
 from core.shared import (
-    BaseDownloader,
     get_following_validated_redirects,
     validate_public_url,
     absorb_duplicate,
@@ -29,6 +28,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
+from workers import BaseWorker
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -241,7 +241,7 @@ class _DummyAsyncSession:
         return None
 
 
-class ZerochanWorker(BaseDownloader):
+class ZerochanWorker(BaseWorker):
     """Zerochan downloader built entirely on curl_cffi (no gallery-dl).
 
     Enumeration uses Zerochan's own ``?json`` listing (XML feed as fallback);

@@ -264,6 +264,7 @@ Total: 363 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/workers/test_sankaku_rating.py`
 - [x] `test/workers/test_ugoira.py`
 - [x] `test/workers/test_x_stitch.py`
+- [x] `test/workers/test_worker_contract.py` — unified worker contract (2026-12-30)
 - [x] `test/workers/test_x_twitter.py`
 - [x] `test/workers/test_yande_rating.py`
 - [x] `test/workers/test_zerochan_enumerate.py`
@@ -354,6 +355,7 @@ Total: 363 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `web/wallpaper/Rem_zero_d.png` (cycles 2-8, 2026-12-29)
 - [x] `web/wallpaper/Rem_zero_l.png` (cycles 2-8, 2026-12-29)
 - [x] `workers/__init__.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/contract.py` — unified worker contract (2026-12-30)
 - [x] `workers/anime_dl.py` — cycle 54 deep-read (2026-12-30)
 - [x] `workers/danbooru.py` — cycle 53 deep-read (2026-12-30)
 - [x] `workers/eshuushuu.py` — cycle 54 deep-read (2026-12-30)

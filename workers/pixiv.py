@@ -31,7 +31,6 @@ from PIL import Image
 
 from core.pixiv_notify import _log_token_hint  # token steps, logged once per app run
 from core.shared import (
-    BaseDownloader,
     get_following_validated_redirects,
     absorb_duplicate,
     check_duplicate,
@@ -41,6 +40,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
+from workers import BaseWorker
 
 CLIENT_ID = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
 CLIENT_SECRET = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj"
@@ -300,7 +300,7 @@ def _encode_ugoira(resp, frames, gif_path, stop_event=None):
     return True
 
 
-class PixivWorker(BaseDownloader):
+class PixivWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config, exclude_ai=False):
         super().__init__("pixiv", "Pixiv", amount, net_config)
         self.raw_tag = str(tag or "").strip()

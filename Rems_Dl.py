@@ -5033,74 +5033,35 @@ def _dispatch_worker(data):
         else:
             data["tag"] = tag_excludes.apply(worker, tag)
 
+    # Unified worker contract (workers/contract.py): one registry
+    # declares each site's entry point and job fields; dispatch only
+    # injects env credentials, then the adapter builds the call.
+    from workers.contract import build_call_args, get_spec
+    spec = get_spec(worker)
+    if spec is None:
+        return
     if worker == "zero":
-        from workers.zerochan import worker_zerochan
         net_config["zerochan_login"] = os.getenv("ZEROCHAN_LOGIN") or os.getenv("ZEROCHAN_USERNAME", "")
         net_config["zerochan_password"] = os.getenv("ZEROCHAN_PASSWORD", "")
-        worker_zerochan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config)
-    elif worker == "neko":
-        from workers.nekos_best import worker_nekos_best
-        worker_nekos_best(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config)
-    elif worker == "safe":
-        from workers.safebooru import worker_safebooru
-        worker_safebooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("exclusions", []), net_config)
-    elif worker == "rule34":
-        from workers.rule34 import worker_rule34
-        worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
-                      data.get("method", "and"), data.get("sort_type", "id"),
-                      data.get("sort_order", "desc"), data.get("exclusions", []),
-                      net_config, data.get("exclude_ai", False))
-    elif worker == "gelbooru":
-        from workers.gelbooru import worker_gelbooru
-        worker_gelbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "gsbooru":
-        from workers.gsbooru import worker_gsbooru
-        worker_gsbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "nekos_life":
-        from workers.nekos_life import worker_nekos_life
-        worker_nekos_life(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config, data.get("format", "both"))
-    elif worker == "yande":
-        from workers.yande import worker_yande
-        worker_yande(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
-    elif worker == "kona":
-        from workers.konachan import worker_konachan
-        worker_konachan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "dan":
-        from workers.danbooru import worker_danbooru
-        worker_danbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "sankaku":
-        from workers.sankaku import worker_sankaku
-        worker_sankaku(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "anime_dl":
-        from workers.anime_dl import worker_anime_dl
-        worker_anime_dl(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config, data.get("exclusions", []))
     elif worker == "pixiv":
-        from workers.pixiv import worker_pixiv
         net_config["pixiv_refresh_token"] = os.getenv("PIXIV_REFRESH_TOKEN", "")
-        worker_pixiv(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
-                     data.get("rating", ""), data.get("exclusions", []),
-                     net_config, data.get("exclude_ai", False))
-    elif worker == "eshuushuu":
-        from workers.eshuushuu import worker_eshuushuu
-        worker_eshuushuu(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
-                         data.get("exclusions", []), data.get("user_id", ""), net_config)
-    elif worker == "nekosapi":
-        from workers.nekosapi import worker_nekosapi
-        worker_nekosapi(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
-    elif worker == "nekosia":
-        try:
-            from workers.nekosia import worker_nekosia
-            worker_nekosia(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", "safe"), net_config)
-        except ImportError:
-            # the job slot was already taken — dying silently here hands an
-            # occupied slot to the queue with zero user feedback
-            shared.log_msg("nekosia", "worker module missing — install it to use this source")
-            shared.socketio_emit("worker_finished", shared.finish_report("nekosia", 0, 0, 0, False, lambda *_: None))
     elif worker == "x":
         net_config["x_cookies"] = os.getenv("X_COOKIES", "")
         net_config["x_username"] = os.getenv("X_USERNAME", "")
-        from workers.x_twitter import worker_x
-        worker_x(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config)
+    try:
+        module = __import__(f"workers.{spec.module}", fromlist=[spec.entry])
+        entry = getattr(module, spec.entry)
+    except ImportError:
+        if worker != "nekosia":
+            raise
+        # the job slot was already taken — dying silently here hands an
+        # occupied slot to the queue with zero user feedback
+        shared.log_msg("nekosia", "worker module missing — install it to use this source")
+        shared.socketio_emit("worker_finished", shared.finish_report("nekosia", 0, 0, 0, False, lambda *_: None))
+        return
+    amount = _safe_int(data.get("limit", spec.default_limit),
+                       spec.default_limit)
+    entry(*build_call_args(spec, data, amount, net_config))
 
 @socketio.on("get_queue")
 def handle_get_queue():

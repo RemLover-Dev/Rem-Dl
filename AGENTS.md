@@ -12,7 +12,12 @@ to `main` directly.
 - `Rems_Dl.py` — entry point, Flask routes, desktop window/headless.
 - `core/` — backend: database, gallery, JXL pipeline, web security,
   extensions, watchers, jobs, privacy/redaction.
-- `workers/` — one downloader module per site (18 workers).
+- `workers/` — one downloader module per site; `workers/contract.py`
+  is the unified contract registry (site id, entry point, input kind,
+  rating codes, auth, pagination per worker). Every worker class
+  extends `BaseWorker`, dispatch builds calls through the contract
+  adapter, and `test/workers/test_worker_contract.py` enforces
+  conformance — a new worker must declare a spec there.
 - `web/` — UI: `index.html`, `css/` (style + shell), `js/`.
 - `test/` — pytest suite; `docs/COVERAGE_CHECKLIST.md` — the coverage
   checklist that must stay complete (see below).

@@ -10,7 +10,6 @@ from curl_cffi import requests as curl_requests
 
 from core.dedup_store import hash_file
 from core.shared import (
-    BaseDownloader,
     get_following_validated_redirects,
     absorb_duplicate,
     check_duplicate,
@@ -19,7 +18,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import str_field
+from workers import BaseWorker, str_field
 
 API = "https://api.anime-pictures.net/api/v3"
 PER_PAGE = 80
@@ -119,7 +118,7 @@ def _rate_limit_session(session, rate=_SITE_RATE):
     session.get = get
     return session
 
-class AnimeDlWorker(BaseDownloader):
+class AnimeDlWorker(BaseWorker):
     def __init__(self, tag, amount, net_config, exclusions=None):
         super().__init__("anime_dl", "AnimePictures", amount, net_config)
         self.tag = str(tag or "").strip().lower()

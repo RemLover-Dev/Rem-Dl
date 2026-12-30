@@ -7,12 +7,12 @@ from urllib.parse import quote
 import requests
 
 from core.shared import (
-    BaseDownloader,
     folder_component,
     pace_session,
     safe_ensure_dir,
     sanitize_filename,
 )
+from workers import BaseWorker
 
 # same allowlist as danbooru/anime_dl — zip/svg/exe never land on disk
 _ALLOWED_EXTS = {"jpg", "jpeg", "png", "gif", "webp", "mp4", "webm"}
@@ -26,7 +26,7 @@ def _norm_ext(ext):
     return clean if clean in _ALLOWED_EXTS else ""
 
 
-class EShuushuuWorker(BaseDownloader):
+class EShuushuuWorker(BaseWorker):
     def __init__(self, tag, amount, exclusions, user_id, net_config):
         super().__init__("eshuushuu", "e-shuushuu", amount, net_config)
         self.original_tag = str(tag or "").strip()

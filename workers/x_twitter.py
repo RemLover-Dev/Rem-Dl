@@ -10,11 +10,11 @@ from PIL import Image, ImageChops
 
 from core.database import DATABASE_DIR
 from core.shared import (
-    BaseDownloader,
     folder_component,
     media_subdir,
     validated_session_get,
 )
+from workers import BaseWorker
 
 # session store lives with the other per-install runtime state, not the cwd
 TWSCRAPE_DB = os.path.join(DATABASE_DIR, "x_accounts.db")
@@ -85,7 +85,7 @@ def stitch_strips(blobs):
         return None
 
 
-class XWorker(BaseDownloader):
+class XWorker(BaseWorker):
     """Downloads original-size photos from an X (Twitter) profile via twscrape.
 
     Login uses the user's own account credentials, stored once in
