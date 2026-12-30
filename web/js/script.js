@@ -188,22 +188,51 @@ function _escBail(e) { return e.isComposing || e.repeat || e.ctrlKey || e.altKey
 function _focusSnapshot(container) {
     const ae = document.activeElement;
     if (!ae || !container || !container.contains(ae)) return null;
-    const host = ae.closest ? ae.closest('.gallery-card, [data-ctx], [data-sel-tag]') : null;
+    // A tag/artist chip inside a history row is itself [data-ctx], but
+    // the same chip repeats across rows — identity must be the row,
+    // with the chip remembered via action+arg for the inner restore.
+    const host = ae.closest
+        ? (ae.closest('.image-card-log')
+           || ae.closest('.gallery-card, [data-ctx], [data-sel-tag]'))
+        : null;
     if (!host) return null;
-    return { id: host.dataset.id || '', ctx: host.dataset.ctx || '',
-             arg: host.dataset.arg || '', arg2: host.dataset.arg2 || '',
+    // Neighbour fallback counts only hosts of the same kind: history
+    // rows contain nested [data-ctx] tag hosts, so a flat index would
+    // land inside the wrong row after a delete.
+    const kind = host.classList.contains('gallery-card') ? '.gallery-card'
+        : host.classList.contains('image-card-log') ? '.image-card-log'
+        : host.hasAttribute('data-sel-tag') ? '[data-sel-tag]' : '[data-ctx]';
+    const peers = [...container.querySelectorAll(kind)];
+    return { id: host.dataset.id || '',
+             historyId: host.dataset.historyId && host.dataset.historyId !== '0'
+                 ? host.dataset.historyId : '',
+             ctx: host.dataset.ctx || '',
+             arg: (ae.dataset && ae.dataset.arg) || host.dataset.arg || '',
+             arg2: (ae.dataset && ae.dataset.arg2) || host.dataset.arg2 || '',
              selTag: host.dataset.selTag || '', selSite: host.dataset.selSite || '',
+             kind, index: peers.indexOf(host),
              action: ae.dataset ? (ae.dataset.action || '') : '' };
 }
 function _focusRestore(container, snap) {
     if (!snap || !container || document.activeElement !== document.body) return;
-    const hosts = [...container.querySelectorAll('.gallery-card, [data-ctx], [data-sel-tag]')];
+    const hosts = [...container.querySelectorAll('.gallery-card, .image-card-log, [data-ctx], [data-sel-tag]')];
+    // Exact equivalent first; if the action deleted it (context-menu
+    // Delete / remove-from-history), land on the neighbour that took
+    // its place instead of stranding keyboard focus on <body>.
+    const peers = snap.kind ? [...container.querySelectorAll(snap.kind)] : hosts;
     const host = hosts.find(h =>
         (snap.id && h.dataset.id === snap.id) ||
+        (snap.historyId && h.dataset.historyId === snap.historyId) ||
         (snap.ctx && h.dataset.ctx === snap.ctx && h.dataset.arg === snap.arg && h.dataset.arg2 === snap.arg2) ||
-        (snap.selTag && h.dataset.selTag === snap.selTag && h.dataset.selSite === snap.selSite));
+        (snap.selTag && h.dataset.selTag === snap.selTag && h.dataset.selSite === snap.selSite))
+        || peers[Math.min(Math.max(snap.index || 0, 0), peers.length - 1)];
     if (!host) return;
-    const inner = snap.action ? host.querySelector(`[data-action="${CSS.escape(snap.action)}"]`) : null;
+    const inner = snap.action
+        ? [...host.querySelectorAll(`[data-action="${CSS.escape(snap.action)}"]`)]
+            .find(el => !snap.arg
+                || ((el.dataset.arg || '') === snap.arg
+                    && (el.dataset.arg2 || '') === snap.arg2))
+        : null;
     const target = inner || host;
     if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.tabIndex = -1;
     target.focus({ preventScroll: true });
@@ -5102,7 +5131,7 @@ function historyRowHtml(img) {
     const hHoverSrc = hHoverKind === 'video' ? previewImageUrl(safeFp, img.filename) : fullImageUrl(safeFp, img.filename);
     const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}"` : '';
     return `
-    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-rating="${histRating}" style="position: relative; align-items: stretch; ">
+    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-history-id="${Number(img.history_id) || 0}" data-rating="${histRating}" style="position: relative; align-items: stretch; ">
     <button data-action="remove-image-history" data-arg="${Number(img.history_id) || 0}" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
     <button data-action="toggle-image-history-fav" data-arg="${escapeHtml(img.filepath || "")}" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
     <div class="img-card-left"${hHoverAttr} style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
@@ -5150,7 +5179,9 @@ function renderImageHistory() {
         // ponytail: render in pages — full DOM + 100 thumb requests froze the tab
         imgHistFiltered.slice(0, imageHistoryVisible).forEach(img => { htmlStr += historyRowHtml(img); });
     }
+    const _fs = _focusSnapshot(ui);
     ui.innerHTML = htmlStr;
+    _focusRestore(ui, _fs);
     if (imgHistFiltered.length) markHistRowsAnimated(imgHistFiltered.slice(0, imageHistoryVisible));
     if (scroller) jumpScroll(scroller, currentScroll);
     // if the rendered list still doesn't fill the view, keep loading —
@@ -8165,14 +8196,14 @@ function toggleViewerFav() {
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
         if (displayOf(viewer) !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
-        if (document.querySelector('.ctx-menu')) return; // menu owns keys while open
+        if (document.querySelector('.ctx-menu, #jxlCompareModal:not([hidden])')) return; // overlay above owns keys
         if (e.key === 'Escape' && (_escBail(e) || _topEscLayerOpen())) return;
 
         if (e.key === 'Tab') {
             // trap Tab inside the dialog: visible controls only
-            const items = [...viewer.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')]
-                .filter(el => el.offsetParent !== null);
-            if (!items.length) { e.preventDefault(); return; }
+            const items = [...viewer.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), a[href], video[controls], [tabindex]:not([tabindex="-1"])')]
+                .filter(el => el.offsetParent !== null || el === document.activeElement);
+            if (!items.length) { e.preventDefault(); viewer.focus({ preventScroll: true }); return; }
             const i = items.indexOf(document.activeElement);
             if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
             else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }

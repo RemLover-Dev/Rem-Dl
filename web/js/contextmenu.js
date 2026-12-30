@@ -345,13 +345,30 @@ async function deleteImageFromMenu(img, historyMode) {
         if (!r.ok) { showToast("Delete failed: " + (d.error || r.status), { warn: true, icon: WARN_ICON }); return; }
         markDeleted(img.filepath, img.filename);
         if (typeof gallerySelected !== "undefined") { gallerySelected.delete(img.id); gallerySelected.delete(String(img.id)); if (typeof updateSelectBar === "function") updateSelectBar(); }
+        // Capture focus identity BEFORE removing the card: removal drops
+        // focus to <body>, after which the re-render snapshot sees
+        // nothing and keyboard focus is stranded (ctx restore deferred).
+        const grid = document.getElementById("galleryGrid");
+        const focusSnap = !historyMode && grid && typeof _focusSnapshot === "function"
+            ? _focusSnapshot(grid) : null;
         if (img.id) {
             const card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
             if (card) card.remove();
         }
         showToast(d.dedup_warning ? "Image deleted - duplicate cleanup will finish on Refresh" : "Image deleted", d.dedup_warning ? { warn: true, icon: WARN_ICON } : { icon: TRASH_ICON });
         if (historyMode) { if (typeof renderImageHistory === "function") renderImageHistory(); }
-        else loadGallery();
+        else {
+            await loadGallery();
+            if (focusSnap && typeof _focusRestore === "function") {
+                _focusRestore(grid, focusSnap);
+                // last card deleted: empty state replaces the grid, so
+                // there is no neighbour — land on its reset action
+                if (document.activeElement === document.body) {
+                    const reset = grid.querySelector('[data-action="reset-gallery-filters"]');
+                    if (reset) reset.focus({ preventScroll: true });
+                }
+            }
+        }
     } catch (err) { showToast("Delete failed: " + err.message, { warn: true, icon: WARN_ICON }); }
 }
 
