@@ -97,6 +97,9 @@ invent an ETA.
   danger glow blending with the cyan theme. Segmented-control
   animation. Frost material with debanding — never "fix" Frost
   waves by darkening or zooming/cropping the wallpaper.
+- Wallpaper images in `web/wallpaper/` are Hanekawa's exact files
+  from `main` — never recompress, resize, or replace them
+  (restored byte-for-byte 2026-12-30 after marathon recompression).
 - No blue/teal focus ring on mouse click, anywhere. Keyboard focus
   keeps a subtle 1px theme-matched ring (`:focus-visible` only).
 - Blur behaviour for rated content as configured; do not change
