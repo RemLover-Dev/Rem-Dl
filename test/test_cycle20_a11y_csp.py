@@ -1,5 +1,4 @@
 """Cycle 20 pins: a11y auto-labeler, CSP delegation subset, dead CSS."""
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,10 +15,8 @@ def test_converted_handlers_are_gone_from_index():
     assert INDEX.count('data-action="clear-log"') == 17
     assert INDEX.count('data-action="live-color"') == 10
 
-
-def test_inline_handler_count_only_shrinks():
-    handlers = re.findall(r'\bon(?:click|change|input|keydown|keyup|submit|blur|focus)="', INDEX)
-    assert len(handlers) <= 126  # cycle 20 baseline; see docs/CSP_INLINE_PLAN.md
+# Cycle 47: the <=126 inline-handler ceiling that lived here is retired —
+# test_cycle23_csp_complete.py now asserts zero handlers (full on* list).
 
 
 def test_dispatcher_is_fixed_allowlist_no_eval():

@@ -33,11 +33,8 @@ def test_tranche_handlers_gone_from_index():
     for action, count in EXPECTED_COUNTS.items():
         assert INDEX.count(f'data-action="{action}"') == count, action
 
-
-def test_inline_handler_count_shrinks_to_53():
-    handlers = re.findall(
-        r'\bon(?:click|change|input|keydown|keyup|submit|blur|focus)="', INDEX)
-    assert len(handlers) <= 53  # cycle 22 baseline; see docs/CSP_INLINE_PLAN.md
+# Cycle 47: the <=53 inline-handler ceiling that lived here is retired —
+# test_cycle23_csp_complete.py now asserts zero handlers (full on* list).
 
 
 def test_no_onclick_attribute_parsing_remains():
