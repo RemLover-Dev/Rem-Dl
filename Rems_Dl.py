@@ -1590,6 +1590,12 @@ def import_x_cookies():
                             "error": "File has no auth_token/ct0 cookies — export the x.com session cookies"}), 400
 
         staged = os.path.join(DATABASE_DIR, "x_cookies_import.txt")
+        # Windows has no O_NOFOLLOW: refuse a planted symlink explicitly
+        # or the open below would write the session cookies through it
+        # onto an arbitrary file.
+        if os.path.islink(staged):
+            return jsonify({"success": False,
+                            "error": "could not stage the cookie file"}), 400
         # live session cookies — owner-only read, like the staged access token
         fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
                      | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -5584,6 +5590,10 @@ def _persist_generated_access_token():
         return None
     os.makedirs(DATABASE_DIR, exist_ok=True)
     access_token_path = os.path.join(DATABASE_DIR, "rems_access_token")
+    # Windows has no O_NOFOLLOW: drop a planted symlink first (target
+    # never touched) or the token would be written through it.
+    if os.path.islink(access_token_path):
+        os.unlink(access_token_path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(access_token_path, flags, 0o600)
     try:
