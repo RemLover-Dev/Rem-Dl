@@ -513,7 +513,7 @@
     };
 
     document.addEventListener('keydown', event => {
-        if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector('.custom-confirm-overlay')) return;
+        if (event.defaultPrevented || event.isComposing || event.altKey || (typeof _escLayerOpen === 'function' && _escLayerOpen('confirm'))) return;
         const viewer = document.getElementById('galleryViewer');
         if (viewer && getComputedStyle(viewer).display === 'flex') return;
         const options = document.getElementById('Options');
@@ -522,7 +522,7 @@
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && options && getComputedStyle(options).display !== 'none') { event.preventDefault(); saveAllSettings(); }
         else if (!event.ctrlKey && !event.metaKey && !isTypingTarget(event.target)) {
             // '/' must not jump behind an open modal/popup/menu
-            const popupOpen = document.querySelector('.custom-confirm-overlay, .ctx-menu, .custom-select.open, .gallery-dropdown-menu.open, .hp-picker, .color-pop, #jxlCompareModal:not([hidden])');
+            const popupOpen = typeof _escAnyOpen === 'function' && _escAnyOpen('confirm', 'ctx', 'customSelect', 'galleryDropdown', 'datePicker', 'colorPop', 'jxlModal');
             if (event.key === '/' && !popupOpen) { event.preventDefault(); openTab('Gallery'); const search = document.getElementById('gallerySearch'); search.focus(); search.select(); }
         }
     });

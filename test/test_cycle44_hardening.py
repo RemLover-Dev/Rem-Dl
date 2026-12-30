@@ -140,7 +140,7 @@ def test_date_picker_guards_and_roving():
     ux = _js("ux.js")
     assert "event.key === 'Home'" in ux
     assert "c.tabIndex = c === next ? 0 : -1" in ux
-    assert ".hp-picker, .color-pop" in ux              # '/' guard
+    assert "_escAnyOpen('confirm', 'ctx'" in ux  # '/' guard (cycle71)
 
 
 def test_selection_edge_tick_disconnect():

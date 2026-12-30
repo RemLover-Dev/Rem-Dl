@@ -6850,7 +6850,7 @@ document.addEventListener('keydown', function(e) {
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
+    if (_escAnyOpen('confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'galleryDropdown', 'jxlModal')) return;
     e.preventDefault();
     gallerySelectMode = true;
     const ids = galleryState.images.map(i => String(i.id));
@@ -6876,7 +6876,7 @@ document.addEventListener('keydown', function(e) {
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
     if (viewer && displayOf(viewer) === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay, .hp-picker, .ctx-menu, .color-pop')) return;
+    if (_escAnyOpen('confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'galleryDropdown', 'jxlModal')) return;
     if (!gallerySelectMode || !gallerySelected.size) return;
     e.preventDefault();
     selectDelete();
@@ -8822,7 +8822,7 @@ document.addEventListener("keydown", function (e) {
 
         const viewer = document.getElementById("galleryViewer");
         if (viewer && displayOf(viewer) === "flex") return;
-        if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open, .custom-select.open, .hp-picker, .color-pop, .ctx-menu, #jxlCompareModal:not([hidden])")) return;
+        if (_escAnyOpen('confirm', 'galleryDropdown', 'customSelect', 'datePicker', 'colorPop', 'ctx', 'jxlModal')) return;
 
         // Prefer the panel containing the focused control (e.g. the sidebar).
         // If focus is on the document body, use the currently visible tab.
