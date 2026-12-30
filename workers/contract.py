@@ -19,35 +19,10 @@ entry function's positional arguments, so dispatch has one shape and
 a worker whose signature drifts fails the conformance tests instead
 of a live download.
 
-Rating invariant (AGENTS.md): filters fail closed. ``rating_allowed``
-is the contract-level statement of that rule — an unknown, missing or
-invalid post rating never passes an active rating filter, and a
-selection naming no recognized code matches nothing.
+Rating filters fail closed in each worker (AGENTS.md): an unknown,
+missing or invalid post rating never passes an active rating filter.
 """
 from dataclasses import dataclass
-
-CANONICAL_RATINGS = ("safe", "sensitive", "questionable", "explicit")
-
-# Every spelling a worker may report, onto the canonical vocabulary.
-# Exact matches only: "unsafe" must never read as "safe".
-_RATING_ALIASES = {
-    "g": "safe", "general": "safe", "safe": "safe",
-    "s": "sensitive", "sensitive": "sensitive", "suggestive": "sensitive",
-    "q": "questionable", "questionable": "questionable",
-    "borderline": "questionable", "r18": "questionable",
-    "e": "explicit", "explicit": "explicit", "nsfw": "explicit",
-    "r18g": "explicit",
-}
-
-
-def canonical_rating(value):
-    """Canonical rating for a worker-reported value, or None.
-
-    None means unknown/invalid — callers must fail closed on it
-    whenever a rating filter is active."""
-    if not isinstance(value, str):
-        return None
-    return _RATING_ALIASES.get(value.strip().lower())
 
 
 @dataclass(frozen=True)
@@ -134,24 +109,6 @@ SPECS_BY_SITE = {spec.site: spec for spec in SPECS}
 def get_spec(site):
     """Spec for a job-dict site id, or None for an unknown worker."""
     return SPECS_BY_SITE.get(site)
-
-
-def rating_allowed(spec, selected, post_rating):
-    """Contract rating check: may a post pass this worker's filter?
-
-    ``selected`` is the iterable of rating codes the user picked
-    (empty = no filter / all ratings). Fail-closed rules:
-    a selection naming no code the worker accepts matches nothing,
-    and an unknown post rating never passes an active filter."""
-    codes = [c for c in (selected or ()) if c in spec.rating_codes]
-    if selected and not codes:
-        return False
-    if not codes:
-        return True
-    canon = canonical_rating(post_rating)
-    if canon is None:
-        return False
-    return canon in {canonical_rating(c) for c in codes}
 
 
 # Defaults dispatch historically applied per field; kept here so the
