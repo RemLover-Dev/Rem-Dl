@@ -17,6 +17,8 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from werkzeug.security import safe_join
+
 from core.atomic_io import install_no_clobber
 from core.jxl import progress as jxl_progress
 from core.runtime_paths import resource_root
@@ -200,18 +202,21 @@ class JxlService:
         # helper call is not). Symlink escapes are caught by the
         # resolved-path recheck below.
         lexical = os.path.abspath(os.path.expanduser(value))
-        lexical_root = None
+        # safe_join rebuild from a trusted root: the resolved path
+        # is constructed, never the raw user string.
+        joined = None
         for root in roots:
-            if lexical == str(root) or lexical.startswith(
-                    str(root).rstrip(os.sep) + os.sep):
-                lexical_root = str(root).rstrip(os.sep)
-                break
-        # bare startswith negative guard: CodeQL containment barrier
-        if lexical_root is None or not (
-                lexical == lexical_root
-                or lexical.startswith(lexical_root + os.sep)):
+            root_str = str(root).rstrip(os.sep)
+            if lexical == root_str or lexical.startswith(root_str + os.sep):
+                candidate = safe_join(
+                    root_str, os.path.relpath(lexical, root_str))
+                if candidate is not None and os.path.abspath(
+                        candidate) == lexical:
+                    joined = candidate
+                    break
+        if joined is None:
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
-        path = Path(lexical).resolve(strict=True)
+        path = Path(joined).resolve(strict=True)
         # bare startswith is CodeQL's containment barrier (a helper call is not);
         # negative-guard form mirroring the gallery routes in Rems_Dl.py
         matched = None

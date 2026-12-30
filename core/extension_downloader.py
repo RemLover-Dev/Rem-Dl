@@ -13,6 +13,8 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
+from werkzeug.security import safe_join
+
 from core.extensions import (
     EXTENSIONS_DIR,
     INTEGRITY_FILE,
@@ -236,16 +238,20 @@ def _install_source(local_path, ext_id):
     _roots = (os.path.realpath(os.path.expanduser("~")),
               os.path.realpath(_tempfile.gettempdir()),
               os.path.dirname(os.path.realpath(EXTENSIONS_DIR)))
-    _matched = None
+    # safe_join rebuild: the path used below is constructed from a
+    # trusted root + relative part, never the raw user string.
+    _joined = None
     for _root in _roots:
         if local_path == _root or local_path.startswith(_root + os.sep):
-            _matched = _root
-            break
-    # bare startswith negative guard: CodeQL containment barrier
-    if _matched is None or not (
-            local_path == _matched
-            or local_path.startswith(_matched + os.sep)):
+            _candidate = safe_join(
+                _root, os.path.relpath(local_path, _root))
+            if _candidate is not None and os.path.realpath(
+                    _candidate) == local_path:
+                _joined = _candidate
+                break
+    if _joined is None:
         raise SecurityError("Local path must be inside your home folder")
+    local_path = _joined
     manager = get_extension_manager()
     ext_id = _clean_ext_id(ext_id)
     if not ext_id:
@@ -268,7 +274,7 @@ def _install_source(local_path, ext_id):
                                         ignore_cleanup_errors=True) as work:
         stage = os.path.join(work, "stage")
         if os.path.isdir(local_path):
-            source = os.path.realpath(local_path)
+            source = local_path
             try:
                 is_root_or_parent = os.path.commonpath([root, source]) == source
             except ValueError:
@@ -300,11 +306,6 @@ def _install_source(local_path, ext_id):
                     total_bytes += info.st_size
                     if total_files > MAX_FILES or total_bytes > MAX_EXTRACTED:
                         raise SecurityError("Extension exceeds extraction limits")
-            if _matched is None or not (
-                    source == _matched
-                    or source.startswith(_matched + os.sep)):
-                raise SecurityError(
-                    "Local path must be inside your home folder")
             shutil.copytree(source, stage)
         elif zipfile.is_zipfile(local_path):
             if os.path.getsize(local_path) > MAX_DOWNLOAD:

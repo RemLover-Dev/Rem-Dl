@@ -13,6 +13,8 @@ import threading
 from contextlib import contextmanager
 from typing import Any
 
+from werkzeug.security import safe_join
+
 from core.database import DATABASE_DIR, DatabaseManager, _app_base_dir, parse_bool
 
 logger = logging.getLogger("RemsDl.Extensions")
@@ -69,19 +71,23 @@ def _is_link(path):
     roots = (os.path.abspath(EXTENSIONS_DIR),
              os.path.abspath(os.path.expanduser("~")),
              os.path.abspath(tempfile.gettempdir()))
-    matched = None
+    # safe_join is the containment sanitizer CodeQL recognises:
+    # rebuild the path from the matched root + relative part and
+    # require it to round-trip to the same lexical path.
+    joined = None
     for root in roots:
         if norm == root or norm.startswith(root + os.sep):
-            matched = root
-            break
-    # bare startswith negative guard: CodeQL containment barrier
-    if matched is None or not (
-            norm == matched or norm.startswith(matched + os.sep)):
+            rel = os.path.relpath(norm, root)
+            candidate = safe_join(root, rel)
+            if candidate is not None and os.path.abspath(candidate) == norm:
+                joined = candidate
+                break
+    if joined is None:
         return True
-    if os.path.islink(norm):
+    if os.path.islink(joined):
         return True
     isjunction = getattr(os.path, "isjunction", None)
-    return bool(isjunction and isjunction(norm))
+    return bool(isjunction and isjunction(joined))
 
 
 def remove_tree(folder):
