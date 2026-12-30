@@ -53,11 +53,30 @@ jobs:
             choco install innosetup --no-progress -y
           }
 
+      - name: Verify installer inputs (manifest check)
+        run: |
+          # Fail loudly instead of bundling whatever is in dist\ or shipping
+          # an installer without the VC++ runtime the app needs to launch.
+          $required = @(
+            "dist\Rems_Dl\Rems_Dl.exe",
+            "dist\Rems_Dl\_internal\icon\icon.ico",
+            "dependencies\vc_redist.x64.exe"
+          )
+          foreach ($f in $required) {
+            if (-not (Test-Path $f)) { throw "Missing installer input: $f" }
+            if ((Get-Item $f).Length -eq 0) { throw "Empty installer input: $f" }
+          }
+          $sig = Get-AuthenticodeSignature "dependencies\vc_redist.x64.exe"
+          if ($sig.Status -ne "Valid") { throw "vc_redist.x64.exe signature not valid: $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "vc_redist.x64.exe signer is not Microsoft: $($sig.SignerCertificate.Subject)" }
+
       - name: Build Inno Setup Installer
         run: |
           New-Item -ItemType Directory -Force -Path dist_installer
           $iscc = if (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" } else { "C:\Program Files\Inno Setup 6\ISCC.exe" }
           & $iscc installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "dist_installer\Rems-Dl-Windows-x64-Setup.exe")) { throw "Installer was not produced" }
 
       - name: Package Portable Zip
         run: |

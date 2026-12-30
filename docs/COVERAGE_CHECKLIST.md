@@ -217,6 +217,7 @@ Total: 339 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `test/test_hunt_fixes.py`
 - [x] `test/test_icon_system.py` — icon system pinning
+- [x] `test/test_installer_setup.py` — Rem cycle 20 takeover (2026-12-30)
 - [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
 - [x] `test/test_media_sandbox_safety.py`
 - [x] `test/test_notifications_tag_privacy.py`
