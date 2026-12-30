@@ -92,3 +92,14 @@ def test_display_thumb_fallback_gated_on_opt_in():
 
     src = inspect.getsource(display_thumb)
     assert src.count("inprocess_decode_allowed()") >= 2
+
+
+def test_validate_argv_executable_allowlist():
+    import pytest as _pytest
+
+    for bad in (["rm", "-rf", "/"], ["/tmp/evil/ffmpeg2"], ["sh", "-c", "id"]):
+        with _pytest.raises(ValueError):
+            media_sandbox._validate_argv(bad)
+    ok = media_sandbox._validate_argv(["ffmpeg", "-i", "x"])
+    assert ok[0].endswith("ffmpeg") or ok[0].endswith("ffmpeg.exe")
+    assert media_sandbox._validate_argv([sys.executable, "-m", "gallery_dl"])[0] == sys.executable

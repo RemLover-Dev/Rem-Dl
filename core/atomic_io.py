@@ -36,7 +36,7 @@ def install_no_clobber(staged, directory, name):
             if e.errno not in _NO_HARDLINK:
                 raise
             try:
-                fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+                fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             except FileExistsError:
                 continue
             try:

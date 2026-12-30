@@ -574,7 +574,7 @@ def test_gallery_dl_timeout_kills_the_process(tmp_path, monkeypatch):
 
     w, _logs = _worker(tmp_path, monkeypatch)
     w._zerochan_user, w._zerochan_pass = "rem", "secret"
-    monkeypatch.setattr(w, "_gallery_dl_launcher", lambda: ["fake-gallery-dl"])
+    monkeypatch.setattr(w, "_gallery_dl_launcher", lambda: ["gallery-dl"])
 
     class _HungProc:
         def __init__(self):
@@ -583,7 +583,7 @@ def test_gallery_dl_timeout_kills_the_process(tmp_path, monkeypatch):
             self.returncode = None
 
         def communicate(self, timeout=None):
-            raise subprocess.TimeoutExpired("fake-gallery-dl", 580)
+            raise subprocess.TimeoutExpired("gallery-dl", 580)
 
         def kill(self):
             self.killed = True

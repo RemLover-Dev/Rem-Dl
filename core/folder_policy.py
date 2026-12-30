@@ -129,7 +129,7 @@ def _move_no_clobber(src, dst):
         raise
     except OSError:
         # cross-device, or a filesystem without hardlinks: exclusive copy
-        fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         try:
             with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
                 shutil.copyfileobj(inp, out, 1024 * 1024)

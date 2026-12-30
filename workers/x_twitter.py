@@ -233,7 +233,8 @@ class XWorker(BaseWorker):
                         and XWorker._cookie_domain_ok(parts[0])):
                     # exports often carry both .twitter.com and .x.com
                     # rows; emit each name once, x.com winning
-                    prio = 2 if parts[0].strip().lower().lstrip(".").endswith("x.com") else 1
+                    dom0 = parts[0].strip().lower().lstrip(".")
+                    prio = 2 if dom0 == "x.com" or dom0.endswith(".x.com") else 1
                     if prio >= found.get(parts[5], (0, ""))[0]:
                         found[parts[5]] = (prio, parts[6])
             return "; ".join(f"{k}={v}" for k, (_p, v) in found.items())
@@ -262,7 +263,7 @@ class XWorker(BaseWorker):
                         continue
                     if e.get("value") is not None:
                         dom = str(e.get("domain") or "").strip().lower().lstrip(".")
-                        prio = 2 if dom.endswith("x.com") else 1 if dom else 0
+                        prio = 2 if dom == "x.com" or dom.endswith(".x.com") else 1 if dom else 0
                         if prio >= found.get(e["name"], (-1, ""))[0]:
                             found[e["name"]] = (prio, e["value"])
                 return "; ".join(f"{k}={v}" for k, (_p, v) in found.items())

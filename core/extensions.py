@@ -68,7 +68,13 @@ def _is_link(path):
 
 def remove_tree(folder):
     """rmtree that never follows symlinks/junctions into their targets:
-    link entries are unlinked first, then the real tree is removed."""
+    link entries are unlinked first, then the real tree is removed.
+    Only ever called on trees inside the extensions root; enforce it
+    here so a tainted folder can never rmtree outside it."""
+    root = os.path.realpath(EXTENSIONS_DIR)
+    folder = os.path.realpath(folder)
+    if not folder.startswith(root + os.sep):
+        raise ValueError("remove_tree target escapes extensions directory")
     for parent, dirs, _files in os.walk(folder):
         for d in list(dirs):
             full = os.path.join(parent, d)
@@ -666,9 +672,13 @@ class ExtensionManager:
             ext_id = self._canonical_id(ext_id)
             # Folder presence, not a full discovery scan (which
             # fingerprints every installed extension).
-            folder_exists = isinstance(ext_id, str) and bool(
-                _EXT_ID_RE.fullmatch(ext_id)) and os.path.isdir(
-                    os.path.join(EXTENSIONS_DIR, ext_id))
+            folder = os.path.realpath(os.path.join(
+                os.path.realpath(EXTENSIONS_DIR), ext_id)) \
+                if isinstance(ext_id, str) else ""
+            folder_exists = bool(_EXT_ID_RE.fullmatch(ext_id or "")) \
+                and folder.startswith(
+                    os.path.realpath(EXTENSIONS_DIR) + os.sep) \
+                and os.path.isdir(folder)
             has_config = ext_id in self._load_config()["extensions"]
             if not folder_exists and not has_config \
                     and ext_id not in self.active_plugins:

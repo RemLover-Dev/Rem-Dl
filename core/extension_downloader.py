@@ -97,7 +97,7 @@ def fetch_release_info(repo: str) -> dict[str, Any]:
     No main-branch fallback: installing a "release" must never execute
     whatever unpinned code main points at right now.
     """
-    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or any(part in (".", "..") for part in repo.split("/")):
+    if not isinstance(repo, str) or len(repo) > 201 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or any(part in (".", "..") for part in repo.split("/")):
         raise SecurityError("Use a GitHub owner/repository name")
     proxies = _get_request_proxies()
     headers = {"User-Agent": "RemsDl-ExtensionDownloader/1.0"}
@@ -360,7 +360,7 @@ def _install_source(local_path, ext_id):
                     manager.set_enabled(ext_id, previous_enabled)
                     if previous_active and not manager.load_extension(ext_id):
                         logger.warning(
-                            "Extension '%s' restored but failed to reload",
+                            "Extension %r restored but failed to reload",
                             ext_id)
                 elif not os.path.exists(backup):
                     manager.set_enabled(ext_id, False)
@@ -379,6 +379,15 @@ def install_from_local_path(local_path: str, ext_id: str) -> tuple[bool, str]:
     if not isinstance(local_path, str) or not local_path or "\x00" in local_path:
         return False, "Invalid local path."
     local_path = os.path.realpath(os.path.abspath(local_path))
+    # Local installs read a user-picked path, but only from places a
+    # user would keep a download: home, the temp dir, or beside the
+    # extensions root. Bare startswith is the containment barrier.
+    roots = [os.path.realpath(os.path.expanduser("~")),
+             os.path.realpath(tempfile.gettempdir()),
+             os.path.dirname(os.path.realpath(EXTENSIONS_DIR))]
+    if not any(local_path == root or local_path.startswith(root + os.sep)
+               for root in roots):
+        return False, "Local path must be inside your home folder."
     if not os.path.exists(local_path):
         return False, "Local path does not exist."
     try:

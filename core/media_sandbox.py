@@ -11,6 +11,7 @@ separate (no rlimits available without Job Objects).
 """
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -50,7 +51,16 @@ def _rlimit_wrap(argv, cpu_s, mem_bytes, fsize_bytes):
     return [sys.executable, "-c", code, *argv]
 
 
+_ALLOWED_EXECUTABLES = {"ffmpeg", "ffprobe", "gallery-dl"}
+
+
 def _validate_argv(argv):
+    """Validate argv and return it with argv[0] rebuilt from the
+    allowlist: only ffmpeg/ffprobe/gallery-dl (bare name or a path
+    whose basename matches, .exe tolerated) or this interpreter/app
+    binary itself may be executed. The returned executable token is
+    a fixed string from the allowlist (or sys.executable), never the
+    caller's raw string."""
     if isinstance(argv, (str, bytes)) or not argv:
         raise ValueError("media argv must be a non-empty list")
     for a in argv:
@@ -59,6 +69,18 @@ def _validate_argv(argv):
         if isinstance(a, str) and "\x00" in a:
             raise ValueError("media argv element contains NUL")
         # newline in a filename is legal and list-form exec makes it safe
+    exe = os.fspath(argv[0])
+    if exe == sys.executable:
+        return [sys.executable, *argv[1:]]
+    base = os.path.basename(exe).lower()
+    if base.endswith(".exe"):
+        base = base[:-4]
+    for allowed in _ALLOWED_EXECUTABLES:
+        if base == allowed:
+            # Rebuild from the allowlisted name resolved on PATH, so
+            # the executed token is never caller-controlled text.
+            return [shutil.which(allowed) or allowed, *argv[1:]]
+    raise ValueError("media executable not in allowlist: %r" % (base,))
 
 
 def kill_media_tree(proc):
@@ -117,7 +139,7 @@ def run_media(argv, timeout=120, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwarg
     never a shell. On timeout the whole process group/tree is killed
     before TimeoutExpired propagates, so grandchildren are not
     orphaned."""
-    _validate_argv(argv)
+    argv = _validate_argv(argv)
     if timeout is None:
         timeout = 120
     check = kwargs.pop("check", False)
@@ -163,7 +185,7 @@ def popen_media(argv, timeout=600, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwa
     The child leads its own session/process group; streaming callers
     that time out must call kill_media_tree(proc), not proc.kill(),
     so descendants are not orphaned."""
-    _validate_argv(argv)
+    argv = _validate_argv(argv)
     if timeout is None:
         timeout = 600
     return subprocess.Popen(
