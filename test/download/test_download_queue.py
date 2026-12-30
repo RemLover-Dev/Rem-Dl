@@ -43,9 +43,9 @@ def queue_env(monkeypatch):
 
     def fake_dispatch(data):
         tag = data.get("tag") or data.get("category") or "?"
-        started.append(tag)
         ev = threading.Event()
-        gates[tag] = ev
+        gates[tag] = ev  # gate first: tests wait on started, then
+        started.append(tag)  # index gates — reverse order races
         assert ev.wait(timeout=10), f"gate for {tag!r} never released"
 
     monkeypatch.setattr(Rems_Dl, "_dispatch_worker", fake_dispatch)
