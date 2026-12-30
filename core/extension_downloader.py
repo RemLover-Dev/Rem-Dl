@@ -105,13 +105,26 @@ def fetch_release_info(repo: str) -> dict[str, Any]:
     headers = {"User-Agent": "RemsDl-ExtensionDownloader/1.0"}
 
     url = GITHUB_API_URL.format(repo=repo)
-    with _github_get(url, headers=headers, proxies=proxies, timeout=10) as resp:
+    with _github_get(url, headers=headers, proxies=proxies, timeout=10,
+                     stream=True) as resp:
         if resp.status_code != 200:
             raise RuntimeError(f"GitHub has no release for {repo} (HTTP {resp.status_code})")
-        if len(resp.content) > MAX_MANIFEST_BYTES:
-            raise RuntimeError(f"GitHub release info for {repo} is too large")
         try:
-            data = resp.json()
+            if callable(getattr(resp, "iter_content", None)):
+                chunks, total = [], 0
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_MANIFEST_BYTES:
+                        raise RuntimeError(
+                            f"GitHub release info for {repo} is too large")
+                    chunks.append(chunk)
+                data = json.loads(b"".join(chunks))
+            else:  # test doubles without a stream
+                if len(resp.content) > MAX_MANIFEST_BYTES:
+                    raise RuntimeError(f"GitHub release info for {repo} is too large")
+                data = resp.json()
         except ValueError:
             raise RuntimeError(f"GitHub release info for {repo} is not valid JSON") from None
     if not isinstance(data, dict):

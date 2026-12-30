@@ -649,20 +649,33 @@ def index():
         page_html = page_html.replace(name + '"', f"{name}?v={v}\"")
     return Response(page_html, mimetype="text/html")
 
+def _contained_file(base, joined):
+    """Real path of `joined` iff it is a file inside `base` (symlinks
+    resolved), else None. safe_join rejects traversal lexically; this
+    recheck stops a symlinked entry inside the tree from serving files
+    outside it."""
+    if joined is None:
+        return None
+    candidate = os.path.realpath(joined)
+    if candidate.startswith(os.path.realpath(base) + os.sep) \
+            and os.path.isfile(candidate):
+        return candidate
+    return None
+
+
 @app.route("/user_wallpapers/<path:filename>")
 def custom_wallpaper(filename):
     custom_dir = os.path.join(BASE_DIR, "user_wallpapers")
     # safe_join is the containment sanitizer CodeQL recognises; the bare
-    # startswith recheck below keeps the resolved candidate inside custom_dir
-    # (symlinks included) before any file sink sees it.
-    joined = safe_join(custom_dir, filename)
-    if joined is not None:
-        candidate = os.path.realpath(joined)
-        if candidate.startswith(os.path.realpath(custom_dir) + os.sep) \
-                and os.path.isfile(candidate):
-            return send_file(candidate, conditional=True)
-    fallback = safe_join(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
-    if fallback is None or not os.path.isfile(fallback):
+    # startswith recheck in _contained_file keeps the resolved candidate
+    # inside the served dir (symlinks included) before any file sink.
+    candidate = _contained_file(custom_dir, safe_join(custom_dir, filename))
+    if candidate is not None:
+        return send_file(candidate, conditional=True)
+    wallpaper_dir = os.path.join(STATIC_FOLDER, "wallpaper")
+    fallback = _contained_file(wallpaper_dir,
+                               safe_join(wallpaper_dir, filename))
+    if fallback is None:
         return "Not Found", 404
     return send_file(fallback, conditional=True)
 
@@ -740,8 +753,8 @@ def upload_wallpaper():
 def static_files(path):
     # safe_join (CodeQL-recognised containment) instead of handing the raw
     # user path to send_from_directory; missing/dir paths 404 as before.
-    joined = safe_join(STATIC_FOLDER, path)
-    if joined is None or not os.path.isfile(joined):
+    joined = _contained_file(STATIC_FOLDER, safe_join(STATIC_FOLDER, path))
+    if joined is None:
         return "Not Found", 404
     return send_file(joined, conditional=True)
 
@@ -1577,7 +1590,8 @@ def import_x_cookies():
 
         staged = os.path.join(DATABASE_DIR, "x_cookies_import.txt")
         # live session cookies — owner-only read, like the staged access token
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             # stage only the two X cookies, never the whole export:
             # other sites' sessions must not persist on disk
@@ -2370,27 +2384,25 @@ def get_image_history():
         except (TypeError, ValueError):
             return None
     limit = _num(request.args.get("limit"))
-    if limit and limit > 0:
-        # paged read for the History tab: 22k rows = 14MB + seconds of
-        # jsonify/parse on every tab open; the archive renders 30 at a time
-        try:
-            from_ts = _num(request.args.get("from_ts"), float)
-            to_ts = _num(request.args.get("to_ts"), float)
-        except Exception:
-            from_ts = to_ts = None
-        # terms arrive underscore-normalized from the client, but re-normalize
-        # here so raw q reuse (viewer/bookmarks) matches the same haystack
-        terms = [t.lower().replace("_", " ").replace('"', "") for t in (request.args.get("q") or "").split() if t]
-        hist, total = DatabaseManager.image_history_page(
-            min(limit, 500), max(0, _num(request.args.get("offset")) or 0),
-            terms, from_ts, to_ts)
-        _enrich_image_history(hist)
-        resp = jsonify(hist)
-        resp.headers["X-Total-Count"] = str(total)
-        return resp
-    hist = DatabaseManager.load_image_history()
+    if not limit or limit <= 0:
+        limit = 300  # frontend page size; no unbounded full-archive read
+    # paged read for the History tab: 22k rows = 14MB + seconds of
+    # jsonify/parse on every tab open; the archive renders 30 at a time
+    try:
+        from_ts = _num(request.args.get("from_ts"), float)
+        to_ts = _num(request.args.get("to_ts"), float)
+    except Exception:
+        from_ts = to_ts = None
+    # terms arrive underscore-normalized from the client, but re-normalize
+    # here so raw q reuse (viewer/bookmarks) matches the same haystack
+    terms = [t.lower().replace("_", " ").replace('"', "") for t in (request.args.get("q") or "").split() if t]
+    hist, total = DatabaseManager.image_history_page(
+        min(limit, 500), max(0, _num(request.args.get("offset")) or 0),
+        terms, from_ts, to_ts)
     _enrich_image_history(hist)
-    return jsonify(hist)
+    resp = jsonify(hist)
+    resp.headers["X-Total-Count"] = str(total)
+    return resp
 
 
 @app.route("/api/image_history/lookup", methods=["GET"])
@@ -3126,6 +3138,11 @@ def check_extension_update():
         ext_id, repo = ext_id.strip(), repo.strip()
         if not ext_id or not repo:
             return jsonify({"success": False, "error": "Missing extension ID or repository"}), 400
+        # Same opt-in as install/toggle: without it this endpoint is an
+        # unauthenticated-ish GitHub fetch oracle for arbitrary repos.
+        if os.environ.get("REMS_ALLOW_LOCAL_EXT") != "1":
+            return jsonify({"success": False,
+                            "error": "Extension update checks are disabled; set REMS_ALLOW_LOCAL_EXT=1 to allow them"}), 403
 
         res = check_for_updates(ext_id, repo)
         return jsonify({"success": True, "update_info": res})
@@ -4575,6 +4592,42 @@ def import_gallery_from_history():
         shared.save_gallery(gallery)
     return jsonify({"success": True, "imported": count})
 
+def _wallpaper_refs(config):
+    refs = set()
+    wallpapers = config.get("wallpapers") if isinstance(config, dict) else None
+    if isinstance(wallpapers, dict):
+        for modes in wallpapers.values():
+            if isinstance(modes, dict):
+                refs.update(v for v in modes.values() if isinstance(v, str))
+    return refs
+
+
+def _cleanup_orphan_wallpapers(before_refs, after_refs):
+    """Best-effort delete of user_wallpapers files the saved config no
+    longer references (replaced uploads used to accumulate forever).
+    A file referenced before this save is orphaned now; a never-
+    referenced file is only swept once an hour old, so an upload whose
+    config save has not happened yet is never deleted under the user."""
+    custom_dir = os.path.join(BASE_DIR, "user_wallpapers")
+    try:
+        names = os.listdir(custom_dir)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if name in after_refs:
+            continue
+        path = os.path.join(custom_dir, name)
+        try:
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            if name not in before_refs and now - os.path.getmtime(path) < 3600:
+                continue
+            os.remove(path)
+        except OSError:
+            pass
+
+
 @app.route("/api/ui_config", methods=["GET", "POST"])
 def manage_ui_config():
     if request.method == "POST":
@@ -4582,7 +4635,12 @@ def manage_ui_config():
         error = validate_ui_config_changes(changes)
         if error:
             return jsonify({"error": error}), 400
-        DatabaseManager.update_ui_config(filter_ui_config_changes(changes))
+        filtered = filter_ui_config_changes(changes)
+        before_refs = (_wallpaper_refs(DatabaseManager.load_ui_config())
+                       if "wallpapers" in filtered else None)
+        config = DatabaseManager.update_ui_config(filtered)
+        if before_refs is not None:
+            _cleanup_orphan_wallpapers(before_refs, _wallpaper_refs(config))
         return jsonify({"success": True})
     return jsonify(DatabaseManager.load_ui_config())
 

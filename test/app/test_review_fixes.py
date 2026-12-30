@@ -377,3 +377,14 @@ def test_rescan_reattaches_rows_after_a_cull_rebind(lib):
     for fn in ("a.jpg", "b.jpg"):
         assert names.count(fn) == 1, (fn, names)
     assert "ghost.jpg" not in names
+
+
+def test_image_history_default_limit_is_one_page(lib, client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        Rems_Dl.DatabaseManager, "image_history_page",
+        lambda limit, offset, terms, from_ts, to_ts: (seen.append(limit) or ([], 0)))
+    for suffix in ("", "?limit=0", "?limit=abc", "?limit=-5", "?limit=9999"):
+        r = client.get("/api/image_history" + suffix)
+        assert r.status_code == 200 and r.headers["X-Total-Count"] == "0"
+    assert seen == [300, 300, 300, 300, 500]

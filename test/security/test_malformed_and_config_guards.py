@@ -140,3 +140,28 @@ def test_extension_install_local_path_requires_opt_in_env(client, monkeypatch):
     r = client.post("/api/extensions/install",
                     json={"local_path": "/tmp/evil-ext", "id": "evil"})
     assert r.status_code == 403
+
+
+def test_extension_check_update_requires_opt_in_env(client, monkeypatch):
+    monkeypatch.delenv("REMS_ALLOW_LOCAL_EXT", raising=False)
+    r = client.post("/api/extensions/check_update",
+                    json={"id": "ext", "repo": "owner/repo"})
+    assert r.status_code == 403
+    # malformed shape still 400 before the gate
+    assert client.post("/api/extensions/check_update",
+                       json={"id": 123}).status_code == 400
+
+
+def test_static_route_refuses_symlink_escape(client, tmp_path, monkeypatch):
+    static = tmp_path / "web"
+    static.mkdir()
+    (static / "real.txt").write_text("ok")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret")
+    try:
+        (static / "link.txt").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    monkeypatch.setattr(Rems_Dl, "STATIC_FOLDER", str(static))
+    assert client.get("/real.txt").status_code == 200
+    assert client.get("/link.txt").status_code == 404

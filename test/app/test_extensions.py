@@ -410,3 +410,31 @@ def test_check_for_updates_prerelease_and_huge_digits(temp_ext_dir, monkeypatch)
         dl, "fetch_release_info",
         lambda repo: {"version": "9" * 5000 + ".0", "body": ""})
     assert dl.check_for_updates("mock-addon", "o/r")["has_update"] is True
+
+
+def test_fetch_release_info_streams_with_size_cap(monkeypatch):
+    import core.extension_downloader as dl
+
+    class _StreamResp:
+        status_code = 200
+
+        def __init__(self, chunks):
+            self._chunks = chunks
+            self.yielded = 0
+
+        def iter_content(self, chunk_size=65536):
+            for chunk in self._chunks:
+                self.yielded += 1
+                yield chunk
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    big = _StreamResp([b"x" * 600_000, b"y" * 600_000, b"z" * 600_000])
+    monkeypatch.setattr(dl, "_github_get", lambda *a, **k: big)
+    with pytest.raises(RuntimeError, match="too large"):
+        dl.fetch_release_info("owner/repo")
+    assert big.yielded == 2  # stopped at the cap, body never fully read

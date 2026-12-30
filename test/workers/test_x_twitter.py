@@ -211,6 +211,24 @@ class TestCookieImport:
                 staged = f.read()
                 assert "auth_token=abc" in staged and "\t" not in staged
 
+    def test_staging_refuses_symlink_target(self, tmp_path, monkeypatch):
+        import io
+
+        import Rems_Dl
+        monkeypatch.setattr(Rems_Dl, "DATABASE_DIR", str(tmp_path))
+        victim = tmp_path / "victim.txt"
+        victim.write_text("keep me")
+        try:
+            (tmp_path / "x_cookies_import.txt").symlink_to(victim)
+        except OSError:
+            import pytest
+            pytest.skip("symlinks unavailable")
+        with self._client() as client:
+            r = client.post("/api/import-x-cookies", data={
+                "file": (io.BytesIO(NETSCAPE_COOKIES.encode()), "cookies.txt")})
+            assert r.status_code == 400
+        assert victim.read_text() == "keep me"
+
     def test_upload_rejects_missing_cookies(self):
         with self._client() as client:
             import io
