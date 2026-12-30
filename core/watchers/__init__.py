@@ -412,7 +412,9 @@ def check_watcher(w):
         # back off in memory instead of resubmitting every tick.
         _backoff(w)
         return {"new": 0, "error": f"watcher check failed: {exc}"[:300]}
-    if not result.get("error"):
+    if not result.get("error") or result.get("healthy"):
+        # a healthy-but-capped check persisted fine; leaving the old
+        # backoff parked it past its interval for no reason
         with _INFLIGHT_LOCK:
             _FAIL_BACKOFF.pop(w["watcher_id"], None)
     return result
@@ -526,14 +528,16 @@ def _check_watcher(w):
                                "scan_newest_id": None,
                                "last_checked_at": time.time(), "error": err},
                          snapshot=w)
-            return {"new": len(new_entries), "error": err}
+            # healthy: state persisted fine, the error is informational
+            return {"new": len(new_entries), "error": err, "healthy": True}
         err = f"Too many new posts; watcher capped at {MAX_PAGES_PER_CHECK * limit} results"
         # one write per check: scan_newest_id rides along so a resumed
         # cycle still knows the top of the feed it is paging toward
         _set_runtime(wid, {"scan_pid": pid, "scan_newest_id": cycle_newest,
                            "last_checked_at": time.time(), "error": err},
                      snapshot=w)
-        return {"new": len(new_entries), "error": err}
+        # healthy-but-capped: persisted and resumable, not a failure
+        return {"new": len(new_entries), "error": err, "healthy": True}
     except Exception as e:  # watcher failures must never take anything down
         # name the site with its display capitalization ("Danbooru: HTTP 403")
         name = getattr(mod, "NAME", None)

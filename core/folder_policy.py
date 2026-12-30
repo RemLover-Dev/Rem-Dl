@@ -133,6 +133,10 @@ def _move_no_clobber(src, dst):
         try:
             with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
                 shutil.copyfileobj(inp, out, 1024 * 1024)
+                out.flush()
+                # durable before the source unlink below: a crash
+                # between copy and flush lost both copies
+                os.fsync(out.fileno())
             shutil.copystat(src, dst)
         except BaseException:
             try:

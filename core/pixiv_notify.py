@@ -244,13 +244,16 @@ def _notify(new_count):
     delivered = False
     if new_count and _emit_fn:
         try:
-            _emit_fn({
+            # socket emit never raises with zero clients, so "no
+            # exception" proved nothing and the pending toast was
+            # cleared into the void: the emit fn must report whether
+            # anyone was actually connected to receive it
+            delivered = bool(_emit_fn({
                 "source": "pixiv",
                 "new": new_count,
                 "unread": notifications.unread(),
                 "unread_by_source": notifications.unread_by_source(),
-            })
-            delivered = True
+            }))
         except Exception:
             pass
     if delivered:

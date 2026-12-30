@@ -386,3 +386,15 @@ def test_start_watcher_thread_failure_unwedges(monkeypatch):
     with pytest.raises(RuntimeError):
         pn.start_watcher(dict, lambda msg: None)
     assert pn.STATE["watching"] is False
+
+
+def test_notify_keeps_pending_toast_when_no_clients(store, monkeypatch):
+    # socket emit never raises with zero clients; clearing the pending
+    # toast on "no exception" lost it before any page could show it
+    pn.STATE["pending_toast"] = 2
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: False)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 2
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: True)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 0

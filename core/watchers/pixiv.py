@@ -3,6 +3,7 @@ as the follows notifier. Works carry create_date, so a fresh watcher
 notifies posts made after it was created."""
 
 import os
+import threading
 
 LIMIT = 30  # app-API search page size (offset = pid * LIMIT)
 API = "/v1/search/illust"
@@ -13,7 +14,8 @@ NAME = "Pixiv"
 X_BY_CODE = {"g": {0}, "s": {0}, "q": {1}, "e": {1, 2}}
 
 _api = None
-_api_token = None
+_api_key = None
+_api_lock = threading.RLock()  # fetch holds it across _get_api + _call
 
 
 def query(tags, _ratings):
@@ -23,7 +25,7 @@ def query(tags, _ratings):
 
 
 def _get_api():
-    global _api, _api_token
+    global _api, _api_key
     from core.database import get_settings
     from core.pixiv_notify import _build_api
     st = get_settings()
@@ -36,22 +38,39 @@ def _get_api():
     }
     if not cfg["refresh_token"]:
         raise RuntimeError("set a refresh token in Settings → Pixiv")
-    if _api is None or _api_token != cfg["refresh_token"]:
-        _api = _build_api(cfg)
-        _api_token = cfg["refresh_token"]
-    return _api
+    # cache key covers every input _build_api bakes into the session:
+    # keying on the token alone kept a stale proxy/TLS config alive
+    # after the user changed it in Settings
+    key = (cfg["refresh_token"], bool(cfg["use_proxy"]),
+           cfg["proxy_url"] if cfg["use_proxy"] else None,
+           bool(cfg["verify_tls"]))
+    with _api_lock:
+        if _api is None or _api_key != key:
+            old = _api
+            _api = _build_api(cfg)
+            _api_key = key
+            sess = getattr(old, "session", None)
+            if sess is not None:
+                try:
+                    sess.close()
+                except Exception:
+                    pass
+        return _api
 
 
 def fetch(api_tag, pid):
     if not api_tag:
         raise RuntimeError("enter at least one tag")
-    data = _get_api()._call(API, {
-        "word": api_tag,
-        "sort": "date_desc",
-        "search_target": "partial_match_for_tags",
-        "offset": pid * LIMIT,
-        "limit": LIMIT,
-    })
+    # one shared session across pool threads: serialize calls so a
+    # token refresh inside _call cannot race another thread's request
+    with _api_lock:
+        data = _get_api()._call(API, {
+            "word": api_tag,
+            "sort": "date_desc",
+            "search_target": "partial_match_for_tags",
+            "offset": pid * LIMIT,
+            "limit": LIMIT,
+        })
     posts = data.get("illusts") if isinstance(data, dict) else None
     posts = [p for p in posts if isinstance(p, dict)] \
         if isinstance(posts, list) else []

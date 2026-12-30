@@ -1,7 +1,10 @@
 """Sankaku watcher adapter: sankakuapi.com /posts (Bearer token, or
 SANKA_LOGIN/SANKA_PASSWORD login)."""
 
+import hashlib
 import os
+import threading
+import time
 
 from core.watchers.moe import fields, keep, query
 
@@ -12,8 +15,44 @@ LIMIT = 40
 API = "https://sankakuapi.com"
 NAME = "Sankaku"
 
+# login token cache: _headers() runs per page, and re-authing on every
+# page of a multi-page check hammered the auth endpoint (and could
+# trip its rate limit mid-check). Keyed by a hash of the credentials
+# so a Settings change re-auths; TTL from expires_in when offered.
+_token_lock = threading.Lock()
+_token_cache = {"key": None, "token": "", "until": 0.0}
 
-def _headers():
+
+def _login_token(login, pw, force=False):
+    key = hashlib.sha256(f"{login}\0{pw}".encode()).hexdigest()
+    with _token_lock:
+        if (not force and _token_cache["key"] == key
+                and _token_cache["token"]
+                and time.time() < _token_cache["until"]):
+            return _token_cache["token"]
+        token, ttl = "", 1800.0
+        for url in (f"{API}/auth/token",
+                    "https://login.sankakucomplex.com/auth/token"):
+            try:
+                r = post(url, json={"login": login, "password": pw})
+                if r.ok:
+                    data = r.json() or {}
+                    token = data.get("token") or data.get("access_token") or ""
+                    if token:
+                        try:
+                            ttl = max(60.0, min(3600.0,
+                                                float(data.get("expires_in")) - 60))
+                        except (TypeError, ValueError):
+                            pass
+                        break
+            except Exception:
+                pass
+        _token_cache.update(key=key, token=token,
+                            until=time.time() + ttl if token else 0.0)
+        return token
+
+
+def _headers(force=False):
     h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
          "Accept": "application/json",
          "Referer": "https://www.sankakucomplex.com/"}
@@ -23,17 +62,7 @@ def _headers():
         login = cfg.get("sanka_login") or ""
         pw = cfg.get("sanka_password") or ""
         if login and pw:
-            for url in (f"{API}/auth/token",
-                        "https://login.sankakucomplex.com/auth/token"):
-                try:
-                    r = post(url, json={"login": login, "password": pw})
-                    if r.ok:
-                        data = r.json() or {}
-                        token = data.get("token") or data.get("access_token") or ""
-                        if token:
-                            break
-                except Exception:
-                    pass
+            token = _login_token(login, pw, force=force)
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
@@ -44,6 +73,11 @@ def fetch(api_tag, pid):
     resp = get(f"{API}/posts",
                params={"limit": LIMIT, "page": pid + 1, "tags": api_tag},
                headers=_headers())
+    if resp.status_code in (401, 403) and not os.getenv("SANKA_ACCESS_TOKEN"):
+        # cached login token may have been revoked early: re-auth once
+        resp = get(f"{API}/posts",
+                   params={"limit": LIMIT, "page": pid + 1, "tags": api_tag},
+                   headers=_headers(force=True))
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()

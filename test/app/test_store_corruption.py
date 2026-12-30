@@ -110,3 +110,22 @@ def test_watchers_survive_corrupt_store(tmp_path, monkeypatch):
     with open(f, encoding="utf-8") as fh:
         healed = json.load(fh)
     assert healed["watchers"][0]["tags"] == ["mika_pikazo"]
+
+
+def test_atomic_write_fsyncs_directory_after_rename(tmp_path, monkeypatch):
+    # file fsync alone can resurrect the old name after a crash; the
+    # rename needs a directory fsync too (POSIX dir_fd path)
+    import os
+
+    import core.atomic_io as atomic_io
+
+    if os.name == "nt":
+        return  # dir_fd path is POSIX-only
+    fsynced = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(atomic_io.os, "fsync",
+                        lambda fd: fsynced.append(fd) or real_fsync(fd))
+    target = tmp_path / "store.json"
+    write_json(str(target), {"a": 1}, backup=False)
+    # temp file fsync + directory fsync
+    assert len(fsynced) >= 2

@@ -95,7 +95,7 @@ def test_anime_dl_fetch_posts_and_http_error(monkeypatch):
     class _Resp:
         status_code = 200
         def json(self):
-            return {"posts": [{"id": 1, "md5": "a" * 32}]}
+            return {"posts": [{"id": 1, "md5": "a" * 32, "pubtime": 1700000000}]}
 
     class _Bad:
         status_code = 503
@@ -106,7 +106,10 @@ def test_anime_dl_fetch_posts_and_http_error(monkeypatch):
         return _Resp()
 
     monkeypatch.setattr(anime_dl, "_cf_get", fake_get)
-    assert anime_dl.fetch("yosuga no sora", 2) == [{"id": 1, "md5": "a" * 32}]
+    # pubtime mapped to created_at for the baseline cutoff
+    assert anime_dl.fetch("yosuga no sora", 2) == [
+        {"id": 1, "md5": "a" * 32, "pubtime": 1700000000,
+         "created_at": 1700000000}]
     assert seen["url"].endswith("/api/v3/posts")
     assert seen["params"]["page"] == 2 and seen["params"]["limit"] == 80
     assert seen["params"]["search_tag"] == "yosuga no sora"
@@ -260,3 +263,81 @@ def test_every_adapter_has_a_display_name():
     for src, mod in watchers._ADAPTERS.items():
         assert getattr(mod, "NAME", ""), src
         assert mod.NAME[0].isupper(), src
+
+
+def test_sankaku_login_token_cached_across_pages(monkeypatch):
+    # _headers ran per page and re-authed every time
+    from core.watchers import sankaku
+
+    auth_calls = []
+    pages = []
+
+    class _Auth:
+        ok = True
+
+        def json(self):
+            return {"token": "tok123", "expires_in": 3600}
+
+    class _Page:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"id": 1}]
+
+    monkeypatch.delenv("SANKA_ACCESS_TOKEN", raising=False)
+    monkeypatch.setattr(sankaku, "api_settings",
+                        lambda: {"sanka_login": "u", "sanka_password": "p"})
+    monkeypatch.setattr(sankaku, "post",
+                        lambda *a, **k: auth_calls.append(a) or _Auth())
+    monkeypatch.setattr(
+        sankaku, "get",
+        lambda *a, **k: pages.append(k["headers"].get("Authorization"))
+        or _Page())
+    monkeypatch.setitem(sankaku._token_cache, "key", None)
+    monkeypatch.setitem(sankaku._token_cache, "token", "")
+    monkeypatch.setitem(sankaku._token_cache, "until", 0.0)
+
+    assert sankaku.fetch("rem", 0) == [{"id": 1}]
+    assert sankaku.fetch("rem", 1) == [{"id": 1}]
+    assert len(auth_calls) == 1
+    assert pages == ["Bearer tok123", "Bearer tok123"]
+
+
+def test_sankaku_reauths_once_on_rejected_cached_token(monkeypatch):
+    from core.watchers import sankaku
+
+    auth_calls = []
+    statuses = [401, 200]
+
+    class _Auth:
+        ok = True
+
+        def json(self):
+            return {"token": f"tok{len(auth_calls)}"}
+
+    class _Page:
+        def __init__(self, status_code):
+            self.status_code = status_code
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"id": 2}]
+
+    monkeypatch.delenv("SANKA_ACCESS_TOKEN", raising=False)
+    monkeypatch.setattr(sankaku, "api_settings",
+                        lambda: {"sanka_login": "u", "sanka_password": "p"})
+    monkeypatch.setattr(sankaku, "post",
+                        lambda *a, **k: auth_calls.append(a) or _Auth())
+    monkeypatch.setattr(sankaku, "get",
+                        lambda *a, **k: _Page(statuses.pop(0)))
+    monkeypatch.setitem(sankaku._token_cache, "key", None)
+    monkeypatch.setitem(sankaku._token_cache, "token", "")
+    monkeypatch.setitem(sankaku._token_cache, "until", 0.0)
+
+    assert sankaku.fetch("rem", 0) == [{"id": 2}]
+    assert len(auth_calls) == 2  # initial + one forced re-auth

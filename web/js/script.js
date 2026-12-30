@@ -676,7 +676,10 @@ function _markWpReady(url) {
 // ponytail: shipped defaults live in web/wallpaper/, user uploads in user_wallpapers/
 const _wpDefaults = new Set(["Rem_main_d.png", "Rem_main_l.png", "Rem_Gallery_d.jpg", "Rem_Gallery_l.jpg", "Rem_history_d.png", "Rem_history_l.png", "Rem_AnimeDl_d.jpg", "Rem_AnimeDl_l.jpg", "Rem_danbooru_d.jpg", "Rem_danbooru_l.jpg", "Rem_EShuushuu_d.jpg", "Rem_EShuushuu_l.jpg", "Rem_gelbooru_d.png", "Rem_gelbooru_l.png", "Rem_Gsbooru_d.jpg", "Rem_Gsbooru_l.jpg", "Rem_Kona_d.jpg", "Rem_Kona_l.jpg", "Rem_neko_d.png", "Rem_neko_l.png", "Rem_nekolife_d.png", "Rem_nekolife_l.png", "Rem_NekosAPI_d.jpg", "Rem_NekosAPI_l.jpg", "Rem_Nekosia_d.jpg", "Rem_Nekosia_l.jpg", "Rem_Pixiv_d.jpg", "Rem_Pixiv_l.jpg", "Rem_rule34_d.png", "Rem_rule34_l.png", "Rem_safe_d.png", "Rem_safe_l.png", "Rem_Sankaku_d.jpg", "Rem_Sankaku_l.jpg", "Rem_yande_d.png", "Rem_yande_l.png", "Rem_zero_d.png", "Rem_zero_l.png", "Rem_custom_d.png", "Rem_custom_l.png", "Rem_option_d.png", "Rem_option_l.png"]);
 function _wpUrl(filename) {
-    return (_wpDefaults.has(filename) ? "wallpaper/" : "user_wallpapers/") + filename;
+    // encode: a raw # ? ' % in the name truncated the URL or broke
+    // out of the url('...') CSS string it is interpolated into
+    return (_wpDefaults.has(filename) ? "wallpaper/" : "user_wallpapers/")
+        + encodeURIComponent(filename);
 }
 function warmWallpaper(url, cb) {
     if (cb) (_wpWaiters[url] = _wpWaiters[url] || []).push(cb);

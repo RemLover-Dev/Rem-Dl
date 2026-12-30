@@ -281,3 +281,35 @@ def test_x_fetch_pages_caps_unbounded_window(monkeypatch):
         {"tags": ["@artist"], "baseline_at": 1_700_000_000})
     assert seen_caps == [x_twitter.MAX_WINDOW]
     assert len(posts) == x_twitter.MAX_WINDOW
+
+
+def test_pixiv_api_cache_key_covers_proxy_and_tls(monkeypatch):
+    # keying on the token alone kept a stale proxy/TLS session alive
+    # after the user changed Settings
+    import core.database as database
+    import core.pixiv_notify as pixiv_notify
+
+    cfg = {"use_proxy": False, "proxy_url": "", "verify_tls": True}
+    built = []
+
+    class _Settings:
+        def get(self, key, default=None):
+            return cfg.get(key, default)
+
+        def load_api_settings(self):
+            return {"pixiv_refresh_token": "tok"}
+
+    monkeypatch.setattr(database, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(pixiv_notify, "_build_api",
+                        lambda c: built.append(dict(c)) or object())
+    monkeypatch.setattr(pixiv, "_api", None)
+    monkeypatch.setattr(pixiv, "_api_key", None)
+
+    first = pixiv._get_api()
+    assert pixiv._get_api() is first and len(built) == 1
+    cfg["use_proxy"] = True
+    cfg["proxy_url"] = "http://127.0.0.1:10808"
+    assert pixiv._get_api() is not first and len(built) == 2
+    cfg["verify_tls"] = False
+    pixiv._get_api()
+    assert len(built) == 3

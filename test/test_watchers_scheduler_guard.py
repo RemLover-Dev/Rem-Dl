@@ -119,3 +119,24 @@ def test_start_scheduler_failure_does_not_wedge(monkeypatch):
         watchers.start_scheduler(lambda msg: None)
     assert watchers._STATE["running"] is False
     assert watchers._POOL is None
+
+
+def test_healthy_capped_check_clears_backoff(monkeypatch):
+    # capped/re-baselined checks persisted fine; their informational
+    # error must not leave an old persist-failure backoff parked
+    w = _watcher()
+    watchers._FAIL_BACKOFF["w1"] = time.time() + 600
+    monkeypatch.setattr(
+        watchers, "_check_watcher",
+        lambda w: {"new": 3, "error": "Too many new posts", "healthy": True})
+    assert watchers.check_watcher(w)["healthy"] is True
+    assert "w1" not in watchers._FAIL_BACKOFF
+
+
+def test_unhealthy_error_keeps_backoff(monkeypatch):
+    w = _watcher()
+    watchers._FAIL_BACKOFF["w1"] = time.time() + 600
+    monkeypatch.setattr(watchers, "_check_watcher",
+                        lambda w: {"new": 0, "error": "HTTP 500"})
+    watchers.check_watcher(w)
+    assert "w1" in watchers._FAIL_BACKOFF

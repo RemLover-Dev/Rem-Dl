@@ -45,8 +45,14 @@ def fetch(tag, pid):
         raise RuntimeError(f"HTTP {resp.status_code}")
     data = resp.json()
     posts = data.get("posts") if isinstance(data, dict) else None
-    return [p for p in posts if isinstance(p, dict)] \
+    posts = [p for p in posts if isinstance(p, dict)] \
         if isinstance(posts, list) else []
+    # the engine's baseline cutoff reads created_at; this API calls it
+    # pubtime, and without the mapping every baseline swallowed all
+    for p in posts:
+        if not p.get("created_at"):
+            p["created_at"] = p.get("pubtime") or ""
+    return posts
 
 
 def fields(p):

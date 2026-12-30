@@ -94,10 +94,20 @@ def _write_in(path, parent, dir_fd, writer):
                                              dir=parent)
         try:
             try:
-                mode = stat.S_IMODE(os.stat(path).st_mode)
+                # stat through the pinned dir_fd where available: the
+                # unpinned path could be swapped mid-write and lend
+                # the temp another file's (wider) mode
+                if dir_fd is not None:
+                    mode = stat.S_IMODE(os.stat(name, dir_fd=dir_fd).st_mode)
+                else:
+                    mode = stat.S_IMODE(os.stat(path).st_mode)
                 if path.endswith('.bak'):
                     try:
-                        mode &= stat.S_IMODE(os.stat(path[:-4]).st_mode)
+                        if dir_fd is not None:
+                            mode &= stat.S_IMODE(
+                                os.stat(name[:-4], dir_fd=dir_fd).st_mode)
+                        else:
+                            mode &= stat.S_IMODE(os.stat(path[:-4]).st_mode)
                     except OSError:
                         pass
                 if _is_env(path):
@@ -116,6 +126,12 @@ def _write_in(path, parent, dir_fd, writer):
             if dir_fd is not None:
                 os.replace(temporary, name, src_dir_fd=dir_fd,
                            dst_dir_fd=dir_fd)
+                # fsync the directory so the rename itself survives a
+                # crash; file fsync alone can resurrect the old name
+                try:
+                    os.fsync(dir_fd)
+                except OSError:
+                    pass
             else:
                 os.replace(temporary, path)
             return

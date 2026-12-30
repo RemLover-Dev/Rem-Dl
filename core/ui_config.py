@@ -44,9 +44,11 @@ def _is_str_dict(value, depth=1, leaf_ok=None, nested=False):
 
 
 def _wallpaper_filename(v):
-    # joined into a served wallpaper URL: a bare filename only
+    # joined into a served wallpaper URL and a url('...') CSS string:
+    # a bare filename only, no URL/CSS metacharacters (# ? ' " % ())
     return (len(v) <= 255 and "/" not in v and "\\" not in v
             and v not in (".", "..")
+            and not any(c in v for c in "#?'\"%()")
             and all(ord(c) >= 32 and ord(c) != 127 for c in v))
 
 

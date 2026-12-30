@@ -455,3 +455,27 @@ def test_merge_partial_failure_keeps_leftovers(tmp_path, monkeypatch):
     assert (moved, failed) == (1, 1)
     assert (dst / "good.txt").read_bytes() == b"good"
     assert (src / "bad.txt").read_bytes() == b"bad"
+
+
+def test_cross_device_copy_fsyncs_before_source_unlink(tmp_path, monkeypatch):
+    # crash between copy and flush used to lose both copies: the copy
+    # must be durable before the source is unlinked
+    import errno
+
+    src = tmp_path / "src.bin"
+    dst = tmp_path / "dst.bin"
+    src.write_bytes(b"x" * 4096)
+    order = []
+    real_fsync, real_unlink = os.fsync, os.unlink
+    monkeypatch.setattr(folder_policy.os, "link",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            OSError(errno.EXDEV, "cross-device")))
+    monkeypatch.setattr(folder_policy.os, "fsync",
+                        lambda fd: order.append("fsync") or real_fsync(fd))
+    monkeypatch.setattr(folder_policy.os, "unlink",
+                        lambda p, **k: order.append("unlink")
+                        or real_unlink(p, **k))
+    folder_policy._move_no_clobber(str(src), str(dst))
+    assert dst.read_bytes() == b"x" * 4096
+    assert not src.exists()
+    assert order.index("fsync") < order.index("unlink")

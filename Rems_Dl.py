@@ -379,6 +379,15 @@ def socketio_emit(event, data):
     try: socketio.emit(event, data)
     except Exception: print(f"[SOCKETIO] emit failed: {event}")
 
+
+def _emit_notifications(payload):
+    """Emit + report whether any tab was connected to receive it.
+    socketio.emit never raises with zero clients, so callers keeping
+    a page-load fallback (pixiv pending toast) need this signal."""
+    socketio.emit("notifications", payload)
+    with _CONNECTED_LOCK:
+        return bool(_CONNECTED_SIDS)
+
 shared.emit_callback = socketio_emit
 
 def _merge_learned_and_online(site, query, online_tags, limit=50):
@@ -5605,11 +5614,11 @@ if __name__ == "__main__":
                 "refresh_token": (settings.load_api_settings().get("pixiv_refresh_token")
                                   or os.getenv("PIXIV_REFRESH_TOKEN", "")),
             },
-            emit_fn=lambda payload: socketio.emit("notifications", payload),
+            emit_fn=_emit_notifications,
             log_fn=lambda msg: log_msg("pixiv", msg),
         )
         watchers.start_scheduler(
-            emit_fn=lambda payload: socketio.emit("notifications", payload),
+            emit_fn=_emit_notifications,
             log_fn=lambda msg: log_msg("watcher", msg),
         )
 

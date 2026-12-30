@@ -64,3 +64,13 @@ def test_flat_wallpapers_and_colors_rejected():
     assert validate({"colors": {"dark": {}}}) is None
     # single-letter blur codes the JS now maps stay valid server-side
     assert validate({"blur_ratings": "g s q e"}) is None
+
+
+def test_wallpaper_filename_rejects_url_css_metachars():
+    # the name is joined into a served URL and a url('...') CSS string
+    for bad in ("a#b.jpg", "a?b.jpg", "a'b.jpg", 'a"b.jpg',
+                "a%b.jpg", "a(b).jpg", "a/b.jpg"):
+        changes = {"wallpapers": {"Main": {"dark": bad}}}
+        assert validate_ui_config_changes(changes) == "Invalid wallpapers", bad
+    ok = {"wallpapers": {"Main": {"dark": "Rem_Main_d.jpg"}}}
+    assert validate_ui_config_changes(ok) is None
