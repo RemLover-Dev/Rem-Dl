@@ -11,7 +11,46 @@ result line to stdout. Keep imports lazy (PIL + core.shared only inside
 tasks) so the parent import path stays light and the child starts fast.
 """
 import json
+import os
 import sys
+import tempfile
+
+# Same pixel ceiling as core.jxl.resources.MAX_PIXELS: a hostile header
+# must not make this child allocate an unbounded frame, sandbox or not.
+MAX_PIXELS = 160_000_000
+# Sources are read/decoded whole; refuse absurd inputs outright instead
+# of falling through to a full plugin decode of the same bytes.
+MAX_SRC_BYTES = 512 * 1024 * 1024
+
+
+def _validate_size(size):
+    try:
+        width, height = int(size[0]), int(size[1])
+    except Exception:
+        raise ValueError(f"invalid image size {size!r}") from None
+    if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
+        raise ValueError(f"image size {width}x{height} exceeds pixel cap")
+    return width, height
+
+
+def _save_atomic(image, out, **kwargs):
+    """Save via a same-directory temp file + os.replace, so a crash or
+    kill mid-save never leaves a partial file at the served path."""
+    # mkstemp: unpredictable name, 0600 — replacing an mkstemp'd thumb
+    # must not widen it to umask permissions in a shared /tmp.
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(out)),
+        prefix=os.path.basename(out) + ".tmp-")
+    os.close(fd)
+    try:
+        image.save(tmp, **kwargs)
+        os.replace(tmp, out)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def _result(ok, **extra):
@@ -27,23 +66,42 @@ def _open_image(src, long_edge=None):
     decodes the whole frame inside _open plus a tobytes() copy.
     Returns None for animated reconstructed JPEGs."""
     from PIL import Image
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+    if os.path.getsize(src) > MAX_SRC_BYTES:
+        raise ValueError("source file exceeds size cap")
     if str(src).lower().endswith(".jxl"):
         try:
-            import os
-            if os.path.getsize(src) > 512 * 1024 * 1024:
-                raise ValueError("JXL exceeds 512 MiB")
             from core import jxl_fast
             with open(src, "rb") as fh:
-                return jxl_fast.decode_jxl_image(
-                    fh.read(), long_edge or 2560, num_threads=1)
+                decoded = jxl_fast.decode_jxl_image(
+                    fh.read(), long_edge or 2560, num_threads=1,
+                    max_pixels=MAX_PIXELS)
+        except ValueError as exc:
+            if "pixel cap" in str(exc):
+                raise  # cap violation: never fall through to full decode
+            decoded = None
+            _plugin_fallback = True
         except Exception:
-            pass  # fall back to the plugin path below
+            decoded = None
+            _plugin_fallback = True
+        else:
+            _plugin_fallback = False
+        if not _plugin_fallback:
+            if decoded is not None:
+                _validate_size(decoded.size)
+            return decoded
     try:
         # pylint: disable-next=unused-import  # import itself registers the plugin
         import pillow_jxl  # noqa: F401  registers the JXL plugin
     except Exception:
         pass
-    return Image.open(src)
+    opened = Image.open(src)
+    try:
+        _validate_size(opened.size)  # header dims, before any decode
+    except Exception:
+        opened.close()
+        raise
+    return opened
 
 
 def _task_display_copy(args):
@@ -78,11 +136,11 @@ def _task_display_copy(args):
         if alpha and im.mode != "RGBA":
             im = im.convert("RGBA")
         if alpha:
-            im.save(args["out"] + ".png", format="PNG", compress_level=3)
+            _save_atomic(im, args["out"] + ".png", format="PNG", compress_level=3)
             return _result(True, ext=".png")
         if im.mode != "RGB":
             im = im.convert("RGB")
-        im.save(args["out"] + ".jpg", format="JPEG", quality=93, subsampling=0)
+        _save_atomic(im, args["out"] + ".jpg", format="JPEG", quality=93, subsampling=0)
         return _result(True, ext=".jpg")
 
 
@@ -113,11 +171,11 @@ def _task_thumb(args):
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
-            img.save(args["out"], format="PNG")
+            _save_atomic(img, args["out"], format="PNG")
             return _result(True, ext=".png", mime="image/png")
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        img.save(args["out"], format="JPEG", quality=82)
+        _save_atomic(img, args["out"], format="JPEG", quality=82)
         return _result(True, ext=".jpg", mime="image/jpeg")
 
 
@@ -125,7 +183,8 @@ def _task_normalize_png(args):
     """args: {src, out} -> codec.normalize(src) saved as PNG."""
     from core.jxl.codec import normalize
     image = normalize(args["src"])
-    image.save(args["out"], format="PNG", compress_level=1)
+    _validate_size(image.size)
+    _save_atomic(image, args["out"], format="PNG", compress_level=1)
     return _result(True)
 
 

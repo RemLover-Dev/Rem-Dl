@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 360 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 362 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -223,9 +223,11 @@ Total: 360 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_jobs_submit_shared.py` — Rem cycle 41 takeover (2026-12-30)
 - [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
 - [x] `test/test_jxl_limits.py` — Rem cycle 26 takeover (2026-12-30)
+- [x] `test/test_media_preview_guards.py` (deep-read, cycle 40 takeover 2026-12-30)
 - [x] `test/test_media_sandbox_safety.py`
 - [x] `test/test_notifications_tag_privacy.py`
 - [x] `test/test_pixel_cap_settings_merge.py`
+- [x] `test/test_preview_cache_races.py` (deep-read, cycle 42 takeover 2026-12-30)
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [x] `test/test_shared_thread_claim_safety.py`
 - [x] `test/test_ssrf_redirect_auth.py`
