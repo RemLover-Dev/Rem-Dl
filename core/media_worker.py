@@ -104,6 +104,36 @@ def _open_image(src, long_edge=None):
     return opened
 
 
+def _to_srgb(im):
+    """Convert an embedded ICC profile to sRGB, preserving alpha.
+
+    Display copies/thumbs are saved without the source profile; without
+    conversion a wide-gamut (Display-P3/AdobeRGB) source displayed
+    desaturated until the original swapped in. Runs on the already
+    downscaled image, so cost is small. Any failure keeps the pixels
+    as-is (previous behaviour) rather than failing the copy.
+    """
+    profile = im.info.get("icc_profile")
+    if not profile:
+        return im
+    try:
+        import io
+
+        from PIL import ImageCms
+        alpha = im.getchannel("A") if im.mode in ("RGBA", "LA") else None
+        inp = im if im.mode in ("RGB", "L", "CMYK") else im.convert("RGB")
+        converted = ImageCms.profileToProfile(
+            inp, ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+            ImageCms.createProfile("sRGB"), outputMode="RGB")
+        if converted is None:
+            return im
+        if alpha is not None:
+            converted.putalpha(alpha)
+        return converted
+    except Exception:
+        return im
+
+
 def _task_display_copy(args):
     """args: {src, out, long_edge} -> writes out+'.png' or out+'.jpg'."""
     from PIL import ImageOps
@@ -135,6 +165,7 @@ def _task_display_copy(args):
             im = jxl_fast.downscale(src, args["long_edge"])
         if alpha and im.mode != "RGBA":
             im = im.convert("RGBA")
+        im = _to_srgb(im)
         if alpha:
             _save_atomic(im, args["out"] + ".png", format="PNG", compress_level=3)
             return _result(True, ext=".png")
@@ -171,11 +202,11 @@ def _task_thumb(args):
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
-            _save_atomic(img, args["out"], format="PNG")
+            _save_atomic(_to_srgb(img), args["out"], format="PNG")
             return _result(True, ext=".png", mime="image/png")
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        _save_atomic(img, args["out"], format="JPEG", quality=82)
+        _save_atomic(_to_srgb(img), args["out"], format="JPEG", quality=82)
         return _result(True, ext=".jpg", mime="image/jpeg")
 
 

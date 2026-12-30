@@ -8,12 +8,20 @@
  * first pixel's kernel center, computed here in JS doubles and passed
  * as uniforms; every operand inside the shader stays small.
  *
+ * The startup probe first tries large tiles (<=1024px, kernel-center
+ * extent <=2048) plus hardware sRGB decode (SRGB8_ALPHA8); stacks
+ * whose precision collapses at those extents fail the probe and fall
+ * back to small tiles / shader decode, then to the CPU path. Large
+ * tiles cut a 4000x3000 -> 1200x900 render from ~2000 draw calls to
+ * about 10, and hardware decode removes the per-tap pow().
+ *
  * Removal: delete this file, its <script> tag in index.html, its entry
  * in the versioned-assets list in Rems_Dl.py, and the two
  * viewerGpuLanczosTiled hooks in script.js (paintViewer render chain,
  * clearViewerFitRaster release). The CPU worker path is untouched.
  *
- * Exposes window.viewerGpuLanczosTiled = { render(image, dw, dh), release() }
+ * Exposes window.viewerGpuLanczosTiled =
+ * { render(image, dw, dh[, mitchell]), release() }
  * with the same contract as viewerGpuLanczos in script.js. A startup
  * probe (realistic 1024px case vs the CPU filter) disables it on stacks
  * where even the tiled math mismatches.
@@ -43,8 +51,21 @@ uniform ivec2 uSrcSize;
 uniform int uAnchor;
 uniform float uFrac;
 uniform float uRatio;
+uniform int uMitchell;
 const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
+// Downscale: Lanczos3 (sharpest detail retention, controlled ringing).
+// Upscale: Mitchell (B=C=1/3) — Lanczos3 overshoots/haloes on upscale,
+// Mitchell is the classic reconstruction kernel there (Gwenview's
+// SMOOTH_BEST was Mitchell before its sharper bicubic). Nearest takes
+// over at >=400% in the caller for pixel peeping.
+float kernel(float t) {
+    if (uMitchell == 1) {
+        if (t >= 2.0) return 0.0;
+        float t2 = t * t, t3 = t2 * t;
+        return t < 1.0
+            ? (7.0 * t3 - 12.0 * t2 + 16.0 / 3.0) / 6.0
+            : (-7.0 / 3.0 * t3 + 12.0 * t2 - 20.0 * t + 32.0 / 3.0) / 6.0;
+    }
     if (t < 1e-6) return 1.0;
     if (t >= 3.0) return 0.0;
     float p = PI * t;
@@ -54,6 +75,7 @@ float lanczos3(float t) {
     const FS_H_SRC = FS_HEAD + `
 in vec2 vLocal;
 uniform int uOriginY;
+uniform int uHwDecode;
 out vec4 fragColor;
 vec3 srgbToLinear(vec3 c) {
     vec3 lo = c / 12.92;
@@ -76,9 +98,10 @@ void main() {
         int ix = uAnchor + m;
         if (ix < 0) continue;
         if (ix >= uSrcSize.x) break;
-        float w = lanczos3(abs((fm - centerRel) / scale));
+        float w = kernel(abs((fm - centerRel) / scale));
         vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
-        vec3 lin = srgbToLinear(s.rgb) * s.a;
+        // SRGB8_ALPHA8 uploads arrive already linear; RGBA8 needs the pow.
+        vec3 lin = (uHwDecode == 1 ? s.rgb : srgbToLinear(s.rgb)) * s.a;
         acc += vec4(lin, s.a) * w;
         wsum += w;
     }
@@ -110,7 +133,7 @@ void main() {
         int iy = uAnchor + m;
         if (iy < 0) continue;
         if (iy >= uSrcSize.y) break;
-        float w = lanczos3(abs((fm - centerRel) / scale));
+        float w = kernel(abs((fm - centerRel) / scale));
         acc += texelFetch(uTex, ivec2(px, iy), 0) * w;
         wsum += w;
     }
@@ -126,13 +149,20 @@ void main() {
     let uH = null, uV = null;
     let srcTex = null, srcImage = null, srcW = 0, srcH = 0;
     let fboTex = null, fboW = 0, fboH = 0;
-    let lastImage = null, lastDw = 0, lastDh = 0;
+    let lastImage = null, lastDw = 0, lastDh = 0, lastMitchell = false;
+    // Probe-validated mode: large tiles + hardware sRGB decode first,
+    // small tiles / shader decode as the mediump-safe fallback.
+    let tileLarge = true, srgbTex = true;
+    const probeExpected = new Map();
     const failedImages = new WeakSet();
 
     function resetState() {
         progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
         srcImage = lastImage = null;
         srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
+        lastMitchell = false;
+        tileLarge = true;
+        srgbTex = true;
     }
     function compile(ctx, type, src) {
         const s = ctx.createShader(type);
@@ -169,19 +199,29 @@ void main() {
             uOrigin: ctx.getUniformLocation(p, 'uOrigin'),
             uTileSize: ctx.getUniformLocation(p, 'uTileSize'),
             uFrameSize: ctx.getUniformLocation(p, 'uFrameSize'),
-            uFlipY: ctx.getUniformLocation(p, 'uFlipY')
+            uFlipY: ctx.getUniformLocation(p, 'uFlipY'),
+            uHwDecode: ctx.getUniformLocation(p, 'uHwDecode'),
+            uMitchell: ctx.getUniformLocation(p, 'uMitchell')
         };
         u[extra] = ctx.getUniformLocation(p, extra);
         return u;
     }
     // One filter pass-set over an already-uploaded source texture.
     // H: srcTex (sw x sh) -> fboTex (dw x sh). V: fboTex -> canvas (dw x dh).
-    function runFilter(sw, sh, dw, dh) {
+    function runFilter(sw, sh, dw, dh, mitchell) {
         const ratioX = sw / dw, ratioY = sh / dh;
-        // Tile width keeps centerRel <= ~64: at fp16 spacing there the
+        // Small tiles keep centerRel <= ~64: at fp16 spacing there the
         // rounding error stays ~0.03px, well under probe tolerance.
-        const tileWX = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioX))));
-        const tileHY = Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioY))));
+        // Large tiles (probe-validated highp only) cap the kernel-center
+        // extent at 2048 and the tile at 1024px, so vLocal and centerRel
+        // stay exact in float32 and the probe's extent cases cover them.
+        const tileWX = tileLarge
+            ? Math.min(1024, Math.max(4, Math.floor(2048 / Math.max(1, ratioX))))
+            : Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioX))));
+        const tileHY = tileLarge
+            ? Math.min(1024, Math.max(4, Math.floor(2048 / Math.max(1, ratioY))))
+            : Math.min(128, Math.max(4, Math.floor(64 / Math.max(1, ratioY))));
+        const step = tileLarge ? 1024 : 128;
         gl.disable(gl.BLEND);
         // Viewport does not clip in WebGL; without scissor each tile's 1px
         // mediump bleed quad overwrites the previous tile's edge.
@@ -197,13 +237,20 @@ void main() {
         gl.uniform1f(uH.uRatio, ratioX);
         gl.uniform2i(uH.uFrameSize, dw, sh);
         gl.uniform1f(uH.uFlipY, 0);
-        for (let gy = 0; gy < sh; gy += 128) {
-            const th = Math.min(128, sh - gy);
+        gl.uniform1i(uH.uHwDecode, srgbTex ? 1 : 0);
+        gl.uniform1i(uH.uMitchell, mitchell ? 1 : 0);
+        // Viewport must span the whole frame: the vertex shader already
+        // emits frame-relative positions, so a per-tile viewport applied
+        // the tile transform twice and compressed/shifted every tile
+        // after the first (the probe then rejected the GPU path at any
+        // multi-tile size). Scissor alone clips each tile.
+        gl.viewport(0, 0, dw, sh);
+        for (let gy = 0; gy < sh; gy += step) {
+            const th = Math.min(step, sh - gy);
             for (let gx = 0; gx < dw; gx += tileWX) {
                 const tw = Math.min(tileWX, dw - gx);
                 const center0 = (gx + 0.5) * ratioX - 0.5;
                 const anchor = Math.floor(center0);
-                gl.viewport(gx, gy, tw, th);
                 gl.scissor(gx, gy, tw, th);
                 gl.uniform2i(uH.uOrigin, gx, gy);
                 gl.uniform2i(uH.uTileSize, tw, th);
@@ -221,13 +268,14 @@ void main() {
         gl.uniform1f(uV.uRatio, ratioY);
         gl.uniform2i(uV.uFrameSize, dw, dh);
         gl.uniform1f(uV.uFlipY, 1);
+        gl.uniform1i(uV.uMitchell, mitchell ? 1 : 0);
+        gl.viewport(0, 0, dw, dh);
         for (let ry = 0; ry < dh; ry += tileHY) {
             const th = Math.min(tileHY, dh - ry);
             const center0 = (ry + 0.5) * ratioY - 0.5;
             const anchor = Math.floor(center0);
-            for (let gx = 0; gx < dw; gx += 128) {
-                const tw = Math.min(128, dw - gx);
-                gl.viewport(gx, dh - (ry + th), tw, th);
+            for (let gx = 0; gx < dw; gx += step) {
+                const tw = Math.min(step, dw - gx);
                 gl.scissor(gx, dh - (ry + th), tw, th);
                 gl.uniform2i(uV.uOrigin, gx, dh - (ry + th));
                 gl.uniform2i(uV.uTileSize, tw, th);
@@ -249,11 +297,19 @@ void main() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
     function ensureMid(dw, sh) {
-        if (fboTex && fboW === dw && fboH === sh) return true;
+        // Grow-only: zoom resizes change dw/dh by a few px per settle, and
+        // reallocating the RGBA16F intermediate each time churned GPU
+        // memory. The H pass writes only the dw x sh region (scissor) and
+        // the V pass fetches only inside it, so a larger allocation is
+        // safe. Cap the retained area at 2x the need so a tall-then-wide
+        // image pair cannot pin a huge square.
+        if (fboTex && fboW >= dw && fboH >= sh) return true;
+        let newW = Math.max(dw, fboW), newH = Math.max(sh, fboH);
+        if (newW * newH > 2 * dw * sh) { newW = dw; newH = sh; }
         if (!fboTex) fboTex = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0);
         bindParams(fboTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, newW, newH, 0, gl.RGBA, gl.HALF_FLOAT, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
         // Only cache the size on success: caching first made a failed
@@ -263,7 +319,7 @@ void main() {
             fboW = 0; fboH = 0;
             return false;
         }
-        fboW = dw; fboH = sh;
+        fboW = newW; fboH = newH;
         return true;
     }
     // Probe: synthetic pattern through the tiled passes vs CPU Lanczos.
@@ -281,7 +337,7 @@ void main() {
             src[i + 3] = alphaGradient ? Math.round(x * 255 / (sw - 1)) : 255;
         }
         const tex = gl.createTexture();
-        const saved = { srcTex, srcImage, srcW, srcH, lastImage, lastDw, lastDh };
+        const saved = { srcTex, srcImage, srcW, srcH, lastImage, lastDw, lastDh, lastMitchell };
         try {
             gl.activeTexture(gl.TEXTURE0);
             bindParams(tex);
@@ -298,14 +354,22 @@ void main() {
             // like both real paths: comparing against straight-alpha src
             // would fail low-alpha pixels on quantization alone.
             const roundTripped = pg.getImageData(0, 0, sw, sh).data;
-            const expected = viewerLanczosResize(roundTripped, sw, sh, dw, dh);
+            // Expected is mode-independent; cache it across the mode
+            // attempts in init so a failing mode costs only the GPU pass.
+            const key = sw + 'x' + sh + '->' + dw + 'x' + dh + (alphaGradient ? 'a' : '');
+            let expected = probeExpected.get(key);
+            if (!expected) {
+                expected = viewerLanczosResize(roundTripped, sw, sh, dw, dh);
+                if (expected) probeExpected.set(key, expected);
+            }
             if (!expected || expected.length !== dw * dh * 4) return false;
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
+            gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+                sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
             pc.width = pc.height = 1;
             srcTex = tex; srcImage = null; srcW = sw; srcH = sh;
             if (!ensureMid(dw, sh)) return false;
             canvas.width = dw; canvas.height = dh;
-            runFilter(sw, sh, dw, dh);
+            runFilter(sw, sh, dw, dh, false);
             const got = new Uint8Array(dw * dh * 4);
             gl.readPixels(0, 0, dw, dh, gl.RGBA, gl.UNSIGNED_BYTE, got);
             for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
@@ -322,15 +386,19 @@ void main() {
             srcTex = saved.srcTex; srcImage = saved.srcImage;
             srcW = saved.srcW; srcH = saved.srcH;
             lastImage = saved.lastImage; lastDw = saved.lastDw; lastDh = saved.lastDh;
+            lastMitchell = saved.lastMitchell;
             if (canvas) canvas.width = canvas.height = 1;
         }
     }
     function probe() {
         // Extreme ratios (16:1 both axes) pin the tile floor: a 16px tile
         // at ratio 16 pushed centerRel to ~240, past mediump exactness.
+        // The 2048-extent cases validate large tiles: centerRel reaches
+        // ~2048 there, where mediump spacing is whole pixels.
         return probeCase(64, 48, 48, 36) && probeCase(1024, 768, 800, 600) &&
             probeCase(256, 192, 192, 144, true) &&
-            probeCase(512, 64, 32, 4) && probeCase(64, 512, 4, 32);
+            probeCase(512, 64, 32, 4) && probeCase(64, 512, 4, 32) &&
+            probeCase(2048, 256, 512, 64) && probeCase(256, 2048, 64, 512);
     }
     function init() {
         if (supported === false) return false;
@@ -399,7 +467,17 @@ void main() {
             uH = uniforms(ctx, pH, 'uOriginY');
             uV = uniforms(ctx, pV, 'uOriginX');
             maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
-            if (!probe()) {
+            // Fastest mode first; each failing mode falls back one notch
+            // (large tiles -> small, hardware decode -> shader pow) and
+            // only a stack failing all four loses the GPU path.
+            let probeOk = false;
+            for (const [large, srgb] of [[true, true], [true, false], [false, true], [false, false]]) {
+                tileLarge = large;
+                srgbTex = srgb;
+                if (probe()) { probeOk = true; break; }
+            }
+            probeExpected.clear();
+            if (!probeOk) {
                 ctx.deleteProgram(pH);
                 ctx.deleteProgram(pV);
                 ctx.deleteFramebuffer(testFbo);
@@ -433,6 +511,7 @@ void main() {
     function release() {
         lastImage = null;
         lastDw = lastDh = 0;
+        lastMitchell = false;
         srcImage = null;
         srcW = srcH = fboW = fboH = 0;
         if (gl && !gl.isContextLost()) {
@@ -450,7 +529,7 @@ void main() {
         fboTex = null;
         if (canvas) { canvas.width = canvas.height = 1; }
     }
-    function render(image, dw, dh) {
+    function render(image, dw, dh, mitchell) {
         if (!image || !Number.isInteger(dw) || !Number.isInteger(dh) || dw < 1 || dh < 1) return null;
         const sw = image.naturalWidth || image.width || 0;
         const sh = image.naturalHeight || image.height || 0;
@@ -462,6 +541,7 @@ void main() {
             Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
         if (failedImages.has(image)) return null;
         if (lastImage === image && lastDw === dw && lastDh === dh &&
+            lastMitchell === !!mitchell &&
             gl && !gl.isContextLost() &&
             srcTex && canvas && canvas.width === dw && canvas.height === dh) {
             return canvas;
@@ -482,9 +562,14 @@ void main() {
                 if (!ug) { uc.width = uc.height = 1; return null; }
                 ug.drawImage(image, 0, 0);
                 if (uc.width !== sw || uc.height !== sh) { uc.width = uc.height = 1; return null; }
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
+                gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+                    sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
                 uc.width = uc.height = 1;
-                if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { failedImages.add(image); release(); return null; }
+                // No gl.getError() here: it forces a GPU->CPU sync per new
+                // image. Tainted uploads throw synchronously (caught
+                // below), sizes are pre-guarded, and context loss is the
+                // remaining failure mode worth checking.
+                if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
                 srcImage = image;
                 srcW = sw;
                 srcH = sh;
@@ -495,11 +580,12 @@ void main() {
                 canvas.height = dh;
             }
             if (canvas.width !== dw || canvas.height !== dh) { release(); return null; }
-            runFilter(sw, sh, dw, dh);
-            if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) { failedImages.add(image); release(); return null; }
+            runFilter(sw, sh, dw, dh, !!mitchell);
+            if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
             lastImage = image;
             lastDw = dw;
             lastDh = dh;
+            lastMitchell = !!mitchell;
             return canvas;
         } catch (e) {
             // Tainted/failed uploads must not retry at full size every paint.

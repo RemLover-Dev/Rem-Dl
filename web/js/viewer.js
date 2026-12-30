@@ -10,10 +10,11 @@ let viewerStageImage = null;
 // them on frame 0 — so they render via the live <img> fallback path instead
 let viewerAnimatedRaster = false;
 
-// Animated WebP/APNG often hide behind .webp/.png names: extension alone
+// Animated WebP/APNG/AVIF often hide behind .webp/.png/.avif names: extension alone
 // misses them and the canvas painter freezes frame 0. Sniff the header
-// bytes (PNG acTL before IDAT; WebP VP8X animation flag / ANIM chunk)
-// before reveal. Only png/webp candidates pay the probe; gif/apng are
+// bytes (PNG acTL before IDAT; WebP VP8X animation flag / ANIM chunk;
+// AVIF 'avis' ftyp brand)
+// before reveal. Only png/webp/avif candidates pay the probe; gif/apng are
 // animated by extension, everything else is not sniffed.
 let viewerDisplayPinned = false; // display copy pinned only until stage 2 lands
 const VIEWER_ANIM_SNIFF_CAP = 64 * 1024;
@@ -31,6 +32,13 @@ function viewerBytesAnimated(b) {
             if (len > b.length) return false; // truncated by the cap: no verdict
             o += 12 + len;
         }
+        return false;
+    }
+    // Animated AVIF: ISOBMFF ftyp major/compatible brand 'avis'. A still
+    // AVIF ('avif'/'mif1' without avis) must not take the animated path.
+    if (b.length >= 16 && tag(4) === 'ftyp') {
+        const boxLen = Math.min(b.length, (b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) >>> 0);
+        for (let o = 8; o + 4 <= boxLen; o += 4) if (tag(o) === 'avis') return true;
         return false;
     }
     if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
@@ -54,8 +62,8 @@ function sniffViewerAnimated(url, filename) {
     // test BOTH names: an extension-less filename used to shadow a
     // .png/.webp URL and skip the sniff that unfreezes animated rasters
     const urlPath = String(url || '').split(/[?#]/)[0].toLowerCase();
-    if (!/\.(png|webp)$/.test(String(filename || '').toLowerCase())
-            && !/\.(png|webp)$/.test(urlPath)) return Promise.resolve(false);
+    if (!/\.(png|webp|avif)$/.test(String(filename || '').toLowerCase())
+            && !/\.(png|webp|avif)$/.test(urlPath)) return Promise.resolve(false);
     const hit = _viewerAnimatedCache.get(url);
     if (hit) return hit;
     const probe = (async () => {
@@ -311,45 +319,71 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
         viewerLanczosResize._srgbToLin = srgbToLin;
         viewerLanczosResize._linToSrgb = linToSrgb;
     }
+    // Flat tap tables (firsts/offsets/weights) instead of per-output
+    // objects: the inner loops below run tens of millions of iterations
+    // and object destructuring per pixel was measurable.
     function taps(sourceSize, targetSize) {
         const ratio = sourceSize / targetSize;
         const scale = Math.max(1, ratio), radius = 3 * scale;
-        const rows = new Array(targetSize);
+        const firsts = new Int32Array(targetSize);
+        const offsets = new Int32Array(targetSize + 1);
+        const perTap = Math.floor(2 * radius) + 2;
+        const weights = new Float32Array(targetSize * perTap);
+        let used = 0;
         for (let x = 0; x < targetSize; x++) {
             const center = (x + 0.5) * ratio - 0.5;
             const first = Math.max(0, Math.ceil(center - radius));
             const last = Math.min(sourceSize - 1, Math.floor(center + radius));
-            const weights = new Float32Array(last - first + 1);
+            firsts[x] = first;
+            offsets[x] = used;
             let sum = 0;
             for (let i = first; i <= last; i++) {
                 const t = Math.abs((i - center) / scale);
                 const p = Math.PI * t;
                 const weight = t < 1e-8 ? 1 : t < 3 ? Math.sin(p) * Math.sin(p / 3) / (p * p / 3) : 0;
-                weights[i - first] = weight;
+                weights[used++] = weight;
                 sum += weight;
             }
-            for (let i = 0; i < weights.length; i++) weights[i] /= sum;
-            rows[x] = { first, weights };
+            for (let i = offsets[x]; i < used; i++) weights[i] /= sum;
         }
-        return rows;
+        offsets[targetSize] = used;
+        return { firsts, offsets, weights };
+    }
+    // Opaque sources (the common case) skip every alpha multiply/divide:
+    // premultiply is identity and un-premultiply divides by 1.
+    let opaque = true;
+    for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] !== 255) { opaque = false; break; }
     }
     const horizontal = new Map();
     const freeRows = [];
     const xTaps = taps(sw, dw), yTaps = taps(sh, dh);
     function horizontalRow(y) {
-        if (horizontal.has(y)) return horizontal.get(y);
+        const hit = horizontal.get(y);
+        if (hit) return hit;
         const row = freeRows.pop() || new Float32Array(dw * 4);
+        const rowBase = y * sw * 4;
+        const { firsts, offsets, weights } = xTaps;
         for (let x = 0; x < dw; x++) {
-            const { first, weights } = xTaps[x];
+            const start = offsets[x], end = offsets[x + 1];
+            let i = rowBase + firsts[x] * 4;
             let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = (y * sw + first + j) * 4;
-                const weight = weights[j], opacity = pixels[i + 3] / 255;
-                const ow = opacity * weight;
-                r += srgbToLin[pixels[i]] * ow;
-                g += srgbToLin[pixels[i + 1]] * ow;
-                b += srgbToLin[pixels[i + 2]] * ow;
-                alpha += opacity * weight;
+            if (opaque) {
+                for (let j = start; j < end; j++, i += 4) {
+                    const weight = weights[j];
+                    r += srgbToLin[pixels[i]] * weight;
+                    g += srgbToLin[pixels[i + 1]] * weight;
+                    b += srgbToLin[pixels[i + 2]] * weight;
+                }
+            } else {
+                for (let j = start; j < end; j++, i += 4) {
+                    const weight = weights[j], opacity = pixels[i + 3] / 255;
+                    const ow = opacity * weight;
+                    r += srgbToLin[pixels[i]] * ow;
+                    g += srgbToLin[pixels[i + 1]] * ow;
+                    b += srgbToLin[pixels[i + 2]] * ow;
+                    alpha += opacity * weight;
+                }
             }
             const o = x * 4;
             row[o] = r; row[o + 1] = g;
@@ -359,32 +393,65 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
         return row;
     }
     const out = new Uint8ClampedArray(dw * dh * 4);
+    const acc = new Float32Array(dw * 4);
     for (let y = 0; y < dh; y++) {
-        const { first, weights } = yTaps[y];
+        const first = yTaps.firsts[y];
+        const start = yTaps.offsets[y], end = yTaps.offsets[y + 1];
         for (const [sourceY, row] of horizontal) {
             if (sourceY < first) { horizontal.delete(sourceY); freeRows.push(row); }
         }
-        const rows = Array.from({length: weights.length}, (_, j) => horizontalRow(first + j));
-        for (let x = 0; x < dw; x++) {
-            let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = x * 4, weight = weights[j], row = rows[j];
-                r += row[i] * weight;
-                g += row[i + 1] * weight;
-                b += row[i + 2] * weight;
-                alpha += row[i + 3] * weight;
+        const outBase = y * dw * 4;
+        if (opaque) {
+            // Tap-by-tap over the whole row: sequential access, 3 channels.
+            // (Measured faster than per-pixel striding for opaque; the
+            // alpha path below measured faster per-pixel in registers,
+            // so each keeps its winning shape. Summation order per pixel
+            // is taps-ascending in both.)
+            acc.fill(0);
+            for (let j = start; j < end; j++) {
+                const weight = yTaps.weights[j];
+                const row = horizontalRow(first + j - start);
+                for (let i = 0; i < acc.length; i += 4) {
+                    acc[i] += row[i] * weight;
+                    acc[i + 1] += row[i + 1] * weight;
+                    acc[i + 2] += row[i + 2] * weight;
+                }
             }
-            const o = (y * dw + x) * 4;
-            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
-            if (a > 1e-5) {
-                const inv = 1 / a;
-                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
-                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
-                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
+            for (let x = 0; x < dw; x++) {
+                const i = x * 4, o = outBase + i;
+                let lr = acc[i]; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
+                let lg = acc[i + 1]; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
+                let lb = acc[i + 2]; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
                 out[o] = linToSrgb[Math.round(lr * 4095)];
                 out[o + 1] = linToSrgb[Math.round(lg * 4095)];
                 out[o + 2] = linToSrgb[Math.round(lb * 4095)];
-                out[o + 3] = Math.round(a * 255);
+                out[o + 3] = 255;
+            }
+        } else {
+            const rows = [];
+            for (let j = start; j < end; j++) rows.push(horizontalRow(first + j - start));
+            for (let x = 0; x < dw; x++) {
+                const i = x * 4;
+                let r = 0, g = 0, b = 0, alpha = 0;
+                for (let j = start; j < end; j++) {
+                    const weight = yTaps.weights[j], row = rows[j - start];
+                    r += row[i] * weight;
+                    g += row[i + 1] * weight;
+                    b += row[i + 2] * weight;
+                    alpha += row[i + 3] * weight;
+                }
+                const o = outBase + i;
+                const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
+                if (a > 1e-5) {
+                    const inv = 1 / a;
+                    let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
+                    let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
+                    let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
+                    out[o] = linToSrgb[Math.round(lr * 4095)];
+                    out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                    out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                    out[o + 3] = Math.round(a * 255);
+                }
             }
         }
     }

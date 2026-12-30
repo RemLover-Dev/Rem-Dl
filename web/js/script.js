@@ -8107,10 +8107,16 @@ function toggleViewerFav() {
         const fallback = document.getElementById('galleryViewerImg');
         if (fallback && fallback !== canvas) fallback.style.display = 'none';
         try {
-        // Linear-Light Lanczos3 filter for every downscaled view (GPU WebGL2
-        // primary, upgraded Linear-Light CPU worker fallback). The raster is
-        // prepared at the current display size and the visible crop blitted 1:1.
-        if (viewerStageImage && L.zoom * dpr < 1) {
+        // Linear-light filter for every scaled view: Lanczos3 downscale
+        // (GPU WebGL2 primary, CPU worker fallback), Mitchell upscale on
+        // GPU (Lanczos3 haloes on upscale; browser bilinear is softer).
+        // The raster is prepared at display size, visible crop blitted 1:1.
+        // Exact 1:1 stays on the browser path below (snapped, unfiltered):
+        // Mitchell at aligned 1:1 would blur. >=400% is nearest there.
+        const stageW = viewerStageImage && (viewerStageImage.naturalWidth || viewerStageImage.width);
+        const stageH = viewerStageImage && (viewerStageImage.naturalHeight || viewerStageImage.height);
+        if (viewerStageImage && L.zoom * dpr < 4 &&
+            !(Math.round(L.dispW * dpr) === stageW && Math.round(L.dispH * dpr) === stageH)) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
             // Past ~4x the viewport area a full-size raster would stall the
@@ -8120,18 +8126,22 @@ function toggleViewerFav() {
                 if (viewerZoom === 1 || key === viewerRasterKey) {
                     // Tiled GPU (separate file, removable); null when the
                     // stack lacks WebGL2 or its probe fails -> CPU worker.
-                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh);
+                    const mitchell = L.zoom * dpr >= 1;
+                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh, mitchell);
                     if (gpuCanvas) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
                         ctx.clearRect(0, 0, bw, bh);
                         ctx.imageSmoothingEnabled = false;
                         ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'webgl2-tiled-lanczos3';
+                        canvas.dataset.viewerRaster = mitchell ? 'webgl2-tiled-mitchell' : 'webgl2-tiled-lanczos3';
                         commitViewerBlur();
                         return;
                     }
-                    const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
+                    // CPU worker raster is downscale-only: an upscale raster
+                    // at display size costs more than the browser smooth draw
+                    // it would replace.
+                    const fitted = mitchell ? null : viewerPrepareFitRaster(viewerStageImage, fw, fh);
                     if (fitted) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
                         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -8147,7 +8157,7 @@ function toggleViewerFav() {
                     // fall through: holding would freeze the gesture. Commit
                     // the pending blur first: the held frame must not stay
                     // unblurred under the new image's rating.
-                    if (viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) { commitViewerBlur(); return; }
+                    if (!mitchell && viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) { commitViewerBlur(); return; }
                 } else {
                     viewerRasterKey = key;
                     clearTimeout(viewerRasterSettle);
@@ -8187,9 +8197,11 @@ function toggleViewerFav() {
         const rw = Math.min(rep.width, Math.ceil(ix1 * repScale)) - rx;
         const rh = Math.min(rep.height, Math.ceil(iy1 * repScale)) - ry;
         if (rw <= 0 || rh <= 0) return;
+        // Snap the dest origin to the device-pixel grid: a fractional
+        // origin bilinear-blurs even an exact 1:1 view.
         viewerDrawScaled(ctx, rep, rx, ry, rw, rh,
-            L.offX - sx + rx / repScale * L.zoom,
-            L.offY - sy + ry / repScale * L.zoom,
+            Math.round((L.offX - sx + rx / repScale * L.zoom) * dpr) / dpr,
+            Math.round((L.offY - sy + ry / repScale * L.zoom) * dpr) / dpr,
             rw / repScale * L.zoom,
             rh / repScale * L.zoom);
         commitViewerBlur();

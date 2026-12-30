@@ -381,6 +381,8 @@ def _make_display_copy(full):
             im = jxl_fast.downscale(src, VIEWER_DISPLAY_LONG_EDGE)
             if alpha and im.mode != "RGBA":
                 im = im.convert("RGBA")
+            from core.media_worker import _to_srgb
+            im = _to_srgb(im)
     except Exception:
         return None
     if not alpha and im.mode != "RGB":

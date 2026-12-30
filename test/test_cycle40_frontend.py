@@ -119,7 +119,7 @@ def test_animated_sniff_wiring():
     assert "Range: 'bytes=0-' + (VIEWER_ANIM_SNIFF_CAP - 1)" in VIEWER
     assert "resp.body.getReader" in VIEWER and "reader.cancel()" in VIEWER
     assert "_viewerAnimatedCache" in VIEWER
-    assert r"!/\.(png|webp)$/.test(urlPath)" in VIEWER  # png/webp only, filename+URL (cycle 44)
+    assert r"!/\.(png|webp|avif)$/.test(urlPath)" in VIEWER  # png/webp/avif, filename+URL
     # before reveal, generation-guarded, stage 2 skipped, ext fallback
     load = SCRIPT.split("function loadViewerRaster(url, filename)")[1].split("\nfunction openViewerSingle")[0]
     assert load.index("sniffViewerAnimated") < load.index("stage 1: small display copy")

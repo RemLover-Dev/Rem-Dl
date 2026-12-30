@@ -60,3 +60,33 @@ def test_thumbnail_trust_guard_still_applies(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         with display_thumb._decode_gate("/etc/passwd"):
             pass
+
+
+def test_to_srgb_converts_embedded_profile_preserving_alpha():
+    """Display copies are saved profile-less; a non-sRGB source must be
+    converted, not reinterpreted (desaturated until the original swaps)."""
+    import base64
+
+    from core.media_worker import _to_srgb
+
+    im = Image.new("RGBA", (4, 4), (200, 30, 30, 128))
+    assert _to_srgb(im) is im  # no profile: untouched
+    # AdobeRGB (A98) profile: wide-gamut red must move when converted
+    im.info["icc_profile"] = base64.b64decode(
+        "AAACNAAAAAACEAAAbW50clJHQiBYWVogAAAAAAAAAAAAAAAAYWNzcEFQUEwAAAAAAAAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAPbWAAEAAAAA0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        "AAAAAAAAAAAAAAAAAAAAAAAKZGVzYwAAAPwAAAB8Y3BydAAAAXgAAAAod3RwdAAAAaAAAAAUYmtw"
+        "dAAAAbQAAAAUclRSQwAAAcgAAAAOZ1RSQwAAAdgAAAAOYlRSQwAAAegAAAAOclhZWgAAAfgAAAAU"
+        "Z1hZWgAAAgwAAAAUYlhZWgAAAiAAAAAUZGVzYwAAAAAAAAAiQXJ0aWZleCBTb2Z0d2FyZSBBOTgg"
+        "SUNDIFByb2ZpbGUgAAAAAAAAAAAAAAAiQXJ0aWZleCBTb2Z0d2FyZSBBOTggSUNDIFByb2ZpbGUg"
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHRleHQAAAAAQ29weXJpZ2h0IEFydGlm"
+        "ZXggU29mdHdhcmUgMjAxOABYWVogAAAAAAAA81EAAQAAAAEWzFhZWiAAAAAAAAAAAAAAAAAAAAAA"
+        "Y3VydgAAAAAAAAABAjMAAGN1cnYAAAAAAAAAAQIzAABjdXJ2AAAAAAAAAAECMwAAWFlaIAAAAAAA"
+        "AJwYAABPpQAABPxYWVogAAAAAAAANI0AAKAsAAAPlVhZWiAAAAAAAAAmMQAAEC8AAL6c")
+    out = _to_srgb(im)
+    assert out.mode == "RGBA"
+    assert out.getpixel((0, 0))[3] == 128
+    assert out.getpixel((0, 0))[:3] != (200, 30, 30)
+    bad = Image.new("RGB", (2, 2), (1, 2, 3))
+    bad.info["icc_profile"] = b"not a profile"
+    assert _to_srgb(bad).getpixel((0, 0)) == (1, 2, 3)  # failure keeps pixels

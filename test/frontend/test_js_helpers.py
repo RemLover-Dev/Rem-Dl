@@ -156,7 +156,7 @@ def test_cycle6_jxl_and_gpu_lanczos():
     gpu = (ROOT / "web" / "js" / "gpu-lanczos.js").read_text(encoding="utf-8")
     body = gpu.split("function ensureMid", 1)[1].split("\n    }", 1)[0]
     # size cached only after FBO completeness is proven
-    assert body.index("FRAMEBUFFER_COMPLETE") < body.index("fboW = dw")
+    assert body.index("FRAMEBUFFER_COMPLETE") < body.index("fboW = newW")
 
 
 def test_cycle8_shipped_assets_match_references():
@@ -390,3 +390,59 @@ def test_viewer_meta_panel_is_content_sized():
     assert "viewerFitScale = Math.min(1," not in js
     # video/animated/fallback path fills the viewport like the canvas path
     assert "max-width: 95vw" not in css and "max-height: 90vh" not in css
+
+
+def test_lanczos_viewer_parity_invariants():
+    gpu = (ROOT / "web" / "js" / "gpu-lanczos.js").read_text(encoding="utf-8")
+    viewer = (ROOT / "web" / "js" / "viewer.js").read_text(encoding="utf-8")
+    script = (ROOT / "web" / "js" / "script.js").read_text(encoding="utf-8")
+    # viewport spans the frame; per-tile viewport double-transformed the
+    # frame-relative quad and the probe rejected GPU at multi-tile sizes
+    assert "gl.viewport(0, 0, dw, sh)" in gpu and "gl.viewport(0, 0, dw, dh)" in gpu
+    assert "gl.viewport(gx" not in gpu
+    # probe-validated fast mode with mediump-safe fallback chain
+    assert "SRGB8_ALPHA8" in gpu and "uHwDecode" in gpu
+    assert "[true, true], [true, false], [false, true], [false, false]" in gpu
+    assert "probeCase(2048, 256, 512, 64)" in gpu
+    # no hot-path GPU sync
+    assert "gl.getError() !==" not in gpu and "gl.getError() ===" not in gpu
+    # Mitchell upscale kernel, Lanczos3 downscale; exact 1:1 unfiltered
+    assert "uMitchell" in gpu and "16.0 / 3.0" in gpu
+    assert "webgl2-tiled-mitchell" in script
+    assert "Math.round(L.dispW * dpr) === stageW" in script
+    # browser-path dest snapped to device grid (no half-pixel blur at 1:1)
+    assert "Math.round((L.offX - sx + rx / repScale * L.zoom) * dpr) / dpr" in script
+    # CPU filter: flat taps + opaque fast path, worker-serializable
+    assert "let opaque" in viewer and "offsets" in viewer
+    # animated AVIF sniff
+    assert "'avis'" in viewer and "png|webp|avif" in viewer
+
+
+def test_viewer_animated_sniff_avif():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    harness = """
+const fs = require('fs');
+eval(fs.readFileSync(process.argv[1], 'utf8'));
+const box = brands => { const b = new Uint8Array(8 + brands.length * 4);
+  const len = b.length; b[0]=len>>>24; b[1]=len>>>16; b[2]=len>>>8; b[3]=len;
+  b.set([0x66,0x74,0x79,0x70], 4);
+  brands.forEach((br, i) => { for (let j=0;j<4;j++) b[8+i*4+j]=br.charCodeAt(j); });
+  return b; };
+const cases = [
+  [box(['avis','avif']), true],
+  [box(['avif','mif1','miaf']), false],
+  [box(['mif1','avis']), true],
+];
+for (const [bytes, want] of cases) {
+  const got = viewerBytesAnimated(bytes);
+  if (got !== want) { console.error('mismatch', want, got); process.exit(1); }
+}
+console.log('passed');
+"""
+    r = subprocess.run(
+        [node, "-e", harness, str(ROOT / "web" / "js" / "viewer.js")],
+        capture_output=True, text=True, timeout=60, cwd=str(ROOT))
+    assert r.returncode == 0, f"node harness failed:\n{r.stdout}\n{r.stderr}"
+    assert "passed" in r.stdout
