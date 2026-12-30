@@ -1,5 +1,6 @@
 """Access control outside Flask, so Engine.IO receives the same protection."""
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -109,6 +110,7 @@ class AccessGuard:
         # attempt must wait out an exponential window (answered 429, never a
         # blocking sleep — a sleep pinned one threading-mode thread per probe)
         self._auth_fails = {}
+        self._gzip_cache = {}
         self._auth_last = {}
         self._auth_lock = threading.Lock()
         # cycle 45: blocked/auth-fail log lines are unauthenticated-
@@ -412,7 +414,7 @@ class AccessGuard:
             # re-sending ~600KB of JS/CSS on every launch, which no-store
             # forced); images and fonts are content-stable and cache for a
             # week. Errors never get the long cache.
-            _media = req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/'))
+            _media = req.path.startswith(('/api/gallery/file/', '/api/gallery/thumb/', '/api/gallery/display/', '/api/gallery/preview/', '/api/gallery/pixels/'))
             if req.path in ('/', '/auth', '/auth/logout') or (req.path.startswith('/api/') and not _media):
                 headers = [(k, v) for k, v in headers if k.lower() != 'cache-control']
                 headers.append(('Cache-Control', 'no-store'))
@@ -535,4 +537,62 @@ class AccessGuard:
                 page = LOGIN_PAGE.replace('__REMS_BASE__', json.dumps(self.base_path))
                 return respond(Response(page, content_type='text/html; charset=utf-8'))
             return respond(Response('Unauthorized', status=401))
-        return self.application(environ, secure_start)
+        # gzip text assets (app shell JS/CSS/HTML ~1.08MB raw, ~263KB
+        # gzipped): only GET, only shell paths, never media/API/socket.
+        # Compressed bodies cached by path+ETag/length, bounded.
+        _gz_ok = (req.method == 'GET'
+                  and (req.path == '/' or req.path.startswith(
+                      ('/js/', '/css/', '/vendor/')))
+                  and not req.path.startswith('/vendor/fonts/')
+                  and 'gzip' in (req.headers.get('Accept-Encoding') or '')
+                  and not req.headers.get('Range'))
+        if not _gz_ok:
+            return self.application(environ, secure_start)
+        _inm = req.headers.get('If-None-Match') or ''
+        _hit = self._gzip_cache.get(req.path)
+        if _hit and _inm and _inm == _hit[0]:
+            secure_start('304 Not Modified',
+                         [('ETag', _hit[0]),
+                          ('Content-Encoding', 'gzip'),
+                          ('Vary', 'Accept-Encoding')])
+            return [b'']
+        captured = {}
+
+        def _capture(status, headers, exc_info=None):
+            captured['status'] = status
+            captured['headers'] = list(headers)
+            captured['exc'] = exc_info
+
+        app_iter = self.application(environ, _capture)
+        try:
+            body = b''.join(app_iter)
+        finally:
+            if hasattr(app_iter, 'close'):
+                app_iter.close()
+        status, headers = captured['status'], captured['headers']
+        _ct = next((v for k, v in headers
+                    if k.lower() == 'content-type'), '')
+        if (status[:3] != '200' or len(body) < 1024
+                or not _ct.startswith(('text/', 'application/javascript'))
+                or any(k.lower() == 'content-encoding' for k, _ in headers)):
+            secure_start(status, headers, captured['exc'])
+            return [body]
+        _etag = next((v for k, v in headers if k.lower() == 'etag'), '')
+        _gz_etag = (_etag[:-1] + '-gz"' if _etag.endswith('"')
+                    else _etag + '-gz')
+        _hit = self._gzip_cache.get(req.path)
+        if _hit and _hit[0] == _gz_etag and _hit[1] == len(body):
+            packed = _hit[2]
+        else:
+            packed = gzip.compress(body, 6)
+            if len(self._gzip_cache) >= 64:
+                self._gzip_cache.clear()
+            self._gzip_cache[req.path] = (_gz_etag, len(body), packed)
+        headers = [(k, v) for k, v in headers
+                   if k.lower() not in ('content-length', 'etag')]
+        headers += [('Content-Encoding', 'gzip'),
+                    ('Content-Length', str(len(packed))),
+                    ('ETag', _gz_etag),
+                    ('Vary', 'Accept-Encoding')]
+        secure_start(status, headers, captured['exc'])
+        return [packed]

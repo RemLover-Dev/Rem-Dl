@@ -224,6 +224,9 @@ input[type="checkbox"] { accent-color: var(--title-color); }
     line-height: 1; display: inline-flex; align-items: center;
     justify-content: center; gap: 8px;
 }
+/* Filter pills: tighter ends than action buttons (the reserved
+   chevron already adds right-side space); height/glow unchanged. */
+.gallery-dropdown-btn { padding: 0 10px; }
 .tab-btn { height: 36px; display: flex; align-items: center; border-radius: 10px; }
 input[type="text"], input[type="email"], input[type="number"],
 input[type="password"], input[type="search"], select, textarea,
