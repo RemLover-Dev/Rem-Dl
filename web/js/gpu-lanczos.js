@@ -27,6 +27,17 @@
  * (downscale only, off by default in Settings). Sources past the
  * 64 MP texture budget render in horizontal bands with kernel halo
  * overlap instead of falling back to the stepped browser draw.
+ *
+ * Color/depth: when the viewer pipeline is Display-P3 + float16
+ * (viewerColorPipeline in viewer.js, verified not assumed), uploads
+ * are RGBA16F from a P3 float16 crop canvas (browser color-manages
+ * the source into P3; shader decodes the shared sRGB/P3 transfer
+ * curve), the V pass renders to an RGBA16F target, and the result
+ * bridges back through readPixels into a float16 P3 canvas — the
+ * WebGL drawing buffer itself is 8-bit, so it is never the final
+ * surface in float mode. Without float16, the drawing buffer is
+ * tagged Display-P3 when supported and the final encode is Bayer
+ * dithered so gradients don't band at 8 bits.
  * with the same contract as viewerGpuLanczos in script.js. A startup
  * probe (realistic 1024px case vs the CPU filter) disables it on stacks
  * where even the tiled math mismatches.
@@ -115,9 +126,10 @@ void main() {
     const FS_V_SRC = FS_HEAD + `
 in vec2 vLocal;
 uniform int uOriginX;
+uniform int uDither;
 out vec4 fragColor;
 vec3 linearToSrgb(vec3 c) {
-    c = clamp(c, 0.0, 1.0);
+    c = max(c, vec3(0.0)); // HDR highlights >1 pass (float target); 8-bit buffer clamps at present
     vec3 lo = 12.92 * c;
     vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
     return mix(lo, hi, step(vec3(0.0031308), c));
@@ -144,8 +156,22 @@ void main() {
     }
     vec4 norm = wsum > 1e-8 ? acc / wsum : vec4(0.0);
     float a = clamp(norm.a, 0.0, 1.0);
-    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
-    fragColor = vec4(linearToSrgb(lin), a);
+    vec3 lin = (a > 1e-5) ? max(norm.rgb / a, vec3(0.0)) : vec3(0.0);
+    vec3 enc = linearToSrgb(lin);
+    if (uDither == 1) {
+        // Final quantization to an 8-bit surface: ordered Bayer
+        // dither (+-0.5 LSB) instead of banding on smooth gradients.
+        ivec2 bp = ivec2(gl_FragCoord.xy) & 3;
+        int idx = bp.y * 4 + bp.x;
+        float bayer = idx == 0 ? 0.0 : idx == 1 ? 8.0 : idx == 2 ? 2.0 :
+            idx == 3 ? 10.0 : idx == 4 ? 12.0 : idx == 5 ? 4.0 :
+            idx == 6 ? 14.0 : idx == 7 ? 6.0 : idx == 8 ? 3.0 :
+            idx == 9 ? 11.0 : idx == 10 ? 1.0 : idx == 11 ? 9.0 :
+            idx == 12 ? 15.0 : idx == 13 ? 7.0 : idx == 14 ? 13.0 : 5.0;
+        // pure black stays pure black (OLED): no dither noise at 0
+        enc += ((bayer + 0.5) / 16.0 - 0.5) / 255.0 * step(vec3(1e-6), enc);
+    }
+    fragColor = vec4(enc, a);
 }`;
     // Optional post-downscale unsharp (Settings, off by default): mild
     // 0.4 amount against a 3x3 gaussian. Pixels with any non-opaque
@@ -156,13 +182,25 @@ void main() {
 precision highp float;
 uniform sampler2D uTex;
 uniform ivec2 uSrcSize;
+uniform int uDither;
 out vec4 fragColor;
+vec3 dithered(vec3 c) {
+    if (uDither != 1) return c;
+    ivec2 bp = ivec2(gl_FragCoord.xy) & 3;
+    int idx = bp.y * 4 + bp.x;
+    float bayer = idx == 0 ? 0.0 : idx == 1 ? 8.0 : idx == 2 ? 2.0 :
+        idx == 3 ? 10.0 : idx == 4 ? 12.0 : idx == 5 ? 4.0 :
+        idx == 6 ? 14.0 : idx == 7 ? 6.0 : idx == 8 ? 3.0 :
+        idx == 9 ? 11.0 : idx == 10 ? 1.0 : idx == 11 ? 9.0 :
+        idx == 12 ? 15.0 : idx == 13 ? 7.0 : idx == 14 ? 13.0 : 5.0;
+    return c + ((bayer + 0.5) / 16.0 - 0.5) / 255.0 * step(vec3(1e-6), c);
+}
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 center = texelFetch(uTex, p, 0);
     if (center.a < 0.999 || p.x < 1 || p.y < 1 ||
         p.x >= uSrcSize.x - 1 || p.y >= uSrcSize.y - 1) {
-        fragColor = center;
+        fragColor = vec4(dithered(center.rgb), center.a);
         return;
     }
     vec3 blur = vec3(0.0);
@@ -170,14 +208,14 @@ void main() {
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             vec4 s = texelFetch(uTex, p + ivec2(dx, dy), 0);
-            if (s.a < 0.999) { fragColor = center; return; }
+            if (s.a < 0.999) { fragColor = vec4(dithered(center.rgb), center.a); return; }
             float w = (dx == 0 && dy == 0) ? 4.0 : (dx == 0 || dy == 0) ? 2.0 : 1.0;
             blur += s.rgb * w;
             wsum += w;
         }
     }
     blur /= wsum;
-    fragColor = vec4(clamp(center.rgb + 0.4 * (center.rgb - blur), 0.0, 1.0), center.a);
+    fragColor = vec4(dithered(max(center.rgb + 0.4 * (center.rgb - blur), vec3(0.0))), center.a);
 }`;
 
     let supported = null;
@@ -187,6 +225,11 @@ void main() {
     let srcTex = null, srcImage = null, srcW = 0, srcH = 0;
     let fboTex = null, fboW = 0, fboH = 0;
     let sharpTex = null, sharpW = 0, sharpH = 0;
+    let outTex = null, outTexW = 0, outTexH = 0;
+    let rasterCanvas = null;
+    // floatPipe: RGBA16F upload/target + float16 readback bridge.
+    // glP3: drawing buffer tagged Display-P3 (8-bit mode).
+    let floatPipe = false, glP3 = false;
     let lastImage = null, lastDw = 0, lastDh = 0, lastKey = '';
     // Probe-validated mode: large tiles + hardware sRGB decode first,
     // small tiles / shader decode as the mediump-safe fallback.
@@ -195,7 +238,10 @@ void main() {
     const failedImages = new WeakSet();
 
     function resetState() {
-        progH = progV = progS = vao = fbo = fboTex = srcTex = sharpTex = uH = uV = uS = null;
+        progH = progV = progS = vao = fbo = fboTex = srcTex = sharpTex = outTex = uH = uV = uS = null;
+        rasterCanvas = null;
+        floatPipe = false;
+        glP3 = false;
         srcImage = lastImage = null;
         srcW = srcH = fboW = fboH = sharpW = sharpH = lastDw = lastDh = 0;
         lastKey = '';
@@ -239,7 +285,8 @@ void main() {
             uFrameSize: ctx.getUniformLocation(p, 'uFrameSize'),
             uFlipY: ctx.getUniformLocation(p, 'uFlipY'),
             uHwDecode: ctx.getUniformLocation(p, 'uHwDecode'),
-            uMitchell: ctx.getUniformLocation(p, 'uMitchell')
+            uMitchell: ctx.getUniformLocation(p, 'uMitchell'),
+            uDither: ctx.getUniformLocation(p, 'uDither')
         };
         u[extra] = ctx.getUniformLocation(p, extra);
         return u;
@@ -291,7 +338,7 @@ void main() {
         gl.uniform1f(uH.uRatio, ratioX);
         gl.uniform2i(uH.uFrameSize, dw, midH);
         gl.uniform1f(uH.uFlipY, 0);
-        gl.uniform1i(uH.uHwDecode, srgbTex ? 1 : 0);
+        gl.uniform1i(uH.uHwDecode, (srgbTex && !floatPipe) ? 1 : 0);
         gl.uniform1i(uH.uMitchell, mitchell ? 1 : 0);
         // Viewport must span the whole frame: the vertex shader already
         // emits frame-relative positions, so a per-tile viewport applied
@@ -314,9 +361,9 @@ void main() {
                 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             }
         }
-        if (o.sharpenTarget) {
+        if (o.targetTex) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sharpTex, 0);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, o.targetTex, 0);
         } else {
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         }
@@ -328,6 +375,8 @@ void main() {
         gl.uniform2i(uV.uFrameSize, dw, dh);
         gl.uniform1f(uV.uFlipY, 1);
         gl.uniform1i(uV.uMitchell, mitchell ? 1 : 0);
+        // Dither only when this pass quantizes to the 8-bit buffer.
+        if (uV.uDither) gl.uniform1i(uV.uDither, o.targetTex ? 0 : 1);
         gl.viewport(0, 0, dw, dh);
         for (let ry = outY; ry < outY + outH; ry += tileHY) {
             const th = Math.min(tileHY, outY + outH - ry);
@@ -348,15 +397,22 @@ void main() {
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindVertexArray(null);
     }
-    // Sharpen pass: sharpTex (V output, canvas layout) -> canvas.
-    function runSharpen(dw, dh) {
+    // Sharpen pass: srcTexIn (V output, canvas layout) -> targetTex
+    // (float mode) or the 8-bit canvas (dithered final encode).
+    function runSharpen(dw, dh, srcTexIn, targetTex) {
         gl.disable(gl.BLEND);
         gl.colorMask(true, true, true, true);
         gl.bindVertexArray(vao);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (targetTex) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targetTex, 0);
+        } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
         gl.useProgram(progS);
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, sharpTex);
+        gl.bindTexture(gl.TEXTURE_2D, srcTexIn || sharpTex);
+        if (uS.uDither) gl.uniform1i(uS.uDither, targetTex ? 0 : 1);
         gl.uniform1i(uS.uTex, 0);
         gl.uniform2i(uS.uSrcSize, dw, dh);
         gl.uniform2i(uS.uOrigin, 0, 0);
@@ -375,7 +431,8 @@ void main() {
         if (!sharpTex) sharpTex = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0);
         bindParams(sharpTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, newW, newH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        if (floatPipe) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, newW, newH, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, newW, newH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sharpTex, 0);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
@@ -384,6 +441,51 @@ void main() {
         }
         sharpW = newW; sharpH = newH;
         return true;
+    }
+    function ensureOut(dw, dh) {
+        // Float-mode V-pass target (RGBA16F, grow-only like ensureMid).
+        if (outTex && outTexW >= dw && outTexH >= dh) return true;
+        let newW = Math.max(dw, outTexW), newH = Math.max(dh, outTexH);
+        if (newW * newH > 2 * dw * dh) { newW = dw; newH = dh; }
+        if (!outTex) outTex = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0);
+        bindParams(outTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, newW, newH, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, outTex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            outTexW = 0; outTexH = 0;
+            return false;
+        }
+        outTexW = newW; outTexH = newH;
+        return true;
+    }
+    // Float bridge: RGBA16F target -> float16 Display-P3 canvas.
+    // readPixels is bottom-up; ImageData is top-down, so flip rows.
+    function readbackFloat(tex, dw, dh) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        const raw = new Uint16Array(dw * dh * 4);
+        gl.readPixels(0, 0, dw, dh, gl.RGBA, gl.HALF_FLOAT, raw);
+        if (!rasterCanvas) rasterCanvas = document.createElement('canvas');
+        if (rasterCanvas.width !== dw || rasterCanvas.height !== dh) {
+            rasterCanvas.width = dw;
+            rasterCanvas.height = dh;
+        }
+        const g = viewerCanvasContext(rasterCanvas);
+        if (!g) return null;
+        const data = new ImageData(dw, dh,
+            { colorSpace: 'display-p3', pixelFormat: 'rgba-float16' });
+        const flipped = new Float16Array(raw.buffer);
+        const rowFloats = dw * 4;
+        for (let y = 0; y < dh; y++) {
+            data.data.set(
+                flipped.subarray((dh - 1 - y) * rowFloats, (dh - y) * rowFloats),
+                y * rowFloats);
+        }
+        g.putImageData(data, 0, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return rasterCanvas;
     }
     function bindParams(tex) {
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -441,29 +543,61 @@ void main() {
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
             const pc = document.createElement('canvas');
             pc.width = sw; pc.height = sh;
-            const pg = pc.getContext('2d');
+            const pg = floatPipe ? viewerCanvasContext(pc)
+                : pc.getContext('2d');
             if (!pg) return false;
-            const pid = pg.createImageData(sw, sh);
-            pid.data.set(src);
-            pg.putImageData(pid, 0, 0);
+            if (floatPipe) {
+                const fsrc = new Float32Array(src.length);
+                for (let i = 0; i < src.length; i++) fsrc[i] = src[i] / 255;
+                pg.putImageData(viewerPixelsImageData(fsrc, sw, sh), 0, 0);
+            } else {
+                const pid = pg.createImageData(sw, sh);
+                pid.data.set(src);
+                pg.putImageData(pid, 0, 0);
+            }
             // Expected from the canvas round-trip (premultiplied storage),
             // like both real paths: comparing against straight-alpha src
             // would fail low-alpha pixels on quantization alone.
-            const roundTripped = pg.getImageData(0, 0, sw, sh).data;
+            const roundTripped = floatPipe
+                ? viewerExtractPixels(pg, sw, sh)
+                : pg.getImageData(0, 0, sw, sh).data;
             // Expected is mode-independent; cache it across the mode
             // attempts in init so a failing mode costs only the GPU pass.
-            const key = sw + 'x' + sh + '->' + dw + 'x' + dh + (alphaGradient ? 'a' : '');
+            const key = (floatPipe ? 'f' : '') + sw + 'x' + sh + '->' + dw + 'x' + dh + (alphaGradient ? 'a' : '');
             let expected = probeExpected.get(key);
             if (!expected) {
                 expected = viewerLanczosResize(roundTripped, sw, sh, dw, dh);
                 if (expected) probeExpected.set(key, expected);
             }
             if (!expected || expected.length !== dw * dh * 4) return false;
-            gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-                sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
+            if (floatPipe) {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F,
+                    sw, sh, 0, gl.RGBA, gl.HALF_FLOAT, pc);
+            } else {
+                gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+                    sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, pc);
+            }
             pc.width = pc.height = 1;
             srcTex = tex; srcImage = null; srcW = sw; srcH = sh;
             if (!ensureMid(dw, sh)) return false;
+            if (floatPipe) {
+                if (!ensureOut(dw, dh)) return false;
+                runFilter(sw, sh, dw, dh, false, { targetTex: outTex });
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+                    gl.TEXTURE_2D, outTex, 0);
+                const raw = new Uint16Array(dw * dh * 4);
+                gl.readPixels(0, 0, dw, dh, gl.RGBA, gl.HALF_FLOAT, raw);
+                const gotF = new Float16Array(raw.buffer);
+                for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+                    const e = (y * dw + x) * 4, g = ((dh - 1 - y) * dw + x) * 4;
+                    for (let c = 0; c < 4; c++) {
+                        if (Math.abs(gotF[g + c] - expected[e + c]) > 16 / 255)
+                            return false;
+                    }
+                }
+                return true;
+            }
             canvas.width = dw; canvas.height = dh;
             runFilter(sw, sh, dw, dh, false);
             const got = new Uint8Array(dw * dh * 4);
@@ -567,15 +701,33 @@ void main() {
             progS = link(ctx, FS_S_SRC);
             uS = progS ? uniforms(ctx, progS, 'uOriginX') : null;
             maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
-            // Fastest mode first; each failing mode falls back one notch
-            // (large tiles -> small, hardware decode -> shader pow) and
-            // only a stack failing all four loses the GPU path.
+            // Color pipeline: tag the drawing buffer Display-P3 when
+            // the viewer pipeline is P3 (verified by readback), and
+            // try the float16 path first when it is genuinely there.
+            const pipe = (typeof viewerColorPipeline === 'function')
+                ? viewerColorPipeline() : { colorSpace: 'srgb', float16: false };
+            if (pipe.colorSpace === 'display-p3') {
+                try {
+                    ctx.drawingBufferColorSpace = 'display-p3';
+                    ctx.unpackColorSpace = 'display-p3';
+                    glP3 = ctx.drawingBufferColorSpace === 'display-p3';
+                } catch (e) { glP3 = false; }
+            }
+            // Best mode first; each failing mode falls back one notch
+            // (float16 -> hardware decode -> shader pow, large tiles
+            // -> small) and only a stack failing all loses the GPU.
             let probeOk = false;
-            for (const [large, srgb] of [[true, true], [true, false], [false, true], [false, false]]) {
+            const attempts = [];
+            if (pipe.float16 && glP3) attempts.push([true, false, true]);
+            attempts.push([true, true, false], [true, false, false],
+                [false, true, false], [false, false, false]);
+            for (const [large, srgb, flt] of attempts) {
                 tileLarge = large;
                 srgbTex = srgb;
+                floatPipe = flt;
                 if (probe()) { probeOk = true; break; }
             }
+            if (!probeOk) floatPipe = false;
             probeExpected.clear();
             if (!probeOk) {
                 ctx.deleteProgram(pH);
@@ -616,7 +768,7 @@ void main() {
         lastDw = lastDh = 0;
         lastKey = '';
         srcImage = null;
-        srcW = srcH = fboW = fboH = sharpW = sharpH = 0;
+        srcW = srcH = fboW = fboH = sharpW = sharpH = outTexW = outTexH = 0;
         if (gl && !gl.isContextLost()) {
             try {
                 if (fbo) {
@@ -627,11 +779,14 @@ void main() {
                 if (srcTex) gl.deleteTexture(srcTex);
                 if (fboTex) gl.deleteTexture(fboTex);
                 if (sharpTex) gl.deleteTexture(sharpTex);
+                if (outTex) gl.deleteTexture(outTex);
             } catch (e) {}
         }
         srcTex = null;
         fboTex = null;
         sharpTex = null;
+        outTex = null;
+        if (rasterCanvas) { rasterCanvas.width = rasterCanvas.height = 1; rasterCanvas = null; }
         if (canvas) { canvas.width = canvas.height = 1; }
     }
     function uploadRegion(image, x, y, w, h) {
@@ -647,12 +802,24 @@ void main() {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
         const uc = document.createElement('canvas');
         uc.width = w; uc.height = h;
-        const ug = uc.getContext('2d');
+        // Float mode: crop canvas is Display-P3 float16, so the
+        // browser color-manages the source (sRGB or wide ICC) into
+        // P3 at full depth before the RGBA16F upload. 8-bit mode
+        // keeps the plain canvas + hardware/shader sRGB decode; when
+        // the buffer is P3-tagged the upload canvas is P3 too, so
+        // values are P3-encoded either way (same transfer curve).
+        const ug = (floatPipe || glP3) ? viewerCanvasContext(uc)
+            : uc.getContext('2d');
         if (!ug) { uc.width = uc.height = 1; return false; }
         ug.drawImage(image, x, y, w, h, 0, 0, w, h);
         if (uc.width !== w || uc.height !== h) { uc.width = uc.height = 1; return false; }
-        gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
-            w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
+        if (floatPipe) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F,
+                w, h, 0, gl.RGBA, gl.HALF_FLOAT, uc);
+        } else {
+            gl.texImage2D(gl.TEXTURE_2D, 0, srgbTex ? gl.SRGB8_ALPHA8 : gl.RGBA8,
+                w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, uc);
+        }
         uc.width = uc.height = 1;
         return true;
     }
@@ -676,14 +843,23 @@ void main() {
         if (Math.ceil(6 * Math.max(1, cropW / dw)) + 2 > MAX_TAPS ||
             Math.ceil(6 * Math.max(1, cropH / dh)) + 2 > MAX_TAPS) return null;
         if (failedImages.has(image)) return null;
-        const key = [mitchell ? 'm' : 'l', sharpen ? 's' : '-', cropX, cropY, cropW, cropH].join(':');
+        const key = [mitchell ? 'm' : 'l', sharpen ? 's' : '-', floatPipe ? 'f' : '-',
+            cropX, cropY, cropW, cropH].join(':');
         if (lastImage === image && lastDw === dw && lastDh === dh && lastKey === key &&
-            gl && !gl.isContextLost() &&
-            canvas && canvas.width === dw && canvas.height === dh) {
-            return canvas;
+            gl && !gl.isContextLost()) {
+            if (floatPipe && rasterCanvas &&
+                rasterCanvas.width === dw && rasterCanvas.height === dh)
+                return rasterCanvas;
+            if (!floatPipe && canvas &&
+                canvas.width === dw && canvas.height === dh)
+                return canvas;
         }
         try {
             if (sharpen && (!progS || !ensureSharp(dw, dh))) return null;
+            if (floatPipe && !ensureOut(dw, dh)) return null;
+            // V-pass destination: float target (readback bridge),
+            // sharpen texture (8-bit sharpen), or the canvas itself.
+            const vTarget = floatPipe ? outTex : (sharpen ? sharpTex : null);
             if (canvas.width !== dw || canvas.height !== dh) {
                 canvas.width = dw;
                 canvas.height = dh;
@@ -701,7 +877,7 @@ void main() {
                 }
                 if (!ensureMid(dw, cropH)) return null;
                 runFilter(sw, sh, dw, dh, !!mitchell, {
-                    cropX, cropY, cropW, cropH, sharpenTarget: sharpen
+                    cropX, cropY, cropW, cropH, targetTex: vTarget
                 });
             } else {
                 // >64 MP (or wider/taller than one texture): never
@@ -740,12 +916,27 @@ void main() {
                             cropX, cropY, cropW, cropH,
                             texX: srcX0, texY: bandY0, texW: srcX1 - srcX0, texH: bandH,
                             midH: bandH, midY: bandY0, outX, outW, outY, outH,
-                            sharpenTarget: sharpen
+                            targetTex: vTarget
                         });
                     }
                 }
             }
-            if (sharpen) runSharpen(dw, dh);
+            if (floatPipe) {
+                let readTex = outTex;
+                if (sharpen) {
+                    runSharpen(dw, dh, outTex, sharpTex);
+                    readTex = sharpTex;
+                }
+                if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
+                const raster = readbackFloat(readTex, dw, dh);
+                if (!raster) return null;
+                lastImage = image;
+                lastDw = dw;
+                lastDh = dh;
+                lastKey = key;
+                return raster;
+            }
+            if (sharpen) runSharpen(dw, dh, sharpTex, null);
             if (gl.isContextLost()) { failedImages.add(image); release(); return null; }
             lastImage = image;
             lastDw = dw;
@@ -759,5 +950,6 @@ void main() {
             return null;
         }
     }
-    return { render, release };
+    return { render, release,
+        pipeline: () => ({ float16: floatPipe, p3: glP3 }) };
 })();

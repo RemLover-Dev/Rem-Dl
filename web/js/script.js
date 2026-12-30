@@ -509,6 +509,9 @@ async function loadUIConfig() {
         if (zs) zs.value = uiConfig.viewer_zoom_pct !== undefined ? uiConfig.viewer_zoom_pct : 15;
         const ps = document.getElementById("viewerPostSharpen");
         if (ps) ps.checked = uiConfig.viewer_post_sharpen === true;
+        const hdrBox = document.getElementById("viewerHdr");
+        if (hdrBox) hdrBox.checked = uiConfig.viewer_hdr !== false;
+        window.__viewerHdrEnabled = uiConfig.viewer_hdr !== false;
         await syncBlurSettings();
 
         let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
@@ -546,6 +549,17 @@ function saveViewerPostSharpen() {
     clearViewerFitRaster();
     if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
     scheduleViewerPaint();
+}
+function saveViewerHdr() {
+    const box = document.getElementById("viewerHdr");
+    uiConfig.viewer_hdr = !!(box && box.checked);
+    window.__viewerHdrEnabled = uiConfig.viewer_hdr;
+    saveUiConfigPatch({viewer_hdr: uiConfig.viewer_hdr})
+        .catch(() => showToast("Could not save HDR setting.", {warn:true}));
+    // Canvas tone mapping is fixed at context creation; the new
+    // setting applies from the next app load.
+    showToast("HDR " + (uiConfig.viewer_hdr ? "on" : "off") +
+        " — applies on next app load.");
 }
 function getViewerZoomStep() {
     const fromConfig = Number(uiConfig.viewer_zoom_pct);
@@ -8034,7 +8048,10 @@ function toggleViewerFav() {
             const bw = Math.max(1, Math.round(width * dpr)), bh = Math.max(1, Math.round(height * dpr));
             try {
                 if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-                const ctx = canvas.getContext('2d');
+                // first context fixes format: Display-P3/float16/HDR
+                // extended when genuinely supported (viewer.js probe)
+                const ctx = typeof viewerCanvasContext === 'function'
+                    ? viewerCanvasContext(canvas) : canvas.getContext('2d');
                 if (ctx && !(ctx.isContextLost && ctx.isContextLost())) {
                     // Remember allocation failures; panning must not repeat them.
                     if (attempt) canvas._safeRatio = dpr;
@@ -8310,8 +8327,10 @@ function toggleViewerFav() {
         if (viewerNaturalWidth <= 0 || !viewerFitWidth || !viewerFitHeight) return;
 
         const oldZoom = viewerZoom;
-        // no zoom below fit-to-window: the pill/offset never goes negative
-        const newZoom = Math.max(1, Math.min(10, oldZoom + delta));
+        // floor is actual size when fit upscales a small image
+        // (viewerZoom < 1), else fit-to-window
+        const floor = Math.min(1, 1 / viewerFitScale);
+        const newZoom = Math.max(floor, Math.min(10, oldZoom + delta));
 
         if (Math.abs(newZoom - oldZoom) < 0.0001) return;
 
@@ -8336,7 +8355,8 @@ function toggleViewerFav() {
         }
 
         if (viewerZoom <= 1) {
-            // At or below fit-to-window, center the image.
+            // At or below fit-to-window, center the image (actual-size
+            // of a small image lands here too).
             viewerPanX = 0;
             viewerPanY = 0;
             stopViewerDrag();
@@ -8350,6 +8370,32 @@ function toggleViewerFav() {
         updateViewerZoomPct();
         scheduleViewerPaint();
     }
+    // Absolute zoom targets (Gwenview fit-width / actual-size):
+    // viewerZoom is relative to fit scale, so target/fitScale.
+    function viewerZoomToScale(scale) {
+        const viewer = document.getElementById("galleryViewer");
+        const canvas = document.getElementById("galleryViewerCanvas");
+        if (!viewer || !canvas || displayOf(canvas) === 'none') return;
+        if (viewerNaturalWidth <= 0 || !(viewerFitScale > 0)) return;
+        viewerZoom = Math.max(0.01, Math.min(10, scale / viewerFitScale));
+        if (viewerZoom > 1.001 && typeof viewerStage2Trigger === 'function')
+            viewerStage2Trigger();
+        viewerPanX = 0; viewerPanY = 0;
+        stopViewerDrag();
+        setViewerTransform(0, 0);
+        updateViewerZoomPct();
+        scheduleViewerPaint();
+    }
+    function viewerZoomFitWindow() { viewerZoomToScale(viewerFitScale); }
+    function viewerZoomFitWidth() {
+        const viewer = document.getElementById("galleryViewer");
+        const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+        if (viewerNaturalWidth > 0) viewerZoomToScale(vw / viewerNaturalWidth);
+    }
+    function viewerZoomActualSize() { viewerZoomToScale(1); }
+    window.viewerZoomFitWindow = viewerZoomFitWindow;
+    window.viewerZoomFitWidth = viewerZoomFitWidth;
+    window.viewerZoomActualSize = viewerZoomActualSize;
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
         if (displayOf(viewer) !== 'flex' || _escLayerOpen('confirm')) return;
@@ -8405,6 +8451,16 @@ function toggleViewerFav() {
             if (e.target && e.target.closest && e.target.closest('.gv-progress-wrap, .gv-vol-slider') || e.target.id === 'galleryViewerVideo') return;
             viewerNav(e.key === 'ArrowLeft' ? -1 : 1);
         }
+        else if (!e.ctrlKey && !e.metaKey && !e.altKey
+                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)
+                 && (e.key === '1' || e.key === '0' || e.code === 'KeyW'
+                     || e.key === 'w' || e.key === 'W')) {
+            // 1 = actual size (exact 1:1), w = fit width, 0 = fit window
+            e.preventDefault();
+            if (e.key === '1') viewerZoomActualSize();
+            else if (e.key === '0') viewerZoomFitWindow();
+            else viewerZoomFitWidth();
+        }
         else if (e.key === '+' || e.key === '=') zoomViewer(getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === '-') zoomViewer(-getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === 'Delete') { deleteViewerImage(); }
@@ -8415,6 +8471,21 @@ function toggleViewerFav() {
         }
     }, true);
 
+    // OLED/QD-OLED burn-in: static bright chrome over the image
+    // auto-dims when idle; any pointer move wakes it instantly.
+    let _viewerIdleTimer = null;
+    document.addEventListener('mousemove', function(e) {
+        const viewer = document.getElementById("galleryViewer");
+        if (!viewer || displayOf(viewer) !== 'flex') return;
+        viewer.classList.remove('chrome-idle');
+        clearTimeout(_viewerIdleTimer);
+        _viewerIdleTimer = setTimeout(() => {
+            const v = document.getElementById("galleryViewer");
+            if (v && displayOf(v) === 'flex' &&
+                !v.querySelector(':hover .gallery-viewer-meta, .gallery-viewer-meta:hover'))
+                v.classList.add('chrome-idle');
+        }, 3500);
+    }, { passive: true });
     // focus mode hides the cursor; moving it brings it back for 5s of idle
     let _focusCursorTimer = null;
     function syncFocusCursor() {

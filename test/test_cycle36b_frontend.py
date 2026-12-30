@@ -48,7 +48,7 @@ def test_gpu_tiles_are_scissored_and_failures_do_not_retry():
     assert GPU.count("gl.scissor(") == 2
     assert "gl.disable(gl.SCISSOR_TEST)" in GPU
     assert "failedImages = new WeakSet()" in GPU
-    assert GPU.count("failedImages.add(image)") == 4  # +banded tile upload
+    assert GPU.count("failedImages.add(image)") == 5  # +banded/float readback paths
     assert "gl && !gl.isContextLost()" in GPU
     assert "ctx.deleteVertexArray(vao)" in GPU
 

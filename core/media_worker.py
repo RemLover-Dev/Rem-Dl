@@ -163,12 +163,19 @@ def _task_display_copy(args):
             # integer-reduce + Lanczos on the small image, convert
             # after: no full-frame resize/convert copies
             im = jxl_fast.downscale(src, args["long_edge"])
-        if alpha and im.mode != "RGBA":
+        from core.color import convert_for_display, is_deep_mode
+        if alpha and im.mode != "RGBA" and not is_deep_mode(im.mode):
             im = im.convert("RGBA")
-        im = _to_srgb(im)
-        if alpha:
-            _save_atomic(im, args["out"] + ".png", format="PNG", compress_level=3)
-            return _result(True, ext=".png")
+        # Whole-pipeline color: wide-gamut sources become Display-P3
+        # (profile embedded), >8-bit sources keep their depth; only
+        # plain sRGB 8-bit copies take the JPEG path below.
+        im, wide, deep = convert_for_display(im)
+        if alpha or wide or deep:
+            save_kw = {"format": "PNG", "compress_level": 3}
+            if wide and im.info.get("icc_profile"):
+                save_kw["icc_profile"] = im.info["icc_profile"]
+            _save_atomic(im, args["out"] + ".png", **save_kw)
+            return _result(True, ext=".png", wide=wide, deep=deep)
         if im.mode != "RGB":
             im = im.convert("RGB")
         _save_atomic(im, args["out"] + ".jpg", format="JPEG", quality=93, subsampling=0)

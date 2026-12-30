@@ -196,7 +196,7 @@ function viewerCheckerFill(ctx, x, y, w, h, cell) {
     if (!_viewerCheckerPattern || _viewerCheckerKey !== key) {
         const c = document.createElement('canvas');
         c.width = c.height = cell * 2;
-        const g = c.getContext('2d');
+        const g = viewerCanvasContext(c);
         if (!g) return;
         g.fillStyle = light ? '#e8e8e8' : '#2b2b2b';
         g.fillRect(0, 0, cell * 2, cell * 2);
@@ -220,27 +220,142 @@ function viewerCheckerFill(ctx, x, y, w, h, cell) {
     ctx.restore();
 }
 
+// Wide-gamut / deep-bit-depth pipeline (whole chain, no fake P3):
+// every viewer canvas is created Display-P3 + float16 when the
+// browser genuinely supports it (verified via getContextAttributes,
+// never assumed), Display-P3 unorm8 next, plain sRGB last. Display
+// copies arrive P3-tagged for wide sources and sRGB otherwise; the
+// browser color-manages either into the P3 canvas, and float16
+// storage means resampling output is not quantized to 8 bits — a
+// 16-bit monitor is not fed an artificially limited signal. Engines
+// without P3 canvas (WebKitGTK) keep the exact sRGB path as before.
+let _viewerPipeline = null;
+function viewerColorPipeline() {
+    if (_viewerPipeline) return _viewerPipeline;
+    _viewerPipeline = { colorSpace: 'srgb', float16: false, hdrExtended: false,
+        dynamicRangeHigh: false };
+    try {
+        if (typeof document === 'undefined') return _viewerPipeline;
+        // HDR: request extended tone mapping (values above SDR white
+        // survive into the float canvas) unless the user turned HDR
+        // off in Settings. The browser only grants it on an HDR
+        // display path; on SDR it reports 'standard' and tone-maps
+        // HDR sources itself — never clipped by us, never faked.
+        const hdrWant = typeof window === 'undefined' ||
+            window.__viewerHdrEnabled !== false;
+        const tm = hdrWant ? { toneMapping: { mode: 'extended' } } : {};
+        const probe = document.createElement('canvas');
+        let ctx = probe.getContext('2d',
+            Object.assign({ colorSpace: 'display-p3', colorType: 'float16' }, tm));
+        let attrs = ctx && ctx.getContextAttributes && ctx.getContextAttributes();
+        if (attrs && attrs.colorSpace === 'display-p3' &&
+                attrs.colorType === 'float16' &&
+                typeof Float16Array !== 'undefined') {
+            // ImageData float16 must round-trip too (CPU path).
+            const d = ctx.getImageData(0, 0, 1, 1,
+                { colorSpace: 'display-p3', pixelFormat: 'rgba-float16' });
+            if (d && d.data instanceof Float16Array) {
+                _viewerPipeline = { colorSpace: 'display-p3', float16: true,
+                    hdrExtended: !!(attrs.toneMapping &&
+                        attrs.toneMapping.mode === 'extended'),
+                    dynamicRangeHigh: typeof matchMedia !== 'undefined' &&
+                        matchMedia('(dynamic-range: high)').matches };
+                probe.width = probe.height = 1;
+                return _viewerPipeline;
+            }
+        }
+        const probe2 = document.createElement('canvas');
+        ctx = probe2.getContext('2d', { colorSpace: 'display-p3' });
+        attrs = ctx && ctx.getContextAttributes && ctx.getContextAttributes();
+        if (attrs && attrs.colorSpace === 'display-p3')
+            _viewerPipeline = { colorSpace: 'display-p3', float16: false };
+        probe.width = probe.height = 1;
+        probe2.width = probe2.height = 1;
+    } catch (e) { /* keep sRGB fallback */ }
+    return _viewerPipeline;
+}
+function viewerCanvasAttrs(extra) {
+    const pipe = viewerColorPipeline();
+    const attrs = { colorSpace: pipe.colorSpace };
+    if (pipe.float16) attrs.colorType = 'float16';
+    if (pipe.hdrExtended) attrs.toneMapping = { mode: 'extended' };
+    return Object.assign(attrs, extra || {});
+}
+function viewerCanvasContext(canvas, extra) {
+    // First getContext call fixes the canvas format; later calls with
+    // the same attrs return the same context.
+    return canvas.getContext('2d', viewerCanvasAttrs(extra));
+}
+// Float32 pixels (0..1, pipeline color space) -> ImageData at the
+// pipeline depth; Uint8 pixels keep their exact values.
+function viewerPixelsImageData(pixels, w, h) {
+    const pipe = viewerColorPipeline();
+    if (pixels instanceof Float32Array && pipe.float16) {
+        const data = new ImageData(w, h,
+            { colorSpace: pipe.colorSpace, pixelFormat: 'rgba-float16' });
+        data.data.set(pixels);
+        return data;
+    }
+    if (pixels instanceof Float32Array) {
+        // P3-but-8-bit canvas: quantize with Bayer dithering so smooth
+        // gradients don't band at the final step (OLED near-black
+        // included). Pure black stays pure black: the dither offset
+        // is < 0.5 LSB, so 0 never rounds up.
+        const data = new ImageData(w, h, { colorSpace: pipe.colorSpace });
+        const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            const dith = (bayer[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+            for (let c = 0; c < 3; c++)
+                data.data[i + c] = Math.round(pixels[i + c] * 255 + dith);
+            data.data[i + 3] = Math.round(pixels[i + 3] * 255);
+        }
+        return data;
+    }
+    const data = new ImageData(w, h, { colorSpace: pipe.colorSpace });
+    data.data.set(pixels);
+    return data;
+}
+// Extract pixels at pipeline depth: Float32Array when float16 is
+// real, Uint8ClampedArray otherwise. Values are pipeline-space
+// (Display-P3 or sRGB) transfer-encoded, alpha straight.
+function viewerExtractPixels(ctx, w, h) {
+    const pipe = viewerColorPipeline();
+    if (pipe.float16) {
+        const d = ctx.getImageData(0, 0, w, h,
+            { colorSpace: pipe.colorSpace, pixelFormat: 'rgba-float16' });
+        return new Float32Array(d.data);
+    }
+    return ctx.getImageData(0, 0, w, h,
+        { colorSpace: pipe.colorSpace }).data;
+}
+
 // Optional post-downscale sharpening (Settings, off by default): mild
 // unsharp mask against a 3x3 gaussian blur. Alpha is never touched and
 // pixels with any non-opaque neighbour are skipped, so transparent
 // edges don't grow colour halos. Mutates and returns the pixel array.
 function viewerApplyUnsharp(pixels, w, h) {
     if (!pixels || w < 3 || h < 3) return pixels;
-    const src = new Uint8ClampedArray(pixels);
+    const isFloat = pixels instanceof Float32Array;
+    const opaqueA = isFloat ? 1 : 255;
+    const src = isFloat ? new Float32Array(pixels)
+        : new Uint8ClampedArray(pixels);
     const amount = 0.4;
     for (let y = 1; y < h - 1; y++) {
         for (let x = 1; x < w - 1; x++) {
             const i = (y * w + x) * 4;
-            if (src[i + 3] !== 255) continue;
+            if (src[i + 3] < opaqueA - (isFloat ? 0.001 : 0)) continue;
             let opaque = true;
             for (let dy = -1; dy <= 1 && opaque; dy++)
                 for (let dx = -1; dx <= 1; dx++)
-                    if (src[i + (dy * w + dx) * 4 + 3] !== 255) { opaque = false; break; }
+                    if (src[i + (dy * w + dx) * 4 + 3] < opaqueA - (isFloat ? 0.001 : 0)) { opaque = false; break; }
             if (!opaque) continue;
             for (let c = 0; c < 3; c++) {
                 const blur = (src[i - w * 4 - 4 + c] + 2 * src[i - w * 4 + c] + src[i - w * 4 + 4 + c] +
                     2 * src[i - 4 + c] + 4 * src[i + c] + 2 * src[i + 4 + c] +
                     src[i + w * 4 - 4 + c] + 2 * src[i + w * 4 + c] + src[i + w * 4 + 4 + c]) / 16;
+                // no upper clamp: HDR highlights above 1.0 survive;
+                // black (0 against a >=0 blur) never lifts above 0
                 pixels[i + c] = src[i + c] + amount * (src[i + c] - blur);
             }
         }
@@ -419,7 +534,7 @@ function viewerDrawScaled(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh) {
     while (cw > dw && ch > dh && cw > 2 && ch > 2) {
         const w = Math.max(1, Math.ceil(cw / 2)), h = Math.max(1, Math.ceil(ch / 2));
         const t = document.createElement('canvas'); t.width = w; t.height = h;
-        const g = t.getContext('2d');
+        const g = viewerCanvasContext(t);
         if (!g) break;
         g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
         g.drawImage(src, ox, oy, cw, ch, 0, 0, w, h);
@@ -431,7 +546,7 @@ function viewerSampleFallback(image, w, h) {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
-    const g = c.getContext('2d');
+    const g = viewerCanvasContext(c);
     if (!g) { c.width = c.height = 1; return null; }
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
@@ -443,6 +558,15 @@ function viewerSampleFallback(image, w, h) {
 // Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
 // negative lobes across passes, safely un-premultiplies, and converts back.
 function viewerLanczosResize(pixels, sw, sh, dw, dh) {
+    // Float32 input (0..1, Display-P3/sRGB transfer-encoded) stays
+    // float end to end: no 8-bit quantization of the resample, so a
+    // 16-bit pipeline is not banded by the CPU fallback either. The
+    // transfer curve is identical for sRGB and Display-P3 primaries.
+    const isFloat = pixels instanceof Float32Array;
+    const decode = c => c <= 0.04045 ? c / 12.92
+        : Math.pow((c + 0.055) / 1.055, 2.4);
+    const encode = c => c <= 0.0031308 ? 12.92 * c
+        : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
     let srgbToLin = viewerLanczosResize._srgbToLin;
     let linToSrgb = viewerLanczosResize._linToSrgb;
     if (!srgbToLin) {
@@ -494,7 +618,9 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
     // premultiply is identity and un-premultiply divides by 1.
     let opaque = true;
     for (let i = 3; i < pixels.length; i += 4) {
-        if (pixels[i] !== 255) { opaque = false; break; }
+        if (isFloat ? pixels[i] < 0.999 : pixels[i] !== 255) {
+            opaque = false; break;
+        }
     }
     const horizontal = new Map();
     const freeRows = [];
@@ -512,17 +638,30 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
             if (opaque) {
                 for (let j = start; j < end; j++, i += 4) {
                     const weight = weights[j];
-                    r += srgbToLin[pixels[i]] * weight;
-                    g += srgbToLin[pixels[i + 1]] * weight;
-                    b += srgbToLin[pixels[i + 2]] * weight;
+                    if (isFloat) {
+                        r += decode(pixels[i]) * weight;
+                        g += decode(pixels[i + 1]) * weight;
+                        b += decode(pixels[i + 2]) * weight;
+                    } else {
+                        r += srgbToLin[pixels[i]] * weight;
+                        g += srgbToLin[pixels[i + 1]] * weight;
+                        b += srgbToLin[pixels[i + 2]] * weight;
+                    }
                 }
             } else {
                 for (let j = start; j < end; j++, i += 4) {
-                    const weight = weights[j], opacity = pixels[i + 3] / 255;
+                    const weight = weights[j];
+                    const opacity = isFloat ? pixels[i + 3] : pixels[i + 3] / 255;
                     const ow = opacity * weight;
-                    r += srgbToLin[pixels[i]] * ow;
-                    g += srgbToLin[pixels[i + 1]] * ow;
-                    b += srgbToLin[pixels[i + 2]] * ow;
+                    if (isFloat) {
+                        r += decode(pixels[i]) * ow;
+                        g += decode(pixels[i + 1]) * ow;
+                        b += decode(pixels[i + 2]) * ow;
+                    } else {
+                        r += srgbToLin[pixels[i]] * ow;
+                        g += srgbToLin[pixels[i + 1]] * ow;
+                        b += srgbToLin[pixels[i + 2]] * ow;
+                    }
                     alpha += opacity * weight;
                 }
             }
@@ -533,7 +672,8 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
         horizontal.set(y, row);
         return row;
     }
-    const out = new Uint8ClampedArray(dw * dh * 4);
+    const out = isFloat ? new Float32Array(dw * dh * 4)
+        : new Uint8ClampedArray(dw * dh * 4);
     const acc = new Float32Array(dw * 4);
     for (let y = 0; y < dh; y++) {
         const first = yTaps.firsts[y];
@@ -560,13 +700,21 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
             }
             for (let x = 0; x < dw; x++) {
                 const i = x * 4, o = outBase + i;
-                let lr = acc[i]; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
-                let lg = acc[i + 1]; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
-                let lb = acc[i + 2]; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
-                out[o] = linToSrgb[Math.round(lr * 4095)];
-                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
-                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
-                out[o + 3] = 255;
+                // float: HDR highlights >1 pass; 8-bit clamps as before
+                let lr = acc[i]; if (lr < 0) lr = 0; else if (!isFloat && lr > 1) lr = 1;
+                let lg = acc[i + 1]; if (lg < 0) lg = 0; else if (!isFloat && lg > 1) lg = 1;
+                let lb = acc[i + 2]; if (lb < 0) lb = 0; else if (!isFloat && lb > 1) lb = 1;
+                if (isFloat) {
+                    out[o] = encode(lr);
+                    out[o + 1] = encode(lg);
+                    out[o + 2] = encode(lb);
+                    out[o + 3] = 1;
+                } else {
+                    out[o] = linToSrgb[Math.round(lr * 4095)];
+                    out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                    out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                    out[o + 3] = 255;
+                }
             }
         } else {
             const rows = [];
@@ -585,13 +733,20 @@ function viewerLanczosResize(pixels, sw, sh, dw, dh) {
                 const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
                 if (a > 1e-5) {
                     const inv = 1 / a;
-                    let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
-                    let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
-                    let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
-                    out[o] = linToSrgb[Math.round(lr * 4095)];
-                    out[o + 1] = linToSrgb[Math.round(lg * 4095)];
-                    out[o + 2] = linToSrgb[Math.round(lb * 4095)];
-                    out[o + 3] = Math.round(a * 255);
+                    let lr = r * inv; if (lr < 0) lr = 0; else if (!isFloat && lr > 1) lr = 1;
+                    let lg = g * inv; if (lg < 0) lg = 0; else if (!isFloat && lg > 1) lg = 1;
+                    let lb = b * inv; if (lb < 0) lb = 0; else if (!isFloat && lb > 1) lb = 1;
+                    if (isFloat) {
+                        out[o] = encode(lr);
+                        out[o + 1] = encode(lg);
+                        out[o + 2] = encode(lb);
+                        out[o + 3] = a;
+                    } else {
+                        out[o] = linToSrgb[Math.round(lr * 4095)];
+                        out[o + 1] = linToSrgb[Math.round(lg * 4095)];
+                        out[o + 2] = linToSrgb[Math.round(lb * 4095)];
+                        out[o + 3] = Math.round(a * 255);
+                    }
                 }
             }
         }
@@ -626,7 +781,7 @@ function ensureViewerLanczosWorker() {
     if (_viewerLanczosWorker) return _viewerLanczosWorker;
     const body = viewerLanczosResize.toString() + '\n' + viewerApplyUnsharp.toString() +
         '\nonmessage = function(e) {' +
-        'const d=e.data; let p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
+        'const d=e.data; let p=viewerLanczosResize(d.float?new Float32Array(d.pixels):new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
         'if (d.sharpen) p=viewerApplyUnsharp(p,d.dw,d.dh);' +
         'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
     let url;
@@ -674,11 +829,9 @@ function viewerPrepareFitRaster(image, width, height, sharpen) {
         if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
         const c = document.createElement('canvas');
         c.width = width; c.height = height;
-        const g = c.getContext('2d');
+        const g = viewerCanvasContext(c);
         if (!g) { c.width = c.height = 1; throw new Error('Viewer fit canvas unavailable'); }
-        const data = g.createImageData(width, height);
-        data.data.set(pixels);
-        g.putImageData(data, 0, 0);
+        g.putImageData(viewerPixelsImageData(pixels, width, height), 0, 0);
         job.canvas = c;
         paintViewer();
     };
@@ -692,9 +845,9 @@ function viewerPrepareFitRaster(image, width, height, sharpen) {
         // Extract native pixels with a 1:1 draw, never a browser resize.
         const input = document.createElement('canvas');
         input.width = sw; input.height = sh;
-        const g = input.getContext('2d', { willReadFrequently: true });
+        const g = viewerCanvasContext(input, { willReadFrequently: true });
         g.drawImage(image, 0, 0);
-        const pixels = g.getImageData(0, 0, sw, sh).data;
+        const pixels = viewerExtractPixels(g, sw, sh);
         input.width = input.height = 1;
         // A worker runs queued messages in order: posting behind a stale
         // job makes the current image wait for a resize nobody will see.
@@ -706,7 +859,7 @@ function viewerPrepareFitRaster(image, width, height, sharpen) {
             worker.onmessage = e => {
                 if (!e.data || e.data.jobId !== jobId) return;
                 _viewerLanczosWorkerBusy = 0;
-                try { finish(new Uint8ClampedArray(e.data.pixels)); }
+                try { finish(pixels instanceof Float32Array ? new Float32Array(e.data.pixels) : new Uint8ClampedArray(e.data.pixels)); }
                 catch (error) { fail(error); }
             };
             worker.onerror = () => {
@@ -720,15 +873,15 @@ function viewerPrepareFitRaster(image, width, height, sharpen) {
                     try {
                         const c = document.createElement('canvas');
                         c.width = sw; c.height = sh;
-                        const g2 = c.getContext('2d', { willReadFrequently: true });
+                        const g2 = viewerCanvasContext(c, { willReadFrequently: true });
                         g2.drawImage(image, 0, 0);
-                        const px = g2.getImageData(0, 0, sw, sh).data;
+                        const px = viewerExtractPixels(g2, sw, sh);
                         c.width = c.height = 1;
                         finish(sharpen ? viewerApplyUnsharp(viewerLanczosResize(px, sw, sh, width, height), width, height) : viewerLanczosResize(px, sw, sh, width, height));
                     } catch (fallbackError) { fail(fallbackError); }
                 }, 0);
             };
-            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height, sharpen: !!sharpen }, [pixels.buffer]);
+            worker.postMessage({ jobId, pixels: pixels.buffer, float: pixels instanceof Float32Array, sw, sh, dw: width, dh: height, sharpen: !!sharpen }, [pixels.buffer]);
         } else {
             // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
             setTimeout(() => {

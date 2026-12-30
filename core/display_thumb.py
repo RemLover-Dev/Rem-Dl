@@ -205,30 +205,34 @@ def _probe_stream(contained):
         st = os.stat(contained)
         key = (contained, st.st_mtime_ns, st.st_size)
     except OSError:
-        return None, ""
+        return None, "", "", ""
     hit = _probe_cache.get(key)
     if hit is not None:
         return hit
-    dims, fmt = None, ""
+    dims, fmt, transfer, primaries = None, "", "", ""
     try:
         with open(contained, "rb") as fh:
             proc = media_sandbox.run_media(
                 ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                  "-select_streams", "v:0",
-                 "-show_entries", "stream=width,height,pix_fmt",
+                 "-show_entries", "stream=width,height,pix_fmt,color_transfer,color_primaries",
                  "-of", "csv=p=0", "pipe:0"],
                 stdin=fh, capture_output=True, text=True, timeout=20, check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         parts = (proc.stdout or "").strip().split(",")
-        if len(parts) == 3:
+        if len(parts) >= 3:
             dims = (int(parts[0]), int(parts[1]))
             fmt = parts[2].strip().lower()
+            if len(parts) > 3:
+                transfer = parts[3].strip().lower()
+            if len(parts) > 4:
+                primaries = parts[4].strip().lower()
     except Exception:
         pass
     if len(_probe_cache) >= _ALPHA_HINT_MAX:
         _probe_cache.clear()
-    _probe_cache[key] = (dims, fmt)
-    return dims, fmt
+    _probe_cache[key] = (dims, fmt, transfer, primaries)
+    return dims, fmt, transfer, primaries
 
 
 def _fast_image_dimensions(full, ext):
@@ -254,7 +258,92 @@ def _fast_image_dimensions(full, ext):
         return None
 
 
-def _display_copy_via_ffmpeg(full, cache_path):
+_color_hint_cache = {}
+
+
+def _is_hdr_source(contained, ext):
+    """HDR still detection from container metadata (header bytes only):
+    Ultra HDR gain-map JPEG (hdrgm XMP), PNG cICP PQ/HLG, AVIF colr
+    nclx PQ/HLG. JXL/TIFF transfer comes from ffprobe in the hint.
+    HDR sources are served as the original — any SDR display copy
+    would tone-map/clip highlights the float pipeline can carry."""
+    try:
+        with open(contained, "rb") as fh:
+            head = fh.read(1024 * 1024)
+    except OSError:
+        return False
+    if ext in (".jpg", ".jpeg"):
+        return b"hdrgm" in head or b"GainMap" in head
+    if ext == ".png":
+        o = 8
+        while o + 16 <= len(head):
+            length = int.from_bytes(head[o:o + 4], "big")
+            ctype = head[o + 4:o + 8]
+            if ctype == b"cICP" and length >= 4:
+                # primaries, transfer (16=PQ, 18=HLG), matrix, range
+                return head[o + 9] in (16, 18)
+            if ctype in (b"IDAT", b"IEND") or length > len(head):
+                return False
+            o += 12 + length
+        return False
+    if ext in (".avif", ".heic", ".heif"):
+        i = head.find(b"colrnclx")
+        if i >= 0 and i + 12 <= len(head):
+            transfer = int.from_bytes(head[i + 10:i + 12], "big")
+            return transfer in (16, 18)
+        return False
+    return False
+
+
+def _display_color_hint(full):
+    """(wide, deep, p3_like, hdr) for display-copy routing, memoized per
+    stat version. Header-only: PIL ICC/mode, PNG IHDR bit depth, and
+    the shared ffprobe pix_fmt for formats PIL can't describe
+    (AVIF/JXL/TIFF depth). Wide/deep copies must not take the plain
+    sRGB JPEG path — that was the upstream gamut/depth truncation."""
+    contained = _contained_path(full)
+    if contained is None:
+        return False, False, False, False
+    ext = os.path.splitext(contained)[1].lower()
+    try:
+        st = os.stat(contained)
+        key = (contained, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return False, False, False, False
+    hit = _color_hint_cache.get(key)
+    if hit is not None:
+        return hit
+    wide = deep = p3_like = False
+    hdr = _is_hdr_source(contained, ext)
+    try:
+        from core import color as _color
+        if ext == ".png":
+            with open(contained, "rb") as fh:
+                head = fh.read(33)
+            # IHDR bit depth at byte 24; >8 means 16-bit channels.
+            if len(head) >= 25 and head[12:16] == b"IHDR" and head[24] > 8:
+                deep = True
+        if ext != ".jxl":
+            with Image.open(contained) as im:
+                profile = im.info.get("icc_profile")
+                wide = _color.is_wide_gamut(profile)
+                p3_like = _color.is_p3_like(profile)
+                deep = deep or _color.is_deep_mode(im.mode)
+        if ext in (".avif", ".jxl", ".tif", ".tiff"):
+            _dims, fmt, transfer, _prim = _probe_stream(contained)
+            deep = deep or any(tag in fmt for tag in
+                               ("10", "12", "14", "16", "float", "half"))
+            hdr = hdr or transfer in ("smpte2084", "arib-std-b67")
+    except Exception:
+        pass
+    result = (wide, deep, p3_like, hdr)
+    if len(_color_hint_cache) >= _ALPHA_HINT_MAX:
+        _color_hint_cache.clear()
+    _color_hint_cache[key] = result
+    return result
+
+
+def _display_copy_via_ffmpeg(full, cache_path, deep=False, p3=False):
     """Isolated decode for the fit-to-screen copy: an ffmpeg child process
     decodes, rotates (EXIF autorotation), and scales — hostile JXL/PNG
     bytes crash a disposable child, not this server process. Returns
@@ -273,22 +362,33 @@ def _display_copy_via_ffmpeg(full, cache_path):
         except Exception:
             pass
     alpha = _thumb_alpha_hint(full)
-    tmp = f"{cache_path}.{threading.get_ident()}.tmp" + (".png" if alpha else ".jpg")
+    png = alpha or deep or p3
+    tmp = f"{cache_path}.{threading.get_ident()}.tmp" + (".png" if png else ".jpg")
     vf = (f"scale={VIEWER_DISPLAY_LONG_EDGE}:{VIEWER_DISPLAY_LONG_EDGE}"
           ":force_original_aspect_ratio=decrease:flags=lanczos")
+    if deep or p3:
+        # Tag primaries explicitly: untagged input is sRGB, P3-like
+        # input stays P3 (ffmpeg carries its ICC through), and the
+        # 16-bit pix_fmt keeps every sample — no depth truncation.
+        primaries = "smpte432" if p3 else "bt709"
+        vf += (f":in_primaries={primaries}:in_transfer=iec61966-2-1"
+               f":out_primaries={primaries}:out_transfer=iec61966-2-1")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
            "-y", "-i", "pipe:0", "-vf", vf, "-frames:v", "1"]
-    cmd += (["-f", "image2pipe", "-vcodec", "png"] if alpha
-            else ["-q:v", "3", "-pix_fmt", "yuvj444p"])
-    cmd.append(tmp if not alpha else "pipe:1")
+    if png:
+        pix_fmt = "rgba64be" if (alpha and deep) else "rgb48be" if deep else "rgba"
+        cmd += ["-pix_fmt", pix_fmt, "-f", "image2pipe", "-vcodec", "png"]
+    else:
+        cmd += ["-q:v", "3", "-pix_fmt", "yuvj444p"]
+    cmd.append("pipe:1" if png else tmp)
     in_fh = open(contained, "rb")
     try:
         proc = media_sandbox.run_media(cmd, stdin=in_fh, capture_output=True, timeout=120, check=False,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        payload = proc.stdout if alpha else None
-        if proc.returncode != 0 or (not alpha and not os.path.isfile(tmp)):
+        payload = proc.stdout if png else None
+        if proc.returncode != 0 or (not png and not os.path.isfile(tmp)):
             return False
-        if alpha:
+        if png:
             if not payload:
                 return False
             with open(tmp, "wb") as fh:
@@ -314,6 +414,8 @@ def _make_display_copy(full):
     dims = _fast_image_dimensions(full, ext)
     if dims and max(dims) <= VIEWER_DISPLAY_LONG_EDGE:
         return None  # already fit-to-screen size: serving the original is the copy
+    if _display_color_hint(full)[3]:
+        return None  # HDR: serve original (gain map/PQ/HLG intact)
     cache_path = _display_cache_path(full)
     if os.path.exists(cache_path):
         return cache_path
@@ -325,12 +427,25 @@ def _make_display_copy(full):
     # JXL: sandboxed worker FIRST — it draft-decodes the embedded JPEG
     # (or single-pass native decode) instead of ffmpeg's full decode
     # plus spawn. Other formats keep ffmpeg-first (bounded child).
+    # Wide/deep sources: ffmpeg only when it can carry them losslessly
+    # (deep sRGB or deep P3-like at 16-bit); other wide profiles go
+    # through the worker's LCMS conversion to Display-P3 first.
     # Either way the in-process path below is only the last resort.
-    order = ("worker", "ffmpeg") if ext == ".jxl" else ("ffmpeg", "worker")
+    wide, deep, p3_like, hdr = _display_color_hint(full)
+    if hdr:
+        return None  # HDR original: browser decodes PQ/HLG/gain-map
+        # natively into the float pipeline; an SDR copy would clip
+    ffmpeg_deep = deep and (not wide or p3_like)
+    if ext == ".jxl" or (wide and not ffmpeg_deep):
+        order = ("worker", "ffmpeg")
+    else:
+        order = ("ffmpeg", "worker")
     for step in order:
         if step == "ffmpeg":
             try:
-                if _display_copy_via_ffmpeg(full, cache_path):
+                if _display_copy_via_ffmpeg(
+                        full, cache_path,
+                        deep=ffmpeg_deep, p3=bool(p3_like and deep)):
                     _prune_generated_caches()
                     return cache_path
             except Exception:
@@ -379,20 +494,23 @@ def _make_display_copy(full):
             # image), convert after: converting/resizing the full
             # frame first was a full-frame copy + full-frame filter.
             im = jxl_fast.downscale(src, VIEWER_DISPLAY_LONG_EDGE)
-            if alpha and im.mode != "RGBA":
+            from core.color import convert_for_display, is_deep_mode
+            if alpha and im.mode != "RGBA" and not is_deep_mode(im.mode):
                 im = im.convert("RGBA")
-            from core.media_worker import _to_srgb
-            im = _to_srgb(im)
+            im, wide, deep = convert_for_display(im)
     except Exception:
         return None
-    if not alpha and im.mode != "RGB":
+    if not alpha and not wide and not deep and im.mode != "RGB":
         im = im.convert("RGB")
     # per-thread tmp + atomic replace: concurrent request threads never read
     # a torn file (same pattern as _cached_thumb)
     tmp = f"{cache_path}.{threading.get_ident()}.tmp"
     try:
-        if alpha:
-            im.save(tmp, format="PNG", compress_level=3)
+        if alpha or wide or deep:
+            save_kw = {"format": "PNG", "compress_level": 3}
+            if wide and im.info.get("icc_profile"):
+                save_kw["icc_profile"] = im.info["icc_profile"]
+            im.save(tmp, **save_kw)
         else:
             im.save(tmp, format="JPEG", quality=93, subsampling=0)
         os.replace(tmp, cache_path)
@@ -446,7 +564,7 @@ os.makedirs(DISPLAY_CACHE_DIR, exist_ok=True)
 VIEWER_DISPLAY_LONG_EDGE = 2560
 
 
-def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v3"):
+def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v4"):
     """Suffix-specified display key; accepts pre-unlink stat identity."""
     if stat_info is None:
         st = os.stat(full)
@@ -460,8 +578,9 @@ def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v3"):
 def _display_cache_path(full):
     st = os.stat(full)
     # Version the derived format and source bytes, not only the pathname.
-    identity = f"display-v3:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
-    suffix = ".png" if _thumb_alpha_hint(full) else ".jpg"
+    identity = f"display-v4:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
+    wide, deep, _p3, _hdr = _display_color_hint(full)
+    suffix = ".png" if (_thumb_alpha_hint(full) or wide or deep) else ".jpg"
     return os.path.join(_display_cache_dir(), hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
 
 
@@ -550,7 +669,7 @@ def _evict_caches(full, stat_info=None):
             os.remove(_thumb_cache_path(full, thumb_ext))
         except OSError:
             pass
-    for ver in ("display-v3", "display-v2"):
+    for ver in ("display-v4", "display-v3", "display-v2"):
         for suf in (".png", ".jpg"):
             try:
                 os.remove(_display_cache_path_raw(full, suf, stat_info, version=ver))

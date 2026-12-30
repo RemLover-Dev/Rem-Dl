@@ -995,6 +995,8 @@ body.blur-nsfw .image-card-log.is-nsfw .img-card-left:hover .gallery-hover-media
 .gallery-viewer {
     position: fixed;
     inset: 0;
+    /* OLED/QD-OLED: letterbox is true black, never wallpaper/gray */
+    background: #000;
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -1231,6 +1233,14 @@ body { transition: color 0.3s ease; }
 .gallery-viewer-top-btn.trash { right: 220px; font-size: 20px; color: #ff9f43;}
 .gallery-viewer-top-btn.trash:hover { background: #ff9f43; color: #000; border-color: color-mix(in srgb, #ff9f43 55%, transparent); }
 .gallery-viewer-top-btn.focus-mode { right: 280px; font-size: 20px; color: #1abc9c; }
+.gallery-viewer-top-btn.fit-width { right: 340px; font-size: 20px; color: #74b9ff; }
+.gallery-viewer-top-btn.fit-width:hover { background: #74b9ff; color: #000; border-color: color-mix(in srgb, #74b9ff 55%, transparent); }
+.gallery-viewer-top-btn.actual-size { right: 400px; font-size: 20px; color: #ffeaa7; }
+.gallery-viewer-top-btn.actual-size:hover { background: #ffeaa7; color: #000; border-color: color-mix(in srgb, #ffeaa7 55%, transparent); }
+/* OLED burn-in: idle chrome dims over the image, wakes on pointer move */
+.gallery-viewer.chrome-idle .gallery-viewer-top-btn,
+.gallery-viewer.chrome-idle .gallery-viewer-nav,
+.gallery-viewer.chrome-idle .gallery-viewer-meta { opacity: 0.12; transition: opacity .6s ease; }
 .gallery-viewer-top-btn.focus-mode:hover { background: #1abc9c; color: #000; border-color: color-mix(in srgb, #1abc9c 55%, transparent); }
 
 .gallery-viewer-top-btn.zoom-label { left: 0; right: 0; width: fit-content; margin: 0 auto; transform: none; padding: 0 20px; border-radius: 20px; font-weight: bold; font-size: 14px; background: rgba(15, 15, 20, 0.85); color: var(--title-color); border: 1px solid var(--title-color); cursor: default; display: none; }

@@ -2,7 +2,7 @@
 
 Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
 
-Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
 
 - [x] `.dockerignore` (cycle 10, 2026-12-29)
 - [x] `.env.example` (cycle 10, 2026-12-29)
@@ -23,6 +23,7 @@ Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
 - [x] `core/__init__.py` — cycle 50 deep-read (2026-12-30)
 - [x] `core/atomic_io.py` — cycle 44 deep-read
+- [x] `core/color.py` — wide-gamut/HDR tranche deep-read (2026-12-31)
 - [x] `core/database.py` (deep-read, 2026-12-29)
 - [x] `core/dedup_store.py` (deep-read, 2026-12-29)
 - [x] `core/display_thumb.py` (deep-read, 2026-12-29)
@@ -243,6 +244,7 @@ Total: 364 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_shared_thread_claim_safety.py`
 - [x] `test/test_ssrf_redirect_auth.py`
 - [x] `test/test_watchers_scheduler_guard.py` (deep-read, cycle 28 takeover 2026-12-30)
+- [x] `test/test_wide_gamut_hdr_viewer.py` — wide-gamut/HDR tranche (2026-12-31)
 - [x] `test/test_worker_audit_fixes.py`
 - [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
 - [x] `test/watchers/test_danbooru_watcher.py`

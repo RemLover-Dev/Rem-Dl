@@ -402,7 +402,11 @@ def test_lanczos_viewer_parity_invariants():
     assert "gl.viewport(gx" not in gpu
     # probe-validated fast mode with mediump-safe fallback chain
     assert "SRGB8_ALPHA8" in gpu and "uHwDecode" in gpu
-    assert "[true, true], [true, false], [false, true], [false, false]" in gpu
+    # float16/P3 attempt first when genuinely supported, then the
+    # probe-validated 8-bit fallback chain (large/small x hw/shader)
+    assert "attempts.push([true, false, true])" in gpu
+    assert "[true, true, false], [true, false, false]" in gpu
+    assert "[false, true, false], [false, false, false]" in gpu
     assert "probeCase(2048, 256, 512, 64)" in gpu
     # no hot-path GPU sync
     assert "gl.getError() !==" not in gpu and "gl.getError() ===" not in gpu

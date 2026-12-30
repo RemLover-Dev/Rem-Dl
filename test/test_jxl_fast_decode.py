@@ -80,5 +80,6 @@ def test_display_thumb_jxl_worker_first_and_merged_probe():
     # one merged ffprobe (dims+pix_fmt), not separate spawns
     assert src.count('"ffprobe"') == 1
     assert "stream=width,height,pix_fmt" in src
-    # JXL display/thumb go to the fast worker before ffmpeg
-    assert 'order = ("worker", "ffmpeg") if ext == ".jxl"' in src
+    # JXL (and wide-gamut ffmpeg can't carry) go to the worker first
+    assert 'if ext == ".jxl" or (wide and not ffmpeg_deep):' in src
+    assert 'order = ("worker", "ffmpeg")' in src

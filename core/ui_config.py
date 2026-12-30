@@ -16,7 +16,7 @@ DEFAULT_SURFACE_STYLE = "frost"
 UI_CONFIG_KEYS = {
     "theme_mode", "performance_mode", "surface_style", "mute_auth_warnings",
     "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
-    "viewer_zoom_pct", "fullscreen_key", "viewer_post_sharpen",
+    "viewer_zoom_pct", "fullscreen_key", "viewer_post_sharpen", "viewer_hdr",
 }
 
 
@@ -120,6 +120,8 @@ def validate_ui_config_changes(changes):
         ("fullscreen_key", _fullscreen_key_ok, "Invalid fullscreen_key"),
         ("viewer_post_sharpen", lambda v: isinstance(v, bool),
          "Invalid viewer_post_sharpen"),
+        ("viewer_hdr", lambda v: isinstance(v, bool),
+         "Invalid viewer_hdr"),
     )
     for key, ok, message in checks:
         if key in changes and not ok(changes[key]):

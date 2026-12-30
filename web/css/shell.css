@@ -881,6 +881,8 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
  .gallery-viewer-top-btn.copy{right:120px}
  .gallery-viewer-top-btn.trash{right:172px}
  .gallery-viewer-top-btn.focus-mode{right:224px}
+ .gallery-viewer-top-btn.fit-width{right:276px}
+ .gallery-viewer-top-btn.actual-size{right:328px}
  .gallery-viewer-nav{width:44px;height:44px}
 }
 /* Customize cards: no dark drop shadow behind them (marked in review);
