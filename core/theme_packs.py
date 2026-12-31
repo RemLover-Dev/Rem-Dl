@@ -363,6 +363,21 @@ def public_theme(theme):
     return out
 
 
+def removed_theme_ids(config):
+    """Ids the user removed (built-ins hide; customs delete outright)."""
+    raw = config.get("theme_packs_removed") \
+        if isinstance(config, dict) else None
+    if not isinstance(raw, list):
+        return []
+    return [i for i in raw[:64]
+            if isinstance(i, str) and _ID_RE.match(i)]
+
+
+def visible_builtins(config):
+    removed = set(removed_theme_ids(config))
+    return [t for t in BUILTIN_THEMES if t["id"] not in removed]
+
+
 def resolve_assignment(config):
     """{dark: theme, light: theme} from ui_config, defaults on any doubt."""
     custom = {}
@@ -383,11 +398,14 @@ def resolve_assignment(config):
         if isinstance(config, dict) else None
     if not isinstance(assignment, dict):
         assignment = {}
+    removed = set(removed_theme_ids(config))
     resolved = {}
     for variant in VARIANTS:
         tid = assignment.get(variant, DEFAULT_ASSIGNMENT[variant])
         theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
-        if theme is None or theme["variant"] != variant:
+        # Any pack may serve either slot (user picks D/L); a removed
+        # or unknown pack falls back to that slot's default look.
+        if theme is None or tid in removed:
             theme = BUILTIN_BY_ID[DEFAULT_ASSIGNMENT[variant]]
         resolved[variant] = theme
     return resolved, custom
@@ -401,6 +419,12 @@ def validate_theme_config(config):
                 any(not isinstance(v, str) or not _ID_RE.match(v)
                     for v in a.values()):
             return "Invalid theme_assignment"
+    if "theme_packs_removed" in config:
+        removed = config["theme_packs_removed"]
+        if not isinstance(removed, list) or len(removed) > 64 or \
+                any(not isinstance(v, str) or not _ID_RE.match(v)
+                    for v in removed):
+            return "Invalid theme_packs_removed"
     if "theme_packs" in config:
         packs = config["theme_packs"]
         if not isinstance(packs, list) or len(packs) > MAX_CUSTOM_THEMES:

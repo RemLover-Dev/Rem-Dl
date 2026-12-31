@@ -146,6 +146,10 @@ _CHECKS = (
     ("theme_packs",
      lambda v: _validate_theme_config({"theme_packs": v}) is None,
      "Invalid theme_packs"),
+    ("theme_packs_removed",
+     lambda v: _validate_theme_config(
+         {"theme_packs_removed": v}) is None,
+     "Invalid theme_packs_removed"),
 )
 
 UI_CONFIG_KEYS = {key for key, _ok, _message in _CHECKS}

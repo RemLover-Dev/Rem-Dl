@@ -256,8 +256,12 @@
 
                         <div class="settings-card" style="grid-column: 1 / -1;">
                             <h3>Theme Packs</h3>
-                            <p style="font-size: 12.5px; opacity: 0.8;">A pack is data-only JSON: a few base colors, every hover/active/glow state derived from the accent. Assign one pack for dark and one for light; System Auto follows your OS. The gallery and viewer letterbox stay black under every pack. Rem Default leaves the color palette below in charge.</p>
+                            <p style="font-size: 12.5px; opacity: 0.8;">A pack is data-only JSON: a few base colors, every hover/active/glow state derived from the accent. Pick D to use a pack for dark, L for light — any pack can serve either. System Auto follows your OS. Remove packs you don't like; save your current look as a pack and Export its JSON to share (background images are never included), friends Import it here. The gallery and viewer letterbox stay black under every pack. Rem Default leaves the color palette below in charge.</p>
                             <div id="themePackList" class="theme-pack-grid"></div>
+                            <div class="theme-import-row">
+                                <input type="text" id="themeSaveName" maxlength="80" placeholder="Name for current theme" aria-label="Name for current theme">
+                                <button class="action-btn" type="button" data-action="call" data-arg="saveCurrentThemePack">Save current theme as pack</button>
+                            </div>
                             <div class="theme-import-row">
                                 <textarea id="themeImportText" aria-label="Paste theme pack JSON" placeholder='Paste theme JSON, e.g. {"name":"Mine","variant":"dark","colors":{"accent":"#ff5fa2","background":"#120a12","surface":"#1c111c","text":"#fff5f9"}}' spellcheck="false"></textarea>
                                 <button class="action-btn" type="button" data-action="call" data-arg="importThemePackText">Import pasted theme</button>

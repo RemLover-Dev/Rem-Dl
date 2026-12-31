@@ -5,6 +5,7 @@
 (function () {
     'use strict';
     let themes = [];
+    let removedThemes = [];
     let assignment = { dark: 'rem-default-dark', light: 'rem-default-light' };
     let plugins = [];
     let externalTimer = null;
@@ -38,7 +39,7 @@
         variant = variant === 'light' ? 'light' : 'dark';
         const theme = themes.find(t => t.id === assignment[variant]);
         const root = document.documentElement;
-        if (!theme || theme.is_default) {
+        if (!theme || (theme.is_default && theme.variant === variant)) {
             // Default pack: clear overrides, legacy palette stays exact.
             PACK_VARS.forEach(v => root.style.removeProperty(v));
             root.removeAttribute('data-theme-pack');
@@ -63,23 +64,30 @@
         const list = document.getElementById('themePackList');
         if (!list) return;
         list.innerHTML = themes.map(t => {
-            const assigned = assignment[t.variant] === t.id;
+            const slots = ['dark', 'light']
+                .filter(v => assignment[v] === t.id);
             const swatches = ['accent', 'accent2', 'background', 'surface', 'text']
                 .map(k => `<span class="theme-pack-swatch" title="${k}" style="background:${escapeHtml(t.colors[k])}"></span>`)
                 .join('');
-            return `<div class="theme-pack-card${assigned ? ' assigned' : ''}">` +
+            const slotBtn = (v, label) =>
+                `<button class="action-btn" type="button" title="Use for ${v}" aria-label="Use ${escapeHtml(t.name)} for ${v}" data-action="theme-assign" data-arg="${escapeHtml(t.id)}" data-arg2="${v}"${assignment[v] === t.id ? ' disabled' : ''}>${label}</button>`;
+            return `<div class="theme-pack-card${slots.length ? ' assigned' : ''}">` +
                 `<div class="theme-pack-swatches">${swatches}</div>` +
                 `<div class="theme-pack-name">${escapeHtml(t.name)}</div>` +
                 `<div class="theme-pack-meta">${escapeHtml(t.variant)} · v${escapeHtml(t.version)}` +
                 (t.author ? ` · ${escapeHtml(t.author)}` : '') +
-                (assigned ? ' · in use' : '') + `</div>` +
+                (slots.length ? ' · in use ' + slots.map(v => v === 'dark' ? 'D' : 'L').join('+') : '') + `</div>` +
                 (t.description ? `<div class="theme-pack-meta">${escapeHtml(t.description)}</div>` : '') +
                 `<div class="theme-pack-actions">` +
-                `<button class="action-btn" type="button" data-action="theme-assign" data-arg="${escapeHtml(t.id)}" data-arg2="${escapeHtml(t.variant)}"${assigned ? ' disabled' : ''}>Use for ${escapeHtml(t.variant)}</button>` +
+                slotBtn('dark', 'D') + slotBtn('light', 'L') +
                 `<button class="action-btn" type="button" data-action="theme-export" data-arg="${escapeHtml(t.id)}">Export</button>` +
-                (t.builtin ? '' : `<button class="action-btn stop-btn" type="button" data-action="theme-delete" data-arg="${escapeHtml(t.id)}">Delete</button>`) +
+                `<button class="action-btn stop-btn" type="button" data-action="theme-delete" data-arg="${escapeHtml(t.id)}">Remove</button>` +
                 `</div></div>`;
-        }).join('');
+        }).join('') + (removedThemes.length
+            ? `<div class="theme-pack-card"><div class="theme-pack-name">Removed packs</div>` +
+              `<div class="theme-pack-meta">${removedThemes.length} hidden</div>` +
+              `<div class="theme-pack-actions"><button class="action-btn" type="button" data-action="theme-restore">Restore all</button></div></div>`
+            : '');
     }
 
     async function loadThemes() {
@@ -91,6 +99,7 @@
             if (!r.ok || !d.success) throw new Error(d.error || 'themes failed');
             themes = d.themes;
             assignment = d.assignment;
+            removedThemes = d.removed || [];
             renderThemes();
             window.applyThemePack(currentVariant());
         } catch (e) {
@@ -178,6 +187,44 @@
             if (typeof applyRenderTheme === 'function')
                 applyRenderTheme(currentVariant());
         } catch (e) { showToast(e.message, { warn: true, key: 'themes' }); }
+    };
+
+    window.restoreThemePacks = async function () {
+        _themesSeq++;
+        try {
+            await postJson('/api/themes/restore', {});
+            await loadThemes();
+        } catch (e) { showToast(e.message, { warn: true, key: 'themes' }); }
+    };
+
+    // Save the look on screen right now as a shareable pack. Colors
+    // only: background/wallpaper images are never included.
+    window.saveCurrentThemePack = async function () {
+        _themesSeq++;
+        const nameEl = document.getElementById('themeSaveName');
+        const name = (nameEl?.value || '').trim() || 'My Theme';
+        const cs = getComputedStyle(document.documentElement);
+        const pick = v => cs.getPropertyValue(v).trim();
+        const theme = {
+            name, variant: currentVariant(), author: '',
+            description: 'Saved from current theme',
+            colors: {
+                accent: pick('--title-color'),
+                accent2: pick('--accent-color'),
+                background: pick('--bg'),
+                surface: pick('--surface'),
+                text: pick('--text-color'),
+                muted: pick('--muted'),
+                border: pick('--border-color'),
+            },
+        };
+        try {
+            const d = await postJson('/api/themes/import', { theme });
+            if (nameEl) nameEl.value = '';
+            themeStatus('Saved ' + escapeHtml(d.theme.name) +
+                ' — Export it to share the JSON with friends.');
+            await loadThemes();
+        } catch (e) { themeStatus('Save failed: ' + escapeHtml(e.message)); }
     };
 
     // -- plugins -----------------------------------------------------------

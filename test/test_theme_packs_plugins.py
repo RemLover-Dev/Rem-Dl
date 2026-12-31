@@ -86,8 +86,8 @@ def test_assignment_resolves_per_variant_and_falls_back():
         "theme_packs": [GOOD],
         "theme_assignment": {"dark": "mine-dark", "light": "mine-dark"}})
     assert resolved["dark"]["id"] == "mine-dark"
-    # A dark pack cannot fill the light slot.
-    assert resolved["light"]["id"] == "rem-default-light"
+    # Any pack may fill either slot (user picks D/L, Hanekawa).
+    assert resolved["light"]["id"] == "mine-dark"
     resolved, _ = resolve_assignment({"theme_assignment": {"dark": "nope"}})
     assert resolved["dark"]["id"] == "rem-default-dark"
 
@@ -510,3 +510,23 @@ def test_version_and_id_validation_bounds():
         {"id": "tool", "name": "Tool", "version": "9" * 5000,
          "type": "external-tool"}, "tool")
     assert manifest is None and any("version" in e for e in errors)
+
+
+def test_removed_builtins_and_cross_slot_assignment():
+    from core.theme_packs import (removed_theme_ids, resolve_assignment,
+                                  validate_theme_config, visible_builtins)
+    config = {"theme_packs_removed": ["forest-dark", "bogus id!"],
+              "theme_assignment": {"light": "midnight-blue-dark",
+                                   "dark": "forest-dark"}}
+    assert removed_theme_ids(config) == ["forest-dark"]
+    assert all(t["id"] != "forest-dark"
+               for t in visible_builtins(config))
+    resolved, _custom = resolve_assignment(config)
+    # Dark pack serving the light slot is the user's D/L choice.
+    assert resolved["light"]["id"] == "midnight-blue-dark"
+    # Removed in-use pack falls back to the slot default.
+    assert resolved["dark"]["id"] == "rem-default-dark"
+    assert validate_theme_config(
+        {"theme_packs_removed": ["forest-dark"]}) is None
+    assert validate_theme_config(
+        {"theme_packs_removed": "forest-dark"}) is not None

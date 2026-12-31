@@ -139,3 +139,29 @@ def test_theme_slug_collision_import_and_delete_one(client):
     finally:
         for tid in ids:
             http.post("/api/themes/delete", json={"id": tid})
+
+
+def test_theme_remove_builtin_dl_assign_restore(client):
+    http, _manager = client
+    # Any pack serves either slot: dark pack assigned to light (L).
+    r = http.post("/api/themes/assign",
+                  json={"variant": "light", "id": "rem-pink-dark"})
+    assert r.status_code == 200
+    assert r.get_json()["assignment"]["light"] == "rem-pink-dark"
+    # Built-in removal hides it and clears its slot to the default.
+    r = http.post("/api/themes/delete", json={"id": "rem-pink-dark"})
+    assert r.status_code == 200
+    data = http.get("/api/themes").get_json()
+    assert not any(t["id"] == "rem-pink-dark" for t in data["themes"])
+    assert data["assignment"]["light"] == "rem-default-light"
+    assert "rem-pink-dark" in data["removed"]
+    # Removed pack cannot be assigned or exported.
+    assert http.post("/api/themes/assign", json={
+        "variant": "dark", "id": "rem-pink-dark"}).status_code == 404
+    assert http.get(
+        "/api/themes/export?id=rem-pink-dark").status_code == 404
+    # Restore brings it back.
+    r = http.post("/api/themes/restore", json={})
+    assert r.status_code == 200 and r.get_json()["removed"] == []
+    data = http.get("/api/themes").get_json()
+    assert any(t["id"] == "rem-pink-dark" for t in data["themes"])

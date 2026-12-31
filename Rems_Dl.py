@@ -5225,15 +5225,16 @@ def _cleanup_orphan_wallpapers(before_refs, after_refs):
 
 @app.route("/api/themes", methods=["GET"])
 def get_themes():
-    from core.theme_packs import (BUILTIN_THEMES, public_theme,
-                                  resolve_assignment)
+    from core.theme_packs import (public_theme, removed_theme_ids,
+                                  resolve_assignment, visible_builtins)
     config = DatabaseManager.load_ui_config()
     resolved, custom = resolve_assignment(config)
     return jsonify({
         "success": True,
-        "themes": [public_theme(t) for t in BUILTIN_THEMES]
+        "themes": [public_theme(t) for t in visible_builtins(config)]
                   + [public_theme(t) for t in custom.values()],
         "assignment": {v: t["id"] for v, t in resolved.items()},
+        "removed": removed_theme_ids(config),
     })
 
 
@@ -5300,7 +5301,8 @@ def import_theme():
 
 @app.route("/api/themes/assign", methods=["POST"])
 def assign_theme():
-    from core.theme_packs import BUILTIN_BY_ID, resolve_assignment
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment)
     data = _json_dict() or {}
     variant, tid = data.get("variant"), data.get("id")
     if variant not in ("dark", "light") or not isinstance(tid, str):
@@ -5308,9 +5310,10 @@ def assign_theme():
     config = DatabaseManager.load_ui_config()
     _resolved, custom = resolve_assignment(config)
     theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
-    if theme is None or theme["variant"] != variant:
+    # Any pack may serve either slot: user picks D (dark) / L (light).
+    if theme is None or tid in removed_theme_ids(config):
         return jsonify({"success": False,
-                        "error": "theme not found for that variant"}), 404
+                        "error": "theme not found"}), 404
     assignment = dict(config.get("theme_assignment") or {})
     assignment[variant] = tid
     DatabaseManager.update_ui_config({"theme_assignment": assignment})
@@ -5319,10 +5322,25 @@ def assign_theme():
 
 @app.route("/api/themes/delete", methods=["POST"])
 def delete_theme():
-    from core.theme_packs import resolve_assignment, validate_theme
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment, validate_theme)
     data = _json_dict() or {}
     tid = data.get("id")
     config = DatabaseManager.load_ui_config()
+    if isinstance(tid, str) and tid in BUILTIN_BY_ID:
+        # Built-ins hide via the removed list (restorable); an
+        # in-use pack's slot falls back to its default look.
+        removed = removed_theme_ids(config)
+        if tid not in removed:
+            removed.append(tid)
+        assignment = dict(config.get("theme_assignment") or {})
+        for variant, assigned in list(assignment.items()):
+            if assigned == tid:
+                del assignment[variant]
+        DatabaseManager.update_ui_config(
+            {"theme_packs_removed": removed,
+             "theme_assignment": assignment})
+        return jsonify({"success": True, "removed": removed})
     # Delete by resolved (disambiguated) id, removing exactly the
     # one pack it names — slug collisions must not take both.
     _resolved, custom = resolve_assignment(config)
@@ -5359,13 +5377,29 @@ def delete_theme():
     return jsonify({"success": True})
 
 
+@app.route("/api/themes/restore", methods=["POST"])
+def restore_themes():
+    from core.theme_packs import removed_theme_ids
+    data = _json_dict() or {}
+    tid = data.get("id")
+    config = DatabaseManager.load_ui_config()
+    removed = removed_theme_ids(config)
+    removed = [r for r in removed if r != tid] \
+        if isinstance(tid, str) else []
+    DatabaseManager.update_ui_config({"theme_packs_removed": removed})
+    return jsonify({"success": True, "removed": removed})
+
+
 @app.route("/api/themes/export", methods=["GET"])
 def export_theme():
-    from core.theme_packs import BUILTIN_BY_ID, resolve_assignment
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment)
     tid = request.args.get("id", "")
-    _resolved, custom = resolve_assignment(
-        DatabaseManager.load_ui_config())
+    config = DatabaseManager.load_ui_config()
+    _resolved, custom = resolve_assignment(config)
     theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
+    if tid in removed_theme_ids(config):
+        theme = None
     if theme is None:
         return jsonify({"success": False, "error": "theme not found"}), 404
     body = json.dumps({k: theme[k] for k in
