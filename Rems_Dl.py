@@ -3128,7 +3128,12 @@ def get_gallery():
     page = min(page, total_pages)
     start = (page - 1) * per_page
     page_imgs = images[start:start + per_page]
-    warm_page_thumbs(page_imgs)
+    # warm=0: metadata-only range reads (viewer filmstrip spans the
+    # whole gallery) must not queue thumbnail generation for hundreds
+    # of images the user may never look at; cells reuse the gallery's
+    # own cached thumbs.
+    if request.args.get("warm") != "0":
+        warm_page_thumbs(page_imgs)
     # tags are read for the page being returned, never for the whole gallery
     # — and onto copies, so the resident list does not slowly regrow them
     page_tags = shared.gallery_tags_for(

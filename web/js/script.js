@@ -6521,7 +6521,7 @@ function renderGallery() {
                 warmTimer = 0;
                 if (warmCard !== c || !c.isConnected || c.dataset.warm) return;
                 c.dataset.warm = '1';
-                const preview = displayImageUrl(c.dataset.full);
+                const preview = viewerStageUrl(c.dataset.full);
                 if (preview) preloadViewerRaster(preview);
             }, 350);
         });
@@ -6723,7 +6723,7 @@ function _prefetchViewerNeighborsNow() {
             const clean = (() => { try { return decodeURIComponent(p); } catch (e) { return p; } })();
             const ext = ((clean.split('/').pop() || '').split('.').pop() || '').toLowerCase();
             if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
-            return displayImageUrl(fullImageUrl(p, clean.split('/').pop() || "image"));
+            return viewerStageUrl(fullImageUrl(p, clean.split('/').pop() || "image"), clean.split('/').pop());
         }
         const img = galleryState.images && galleryState.images[i];
         if (!img) return null;
@@ -6731,7 +6731,7 @@ function _prefetchViewerNeighborsNow() {
         if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
         const fp = (img.filepath || '').replace(/\\/g, '/');
         if (!fp) return null;
-        return displayImageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename));
+        return viewerStageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename), img.filename);
     };
     const idx = viewerSingle ? viewerSingleIdx : viewerIndex;
     if (idx < 0) return;
@@ -6745,7 +6745,7 @@ function _prefetchViewerNeighborsNow() {
         const record = _viewerPreloadRecords.get(url);
         if (!record || !record.pending) continue;
         if (url === viewerResource.url
-                || (viewerDisplayPinned && url === displayImageUrl(viewerResource.url))
+                || (viewerDisplayPinned && url === viewerStageUrl(viewerResource.url, viewerResource.filename))
                 || record.image === viewerStageImage) continue;
         _viewerPreloadCache.delete(url);
         _viewerPreloadRecords.delete(url);
@@ -7291,6 +7291,21 @@ function displayImageUrl(fullUrl) {
         ? withBase(u.replace('/api/gallery/file/', '/api/gallery/display/'))
         : '';
 }
+// Gwenview decodes the original downsampled in-process — no server
+// re-encode. Benchmarked 2026-12-31 (4000x3000 JPEG, headless Chromium):
+// direct original decode ~220ms vs cold display-copy generation ~450ms.
+// Browser-native DCT/wavelet formats therefore open from the original;
+// PNG/JXL keep the display copy (huge PNG decode is the slow path it
+// was built for). Animated/deep verdicts still override in loadViewerRaster.
+function viewerDirectRaster(url, filename) {
+    return /\.(jpe?g|webp|avif)(\?|#|$)/i.test(url || '')
+        || /\.(jpe?g|webp|avif)$/i.test(filename || '');
+}
+function viewerStageUrl(fullUrl, filename) {
+    if (!fullUrl) return '';
+    return viewerDirectRaster(fullUrl, filename)
+        ? fullUrl : (displayImageUrl(fullUrl) || fullUrl);
+}
 function galleryThumbUrl(fp) {
     return fp ? withBase(`/api/gallery/thumb/${String(fp).replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`) : '';
 }
@@ -7518,10 +7533,22 @@ function loadViewerRaster(url, filename) {
         setViewerTransform(viewerPanX, viewerPanY);
     };
     const p = (async () => {
+        // Probes and first paint race in parallel (Gwenview starts the
+        // decode immediately; serial sniff -> pixels -> display stacked
+        // two round-trips before any byte of the image was requested).
+        // Reveal still waits for the animated/deep verdicts, so an
+        // animated or HDR image never paints the wrong path — the
+        // speculative decode just lands in the shared cache.
+        const stageUrl = viewerStageUrl(url, filename);
+        const firstPromise = preloadViewerRaster(stageUrl);
+        const sniffPromise = viewerAnimatedRaster
+            ? Promise.resolve(true) : sniffViewerAnimated(url, filename);
+        const pixelsPromise = fetchViewerPixels(url, 2560, controller.signal)
+            .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
         // animated WebP/APNG behind .webp/.png names: sniff header bytes
         // before any reveal, or the canvas freezes them on frame 0.
         // Generation guard: a flip during the probe retires this load.
-        const animated = viewerAnimatedRaster || await sniffViewerAnimated(url, filename);
+        const animated = await sniffPromise;
         if (generation !== viewerResource.generation || controller.signal.aborted) return null;
         viewerAnimatedRaster = animated;
         if (animated) {
@@ -7536,8 +7563,7 @@ function loadViewerRaster(url, filename) {
         // Deep/wide/HDR stills: server-decoded float pixels, never the
         // browser's truncating <img> decode. 204 (plain sRGB 8-bit)
         // falls through to the display-copy flow below, unchanged.
-        const pxStage = await fetchViewerPixels(url, 2560, controller.signal)
-            .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
+        const pxStage = await pixelsPromise;
         if (generation !== viewerResource.generation || controller.signal.aborted) return null;
         if (pxStage) {
             await revealViewer(url, false, pxStage);
@@ -7579,14 +7605,14 @@ function loadViewerRaster(url, filename) {
             trimViewerCaches();
             return null;
         }
-        // stage 1: small display copy — ships and decodes fast even for
-        // 100MB originals; if the server couldn't shrink it, it serves the
-        // original bytes under the same URL and this is just the full load
-        const dispUrl = displayImageUrl(url);
-        const first = await preloadViewerRaster(dispUrl || url);
+        // stage 1: direct original for browser-native formats, small
+        // display copy otherwise — already decoding since the probes
+        // started above.
+        const dispUrl = stageUrl === url ? '' : stageUrl;
+        const first = await firstPromise;
         if (generation !== viewerResource.generation || controller.signal.aborted) return null;
         if (!first) throw new Error("Image load failed");
-        await revealViewer(dispUrl || url, false);
+        await revealViewer(stageUrl, false);
         // stage 2: the original, so zooming uses true pixels. Wait briefly
         // first: a fast flip would otherwise start a multi-second main-thread
         // decode per visited image — those pile up and freeze the gallery

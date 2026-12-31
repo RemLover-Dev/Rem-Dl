@@ -173,10 +173,10 @@ def test_filmstrip_thumbs_zorder_and_ctrl_wheel_zoom():
     script = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
     css = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
     server = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
-    # thumbs: strip=1 exempts filmstrip cells from the viewer mute
-    # (their bucket is never warmed, so muting broke every cell);
+    # thumbs: strip=1 exempts filmstrip cells from the viewer mute;
+    # cells reuse the gallery default-bucket thumb (no ?px= bucket);
     # client hides + retries instead of painting the ? glyph
-    assert "&strip=1" in js
+    assert "?strip=1" in js
     assert 'request.args.get("strip") != "1"' in server
     assert "im.dataset.retry" in js
     assert "im.style.visibility = 'hidden'" in js
@@ -225,3 +225,36 @@ def test_settings_perf_card_uses_width_not_height():
                 "filmstripSize", "filmstripCols", "filmstripLabels",
                 "filenameTemplate", "tagBlacklistMode"):
         assert html.count(f'id="{cid}"') == 1, cid
+
+
+def test_filmstrip_spans_full_gallery_and_reuses_gallery_thumbs():
+    """Hanekawa 2026-12-31: filmstrip not limited to the current
+    gallery page, and it must use the gallery's thumbnails instead
+    of generating its own size bucket."""
+    js = (ROOT / "web/js/filmstrip.js").read_text(encoding="utf-8")
+    server = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
+    # sparse full-total list, range-filled, jump crosses pages
+    assert "galleryState.total" in js
+    assert "_filmstripFetchRange" in js
+    assert "params.set('warm', '0')" in js
+    assert "loadGalleryPage(page" in js
+    # gallery thumb URL, default bucket: no filmstrip-only ?px=
+    assert "galleryThumbUrl(item.filepath) +" in js
+    assert "?px=" not in js
+    assert "'?strip=1\"" in js
+    # metadata range reads do not queue thumbnail generation
+    assert 'request.args.get("warm") != "0"' in server
+
+
+def test_viewer_open_direct_raster_and_parallel_probes():
+    """Gwenview opens by decoding the original downsampled; cold
+    display-copy generation benchmarked slower than direct JPEG
+    decode, and probes must not serialize before first paint."""
+    script = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
+    assert "function viewerStageUrl" in script
+    assert "viewerDirectRaster" in script
+    assert "const firstPromise = preloadViewerRaster(stageUrl);" in script
+    assert "const pixelsPromise = fetchViewerPixels" in script
+    assert "const animated = await sniffPromise;" in script
+    # hover + neighbor preload warm the same stage URL the open uses
+    assert script.count("viewerStageUrl(") >= 4

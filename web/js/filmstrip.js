@@ -28,6 +28,15 @@ const _filmstrip = {
     cols: Math.min(3, Math.max(1, Number(storeGet('filmstrip_cols')) || 1)),
     items: [],
     current: -1,
+    // Full-gallery sparse list (Hanekawa 2026-12-31: not limited to
+    // the current gallery page): items is galleryState.total long,
+    // holes fill from 400-item metadata ranges as the strip scrolls.
+    total: 0,
+    perPage: 0,
+    key: '',
+    ranges: new Set(),
+    fetching: new Set(),
+    epoch: 0,
     raf: 0,
     revealed: false,
     pinned: false,
@@ -240,7 +249,7 @@ function _filmstripEl() {
         const cell = e.target.closest('.filmstrip-cell');
         if (!cell || !e.dataTransfer) return;
         const item = _filmstrip.items[Number(cell.dataset.index)];
-        if (!item) return;
+        if (!item || !item.filepath) return;
         const url = new URL(fullImageUrl(
             item.filepath.split('/').map(encodeURIComponent).join('/'),
             item.filename), location.href).href;
@@ -289,6 +298,13 @@ function _filmstripEl() {
     return el;
 }
 
+function _filmstripKey() {
+    try {
+        return galleryBufferKey(galleryRequestParams(1,
+            galleryState.per_page || 24));
+    } catch (e) { return ''; }
+}
+
 function _filmstripItems() {
     if (typeof viewerSingle !== 'undefined' && viewerSingle) {
         return {
@@ -299,15 +315,84 @@ function _filmstripItems() {
                     filename: clean.split('/').pop() || 'image' };
             }),
             current: viewerSingleIdx,
+            total: (viewerSingleList || []).length, perPage: 0, key: 'single',
         };
     }
-    return {
-        items: (galleryState.images || []).map(img => ({
+    const pageImages = galleryState.images || [];
+    const perPage = galleryState.per_page || pageImages.length || 24;
+    const page = galleryState.page || currentGalleryPage || 1;
+    const total = galleryState.total || pageImages.length;
+    const key = _filmstripKey();
+    // Same filter/sort and total: keep already-fetched ranges; a new
+    // search or a changed count invalidates every offset.
+    let items = (_filmstrip.key === key && _filmstrip.total === total
+        && _filmstrip.items.length === total)
+        ? _filmstrip.items : new Array(total);
+    if (items !== _filmstrip.items) {
+        _filmstrip.ranges = new Set();
+        _filmstrip.fetching = new Set();
+        _filmstrip.epoch++;
+    }
+    const start = (page - 1) * perPage;
+    pageImages.forEach((img, i) => {
+        items[start + i] = {
             id: img.id, filepath: (img.filepath || '').replace(/\\/g, '/'),
             filename: img.filename || 'image', img,
-        })),
-        current: viewerIndex,
-    };
+        };
+    });
+    return { items, current: start + viewerIndex, total, perPage, key };
+}
+
+/* Fill holes in [start, end) from 400-item metadata ranges (the API
+ * cap). warm=0: fetching metadata must not queue thumbnail
+ * generation — cells reuse the gallery's own default-bucket thumbs. */
+function _filmstripFetchRange(start, end) {
+    if (!_filmstrip.perPage || _filmstrip.key === 'single') return;
+    const BLOCK = 400;
+    const first = Math.floor(Math.max(0, start) / BLOCK);
+    const last = Math.floor(Math.max(0, end - 1) / BLOCK);
+    for (let block = first; block <= last; block++) {
+        if (_filmstrip.ranges.has(block) || _filmstrip.fetching.has(block))
+            continue;
+        // already fully covered by the live page / earlier ranges
+        let covered = true;
+        for (let i = block * BLOCK;
+                i < Math.min(_filmstrip.total, (block + 1) * BLOCK); i++) {
+            if (!_filmstrip.items[i]) { covered = false; break; }
+        }
+        if (covered) { _filmstrip.ranges.add(block); continue; }
+        _filmstrip.fetching.add(block);
+        const epoch = _filmstrip.epoch;
+        let params;
+        try {
+            params = galleryRequestParams(block + 1, BLOCK);
+        } catch (e) { _filmstrip.fetching.delete(block); continue; }
+        params.set('warm', '0');
+        fetch('/api/gallery?' + params).then(r => r.ok ? r.json() : null)
+            .then(data => {
+                _filmstrip.fetching.delete(block);
+                if (!data || epoch !== _filmstrip.epoch) return;
+                if (data.total !== _filmstrip.total) {
+                    // count moved under us: offsets are stale, resync
+                    _filmstrip.key = '';
+                    filmstripSync();
+                    return;
+                }
+                const base = (data.page - 1) * data.per_page;
+                (data.images || []).forEach((img, i) => {
+                    _filmstrip.items[base + i] = {
+                        id: img.id,
+                        filepath: (img.filepath || '').replace(/\\/g, '/'),
+                        filename: img.filename || 'image', img,
+                    };
+                });
+                _filmstrip.ranges.add(block);
+                const spacer = document.querySelector(
+                    '#viewerFilmstrip .filmstrip-spacer');
+                if (spacer) spacer.dataset.window = '';
+                _filmstripRenderWindow();
+            }).catch(() => { _filmstrip.fetching.delete(block); });
+    }
 }
 
 function _filmstripCellW() { return _filmstrip.size + 8; }
@@ -387,6 +472,7 @@ function _filmstripRenderWindow() {
     }
     // Reuse the window when it already covers the same range: scroll
     // events fire per frame and rebuilding cells restarts thumb loads.
+    _filmstripFetchRange(start, end);
     const key = start + ':' + end + ':' + _filmstrip.current + ':' +
         _filmstrip.size + ':' + _filmstrip.labels + ':' + _filmstrip.side;
     if (spacer.dataset.window === key) return;
@@ -395,7 +481,7 @@ function _filmstripRenderWindow() {
         ? document.activeElement.dataset.index : null;
     let html = '';
     for (let i = start; i < end; i++) {
-        const item = _filmstrip.items[i];
+        const item = _filmstrip.items[i] || { filename: '', filepath: '' };
         const row = vertical ? Math.floor(i / cols) : 0;
         const col = vertical ? i % cols : i;
         const img = item.img;
@@ -411,9 +497,14 @@ function _filmstripRenderWindow() {
             '" style="left:' + (col * cellW + 4) + 'px;top:' +
             (row * cellH + 4) + 'px;width:' + _filmstrip.size +
             'px;height:' + (cellH - 8) + 'px">' +
-            '<img src="' + galleryThumbUrl(item.filepath) +
-            '?px=' + Math.round(_filmstrip.size * (window.devicePixelRatio || 1)) +
-            '&strip=1" alt="" loading="lazy" decoding="async" draggable="true">' +
+            // gallery's own thumbnail (default 256px bucket, same cache
+            // file the cards use) — no filmstrip-only size bucket, so
+            // the strip never generates its own thumbnails. strip=1
+            // only exempts the request from the viewer mute.
+            (item.filepath
+                ? '<img src="' + galleryThumbUrl(item.filepath) +
+                  '?strip=1" alt="" loading="lazy" decoding="async" draggable="true">'
+                : '') +
             (_filmstrip.labels ? '<span class="filmstrip-label">' +
                 escapeHtml(item.filename) + '</span>' : '') +
             '</div>';
@@ -452,8 +543,23 @@ function _filmstripJump(index) {
             viewerSingleRating(p, viewerSingleBoxId));
         return;
     }
-    viewerIndex = index;
-    showViewerImage(); // capture/apply zoom persistence inside
+    const perPage = _filmstrip.perPage
+        || (galleryState.images || []).length || 1;
+    const page = Math.floor(index / perPage) + 1;
+    const local = index % perPage;
+    if (page === currentGalleryPage) {
+        viewerIndex = local;
+        showViewerImage(); // capture/apply zoom persistence inside
+        return;
+    }
+    const navGen = (typeof _viewerNavGen !== 'undefined')
+        ? ++_viewerNavGen : 0;
+    loadGalleryPage(page, () => {
+        if (typeof _viewerNavGen !== 'undefined'
+                && navGen !== _viewerNavGen) return;
+        viewerIndex = Math.min(local, galleryState.images.length - 1);
+        showViewerImage();
+    });
 }
 
 /* G key: pin the strip open (and focus the current cell) or hide it.
@@ -479,9 +585,12 @@ function filmstripSync() {
     const el = _filmstripEl();
     if (!viewer || !el) return;
     const open = viewer.style.display === 'flex';
-    const { items, current } = _filmstripItems();
+    const { items, current, total, perPage, key } = _filmstripItems();
     _filmstrip.items = items;
     _filmstrip.current = current;
+    _filmstrip.total = total;
+    _filmstrip.perPage = perPage;
+    _filmstrip.key = key;
     const available = open && _filmstrip.on && items.length > 1;
     if (!available) _filmstripHide();
     // available but translated off-edge until hover/G reveals it
