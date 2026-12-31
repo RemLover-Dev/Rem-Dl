@@ -232,6 +232,45 @@ def _linear_rgba_to_p3_f16(arr):
     return w, h, b"".join(p.astype("<f2").tobytes() for p in planes)
 
 
+def _decoded_to_rgba_f32(arr):
+    """Decoded array -> float32 RGBA (linear), or None if unsupported.
+
+    2-D/1-channel = gray, 2-channel = gray+alpha, 3 = RGB, 4 = RGBA
+    (shape alone cannot distinguish CMYK; current decoders never
+    return it). Grayscale EXR/HEIF previously crashed or declined
+    (Rem cycle 73r); uint32 was left unscaled, signed/>4-channel
+    arrays silently produced garbage — all decline or scale now.
+    """
+    import numpy as np
+    a = np.asarray(arr)
+    if a.ndim not in (2, 3) or a.size == 0:
+        return None
+    if a.ndim == 3 and a.shape[2] not in (1, 2, 3, 4):
+        return None
+    if a.dtype == bool:
+        a = a.astype(np.float32)
+    elif a.dtype in (np.uint8, np.uint16, np.uint32):
+        a = (a.astype(np.float64) / np.iinfo(a.dtype).max).astype(np.float32)
+    elif a.dtype.kind == "f":
+        a = a.astype(np.float32)
+    else:
+        return None
+    h, w = a.shape[:2]
+    out = np.empty((h, w, 4), np.float32)
+    if a.ndim == 2 or a.shape[2] == 1:
+        out[:, :, :3] = a.reshape(h, w, 1)
+        out[:, :, 3] = 1.0
+    elif a.shape[2] == 2:
+        out[:, :, :3] = a[:, :, 0:1]
+        out[:, :, 3] = a[:, :, 1]
+    elif a.shape[2] == 3:
+        out[:, :, :3] = a
+        out[:, :, 3] = 1.0
+    else:
+        out[:] = a
+    return out
+
+
 def codecs_pixel_buffer(src, long_edge=0):
     """Deep/HDR decode via imagecodecs at native depth.
 
@@ -279,16 +318,10 @@ def codecs_pixel_buffer(src, long_edge=0):
         return None
     if arr is None:
         return None
+    a = _decoded_to_rgba_f32(arr)
+    if a is None:
+        return None
     import numpy as np
-    a = np.asarray(arr)
-    if a.dtype == np.uint16:
-        a = a.astype(np.float32) / 65535.0
-    elif a.dtype == np.uint8:
-        a = a.astype(np.float32) / 255.0
-    elif a.dtype == np.float16:
-        a = a.astype(np.float32)
-    if a.ndim == 3 and a.shape[2] == 3:
-        a = np.dstack([a, np.ones(a.shape[:2], np.float32)])
     if long_edge and max(a.shape[:2]) > long_edge:
         step = int(np.ceil(max(a.shape[:2]) / long_edge))
         a = a[::step, ::step]

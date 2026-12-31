@@ -199,7 +199,8 @@ def prune_older_than(cache_dir: str, days: int = 30) -> int:
         if not lock.acquire(blocking=False):
             continue
         try:
-            if max(os.path.getmtime(path), os.path.getatime(path)) < cutoff:
+            st = os.lstat(path)  # symlink: age the link, not its target
+            if max(st.st_mtime, st.st_atime) < cutoff:
                 os.remove(path)
                 removed += 1
         except OSError:
@@ -226,8 +227,9 @@ def evict(src: str, cache_dir: str, stat_info=None) -> bool:
         # publish after the eviction, however the remove below goes.
         with _guard:
             _evict_seq += 1
-            if len(_evicted_at) >= 4096 and dst not in _evicted_at:
-                _evicted_at.pop(next(iter(_evicted_at)))
+            # Never evict stamps: dropping one whose generator captured
+            # stamp 0 let it publish after eviction (resurrected cache
+            # for a deleted source). One small entry per cache path.
             _evicted_at[dst] = _evict_seq
         try:
             os.remove(dst)

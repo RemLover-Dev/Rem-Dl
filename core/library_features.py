@@ -24,14 +24,17 @@ def configure(path):
 def _load():
     if _state["data"] is not None:
         return _state["data"]
-    data = dict(_DEFAULT)
+    # Deep-fresh defaults: dict(_DEFAULT) shared the nested dicts,
+    # so relations written under one configure() bled into the next
+    # file/process state (Rem cycles 74r-76r).
+    data = {key: {} for key in _DEFAULT}
     try:
         with open(_state["path"], encoding="utf-8") as fh:
             loaded = json.load(fh)
         if isinstance(loaded, dict):
             for key in _DEFAULT:
                 if isinstance(loaded.get(key), dict):
-                    data[key] = loaded[key]
+                    data[key] = _sanitize(loaded[key])
     except Exception:
         pass
     _state["data"] = data
@@ -47,6 +50,25 @@ def _save():
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(_state["data"], fh)
     os.replace(tmp, path)
+
+
+def _sanitize(mapping):
+    """Loaded JSON -> {str: [str]} / filter specs; malformed values
+    (a bare string iterated per-character in expand/filter) drop."""
+    out = {}
+    for key, val in mapping.items():
+        if isinstance(val, dict):  # source filter spec
+            out[str(key)] = {
+                part: sorted({_norm(t) for t in val.get(part) or []
+                              if isinstance(t, str) and _norm(t)})
+                if isinstance(val.get(part), list) else []
+                for part in ("whitelist", "blacklist")}
+        elif isinstance(val, list):
+            vals = sorted({_norm(t) for t in val
+                           if isinstance(t, str) and _norm(t)})
+            if vals and _norm(key):
+                out[_norm(key)] = vals
+    return out
 
 
 def _norm(tag):
@@ -66,6 +88,8 @@ def set_relation(kind, tag, values):
     if kind not in ("siblings", "parents"):
         return False
     tag = _norm(tag)
+    if not tag:
+        return False
     vals = sorted({_norm(v) for v in values if _norm(v) and _norm(v) != tag})
     with _lock:
         data = _load()
@@ -113,6 +137,8 @@ def filter_import_tags(source, tags):
     if isinstance(tags, dict):
         out = {}
         for bucket, vals in tags.items():
+            if isinstance(vals, str):
+                vals = [vals]
             kept = [t for t in vals
                     if _norm(t) not in black
                     and (not white or _norm(t) in white)]

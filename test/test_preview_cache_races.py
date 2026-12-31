@@ -114,3 +114,11 @@ def test_prune_sweeps_aged_part_orphans(tmp_path):
     assert preview_cache.prune_older_than(str(cache), days=30) == 1
     assert not orphan.exists()
     assert fresh.exists()
+
+
+def test_evict_stamps_never_dropped(tmp_path):
+    from core import preview_cache as pc
+    for i in range(4200):
+        pc.evict(str(tmp_path / f"v{i}.mp4"), str(tmp_path),
+                 stat_info=(1, 2))
+    assert len(pc._evicted_at) >= 4200

@@ -70,3 +70,62 @@ def test_system_terms_spaces_and_malformed():
     # Malformed comparisons stay in the remainder, never predicate.
     preds, rest = lf.parse_system_terms("system:widthx>5, system:width>")
     assert preds == [] and "system:widthx>5" in rest
+
+
+def test_codecs_pixel_buffer_grayscale(tmp_path, monkeypatch):
+    import pytest
+    np = pytest.importorskip("numpy")
+    from core import optional_engines as oe
+
+    class Fake:
+        arr = None
+        def ultrahdr_check(self, data):
+            return False
+        def exr_decode(self, data):
+            return self.arr
+        def heif_decode(self, data):
+            return self.arr
+
+    fake = Fake()
+    monkeypatch.setattr(oe, "codecs", lambda: fake)
+    src = tmp_path / "gray.heic"
+    src.write_bytes(b"x")
+    for arr, alpha in [
+            (np.full((2, 3), 128, np.uint8), 1.0),
+            (np.full((2, 3, 1), 32768, np.uint16), 1.0),
+            (np.dstack([np.full((2, 3), 128, np.uint8),
+                        np.full((2, 3), 64, np.uint8)]), 64 / 255),
+            (np.full((2, 3, 3), 2 ** 31, np.uint32), 1.0)]:
+        fake.arr = arr
+        out = oe.codecs_pixel_buffer(str(src))
+        assert out is not None
+        w, h, fmt, hdr, payload = out
+        planes = np.frombuffer(payload, "<f2").reshape(4, h, w)
+        assert not hdr
+        assert abs(float(planes[0, 0, 0]) - float(planes[2, 0, 0])) < 0.01
+        assert abs(float(planes[3, 0, 0]) - alpha) < 0.01
+    for bad in [np.zeros((2, 3, 5), np.float32),
+                np.zeros((0, 3, 3), np.float32),
+                np.zeros((2, 3, 3), np.int16)]:
+        fake.arr = bad
+        assert oe.codecs_pixel_buffer(str(src)) is None
+
+
+def test_relations_do_not_bleed_across_configure(tmp_path):
+    lf.configure(str(tmp_path / "a.json"))
+    lf.set_relation("siblings", "cat", ["animal"])
+    lf.configure(str(tmp_path / "b.json"))
+    assert lf.expand_term("cat") == {"cat"}
+    assert lf.set_relation("siblings", "  ", ["x"]) is False
+
+
+def test_malformed_relations_file_sanitized(tmp_path):
+    import json
+    path = tmp_path / "lf.json"
+    path.write_text(json.dumps(
+        {"siblings": {"cat": "animal", "dog": ["pet", 3]},
+         "parents": {}, "source_filters": {"s": {"blacklist": "bad"}}}))
+    lf.configure(str(path))
+    assert lf.expand_term("cat") == {"cat"}
+    assert lf.expand_term("dog") == {"dog", "pet"}
+    assert lf.filter_import_tags("s", ["bad", "good"]) == ["bad", "good"]
