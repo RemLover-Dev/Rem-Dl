@@ -142,7 +142,10 @@ def test_saturated_buttons_no_white_ring():
     # and Reset borders were fill mixed 38% toward white plus a white
     # inset highlight; border/highlight now stay in the fill's family.
     primary = TRANCHE.split('.action-btn{', 1)[1].split('}', 1)[0]
-    assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-start-bg) 82%,#000) 55%,transparent)" in primary
+    assert "border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 82%,#000) 55%,transparent)" in primary
+    # hover derives from the button's own colour, never title accent
+    assert "background-color:var(--accent-soft)" not in CSS
+    assert "var(--btn-bg,var(--title-color))" in CSS
     assert "background-clip:padding-box" not in primary  # hard clip = pixelated edge
     assert "#ffffff" not in primary and "var(--frost-hi)" not in primary
     reset = CSS.split('.action-btn.reset-btn{', 1)[1].split('}', 1)[0] if '.action-btn.reset-btn{' in CSS else CSS.split('.action-btn.stop-btn,', 1)[1].split('}', 1)[0]

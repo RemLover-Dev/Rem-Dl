@@ -800,18 +800,18 @@ input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
  background-size:6px 6px;background-repeat:no-repeat}
 textarea{border-radius:var(--ctl-r)}
 :root[data-surface="frost"] .action-btn{
- background:linear-gradient(180deg,color-mix(in srgb,var(--btn-start-bg) 88%,#fff),var(--btn-start-bg));
+ background:linear-gradient(180deg,color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 88%,#fff),var(--btn-bg,var(--btn-start-bg)));
  /* border/highlight same family as the fill (was 38% white mix + white
     frost highlight = pale white ring around Add to queue/Start).
     No padding-box clip: it hard-clips the fill inside the border, so the
     fill/border boundary stair-steps (pixelated edge). Fill paints under
     the translucent-dark border and the outer radius anti-aliases once. */
- border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-start-bg) 82%,#000) 55%,transparent);color:var(--btn-start-text);
+ border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 82%,#000) 55%,transparent);color:var(--btn-start-text);
  /* glow hover-only + symmetric (Hanekawa 2026-12-30): resting shadow was 0 8px offset, stronger below */
- box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent);
+ box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent);
  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
-:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--title-color) 55%,transparent)}
+:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--btn-bg,var(--title-color)) 55%,transparent)}
 .action-btn[aria-busy="true"]{cursor:progress;filter:saturate(.75) brightness(.92)}
 :root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft);border:1px solid var(--frost-line);backdrop-filter:none}
 /* sidebar nav: same pill language as controls */
@@ -1038,8 +1038,8 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 .gallery-card{border-radius:16px}
 :root[data-surface="frost"] .action-btn:hover,
 .action-btn:hover,.gallery-dropdown-btn:hover{
- box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),
- 0 0 18px 0 color-mix(in srgb,var(--title-color) 45%,transparent)}
+ box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent),
+ 0 0 18px 0 color-mix(in srgb,var(--btn-bg,var(--title-color)) 45%,transparent)}
 input:focus,select:focus,textarea:focus{
  box-shadow:0 0 16px 0 color-mix(in srgb,var(--title-color) 28%,transparent)!important}
 .gallery-toolbar,.gallery-filters{overflow:visible;padding:4px}
@@ -1086,9 +1086,10 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
  transition:background-color var(--motion-fast) var(--ease-enter),
  box-shadow var(--motion-fast) var(--ease-enter),filter var(--motion-fast) var(--ease-enter)}
 .action-btn:hover,.gallery-dropdown-btn:hover{
- background-color:var(--accent-soft);
- box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--title-color) 55%,transparent),
- 0 0 14px -2px color-mix(in srgb,var(--title-color) 50%,transparent),
+ /* no accent fill: hover brightens the button's own colour and
+    glows in it (filter brightness in the base hover rule) */
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--btn-bg,var(--title-color)) 55%,transparent),
+ 0 0 14px -2px color-mix(in srgb,var(--btn-bg,var(--title-color)) 50%,transparent),
  0 6px 18px -10px rgb(0 0 0/.65)}
 .action-btn:active{transform:translateY(1px)}
 .gallery-card{position:relative}

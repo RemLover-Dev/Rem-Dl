@@ -292,16 +292,20 @@ input[type="text"], input[type="email"], input[type="number"], input[type="passw
 
 /* ===== BUTTONS ===== */
 .action-btn {
+    /* each button carries its own colour; hover derives from it,
+       never from the theme title accent (Hanekawa 2026-12-31:
+       yellow Export filled teal on hover) */
+    --btn-bg: var(--btn-start-bg);
     border: none;
-    background: var(--btn-start-bg);
+    background: var(--btn-bg);
     color: var(--btn-start-text);
     cursor: pointer;
 }
 .action-btn:active { box-shadow: none; }
 
-.stop-btn { background: var(--btn-stop-bg); color: var(--btn-stop-text); }
-.reset-btn { background: var(--btn-stop-bg); color: var(--btn-stop-text); }
-.action-btn:hover { box-shadow: 0 0 18px -4px color-mix(in srgb, var(--title-color) 50%, transparent); }
+.stop-btn { --btn-bg: var(--btn-stop-bg); background: var(--btn-bg); color: var(--btn-stop-text); }
+.reset-btn { --btn-bg: var(--btn-stop-bg); background: var(--btn-bg); color: var(--btn-stop-text); }
+.action-btn:hover { box-shadow: 0 0 18px -4px color-mix(in srgb, var(--btn-bg, var(--title-color)) 50%, transparent); }
 .reset-btn:hover { box-shadow: 0 0 18px -4px rgba(255, 159, 243, 0.55); }
 .stop-btn:hover { box-shadow: 0 0 18px -4px rgba(255, 159, 243, 0.6); }
 
