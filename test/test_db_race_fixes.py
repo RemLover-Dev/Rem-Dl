@@ -266,7 +266,7 @@ def test_add_missing_does_not_duplicate_concurrent_insert(dedup, tmp_path,
     img = _png(tmp_path / "a.png")
     real_iter = dedup_store.iter_signatures
 
-    def racing_iter(paths, workers=None, executor=None):
+    def racing_iter(paths, workers=None, executor=None, thumb_hook=None):
         # concurrent download records the path while add_missing hashes
         dedup.add(img, _sig(42), site="live")
         yield from real_iter(paths, workers, executor)

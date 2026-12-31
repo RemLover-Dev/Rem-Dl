@@ -424,3 +424,5 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_imageglass_lane.py` — authored + read whole (2026-12-31, ImageGlass lane)
 - [x] `test/test_thumb_races.py` — authored + read whole (2026-12-31, thumb race lane)
 - [x] `test/test_misc_race_fixes.py` — authored + read whole (2026-12-31, misc race lane)
+- [x] `test/test_db_race_fixes.py` — authored + read whole (2026-12-31, DB race lane)
+- [x] `test/test_shared_races.py` — authored + read whole (2026-12-31, shared race lane)
