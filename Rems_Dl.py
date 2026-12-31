@@ -2624,7 +2624,8 @@ def manage_favorites():
 
 
 EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif','.avif','.heic','.heif','.exr'}
-_PSD_RAW_EXTS = frozenset()  # Lane C T5 fills PSD/RAW extensions
+from core.psd_raw import ALL_EXTS as _PSD_RAW_EXTS  # Lane C T5
+EXTENSIONS_IMAGE = EXTENSIONS_IMAGE | set(_PSD_RAW_EXTS)
 EXTENSIONS_VIDEO = {'.mp4','.webm','.mov','.avi','.mkv'}
 
 def _walk_filepaths():
@@ -3727,6 +3728,15 @@ def gallery_roots_manage():
     return jsonify(roots=_gallery_roots())
 
 
+def _psd_raw_render(full, max_edge=0, thumbnail=False):
+    """Flattened PNG render for PSD/RAW (Lane C T5), or None when no
+    optional engine can decode it. Thumbnails use the embedded RAW
+    preview only — never a demosaic."""
+    from core import psd_raw
+    return psd_raw.render_cached(
+        full, os.path.join(DATABASE_DIR, "psd_raw_cache"),
+        max_edge=max_edge, thumbnail=thumbnail)
+
 @app.route("/api/gallery/file/<path:filepath>")
 def gallery_file(filepath):
     # safe_join first (traversal/absolute rejection), then realpath+guard:
@@ -3750,7 +3760,14 @@ def gallery_file(filepath):
         touch_preview(full, PREVIEW_CACHE_DIR)
     # no-cache: stored but revalidated — a deleted file must 404 instead of
     # serving the day-old cached copy, and revalidation is a cheap 304
-    if full.lower().endswith('.jxl') and request.args.get('download') != '1':
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS \
+            and request.args.get('download') != '1':
+        rendered = _psd_raw_render(full, max_edge=8192)
+        if rendered is None:
+            return ('Unable to decode PSD/RAW. Install psd-tools/rawpy '
+                    '(requirements-optional.txt) and restart.'), 415
+        resp = send_file(rendered, mimetype='image/png', conditional=True)
+    elif full.lower().endswith('.jxl') and request.args.get('download') != '1':
         try:
             from core.jxl.routes import browser_png
             compatible = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
@@ -3992,6 +4009,15 @@ def gallery_display(filepath):
         return "Image was deleted", 404
     if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
         return "Forbidden", 403
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        rendered = _psd_raw_render(full, max_edge=VIEWER_DISPLAY_LONG_EDGE)
+        if rendered is None:
+            return ('Unable to decode PSD/RAW. Install psd-tools/rawpy '
+                    '(requirements-optional.txt) and restart.'), 415
+        resp = send_file(rendered, mimetype='image/png', conditional=True)
+        resp.headers["Cache-Control"] = "private, no-cache"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return resp
     _open_priority_enter(full)  # from the first byte of handling: probes,
     try:                        # path/stat work and generation all prethroat thumbs
         cache_path = _display_cache_path(full)
@@ -4237,6 +4263,11 @@ def gallery_thumb(filepath):
         return _serve_stale_thumb(full)
     if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
         return "Forbidden", 403
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        rendered = _psd_raw_render(full, max_edge=512, thumbnail=True)
+        if rendered is None:
+            return "", 415
+        return _send_thumb(rendered, "image/png")
     hit = _thumb_want_fast(full)  # no decode on the serving path
     if hit and os.path.exists(hit[0]):
         return _send_thumb(hit[0], hit[1])

@@ -48,6 +48,6 @@ def test_thumbhash_roundtrip_size():
 
 def test_optional_engines_graceful():
     avail = optional_engines.availability()
-    assert set(avail) == {"pyvips", "imagecodecs"}
+    assert set(avail) == {"pyvips", "imagecodecs", "psd_tools", "rawpy"}
     assert optional_engines.codecs_pixel_buffer("/nonexistent.exr") is None
     assert optional_engines.vips_thumbnail("/nonexistent.png", "/tmp/x.jpg", 64) is None

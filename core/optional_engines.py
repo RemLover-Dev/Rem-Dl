@@ -1,4 +1,5 @@
-"""Optional native engines: pyvips (libvips) and imagecodecs.
+"""Optional native engines: pyvips (libvips), imagecodecs, psd-tools
+and rawpy (PSD/RAW, core/psd_raw.py).
 
 Both are strictly optional — every entry point returns None/False when
 the package or its native library is absent, and callers fall back to
@@ -45,9 +46,19 @@ def codecs():
     return _codecs
 
 
+def _module_version(name):
+    try:
+        mod = __import__(name)
+        return getattr(mod, "__version__", "installed")
+    except Exception:
+        return None
+
+
 def availability():
     """{engine: version-or-None} for Settings/diagnostics."""
-    out = {"pyvips": None, "imagecodecs": None}
+    out = {"pyvips": None, "imagecodecs": None,
+           "psd_tools": _module_version("psd_tools"),
+           "rawpy": _module_version("rawpy")}
     v = vips()
     if v is not None:
         out["pyvips"] = ".".join(str(v.version(i)) for i in range(3))

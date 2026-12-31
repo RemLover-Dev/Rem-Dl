@@ -7,3 +7,10 @@ numpy>=1.26,<3
 #   Linux:   apt install libvips42 (or distro equivalent)
 #   macOS:   brew install vips
 pyvips>=3,<4
+# PSD/PSB flattened composite (MIT). Without it Pillow's merged-image
+# reader is the fallback.
+psd-tools>=1.9,<2
+# Camera RAW embedded preview + demosaic (MIT wrapper, LibRaw
+# LGPL/CDDL dynamically linked). Without it only the embedded JPEG
+# preview fast path in core/psd_raw.py is available.
+rawpy>=0.18,<1

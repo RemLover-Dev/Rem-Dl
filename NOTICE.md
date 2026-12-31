@@ -15,6 +15,14 @@ Optional components, when installed by the user:
   `core/thumbhash.py` / `web/js/thumbhash.js` from the specification.
 - **TanStack Virtual** (MIT) design reference for the gallery
   virtualizer in `web/js/virtual-grid.js` (own implementation).
+- **psd-tools** (MIT) and **rawpy** (MIT) wrapping **LibRaw**
+  (LGPL-2.1-or-later / CDDL-1.0, dynamically linked by the wheel) —
+  optional PSD/RAW engines used by `core/psd_raw.py` when installed.
+- Gwenview (GPL-2.0-or-later) crop/annotate and nomacs
+  (GPL-3.0-or-later) batch processing were design references for
+  `core/edit_ops.py` / `core/batch_ops.py`; own implementation, no
+  code copied. Rem-Dl is GPL-3.0-only, so either licence would also
+  permit porting with attribution.
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects were design references only).
 - **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass,
