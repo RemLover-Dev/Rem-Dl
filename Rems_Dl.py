@@ -114,7 +114,7 @@ if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.pa
 
 load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
-from core import library_features, notifications, pixiv_notify, tag_excludes, watchers
+from core import library_features, notifications, pixiv_notify, tag_excludes, user_rating, watchers
 from core.gallery_order import sort_gallery_images
 from core.privacy import print_redacted
 from core.database import DatabaseManager, SettingsManager
@@ -3068,6 +3068,20 @@ def get_gallery():
     images = [i for i in images if i.get("filepath")]
     images = _filter_gallery(images, search, site_filters, fav_only,
                              type_filters, rating_filters)
+    # user star rating / colour label filter — the user's own marks,
+    # never the content rating above. Invalid values are ignored
+    # (no filter), a valid minimum is exact: unrated never matches.
+    stars_min = user_rating.validate_stars(
+        _safe_int(request.args.get("stars_min"), -1))
+    if stars_min:
+        images = [i for i in images
+                  if isinstance(i.get("user_rating"), int)
+                  and i["user_rating"] >= stars_min]
+    label_filter = user_rating.validate_label(
+        request.args.get("color_label", ""))
+    if label_filter:
+        images = [i for i in images
+                  if (i.get("color_label") or "") == label_filter]
 
     if request.args.get("dedup") == "1":
         _seen, _uniq = set(), []
@@ -3092,6 +3106,25 @@ def get_gallery():
         [p.get("id") or p.get("filename") for p in page_imgs])
     page_imgs = [dict(p, tags=page_tags.get(p.get("id") or p.get("filename")) or {})
                  for p in page_imgs]
+    # XMP sidecar import, page-sized like the tag read above: a rating
+    # written by Lightroom/darktable (or a previous install) shows up
+    # and is adopted into the DB + resident row so sort/filter see it
+    # from the next request on. Rows already rated in the DB win.
+    for p in page_imgs:
+        if p.get("user_rating") or p.get("user_comment") or p.get("color_label"):
+            continue
+        found = user_rating.read_sidecar(p.get("filepath") or "")
+        if not found:
+            continue
+        p.update(found)
+        shared._store().set_user_rating(
+            p.get("id"), stars=found["user_rating"],
+            comment=found["user_comment"], label=found["color_label"])
+        with shared._GALLERY_LOCK:
+            for img in shared.load_gallery().get("images", []):
+                if img.get("id") == p.get("id"):
+                    img.update(found)
+                    break
     # Placeholder hashes: lazy backfill from cached thumbs only,
     # never decode originals or block the page on a missing hash.
     for p in page_imgs:
@@ -3163,6 +3196,62 @@ def toggle_gallery_fav_batch():
     if desired is not None:
         result["favourite"] = desired
     return jsonify(result)
+
+@app.route("/api/gallery/user_rating", methods=["POST"])
+def set_gallery_user_rating():
+    """Set the user's star rating / comment / colour label for one
+    gallery item. DB first, then mirrored to the XMP sidecar beside
+    the file (the original is never rewritten). Fields absent from
+    the body stay as they are; stars 0 / comment "" / label ""
+    clears. A sidecar failure never fails the save — it is reported
+    in the response so the UI can say the mark is DB-only."""
+    data = _json_dict()
+    if data is None:
+        return jsonify({"success": False, "error": "invalid body"}), 400
+    img_id = data.get("id")
+    stars = comment = label = None
+    if "stars" in data:
+        stars = user_rating.validate_stars(data.get("stars"))
+        if stars is None:
+            return jsonify({"success": False,
+                            "error": "stars must be an integer 0-5"}), 400
+    if "comment" in data:
+        comment = user_rating.validate_comment(data.get("comment"))
+        if comment is None:
+            return jsonify({"success": False,
+                            "error": "comment too long"}), 400
+    if "color_label" in data:
+        label = user_rating.validate_label(data.get("color_label"))
+        if label is None:
+            return jsonify({"success": False,
+                            "error": "unknown color label"}), 400
+    if stars is None and comment is None and label is None:
+        return jsonify({"success": False, "error": "nothing to set"}), 400
+    with shared._GALLERY_LOCK:
+        gallery = shared.load_gallery()
+        img = next((i for i in gallery["images"]
+                    if i.get("id") == img_id), None)
+        if img is None:
+            return jsonify({"success": False, "error": "not found"}), 404
+        if not shared._store().set_user_rating(
+                img_id, stars=stars, comment=comment, label=label):
+            return jsonify({"success": False, "error": "not found"}), 404
+        if stars is not None:
+            img["user_rating"] = stars
+        if comment is not None:
+            img["user_comment"] = comment
+        if label is not None:
+            img["color_label"] = label
+        current = {"user_rating": img.get("user_rating") or 0,
+                   "user_comment": img.get("user_comment") or "",
+                   "color_label": img.get("color_label") or ""}
+        filepath = img.get("filepath") or ""
+    sidecar = True
+    if data.get("write_sidecar") is not False and filepath:
+        sidecar = user_rating.write_sidecar(
+            filepath, current["user_rating"], current["user_comment"],
+            current["color_label"])
+    return jsonify({"success": True, "sidecar": sidecar, **current})
 
 # --- Extensions & Addons Management API ---
 @app.route("/api/extensions", methods=["GET"])

@@ -37,6 +37,9 @@ ENTRY_FIELDS = (
     "id", "filename", "filepath", "site", "favourite",
     "downloaded_at", "rating", "sources", "meta_mtime", "md5_misses",
     "width", "height",
+    # the user's own marks, apart from the content "rating" above:
+    # user_rating is 0-5 stars, color_label a colour name or ""
+    "user_rating", "user_comment", "color_label",
 )
 
 
@@ -192,15 +195,21 @@ class GalleryStore:
                     meta_mtime REAL,
                     md5_misses INTEGER,
                     width INTEGER,
-                    height INTEGER
+                    height INTEGER,
+                    user_rating INTEGER,
+                    user_comment TEXT,
+                    color_label TEXT
                 )
             """)
             # pre-200 rows predate the dimension columns — ALTER is idempotent
             # per column, so probe before adding
             _cols = {r[1] for r in conn.execute("PRAGMA table_info(gallery)")}
-            for _c in ("width", "height"):
+            for _c in ("width", "height", "user_rating"):
                 if _c not in _cols:
                     conn.execute(f"ALTER TABLE gallery ADD COLUMN {_c} INTEGER")
+            for _c in ("user_comment", "color_label"):
+                if _c not in _cols:
+                    conn.execute(f"ALTER TABLE gallery ADD COLUMN {_c} TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_dims ON gallery(width, height)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_filename ON gallery(filename)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_filepath ON gallery(filepath)")
@@ -509,20 +518,38 @@ class GalleryStore:
         if not fn:
             return None
         gid = str(e.get("id") or e.get("filepath") or fn)
-        # INSERT OR REPLACE rewrites only this table — gallery_tags, keyed by
-        # the same id, is untouched, which is what keeps a tagless entry from
-        # ever clearing the tags that are stored for it.
+        # Upsert rewrites only this table — gallery_tags, keyed by the
+        # same id, is untouched, which is what keeps a tagless entry from
+        # ever clearing the tags that are stored for it. The user's own
+        # marks (stars/comment/label) get the same protection: an entry
+        # built without them (a fresh download record, a stale copy)
+        # must not wipe a rating, so NULL means "keep what is stored";
+        # clearing goes through set_user_rating with explicit 0/"".
         conn.execute(
-            """INSERT OR REPLACE INTO gallery
+            """INSERT INTO gallery
                (id, filename, filepath, site, favourite, downloaded_at,
-                rating, sources, meta_mtime, md5_misses, width, height)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                rating, sources, meta_mtime, md5_misses, width, height,
+                user_rating, user_comment, color_label)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET
+                filename=excluded.filename, filepath=excluded.filepath,
+                site=excluded.site, favourite=excluded.favourite,
+                downloaded_at=excluded.downloaded_at,
+                rating=excluded.rating, sources=excluded.sources,
+                meta_mtime=excluded.meta_mtime,
+                md5_misses=excluded.md5_misses, width=excluded.width,
+                height=excluded.height,
+                user_rating=COALESCE(excluded.user_rating, gallery.user_rating),
+                user_comment=COALESCE(excluded.user_comment, gallery.user_comment),
+                color_label=COALESCE(excluded.color_label, gallery.color_label)""",
             (gid, fn, e.get("filepath"), e.get("site"),
              1 if e.get("favourite") else 0, e.get("downloaded_at"),
              e.get("rating"),
              json.dumps(e.get("sources")) if e.get("sources") is not None else None,
              e.get("meta_mtime"), e.get("md5_misses"),
-             e.get("width"), e.get("height")))
+             e.get("width"), e.get("height"),
+             e.get("user_rating"), e.get("user_comment"),
+             e.get("color_label")))
         return gid
 
     def save_entries(self, entries, allow_empty=False):
@@ -737,6 +764,26 @@ class GalleryStore:
                 [1 if value else 0] + ids)
             conn.commit()
             return cur.rowcount
+
+    def set_user_rating(self, gid, stars=None, comment=None, label=None):
+        """Write only the user-mark fields given (None = leave as is).
+
+        Explicit 0 / "" clears. Returns True when the row exists."""
+        cols, vals = [], []
+        for col, val in (("user_rating", stars), ("user_comment", comment),
+                         ("color_label", label)):
+            if val is not None:
+                cols.append(col)
+                vals.append(val)
+        if not cols:
+            return False
+        with self._lock:
+            conn = self._connect()
+            cur = conn.execute(
+                f"UPDATE gallery SET {', '.join(f'{c} = ?' for c in cols)}"
+                " WHERE id = ?", vals + [gid])
+            conn.commit()
+            return cur.rowcount > 0
 
     def delete(self, gid):
         with self._lock:

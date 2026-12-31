@@ -21,6 +21,20 @@ def sort_gallery_images(images, sort_by, timestamp):
                     reverse=True)
     elif sort_by == "oldest":
         images.sort(key=lambda x: (timestamp(x),) + _identity(x))
+    elif sort_by in ("stars", "stars_asc"):
+        # user star rating (not the content rating): most-starred
+        # first for "stars", fewest first for "stars_asc"; unrated
+        # counts as 0 and ties break newest-first then identity, so
+        # the order stays a pure function of row content.
+        def _stars(x):
+            v = x.get("user_rating")
+            return v if isinstance(v, int) and not isinstance(v, bool) else 0
+        if sort_by == "stars":
+            images.sort(key=lambda x: (-_stars(x), -timestamp(x))
+                        + _identity(x))
+        else:
+            images.sort(key=lambda x: (_stars(x), -timestamp(x))
+                        + _identity(x))
     else:
         images.sort(key=lambda x: (not x.get("favourite"), timestamp(x))
                     + _identity(x))

@@ -6016,6 +6016,11 @@ function galleryRequestParams(page, perPage) {
         rating: getMultiSelectValues('ratingDropdown'), page, per_page: perPage
     });
     if (galleryFavFilter) params.set('favourites', 'true');
+    const starsMenu = document.getElementById('starsDropdown');
+    if (starsMenu && Number(starsMenu.dataset.starsMin) > 0)
+        params.set('stars_min', starsMenu.dataset.starsMin);
+    if (starsMenu && starsMenu.dataset.colorLabel)
+        params.set('color_label', starsMenu.dataset.colorLabel);
     applyDateParams(params, galleryDateFilter);
     return params;
 }
@@ -6343,6 +6348,9 @@ function resetGalleryFilters() {
     if (typeBtn) typeBtn.textContent = 'All Types';
     const ratingBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="ratingDropdown"]');
     if (ratingBtn) ratingBtn.textContent = 'All Ratings';
+    const starsMenu = document.getElementById("starsDropdown");
+    if (starsMenu) { starsMenu.dataset.starsMin = '0'; starsMenu.dataset.colorLabel = ''; }
+    if (typeof _syncStarsBtn === 'function') _syncStarsBtn();
 
     loadGallery(1);
     populateGallerySiteFilter();
@@ -6557,7 +6565,10 @@ function renderGallery() {
         const ph = (typeof thumbhashDataUrl === 'function' && img.thumbhash)
             ? thumbhashDataUrl(img.thumbhash) : '';
         const phStyle = ph ? ` style="background-image:url(${ph});background-size:cover;"` : '';
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}"${phStyle} aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
+        const userStars = Number(img.user_rating) || 0;
+        const starsBadge = userStars ? `<span class="gallery-card-stars" title="Your rating: ${userStars} star${userStars > 1 ? 's' : ''}">${'★'.repeat(userStars)}</span>` : '';
+        const labelDot = img.color_label ? `<span class="gallery-card-label-dot label-${escapeHtml(img.color_label)}" title="${escapeHtml(img.color_label)} label"></span>` : '';
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}"${phStyle} aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}${starsBadge}${labelDot}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
@@ -7677,6 +7688,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     viewer.style.display = 'flex';
     updateViewerNav();
     prefetchViewerNeighbors();
+    if (typeof filmstripSync === 'function') filmstripSync();
     if (!reSwitch) _viewerFocusIn();
 }
 function viewerMetaHtml(img, tagsClickable) {
@@ -7923,6 +7935,7 @@ function showViewerImage(revealDirect) {
     viewer.style.display = 'flex';
     updateViewerNav();
     prefetchViewerNeighbors();
+    if (typeof filmstripSync === 'function') filmstripSync();
 }
 let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false, _viewerLeaseGen = 0;
 // open/close POSTs are serialized: a close is authoritative server-side
@@ -8041,6 +8054,7 @@ function closeGalleryViewer() {
         _viewerInvoker = null;
         if (_invoker && _invoker.isConnected && !_invoker.closest('#galleryViewer')) _invoker.focus({ preventScroll: true });
     }
+    if (typeof filmstripSync === 'function') filmstripSync();
 }
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
@@ -9041,6 +9055,9 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         if (btn) btn.textContent = getMultiLabel('typeDropdown', 'All Types');
         loadGallery(1);
     }
+    function selectStars(el, value) { const menu = document.getElementById("starsDropdown"); menu.dataset.starsMin = value; menu.classList.remove('open'); _syncStarsBtn(); _syncDropdownAria(); loadGallery(1); }
+    function selectLabel(el, value) { const menu = document.getElementById("starsDropdown"); menu.dataset.colorLabel = value; menu.classList.remove('open'); _syncStarsBtn(); _syncDropdownAria(); loadGallery(1); }
+    function _syncStarsBtn() { const menu = document.getElementById("starsDropdown"); const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="starsDropdown"]'); if (!menu || !btn) return; const n = Number(menu.dataset.starsMin) || 0; const label = menu.dataset.colorLabel || ''; btn.textContent = (n ? '★'.repeat(n) + '+' : 'All Stars') + (label ? ' · ' + label : ''); }
     function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); _syncDropdownAria(); btn.focus(); loadGallery(1); }
     document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); _syncDropdownAria(); } });
     document.addEventListener('keydown', function(e) {

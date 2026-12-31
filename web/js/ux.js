@@ -93,6 +93,8 @@
         planToggleMenu: el => planToggleMenu(el.dataset.arg2),
         toggleGifExclusion: el => toggleGifExclusion(el.dataset.arg2, el.dataset.arg3),
         viewerNav: el => viewerNav(Number(el.dataset.arg2)),
+        toggleFilmstrip: () => toggleFilmstrip(),
+        saveFilmstripSettings: () => saveFilmstripSettings(),
     };
     const CHIP_REMOVERS = {
         removeRule34Tag: t => removeRule34Tag(t),
@@ -130,6 +132,8 @@
         }],
         'toggle-menu': ['click', el => toggleMenu(el.dataset.arg)],
         'select-sort': ['click', el => selectSort(el, el.dataset.arg)],
+        'select-stars': ['click', el => selectStars(el, el.dataset.arg)],
+        'select-label': ['click', el => selectLabel(el, el.dataset.arg)],
         'select-history-sort': ['click', el => selectHistorySort(el, el.dataset.arg)],
         'open-history-picker': ['click', el => openHistoryPicker(el)],
         'theme-mode': ['change', el => changeThemeMode(el.value)],
