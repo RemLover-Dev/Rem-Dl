@@ -364,10 +364,20 @@ select {
 :root[data-surface="glass"][data-effects="full"] .tab-buttons,
 :root[data-surface="glass"][data-effects="full"] .settings-card,
 :root[data-surface="glass"][data-effects="full"] .dual-progress-container,
-:root[data-surface="glass"][data-effects="full"] .console-wrapper,
 :root[data-surface="glass"][data-effects="full"] .image-card-log {
     backdrop-filter: blur(12px) saturate(140%);
     -webkit-backdrop-filter: blur(12px) saturate(140%);
+}
+/* worker-logs panel: no backdrop blur of its own (Hanekawa
+   2026-12-31, Konachan tab banding only there). It is the largest
+   glass surface and sits over the already-blurred, debanded
+   wallpaper; a second 8-bit backdrop blur + saturate(140%)
+   requantized that smooth gradient into contour bands the final
+   dither could not fully break. Flat tint only, like frost's
+   large surfaces. */
+:root[data-surface="glass"] .console-wrapper {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 /* glass wallpaper softening (frost's lives in the tranche below) */

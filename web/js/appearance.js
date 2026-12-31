@@ -526,6 +526,31 @@ function _installFinalDither() {
     d.setAttribute("aria-hidden", "true");
     d.style.backgroundImage = `url(${c.toDataURL()})`;
     document.body.appendChild(d);
+    // Scale-aware tile (Hanekawa 2026-12-31: frost fine fullscreen,
+    // banded windowed; worker-logs glass panel banded): at a
+    // fractional devicePixelRatio (KDE 1.25/1.5 windowed) a 64 CSS px
+    // tile is resampled by the compositor -- tile pixels land on
+    // fractional device pixels, some rows get the +1 LSB twice and
+    // some never, and the dither itself prints as horizontal band
+    // strips. Size the tile 64/dpr CSS px so one tile pixel is
+    // exactly one device pixel at any scale, and re-size when the
+    // scale changes (windowed <-> fullscreen, monitor move).
+    const sizeTile = () => {
+        const dpr = window.devicePixelRatio || 1;
+        const px = `${64 / dpr}px`;
+        d.style.backgroundSize = `${px} ${px}`;
+    };
+    sizeTile();
+    window.addEventListener("resize", sizeTile);
+    try {
+        const watchScale = () => {
+            const mq = window.matchMedia(
+                `(resolution: ${window.devicePixelRatio || 1}dppx)`);
+            mq.addEventListener("change", () => { sizeTile(); watchScale(); },
+                { once: true });
+        };
+        watchScale();
+    } catch (e) { /* resize listener still covers scale changes */ }
 }
 if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", _installFinalDither);

@@ -90,6 +90,18 @@ def test_glass_lite_readability_and_frost_lite_blend():
     assert "z-index:999" in SHELL
     assert "_installFinalDither" in APPEAR
     assert "(bn-0.5)*2.4/255.0" in APPEAR
+    # scale-aware tile: 64/dpr CSS px so one tile pixel is one
+    # device pixel at fractional KDE scaling (windowed band strips);
+    # worker-logs glass panel carries no backdrop blur of its own
+    # (second 8-bit blur over debanded wallpaper = contour bands)
+    assert "64 / dpr" in APPEAR
+    assert "backgroundSize" in APPEAR
+    assert ':root[data-surface="glass"] .console-wrapper {\n' \
+        '    backdrop-filter: none;' in SHELL
+    glass_blur = SHELL.split(
+        ':root[data-surface="glass"][data-effects="full"] '
+        '.tab-buttons,', 1)[1].split("}", 1)[0]
+    assert ".console-wrapper" not in glass_blur
 
 
 def test_ponytail_shadowed_rules_deleted():
