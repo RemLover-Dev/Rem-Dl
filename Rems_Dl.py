@@ -302,7 +302,14 @@ from werkzeug.security import safe_join
 
 from core.web_security import AccessGuard
 
-access_guard = AccessGuard(app.wsgi_app, headless=_HEADLESS)
+def _external_plugin_auth(token, remote_addr):
+    from core.plugins import get_plugin_manager
+    return get_plugin_manager().authenticate_external(
+        token, remote_addr) is not None
+
+
+access_guard = AccessGuard(app.wsgi_app, headless=_HEADLESS,
+                           external_auth=_external_plugin_auth)
 # Honor X-Forwarded-For/Proto/Host/Prefix from the reverse proxy before the
 # access guard runs, so host checks, client IPs and the Secure cookie flag see
 # the real request. Without X-Forwarded-For every proxied client looks local.
@@ -4892,6 +4899,283 @@ def _cleanup_orphan_wallpapers(before_refs, after_refs):
             os.remove(path)
         except OSError:
             pass
+
+
+# --- Theme packs & plugin protocol (T2) ---
+# Themes are data-only JSON (core/theme_packs.py); plugins are
+# trust-by-hash and out-of-process (core/plugins.py). Legacy in-process
+# extensions above keep their REMS_ALLOW_LOCAL_EXT gate untouched.
+
+@app.route("/api/themes", methods=["GET"])
+def get_themes():
+    from core.theme_packs import (BUILTIN_THEMES, public_theme,
+                                  resolve_assignment)
+    config = DatabaseManager.load_ui_config()
+    resolved, custom = resolve_assignment(config)
+    return jsonify({
+        "success": True,
+        "themes": [public_theme(t) for t in BUILTIN_THEMES]
+                  + [public_theme(t) for t in custom.values()],
+        "assignment": {v: t["id"] for v, t in resolved.items()},
+    })
+
+
+@app.route("/api/themes/import", methods=["POST"])
+def import_theme():
+    from core.theme_packs import MAX_CUSTOM_THEMES, MAX_THEME_BYTES, \
+        public_theme, validate_theme
+    data = _json_dict() or {}
+    raw = data.get("theme")
+    if raw is None and isinstance(data.get("text"), str):
+        if len(data["text"].encode("utf-8")) > MAX_THEME_BYTES:
+            return jsonify({"success": False,
+                            "error": "theme file too large"}), 413
+        try:
+            raw = json.loads(data["text"])
+        except ValueError:
+            return jsonify({"success": False,
+                            "errors": ["not valid JSON"]}), 400
+    theme, errors, warnings = validate_theme(raw)
+    if errors:
+        return jsonify({"success": False, "errors": errors}), 400
+    config = DatabaseManager.load_ui_config()
+    packs = [p for p in config.get("theme_packs", [])
+             if isinstance(p, dict)]
+    # Re-importing the same pack replaces it (same slug id).
+    packs = [p for p in packs
+             if not (isinstance(p.get("name"), str)
+                     and p.get("variant") == theme["variant"]
+                     and p["name"].strip().lower()
+                     == theme["name"].lower())]
+    if len(packs) >= MAX_CUSTOM_THEMES:
+        return jsonify({"success": False,
+                        "error": "too many custom themes"}), 400
+    packs.append({k: theme[k] for k in
+                  ("format", "name", "author", "version", "variant",
+                   "description", "colors")})
+    DatabaseManager.update_ui_config({"theme_packs": packs})
+    return jsonify({"success": True, "theme": public_theme(theme),
+                    "warnings": warnings})
+
+
+@app.route("/api/themes/assign", methods=["POST"])
+def assign_theme():
+    from core.theme_packs import BUILTIN_BY_ID, resolve_assignment
+    data = _json_dict() or {}
+    variant, tid = data.get("variant"), data.get("id")
+    if variant not in ("dark", "light") or not isinstance(tid, str):
+        return jsonify({"success": False, "error": "bad assignment"}), 400
+    config = DatabaseManager.load_ui_config()
+    _resolved, custom = resolve_assignment(config)
+    theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
+    if theme is None or theme["variant"] != variant:
+        return jsonify({"success": False,
+                        "error": "theme not found for that variant"}), 404
+    assignment = dict(config.get("theme_assignment") or {})
+    assignment[variant] = tid
+    DatabaseManager.update_ui_config({"theme_assignment": assignment})
+    return jsonify({"success": True, "assignment": assignment})
+
+
+@app.route("/api/themes/delete", methods=["POST"])
+def delete_theme():
+    from core.theme_packs import resolve_assignment, slugify
+    data = _json_dict() or {}
+    tid = data.get("id")
+    config = DatabaseManager.load_ui_config()
+    packs = [p for p in config.get("theme_packs", [])
+             if isinstance(p, dict)
+             and slugify(p.get("name", ""), p.get("variant", "dark")) != tid]
+    if len(packs) == len(config.get("theme_packs", [])):
+        return jsonify({"success": False, "error": "theme not found"}), 404
+    assignment = dict(config.get("theme_assignment") or {})
+    for variant, assigned in list(assignment.items()):
+        if assigned == tid:
+            del assignment[variant]
+    DatabaseManager.update_ui_config(
+        {"theme_packs": packs, "theme_assignment": assignment})
+    return jsonify({"success": True})
+
+
+@app.route("/api/themes/export", methods=["GET"])
+def export_theme():
+    from core.theme_packs import BUILTIN_BY_ID, resolve_assignment
+    tid = request.args.get("id", "")
+    _resolved, custom = resolve_assignment(
+        DatabaseManager.load_ui_config())
+    theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
+    if theme is None:
+        return jsonify({"success": False, "error": "theme not found"}), 404
+    body = json.dumps({k: theme[k] for k in
+                       ("format", "name", "author", "version", "variant",
+                        "description", "colors")}, indent=2)
+    return Response(body, mimetype="application/json", headers={
+        "Content-Disposition":
+            f'attachment; filename="{theme["id"]}.remtheme.json"'})
+
+
+def _plugin_manager():
+    from core.plugins import get_plugin_manager
+    return get_plugin_manager()
+
+
+@app.route("/api/plugins", methods=["GET"])
+def get_plugins():
+    from core.plugins import HOST_COMMANDS
+    mgr = _plugin_manager()
+    return jsonify({"success": True, "plugins": mgr.public_list(),
+                    "host_commands": list(HOST_COMMANDS)})
+
+
+@app.route("/api/plugins/approve", methods=["POST"])
+def approve_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    expected = data.get("hash") if isinstance(data.get("hash"), str) else ""
+    if data.get("confirm") is not True:
+        return jsonify({"success": False,
+                        "error": "approval needs explicit confirmation"}), 400
+    result, error = _plugin_manager().approve(pid, expected)
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    plugin = {k: v for k, v in result["plugin"].items() if k != "folder"}
+    # Token is shown exactly once, in this response only.
+    return jsonify({"success": True, "plugin": plugin,
+                    "token": result["token"]})
+
+
+@app.route("/api/plugins/revoke", methods=["POST"])
+def revoke_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    return jsonify({"success": _plugin_manager().revoke(pid)})
+
+
+@app.route("/api/plugins/enable", methods=["POST"])
+def enable_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    ok, error = _plugin_manager().set_enabled(
+        pid, data.get("enabled") is True)
+    if not ok:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True})
+
+
+@app.route("/api/plugins/format_optin", methods=["POST"])
+def plugin_format_optin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    ok, error = _plugin_manager().set_format_optin(
+        pid, data.get("format"), data.get("optin") is True)
+    if not ok:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True})
+
+
+@app.route("/api/plugins/rotate_token", methods=["POST"])
+def rotate_plugin_token():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    token, error = _plugin_manager().rotate_token(pid)
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "token": token})
+
+
+@app.route("/api/plugins/run", methods=["POST"])
+def run_plugin_command():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    result, error = _plugin_manager().run_command_plugin(
+        pid, data.get("request"))
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "result": result})
+
+
+def _sanitize_published_item(item):
+    if not isinstance(item, dict):
+        return None
+    out = {}
+    for key in ("id", "filename", "filepath", "site"):
+        value = item.get(key)
+        if isinstance(value, (str, int)) and len(str(value)) <= 512:
+            out[key] = value
+    for key in ("width", "height"):
+        value = item.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) \
+                and 0 <= value <= 1000000:
+            out[key] = value
+    return out or None
+
+
+@app.route("/api/plugins/state", methods=["POST"])
+def publish_plugin_state():
+    """The UI publishes current photo/list/selection for external tools."""
+    data = _json_dict() or {}
+    current = _sanitize_published_item(data.get("current"))
+    items = [i for i in (_sanitize_published_item(x)
+                         for x in (data.get("list") or [])[:500]) if i]
+    selection = [s for s in (data.get("selection") or [])[:500]
+                 if isinstance(s, (str, int)) and len(str(s)) <= 128]
+    seq = _plugin_manager().publish_state(current, items, selection)
+    return jsonify({"success": True, "seq": seq})
+
+
+@app.route("/api/plugins/commands/pending", methods=["GET"])
+def pending_plugin_commands():
+    return jsonify({"success": True,
+                    "commands": _plugin_manager().drain_host_commands()})
+
+
+def _external_plugin():
+    return _plugin_manager().authenticate_external(
+        request.headers.get("X-Rems-Plugin-Token", ""), request.remote_addr)
+
+
+@app.route("/api/plugins/external/state", methods=["GET"])
+def external_plugin_state():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    if "read-state" not in plugin["manifest"]["capabilities"]:
+        return jsonify({"success": False,
+                        "error": "read-state not declared"}), 403
+    return jsonify({"success": True,
+                    "state": _plugin_manager().external_state()})
+
+
+@app.route("/api/plugins/external/events", methods=["GET"])
+def external_plugin_events():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    if "read-state" not in plugin["manifest"]["capabilities"]:
+        return jsonify({"success": False,
+                        "error": "read-state not declared"}), 403
+    try:
+        since = int(request.args.get("since", "0"))
+    except ValueError:
+        since = 0
+    return jsonify({"success": True,
+                    "events": _plugin_manager().external_events(since)})
+
+
+@app.route("/api/plugins/external/command", methods=["POST"])
+def external_plugin_command():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    data = _json_dict() or {}
+    if set(data) - {"command"}:
+        return jsonify({"success": False,
+                        "error": "host commands take no arguments"}), 400
+    seq, error = _plugin_manager().queue_host_command(
+        plugin, data.get("command"))
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "seq": seq})
 
 
 @app.route("/api/ui_config", methods=["GET", "POST"])

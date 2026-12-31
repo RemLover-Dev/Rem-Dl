@@ -73,11 +73,18 @@ def normalize_base_path(value):
 
 
 class AccessGuard:
-    def __init__(self, application, token=None, hosts=None, headless=None):
+    def __init__(self, application, token=None, hosts=None, headless=None,
+                 external_auth=None):
         self.application = application
         if headless is None:
             headless = os.environ.get('REMS_HEADLESS', '').lower() in ('1', 'true', 'yes')
         self.headless = headless
+        # Optional callback for the plugin external-tool API: called as
+        # external_auth(token, remote_addr) -> bool, only for
+        # /api/plugins/external/* from loopback. A plugin token is a
+        # narrow credential (read published state, queue allowlisted
+        # host commands); it must never authenticate anything else.
+        self.external_auth = external_auth
         configured_token = token or os.environ.get('REMS_ACCESS_TOKEN')
         self.token_generated = not bool(configured_token)
         self.token = configured_token or secrets.token_urlsafe(32)
@@ -362,6 +369,17 @@ class AccessGuard:
                             path=self.base_path or '/')
         return respond(response)
 
+    def _external_ok(self, req):
+        if self.external_auth is None \
+                or not req.path.startswith('/api/plugins/external/') \
+                or req.remote_addr not in ('127.0.0.1', '::1'):
+            return False
+        try:
+            return bool(self.external_auth(
+                req.headers.get('X-Rems-Plugin-Token', ''), req.remote_addr))
+        except Exception:
+            return False
+
     def __call__(self, environ, start_response):
         # Base-path deployments work whether or not the reverse proxy
         # strips the prefix: if it reaches us unstripped, strip it here so
@@ -527,7 +545,8 @@ class AccessGuard:
             return respond(response)
 
         authenticated = self._session_valid(req.cookies.get(self.cookie_name)) \
-            or self._bearer_ok(environ, req)
+            or self._bearer_ok(environ, req) \
+            or self._external_ok(req)
         if not authenticated:
             # Loopback is NOT a credential: 127.0.0.1 is host-wide, so every
             # local account (and any same-host reverse proxy) shares it. The

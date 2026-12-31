@@ -166,7 +166,7 @@ Rems Dl/
 ├── CHANGELOG.md
 └── web/
     ├── index.html          # HTML اصلی (تب‌ها، فرم‌ها، بایگانی، تنظیمات)
-    ├── css/                # استایل‌ها (style.css، shell.css و jxl.css)
+    ├── css/                # استایل‌ها (style.css، shell.css، jxl.css و themes.css)
     ├── js/                 # اسکریپت‌های فرانت‌اند (script.js، ux.js، jxl.js و ...)
     ├── icons/              # آیکون‌های SVG و فاوآیکون‌ها
     ├── vendor/             # فونت‌های آفلاین و فایل‌های جانبی

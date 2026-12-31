@@ -346,7 +346,7 @@ The app then prefixes every URL it hands to the browser (links, fetches, socket.
 - **Per-site permanent tag excludes**, applied automatically to every search on that site.
 - **Download parameters** — API timeout, retry wait, anti-ban pause, download retries, request limit.
 - **JPEG XL** — automatic post-download `.jxl` conversion plus **JXL Lab**: convert a single image or folder (lossless reversible JPEG, lossless normalized pixels, or smaller lossy), quality/effort controls, subfolders, and restore to the previous format; embedded tags preserved and verified.
-- **Appearance** — dark/light/system themes; Frost material with debanding; custom palette (text, accents, tabs, start/stop buttons); pink danger buttons with hover-only symmetric glow; per-tab wallpapers; lightweight (default) vs full visual effects.
+- **Appearance** — dark/light/system themes; Frost material with debanding; custom palette (text, accents, tabs, start/stop buttons) and data-only JSON theme packs with derived states and per-variant assignment; trust-by-hash plugins (codec/command/external-tool, out-of-process, localhost token API — see `docs/theme-plugin-protocol.md`); pink danger buttons with hover-only symmetric glow; per-tab wallpapers; lightweight (default) vs full visual effects.
 - **Progress and status** — per-tab progress bars, conversion progress gauge, ready/error states, unsaved-changes indicator, `Ctrl+S` to save settings.
 - **Video previews** — hover previews and video thumbnails when FFmpeg is installed.
 - **Desktop integration** — native folder picker, cross-platform clipboard (images and file lists), custom icon, Linux `.desktop` installer.
@@ -394,7 +394,7 @@ Rems Dl/
 │   └── benchmarks/         # Local performance benchmarks
 ├── web/
 │   ├── index.html          # Main UI (tabs, forms, archives, settings)
-│   ├── css/                # Stylesheets (style.css, shell.css, jxl.css)
+│   ├── css/                # Stylesheets (style.css, shell.css, jxl.css, themes.css)
 │   ├── js/                 # Frontend scripts (script.js, ux.js, jxl.js, ...)
 │   ├── icons/              # SVG icons and favicons
 │   ├── vendor/             # Offline web fonts and vendored assets

@@ -8,6 +8,8 @@ gallery_roots is deliberately NOT allowlisted: it is managed only by
 /api/gallery/roots, whose confinement checks this route would bypass.
 """
 
+from core.theme_packs import validate_theme_config as _validate_theme_config
+
 PERFORMANCE_MODES = ("lite", "full")
 SURFACE_STYLES = ("frost", "glass", "solid")
 THEME_MODES = ("dark", "light", "system")
@@ -135,6 +137,14 @@ _CHECKS = (
     ("viewer_rendering_intent",
      lambda v: v in ("relative", "perceptual"),
      "Invalid viewer_rendering_intent"),
+    # Theme packs are data-only JSON; validate_theme_config reuses the
+    # strict color grammar so a pack can never persist CSS text.
+    ("theme_assignment",
+     lambda v: _validate_theme_config({"theme_assignment": v}) is None,
+     "Invalid theme_assignment"),
+    ("theme_packs",
+     lambda v: _validate_theme_config({"theme_packs": v}) is None,
+     "Invalid theme_packs"),
 )
 
 UI_CONFIG_KEYS = {key for key, _ok, _message in _CHECKS}

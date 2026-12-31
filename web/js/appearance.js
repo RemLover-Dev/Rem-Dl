@@ -77,9 +77,14 @@ function applyRenderTheme(themeStr) {
     if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
     else setTimeout(preloadWallpapers, 3000);
     let colors = uiConfig.colors && uiConfig.colors[themeStr];
+    if (window.applyThemePack && !colors) window.applyThemePack(themeStr);
     if (!colors) return;
     for (const key of ['title','text','accent','tab_text','tab_hover_bg','tab_active_bg','btn_start_bg','btn_start_text','btn_stop_bg','btn_stop_text'])
         updateLiveColor(key, colors[key], false);
+    // Theme pack layers over the legacy palette (Default pack clears
+    // its overrides, preserving the palette exactly). System mode
+    // reaches here with the resolved variant, so packs follow the OS.
+    if (window.applyThemePack) window.applyThemePack(themeStr);
 }
 
 // Themed RGB wheel picker replacing native (always-white) color dialog:

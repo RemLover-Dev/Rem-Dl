@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/shell.css">
     <link rel="stylesheet" href="css/jxl.css">
+    <link rel="stylesheet" href="css/themes.css">
 </head>
 <body>
 
@@ -245,6 +246,19 @@
                                 </div>
                             </div>
                             <p style="font-size: 12px; opacity: 0.75; margin-top: 8px;">Frost is a soft blurred backdrop, Glass is clearer and more transparent, Solid is flat with no blur. Switch anytime; it applies instantly.</p>
+                        </div>
+
+                        <div class="settings-card" style="grid-column: 1 / -1;">
+                            <h3>Theme Packs</h3>
+                            <p style="font-size: 12.5px; opacity: 0.8;">A pack is data-only JSON: a few base colors, every hover/active/glow state derived from the accent. Assign one pack for dark and one for light; System Auto follows your OS. The gallery and viewer letterbox stay black under every pack. Rem Default leaves the color palette below in charge.</p>
+                            <div id="themePackList" class="theme-pack-grid"></div>
+                            <div class="theme-import-row">
+                                <textarea id="themeImportText" aria-label="Paste theme pack JSON" placeholder='Paste theme JSON, e.g. {"name":"Mine","variant":"dark","colors":{"accent":"#ff5fa2","background":"#120a12","surface":"#1c111c","text":"#fff5f9"}}' spellcheck="false"></textarea>
+                                <button class="action-btn" type="button" data-action="call" data-arg="importThemePackText">Import pasted theme</button>
+                                <label class="action-btn" for="themeImportFile">Import theme file</label>
+                                <input type="file" id="themeImportFile" accept=".json,application/json" hidden data-action="theme-import-file">
+                            </div>
+                            <div id="themePackStatus" class="theme-status" role="status" aria-live="polite"></div>
                         </div>
 
                         <div class="settings-card">
@@ -699,6 +713,17 @@
                             </div>
                             <div id="extensionsStatus" class="extensions-status" role="status" aria-live="polite"></div>
                             <div id="extensionsList" class="extension-list"></div>
+                        </section>
+
+                        <section class="settings-card" aria-labelledby="pluginsTitle">
+                            <h3 id="pluginsTitle">Plugins</h3>
+                            <p>Plugins live in the plugins/ folder and are disabled by default. Approving one pins the SHA-256 of its files; if any file changes it disables itself until you re-approve. Codec and command plugins run out-of-process, never inside Rems Dl. External tools get a localhost-only token (shown once) to read the current photo/list/selection and queue allowlisted navigation commands.</p>
+                            <div class="field-row">
+                                <button class="action-btn" type="button" data-action="call" data-arg="loadPlugins">Refresh plugins</button>
+                            </div>
+                            <div id="pluginStatus" class="extensions-status" role="status" aria-live="polite"></div>
+                            <div id="pluginTokenBox" class="plugin-token-box" hidden></div>
+                            <div id="pluginList" class="plugin-list"></div>
                         </section>
 
                         <div class="settings-card cred-card">
@@ -1403,6 +1428,7 @@
     <script defer src="js/planning.js"></script>
     <script defer src="js/ux.js"></script>
     <script defer src="js/filmstrip.js"></script>
+    <script defer src="js/themes.js"></script>
     <div id="jxlCompareModal" class="jxl-modal" hidden>
         <section class="jxl-comparison" role="dialog" aria-modal="true" aria-labelledby="jxlCompareTitle">
             <header><h3 id="jxlCompareTitle">Original / converted</h3><button id="jxlCompareClose" class="action-btn" type="button">Close (Esc)</button></header>
