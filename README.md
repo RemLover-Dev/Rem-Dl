@@ -99,7 +99,7 @@ again.
 - **Library:** tag siblings/parents expand searches, `system:`
   predicates (`system:duplicate`, `system:filesize>2mb`,
   `system:width>1920`, `system:rating=explicit`, `system:favourite`),
-  perceptual-hash duplicate review in Settings, saved-search
+  saved-search
   subscriptions (tag watchers), per-source import tag filters,
   Grabber-style filename templates (`%artist% %character% %md5%
   %ext%` …), blacklist hide/mark, settings/favourites backup.

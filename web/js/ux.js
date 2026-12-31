@@ -54,8 +54,6 @@
         saveFilenameTemplate: () => saveFilenameTemplate(),
         saveTagBlacklistMode: () => saveTagBlacklistMode(),
         downloadLibraryBackup: () => downloadLibraryBackup(),
-        openDupReview: () => openDupReview(),
-        saveDupReviewMode: () => saveDupReviewMode(),
         saveTagRelation: () => saveTagRelation(),
         saveSourceFilter: () => saveSourceFilter(),
         restoreLibraryBackup: () => restoreLibraryBackup(),

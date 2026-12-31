@@ -600,41 +600,7 @@ async function downloadLibraryBackup() {
     a.click();
     URL.revokeObjectURL(a.href);
 }
-async function openDupReview() {
-    const el = document.getElementById("dupReview");
-    if (!el) return;
-    if (uiConfig.dup_review_mode === "skip") {
-        el.textContent = "Duplicate review skipped — dedup keeps the larger copy automatically.";
-        return;
-    }
-    el.textContent = "Loading duplicate groups…";
-    try {
-        const r = await fetch("/api/library/duplicates");
-        const data = await r.json();
-        if (!data.groups || !data.groups.length) {
-            el.textContent = "No perceptual-hash duplicate groups.";
-            return;
-        }
-        el.innerHTML = data.groups.slice(0, 20).map(g =>
-            '<div style="display:flex;gap:8px;margin:6px 0;">' +
-            g.files.slice(0, 4).map(f =>
-                '<span title="' + escapeHtml(f) + '">' +
-                escapeHtml(f.split(/[\\/]/).pop()) + '</span>').join(' vs ') +
-            '</div>').join('') +
-            '<p>' + data.total + ' group(s). Delete from the gallery as usual.</p>';
-    } catch (e) { el.textContent = "Duplicate review failed to load."; }
-}
-function saveDupReviewMode() {
-    const el = document.getElementById("dupReviewMode");
-    const v = el && el.value === "skip" ? "skip" : "manual";
-    uiConfig.dup_review_mode = v;
-    saveUiConfigPatch({dup_review_mode: v})
-        .catch(() => showToast("Could not save duplicate review mode.", {warn:true}));
-    if (v === "skip") openDupReview();
-}
 async function loadLibraryTab() {
-    const mode = document.getElementById("dupReviewMode");
-    if (mode) mode.value = uiConfig.dup_review_mode === "skip" ? "skip" : "manual";
     try {
         const [subs, rel] = await Promise.all([
             fetch("/api/subscriptions").then(r => r.json()),
@@ -656,8 +622,6 @@ async function loadLibraryTab() {
             rl.innerHTML = rows.length ? rows.join('') : 'No relations yet.';
         }
     } catch (e) { /* tab still usable for edits */ }
-    if (uiConfig.dup_review_mode !== "skip") openDupReview();
-    else openDupReview();
 }
 async function saveTagRelation() {
     const kind = document.getElementById("relationKind").value;
@@ -696,20 +660,6 @@ async function restoreLibraryBackup() {
         if (r.ok) loadLibraryTab();
     } catch (e) { showToast("Restore failed: invalid file.", {warn:true}); }
 }
-let _dupGroupIdx = 0;
-document.addEventListener('keydown', e => {
-    const lib = document.getElementById("Library");
-    if (!lib || lib.style.display === 'none') return;
-    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    const groups = lib.querySelectorAll('#dupReview > div');
-    if (!groups.length) return;
-    if (e.key === 'j') _dupGroupIdx = Math.min(groups.length - 1, _dupGroupIdx + 1);
-    else if (e.key === 'k') _dupGroupIdx = Math.max(0, _dupGroupIdx - 1);
-    else if (e.key === 's') { groups[_dupGroupIdx].style.opacity = '.35'; _dupGroupIdx = Math.min(groups.length - 1, _dupGroupIdx + 1); }
-    else return;
-    groups.forEach((g, i) => g.style.outline = i === _dupGroupIdx ? '1px solid #ff9ff3' : '');
-    groups[_dupGroupIdx].scrollIntoView({block: 'nearest'});
-});
 function saveZoomPersistence() {
     const v = document.getElementById("zoomPersistence").value;
     uiConfig.zoom_persistence = v;

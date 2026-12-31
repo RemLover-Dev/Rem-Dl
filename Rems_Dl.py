@@ -5316,23 +5316,6 @@ def library_source_filter():
     return jsonify({"success": True})
 
 
-@app.route("/api/library/duplicates", methods=["GET"])
-def library_duplicates():
-    """Perceptual-hash duplicate groups for the review queue."""
-    try:
-        from core.dedup_store import get_store
-        rows = get_store()._conn.execute(
-            "SELECT phash, filepath FROM image_hashes").fetchall()
-    except Exception:
-        rows = []
-    by_hash = {}
-    for phash, fp in rows:
-        by_hash.setdefault(phash, []).append(fp)
-    groups = [{"phash": h, "files": fps}
-              for h, fps in by_hash.items() if len(fps) > 1]
-    return jsonify({"groups": groups[:200], "total": len(groups)})
-
-
 @app.route("/api/subscriptions", methods=["GET", "POST"])
 def subscriptions():
     """Saved-search subscriptions = tag watchers (schedule + download)."""

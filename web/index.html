@@ -845,7 +845,6 @@
                             </div>
                             <div class="field-row u-row-center8-mt10">
                                 <button class="action-btn" type="button" data-action="call" data-arg="downloadLibraryBackup">Backup settings/favourites</button>
-                                <button class="action-btn" type="button" data-action="call" data-arg="openDupReview">Duplicate review</button>
                             </div>
                         </div>
 
@@ -925,19 +924,6 @@
             <div id="Library" class="tab-content u-hidden">
                 <div class="options-scroll">
                     <h2>Library</h2>
-                    <div class="settings-card">
-                        <h3>Duplicate review</h3>
-                        <div class="field-row u-row-center8-mt10">
-                            <label for="dupReviewMode">Mode</label>
-                            <select id="dupReviewMode" data-action="call" data-arg="saveDupReviewMode">
-                                <option value="manual">Review manually (never forced)</option>
-                                <option value="skip">Skip review — auto keep larger</option>
-                            </select>
-                            <button class="action-btn" type="button" data-action="call" data-arg="openDupReview">Load groups</button>
-                        </div>
-                        <p class="u-note12">Perceptual-hash groups, side by side. Keys: j/k next/previous group, s skip group. Skipping review never blocks downloads; dedup keeps the larger copy.</p>
-                        <div id="dupReview" class="u-note12"></div>
-                    </div>
                     <div class="settings-card">
                         <h3>Subscriptions</h3>
                         <p class="u-note12">Saved searches re-run on schedule; new matches download automatically (tag watchers).</p>
