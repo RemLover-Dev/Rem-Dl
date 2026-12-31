@@ -657,6 +657,16 @@ input,select,textarea{max-width:100%}
    When the canvas owns the layer the CSS filter/background must not
    re-blur it; opacity/panel tint are baked into the shader (below). */
 .wp-bg .wp-deband{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* final-stage dither overlay (appearance.js _installFinalDither):
+   blue-noise threshold tile, +1 LSB on half the pixels, composited
+   after every tint/blur so no 8-bit pass can requantize it away.
+   Above the shell (sidebar/cards/panels), below the viewer
+   (z-index 1000) so the viewed image keeps exact pixels. This is
+   not the removed grain overlay: amplitude is 1 LSB peak, pattern
+   is 1px blue noise, invisible as grain. */
+.final-dither{position:fixed;inset:0;z-index:999;pointer-events:none;
+ mix-blend-mode:plus-lighter;opacity:calc(1/255);
+ background-repeat:repeat;image-rendering:pixelated}
 :root[data-surface] .wp-bg.wp-deband-on{filter:none!important;background-image:none!important}
 /* deband canvas bakes .wp-bg opacity + panel tint into its final
    dither (appearance.js _wpStack): compositing them over the canvas

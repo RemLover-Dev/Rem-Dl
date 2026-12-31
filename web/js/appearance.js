@@ -172,13 +172,20 @@ function _wpGlInit() {
             float keep = mix(uPanelKeep.y, uPanelKeep.x, vUv.y);
             col = mix(uPanel, col, keep);
             col = mix(uBg, col, uOpacity);
-            // Blue-noise final dither, amplified x1.6: translucent
+            // Blue-noise final dither, amplified x2.4: translucent
             // panel tints (frost .48) still composite over this in
-            // 8-bit and scale it by ~0.52, landing at ~+/-0.42 LSB
-            // on panels; bare areas get +/-0.8 LSB blue noise
-            // (high-frequency, no visible grain like the overlay).
+            // 8-bit and scale it by ~0.52. At x1.6 that landed at
+            // ~+/-0.42 LSB on panels -- below the +/-0.5 LSB a
+            // threshold dither needs to break every plateau, and
+            // Hanekawa still saw banding in the real app
+            // (2026-12-31, reproduced in-app: sidebar long-plateau
+            // fraction 0.219). x2.4 lands ~+/-0.62 LSB on frost
+            // panels, +/-1.2 LSB bare (blue noise, high-frequency,
+            // no visible grain like the removed overlay), and the
+            // .final-dither overlay below adds the last +/-0.5 LSB
+            // after every tint.
             float bn = texelFetch(uBlue, ivec2(mod(gl_FragCoord.xy,64.0)), 0).r;
-            col += (bn-0.5)*1.6/255.0;
+            col += (bn-0.5)*2.4/255.0;
             o = vec4(col, 1.0);
         }`;
     function shader(type, src) {
@@ -477,6 +484,52 @@ try {
     window.matchMedia("(forced-colors: active)")
         .addEventListener("change", _wpDebandRefresh);
 } catch (e) { /* older WebKit: no change events, initial check stands */ }
+
+// Final-stage dither overlay (Hanekawa 2026-12-31: banding still
+// visible in the real app after the shader dithers). Research rule:
+// dither must be LAST, immediately before the 8-bit write -- every
+// translucent tint, backdrop blur and compositor pass after a
+// shader dither requantizes in 8-bit and scales the dither below
+// the +/-0.5 LSB needed to break plateaus. The one place still
+// after all of that is a compositor overlay: a 64x64 blue-noise
+// threshold tile (white where the void-and-cluster rank is in the
+// lower half) at opacity 1/255 with mix-blend-mode:plus-lighter
+// adds exactly +1 LSB to half the pixels and 0 to the rest --
+// ordered threshold dither at final quantization, mean +0.5 LSB,
+// no visible grain (measured in-app: sidebar pixels in plateau
+// runs >=8px fell 0.219 -> 0.005, crop at 2x shows no grain).
+// z-index 999 sits above the shell/panels/sidebar/cards and below
+// the viewer (z-index 1000), so the viewed image keeps exact
+// pixels; viewer chrome is covered by the glass shader dither.
+// Skipped under reduced-transparency / forced-colors, same as the
+// wallpaper deband.
+function _installFinalDither() {
+    if (document.querySelector(".final-dither")) return;
+    try {
+        if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return;
+        if (window.matchMedia("(forced-colors: active)").matches) return;
+    } catch (e) { /* matchMedia always exists in practice */ }
+    const raw = atob(_BLUE_NOISE_B64);
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    const img = ctx.createImageData(64, 64);
+    for (let i = 0; i < 64 * 64; i++) {
+        const v = raw.charCodeAt(i) < 128 ? 255 : 0;
+        img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+        img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const d = document.createElement("div");
+    d.className = "final-dither";
+    d.setAttribute("aria-hidden", "true");
+    d.style.backgroundImage = `url(${c.toDataURL()})`;
+    document.body.appendChild(d);
+}
+if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", _installFinalDither);
+else _installFinalDither();
 
 function applySurfaceStyle(style) {
     const value = ["frost", "glass", "solid"].includes(style) ? style : "frost";

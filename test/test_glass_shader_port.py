@@ -198,17 +198,23 @@ def test_panel_banding_stack_baked_no_grain():
     # the debanded canvas in 8-bit, scaling its blue-noise dither
     # below final quantization. The stack is baked into the
     # deband pass, CSS switches it off while the canvas owns the
-    # layer, dither amplified x1.6 to survive translucent panel
-    # tints, and viewer glass gets +/-0.5 LSB IGN final dither.
+    # layer, dither amplified to survive translucent panel tints,
+    # and viewer glass gets IGN final dither. x1.6 still banded in
+    # the real app (frost tint left ~+/-0.42 LSB, under the +/-0.5
+    # threshold), so both shader dithers are x2.4 and a final-stage
+    # blue-noise overlay dithers after every tint (below viewer).
     appearance = (ROOT / "web/js/appearance.js").read_text(encoding="utf-8")
     assert "function _wpStack()" in appearance
     assert "uPanelKeep" in appearance and "uOpacity" in appearance
-    assert "(bn-0.5)*1.6/255.0" in appearance
+    assert "(bn-0.5)*2.4/255.0" in appearance
     assert 'dataset.wpDeband = "on"' in appearance
     assert ':root[data-wp-deband="on"] .wp-bg{opacity:1!important}' in SHELL
     assert ':root[data-wp-deband="on"] .glass-panel-content' \
         '{background:transparent!important}' in SHELL
-    assert "52.9829189" in JS and "(ign - 0.5) * 1.6 / 255.0" in JS
+    assert "52.9829189" in JS and "(ign - 0.5) * 2.4 / 255.0" in JS
+    assert "_installFinalDither" in appearance
+    assert ".final-dither{" in SHELL
+    assert "mix-blend-mode:plus-lighter" in SHELL
 
 
 def test_tagbox_banding_separator_restored():

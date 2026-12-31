@@ -81,6 +81,15 @@ def test_glass_lite_readability_and_frost_lite_blend():
     assert ".deband-noise" not in SHELL
     assert "mix-blend-mode:overlay" not in SHELL
     assert "body::after" not in SHELL
+    # final-stage dither: 1 LSB blue-noise threshold overlay above
+    # the shell, below the viewer (exact image pixels), installed
+    # from appearance.js; shader dithers amplified x2.4 so tints
+    # compositing over them cannot scale them under +/-0.5 LSB
+    assert ".final-dither{" in SHELL
+    assert "mix-blend-mode:plus-lighter" in SHELL
+    assert "z-index:999" in SHELL
+    assert "_installFinalDither" in APPEAR
+    assert "(bn-0.5)*2.4/255.0" in APPEAR
 
 
 def test_ponytail_shadowed_rules_deleted():
