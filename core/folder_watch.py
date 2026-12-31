@@ -103,12 +103,18 @@ def diff(old, new):
         still_added = [p for p in still_added if p not in paired_added]
         still_removed = [p for p in still_removed
                          if p not in paired_removed]
+    # Old identity (mtime_ns, size) per changed/removed/renamed-old
+    # path so cache eviction works after the file is gone/changed.
+    stats = {p: (old[p][1], old[p][0])
+             for p in changed + still_removed +
+             [o for o, _n in renamed] if p in old}
     return {"added": still_added, "removed": still_removed,
-            "changed": changed, "renamed": sorted(renamed)}
+            "changed": changed, "renamed": sorted(renamed),
+            "stats": stats}
 
 
 def has_events(events):
-    return any(events.values())
+    return any(events[k] for k in ("added", "removed", "changed", "renamed"))
 
 
 class FolderWatcher:

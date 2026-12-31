@@ -5,7 +5,7 @@ import pytest
 
 from core import media_worker, preview_cache
 
-FTYP = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8
+FTYP = (b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov")
 
 
 def test_validate_size_rejects_huge_and_nonpositive():

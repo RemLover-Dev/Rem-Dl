@@ -8,6 +8,7 @@ explicitly path-scoped so it unit-tests without the app.
 import json
 import os
 import re
+import copy
 import threading
 
 _lock = threading.Lock()
@@ -29,14 +30,20 @@ def _load():
     # file/process state (Rem cycles 74r-76r).
     data = {key: {} for key in _DEFAULT}
     try:
-        with open(_state["path"], encoding="utf-8") as fh:
+        with open(_state["path"], encoding="utf-8-sig") as fh:
             loaded = json.load(fh)
         if isinstance(loaded, dict):
             for key in _DEFAULT:
                 if isinstance(loaded.get(key), dict):
                     data[key] = _sanitize(loaded[key])
     except Exception:
-        pass
+        # Preserve a corrupt-but-recoverable file instead of letting
+        # the next save silently overwrite it.
+        try:
+            if _state["path"] and os.path.exists(_state["path"]):
+                os.replace(_state["path"], _state["path"] + ".corrupt")
+        except OSError:
+            pass
     _state["data"] = data
     return data
 
@@ -72,25 +79,34 @@ def _sanitize(mapping):
 
 
 def _norm(tag):
-    return str(tag or "").strip().lower().replace("_", " ")
+    return " ".join(str(tag or "").lower().replace("_", " ").split())
 
 
 def get_relations():
     with _lock:
         data = _load()
-        return {"siblings": dict(data["siblings"]),
-                "parents": dict(data["parents"]),
-                "source_filters": dict(data["source_filters"])}
+        return copy.deepcopy(data)
+
+
+def _tag_list(values):
+    if not isinstance(values, (list, tuple)) or \
+            not all(isinstance(v, str) for v in values):
+        return None
+    return sorted({_norm(v) for v in values if _norm(v)})
 
 
 def set_relation(kind, tag, values):
     """kind: siblings|parents. values: list of tags."""
     if kind not in ("siblings", "parents"):
         return False
+    checked = _tag_list(values)
+    if checked is None:
+        return False
+    values = checked
     tag = _norm(tag)
     if not tag:
         return False
-    vals = sorted({_norm(v) for v in values if _norm(v) and _norm(v) != tag})
+    vals = [v for v in values if v != tag]
     with _lock:
         data = _load()
         if vals:
@@ -102,29 +118,44 @@ def set_relation(kind, tag, values):
 
 
 def expand_term(tag):
-    """Tag plus its siblings and (transitively) parents."""
+    """Tags T such that an image tagged T matches query `tag`.
+
+    Hydrus semantics: siblings are undirected aliases; parents are
+    implications (child -> parent), so searching a parent must find
+    child-tagged images — walk parent edges in reverse, closing
+    over siblings at each step. (The old upward walk inverted this.)
+    """
     with _lock:
         data = _load()
-        siblings = data["siblings"]
-        parents = data["parents"]
+        siblings = {k: list(v) for k, v in data["siblings"].items()}
+        parents = {k: list(v) for k, v in data["parents"].items()}
+    sib = {}
+    for a, bs in siblings.items():
+        for b in bs:
+            sib.setdefault(a, set()).add(b)
+            sib.setdefault(b, set()).add(a)
+    children = {}
+    for child, ps in parents.items():
+        for par in ps:
+            children.setdefault(par, set()).add(child)
     seen, stack = set(), [_norm(tag)]
     while stack:
         cur = stack.pop()
         if cur in seen:
             continue
         seen.add(cur)
-        stack += siblings.get(cur, [])
-        stack += parents.get(cur, [])
+        stack += sib.get(cur, ())
+        stack += children.get(cur, ())
     return seen
 
-
 def set_source_filter(source, whitelist, blacklist):
+    white, black = _tag_list(whitelist), _tag_list(blacklist)
+    if white is None or black is None:
+        return False
     with _lock:
         data = _load()
-        data["source_filters"][str(source)] = {
-            "whitelist": sorted({_norm(t) for t in whitelist if _norm(t)}),
-            "blacklist": sorted({_norm(t) for t in blacklist if _norm(t)}),
-        }
+        data["source_filters"][str(source).strip().lower()] = {
+            "whitelist": white, "blacklist": black}
         _save()
     return True
 
@@ -132,7 +163,7 @@ def set_source_filter(source, whitelist, blacklist):
 def filter_import_tags(source, tags):
     """Apply per-source whitelist/blacklist to a tag dict/list."""
     with _lock:
-        spec = _load()["source_filters"].get(str(source)) or {}
+        spec = _load()["source_filters"].get(str(source).strip().lower()) or {}
     white, black = set(spec.get("whitelist") or []), set(spec.get("blacklist") or [])
     if isinstance(tags, dict):
         out = {}
@@ -201,7 +232,7 @@ def parse_system_terms(search):
         if parsed is not None:
             key, op, raw = parsed
             val = _parse_size(raw) if key == "filesize" \
-                else float(raw) if raw.isdigit() and len(raw) <= 18 \
+                else float(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 18 \
                 else None
             if val is not None:
                 preds.append((key, op, val, neg))
@@ -227,7 +258,8 @@ def _cmp(actual, op, val):
             ">=": actual >= val, "<=": actual <= val}[op]
 
 
-def apply_system_predicates(images, preds, dup_paths=(), rating_of=None):
+def apply_system_predicates(images, preds, dup_paths=(), rating_of=None,
+                            resolve=None):
     if not preds:
         return images
     dup = set(dup_paths)
@@ -238,20 +270,28 @@ def apply_system_predicates(images, preds, dup_paths=(), rating_of=None):
             if kind == "duplicate":
                 hit = img.get("filepath") in dup
             elif kind in ("favourite", "favorite"):
-                hit = bool(img.get("favourite"))
+                fav = img.get("favourite", img.get("favorite"))
+                hit = fav is True or fav == 1 or \
+                    (isinstance(fav, str) and fav.lower() == "true")
             elif kind == "rating":
-                hit = (rating_of(img) if rating_of else
-                       str(img.get("rating") or "").lower()) == val
+                rating = rating_of(img) if rating_of else img.get("rating")
+                rating = str(rating or "").lower()
+                hit = (rating == val) if rating else None
             elif kind == "filesize":
+                path = img.get("filepath") or ""
+                if resolve is not None:
+                    path = resolve(path)
                 try:
-                    hit = _cmp(os.path.getsize(img.get("filepath") or ""),
-                               op, val)
+                    hit = _cmp(os.path.getsize(path), op, val)
                 except OSError:
-                    hit = False
+                    hit = None
             else:  # width / height stored on the row when known
-                actual = img.get(kind)
-                hit = actual is not None and _cmp(float(actual), op, val)
-            if hit == neg:
+                try:
+                    actual = float(img.get(kind))
+                except (TypeError, ValueError):
+                    actual = 0
+                hit = _cmp(actual, op, val) if actual > 0 else None
+            if hit is None or hit == neg:
                 ok = False
                 break
         if ok:

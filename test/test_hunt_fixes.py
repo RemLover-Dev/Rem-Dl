@@ -136,6 +136,6 @@ def test_ffmpeg_sinks_use_protocol_whitelist():
     rems += open(os.path.join(root, "core", "display_thumb.py"), encoding="utf-8").read()
     assert rems.count('"-protocol_whitelist", "file,pipe"') >= 4
     prev = open(os.path.join(root, "core", "preview_cache.py"), encoding="utf-8").read()
-    assert prev.count('"-protocol_whitelist", "file,pipe"') >= 2
+    assert '"-protocol_whitelist", "file,fd"' in prev  # seekable fd input
     jxl = open(os.path.join(root, "core", "jxl", "highbit.py"), encoding="utf-8").read()
     assert "'-protocol_whitelist', 'file,pipe'" in jxl

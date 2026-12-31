@@ -85,7 +85,7 @@ def test_serving_a_preview_touches_its_cache(tmp_path):
     cache.mkdir()
     cached = _cache_path(str(src), str(cache))
     with open(cached, "wb") as f:
-        f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8)
+        f.write(b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov")
     old = time.time() - 40 * 86400
     os.utime(cached, (old, old))
     assert ready_for(str(src), str(cache)) == cached
@@ -113,7 +113,7 @@ def test_viewing_the_original_touches_the_remux(client, tmp_path, monkeypatch):
     cached = _cache_path(str(src), str(tmp_path / "pcache"))
     os.makedirs(os.path.dirname(cached), exist_ok=True)
     with open(cached, "wb") as f:
-        f.write(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8)
+        f.write(b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov")
     old = time.time() - 40 * 86400
     os.utime(cached, (old, old))
     r = client.get("/api/gallery/file/v.mp4", headers=H)

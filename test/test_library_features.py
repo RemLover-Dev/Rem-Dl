@@ -9,7 +9,11 @@ def test_relations_expand(tmp_path):
     lf.configure(str(tmp_path / "lf.json"))
     assert lf.set_relation("siblings", "cat_ears", ["animal ears"])
     assert lf.set_relation("parents", "animal ears", ["ears"])
-    assert lf.expand_term("cat ears") == {"cat ears", "animal ears", "ears"}
+    # Hydrus semantics: searching a parent finds child-tagged images;
+    # searching the child does not match parent-only images.
+    assert lf.expand_term("ears") == {"ears", "animal ears", "cat ears"}
+    assert lf.expand_term("cat ears") == {"cat ears", "animal ears"}
+    assert lf.expand_term("animal ears") == {"animal ears", "cat ears"}
 
 
 def test_system_predicates():
@@ -129,3 +133,29 @@ def test_malformed_relations_file_sanitized(tmp_path):
     assert lf.expand_term("cat") == {"cat"}
     assert lf.expand_term("dog") == {"dog", "pet"}
     assert lf.filter_import_tags("s", ["bad", "good"]) == ["bad", "good"]
+
+
+def test_relation_validation_and_predicate_hardening(tmp_path):
+    lf.configure(str(tmp_path / "lf.json"))
+    assert lf.set_relation("siblings", "x", "cat") is False
+    assert lf.set_relation("siblings", "x", 123) is False
+    assert lf.set_source_filter("S", "good", []) is False
+    assert lf.set_source_filter("Danbooru", [], ["bad"])
+    assert lf.filter_import_tags("danbooru", ["bad", "good"]) == ["good"]
+    preds, _ = lf.parse_system_terms("system:width>², system:width>5")
+    assert preds == [("width", ">", 5.0, False)]
+    rows = [{"filepath": "a.png", "width": "1920px"},
+            {"filepath": "b.png", "width": -1},
+            {"filepath": "c.png", "width": 100}]
+    out = lf.apply_system_predicates(rows, [("width", "<", 800.0, False)])
+    assert [r["filepath"] for r in out] == ["c.png"]
+    # filesize resolves master-relative paths; unknown fails both ways
+    (tmp_path / "big.bin").write_bytes(b"x" * 10)
+    rows = [{"filepath": "big.bin"}, {"filepath": "gone.bin"}]
+    resolve = lambda p: str(tmp_path / p)
+    out = lf.apply_system_predicates(
+        rows, [("filesize", ">", 5.0, False)], resolve=resolve)
+    assert [r["filepath"] for r in out] == ["big.bin"]
+    out = lf.apply_system_predicates(
+        rows, [("filesize", ">", 5.0, True)], resolve=resolve)
+    assert out == []

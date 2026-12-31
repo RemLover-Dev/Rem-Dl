@@ -4,7 +4,7 @@ import time
 
 from core import preview_cache
 
-FTYP = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8
+FTYP = b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov"
 
 
 def _stub_media(monkeypatch, on_ffmpeg):

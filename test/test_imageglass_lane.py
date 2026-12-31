@@ -204,7 +204,7 @@ def test_folder_watch_diff_and_rename(tmp_path):
                     excluded=lambda rel: rel.startswith("sub"))
     assert all(not p.startswith("sub") for p in snap)
     assert diff({}, {}) == {"added": [], "removed": [], "changed": [],
-                            "renamed": []}
+                            "renamed": [], "stats": {}}
 
 
 # --- Print PDF -----------------------------------------------------------

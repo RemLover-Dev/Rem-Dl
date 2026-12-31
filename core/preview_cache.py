@@ -14,6 +14,18 @@ from werkzeug.security import safe_join
 from core import media_sandbox
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _fd_input_args():
+    """Seekable fd input for ffmpeg/ffprobe (stdin is fd 0).
+
+    pipe:0 cannot seek: a moov-at-end MP4 larger than the input
+    buffer remuxed to an empty husk with exit 0. fd: keeps the
+    no-path-in-argv property and seeks. Windows CRT fd semantics
+    differ, so keep pipe there (output validation still guards)."""
+    if os.name == "nt":
+        return ["-protocol_whitelist", "file,pipe", "-i", "pipe:0"]
+    return ["-protocol_whitelist", "file,fd", "-fd", "0", "-i", "fd:"]
 _locks = weakref.WeakValueDictionary()
 _no_audio: dict[str, bool] = {}
 _guard = threading.Lock()
@@ -52,14 +64,18 @@ def _has_audio(src: str) -> bool:
     cached = _no_audio.get(key)
     if cached is not None:
         return not cached
-    contained = _contained_file(src)
+    try:
+        contained = _contained_file(src)
+    except Exception:
+        return True
     if contained is None:
         return True  # unknown: be safe and strip (not cached — may resolve)
     try:
         with open(contained, "rb") as fh:
             out = media_sandbox.run_media(
-                ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
-                 "-show_entries", "stream=index", "-of", "json", "pipe:0"],
+                ["ffprobe", "-v", "error", "-select_streams", "a",
+                 "-show_entries", "stream=index", "-of", "json"]
+                + _fd_input_args(),
                 stdin=fh, capture_output=True, text=True, timeout=15, check=True,
                 creationflags=_NO_WINDOW).stdout
         audio = bool(json.loads(out).get("streams"))
@@ -93,19 +109,42 @@ def _cache_path(src: str, cache_dir: str, stat_info=None) -> str:
 
 
 def _valid_cache(path: str) -> bool:
-    """A cache hit must be a plausible MP4, not merely an existing file:
-    zero-byte/truncated/planted entries were served (and touch-stamped,
-    so prune never removed them) forever. ffmpeg output starts with an
-    ftyp box; require it plus a non-trivial size."""
+    """A cache hit must be a plausible MP4: ftyp + moov + mdat boxes
+    whose declared sizes lie within the file. An ftyp-only husk (the
+    old pipe-remux empty output) was served and touch-renewed
+    forever; requiring moov/mdat makes such entries regenerate."""
     try:
-        if os.path.islink(path) or os.path.getsize(path) < 16:
+        if os.path.islink(path):
             return False
+        size = os.path.getsize(path)
+        if size < 16:
+            return False
+        seen = set()
         with open(path, "rb") as fh:
-            header = fh.read(12)
-        return len(header) == 12 and header[4:8] == b"ftyp"
+            offset = 0
+            while offset + 8 <= size:
+                fh.seek(offset)
+                header = fh.read(8)
+                if len(header) < 8:
+                    return False
+                box_size = int.from_bytes(header[:4], "big")
+                kind = header[4:8]
+                header_len = 8
+                if box_size == 1:
+                    ext = fh.read(8)
+                    if len(ext) < 8:
+                        return False
+                    box_size = int.from_bytes(ext, "big")
+                    header_len = 16
+                elif box_size == 0:
+                    box_size = size - offset
+                if box_size < header_len or offset + box_size > size:
+                    return False
+                seen.add(kind)
+                offset += box_size
+        return b"ftyp" in seen and b"moov" in seen and b"mdat" in seen
     except OSError:
         return False
-
 
 def _drop_invalid(path: str) -> bool:
     """True if a valid cache file is present; removes an invalid one so
@@ -261,7 +300,7 @@ def ready_for(src: str, cache_dir: str):
         return None  # source vanished between listing and serving
     if _drop_invalid(dst):
         _touch(dst)
-        return dst
+        return dst if os.path.exists(dst) else None
     with _guard:
         # No probing subprocess on a request thread: an unknown source is
         # prepared by the preview pool. Failed remuxes serve the original
@@ -309,7 +348,8 @@ def preview_path(src: str, cache_dir: str) -> str:
         try:
             with open(contained, "rb") as fh:
                 media_sandbox.run_media(
-                    ["ffmpeg", "-nostdin", "-protocol_whitelist", "file,pipe", "-y", "-v", "error", "-threads", "1", "-i", "pipe:0",
+                    ["ffmpeg", "-y", "-v", "error", "-threads", "1"]  # no -nostdin: fd input is stdin
+                    + _fd_input_args() + [
                      "-map", "0:v:0", "-an", "-c:v", "copy",
                      "-movflags", "+faststart", "-f", "mp4", tmp],
                     stdin=fh, check=True, timeout=120, creationflags=_NO_WINDOW)

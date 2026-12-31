@@ -2985,7 +2985,8 @@ def _search_id_set(search):
         if neg:
             continue
         found = set()
-        for alias in library_features.expand_term(q):
+        aliases = {q} if exact else library_features.expand_term(q)
+        for alias in aliases:
             found |= shared.search_tag_ids(alias, exact)
         keep = found if keep is None else (keep & found)
         if not keep:
@@ -2995,7 +2996,9 @@ def _search_id_set(search):
         keep = shared.all_gallery_ids()
     for q, neg, exact in terms:
         if neg:
-            keep -= shared.search_tag_ids(q, exact)
+            aliases = {q} if exact else library_features.expand_term(q)
+            for alias in aliases:
+                keep -= shared.search_tag_ids(alias, exact)
     if dim_conds:
         negs = [c[:3] for c in dim_conds if c[3]]
         if negs:
@@ -3024,7 +3027,9 @@ def _filter_gallery(images, search, site_filters, fav_only, type_filters,
         if any(p[0] == "duplicate" for p in preds):
             dup_paths = _duplicate_filepaths()
         out = library_features.apply_system_predicates(
-            out, preds, dup_paths=dup_paths)
+            out, preds, dup_paths=dup_paths,
+            resolve=lambda fp: fp if os.path.isabs(fp or "")
+            else os.path.join(MASTER_FOLDER, fp or ""))
     return out
 
 _TAG_CHUNK = 500   # peak tags resident while reading: one chunk, not the whole library
@@ -3381,8 +3386,13 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         # deleting every same-basename database entry.
         if exists:
             try:
+                try:
+                    _st = os.stat(full_path)
+                    _stat_info = (_st.st_mtime_ns, _st.st_size)
+                except OSError:
+                    _stat_info = None
                 os.remove(full_path)
-                _evict_caches(full_path)
+                _evict_caches(full_path, stat_info=_stat_info)
             except OSError as e:
                 print_redacted("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
@@ -4125,11 +4135,18 @@ def gallery_lossless():
     if error:
         return error
     from core import lossless
+    _pre_stats = {}
+    for _src in sources:
+        try:
+            _st = os.stat(_src)
+            _pre_stats[_src] = (_st.st_mtime_ns, _st.st_size)
+        except OSError:
+            pass
     outcome = lossless.compress_many(sources)
     for source, result in zip(sources, outcome["results"]):
         result["filepath"] = os.path.basename(result.pop("path"))
         if result["changed"]:
-            _evict_caches(source)
+            _evict_caches(source, stat_info=_pre_stats.get(source))
     return jsonify(success=True, **outcome)
 
 @app.route("/api/gallery/viewing", methods=["POST"])
@@ -5060,10 +5077,12 @@ def _start_folder_watch():
     def _on_events(events, root):
         # An external edit invalidates cached thumbs/display copies
         # (upstream rule); membership changes go through the rescan.
+        _old_stats = events.get("stats") or {}
         for rel in events["changed"] + events["removed"] + \
                 [old for old, _new in events["renamed"]]:
             try:
-                _evict_caches(os.path.join(root, rel))
+                _evict_caches(os.path.join(root, rel),
+                              stat_info=_old_stats.get(rel))
             except Exception:
                 pass
         print_redacted(
