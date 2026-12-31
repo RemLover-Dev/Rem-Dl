@@ -6,7 +6,7 @@
 anime image boards — bulk download from 17 sources, cross-site duplicate
 detection, and a searchable local gallery with a wide-gamut/HDR viewer.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
 [![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-4dabf7.svg)](#install)
@@ -444,7 +444,7 @@ The Linux build lands in `dist/Rems_Dl/Rems_Dl` (no `.exe` extension). Notes:
 ## FAQ
 
 **Is Rem-Dl free?**
-Yes. Rem-Dl is open source under the MIT License. `workers/pixiv.py` is GPL-2.0 (adapted from gallery-dl), and `rule34Py` is GPL-3.0; the notices are in [LICENSE](LICENSE).
+Yes. Rem-Dl is open source under the GPL-3.0 License. `workers/pixiv.py` is GPL-2.0 (adapted from gallery-dl), and `rule34Py` is GPL-3.0; the notices are in [LICENSE](LICENSE).
 
 **Does Rem-Dl work on macOS?**
 It can run from source on macOS, but prebuilt releases target Windows and Linux only. There is no macOS installer or tested build.
@@ -506,4 +506,4 @@ This software is provided for **educational and archiving purposes only**. Some 
 
 ## License
 
-[MIT License](LICENSE) for our own code, with third-party notices in the same file: `workers/pixiv.py` is GPL-2.0-only (adapted from gallery-dl, bundled as a dependency and run out-of-process), and the `rule34Py` dependency is GPL-3.0-only. See [LICENSE](LICENSE) for details.
+[GPL-3.0 License](LICENSE) for our own code, with third-party notices in the same file: `workers/pixiv.py` is GPL-2.0-only (adapted from gallery-dl, bundled as a dependency and run out-of-process), and the `rule34Py` dependency is GPL-3.0-only. See [LICENSE](LICENSE) for details.

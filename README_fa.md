@@ -6,7 +6,7 @@
 
 پشتیبانی کامل از Rule34، Safebooru، Gelbooru، Gsbooru، Zerochan، Nekos.best، Nekos.life، Yande.re، Konachan، Danbooru، Sankaku، e-shuushuu، NekosAPI، Nekosia، AnimePictures، Pixiv و X (Twitter).
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-yellow.svg)](https://python.org)
 [![Version](https://img.shields.io/badge/Version-6.0.0-ff9ff3.svg)](CHANGELOG.md)
 
@@ -399,6 +399,6 @@ mkdir -p dist/Rems_Dl/database && cp database/*_tag_names.json dist/Rems_Dl/data
 
 ## مجوز
 
-[MIT License](LICENSE) برای کد خودمان؛ اطلاعیه‌های شخص ثالث در همان فایل آمده است: `workers/pixiv.py` تحت GPL-2.0 (اقتباس از gallery-dl) و وابستگی `rule34Py` تحت GPL-3.0 است.
+[GPL-3.0 License](LICENSE) برای کد خودمان؛ اطلاعیه‌های شخص ثالث در همان فایل آمده است: `workers/pixiv.py` تحت GPL-2.0 (اقتباس از gallery-dl) و وابستگی `rule34Py` تحت GPL-3.0 است.
 
 </div>

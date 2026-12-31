@@ -1,6 +1,6 @@
 # Third-party notices
 
-Rem-Dl is MIT-licensed. Optional components, when installed by the user:
+Rem-Dl is GPL-3.0-licensed. Optional components, when installed by the user:
 
 - **pyvips** (MIT) binding to **libvips** (LGPL-2.1-or-later, dynamically
   linked at runtime; source: https://github.com/libvips/libvips).
@@ -12,7 +12,7 @@ Rem-Dl is MIT-licensed. Optional components, when installed by the user:
 - **TanStack Virtual** (MIT) design reference for the gallery
   virtualizer in `web/js/virtual-grid.js` (own implementation).
 - Hydrus/Grabber/desktop viewers were design references only; no code
-  copied (GPL/AGPL projects are ideas-only for this MIT codebase).
+  copied (GPL/AGPL projects were design references only).
 - **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass):
   the viewer glass recipe in `web/css/shell.css` is a translation of its
   default parameters into CSS — blur strength 6/15 with finetune 3
@@ -22,6 +22,6 @@ Rem-Dl is MIT-licensed. Optional components, when installed by the user:
   corners, and additive deband noise ≈ +0.8%. No shader or source code
   was copied; values were re-derived for CSS `backdrop-filter` (which
   cannot reproduce the shader's luma-gated saturation or refraction).
-  Adopted at the project owner's direction ahead of a planned
-  MIT → GPL-3.0 relicense; until that lands this entry is the
-  attribution record for the translated recipe.
+  Adopted at the project owner's direction ahead of the MIT → GPL-3.0
+  relicense (now landed); this entry is the attribution record for the
+  translated recipe.
