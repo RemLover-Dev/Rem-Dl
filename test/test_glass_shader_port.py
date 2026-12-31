@@ -3,9 +3,9 @@
 Pins the ported shader pieces and values, the GPL attribution, and
 the fallback contract: data-glass-shader is only set after a
 successful render, and while it is on the CSS border/inset edge and
-meta noise pseudo are dropped so the shader rim is the single edge
-(no double arc, no square noise corners — the noise pass is masked
-by the same rounded-rect SDF as the glass).
+edge is dropped so the shader rim is the single edge (no double
+arc). No grain on the tag box/pills and no rim ring around the
+round buttons (Hanekawa 2026-12-31).
 """
 from pathlib import Path
 
@@ -92,7 +92,7 @@ def test_surfaces_and_fallback_contract():
     on = SHELL.split('[data-glass-shader="on"]', 1)[1]
     assert "border-color:transparent" in on
     assert "backdrop-filter:none" in on
-    assert ".gallery-viewer-meta::before{display:none}" in SHELL
+    assert ".gallery-viewer-meta::before" not in SHELL  # no tag-box grain
     assert ".glass-shader-canvas" in SHELL
     # script wired after viewer.js, before script.js
     assert INDEX.index("js/viewer.js") < INDEX.index("js/glass-shader.js")
@@ -105,9 +105,9 @@ def test_beauty_tuning_values():
     # so white text stays readable.
     assert "autoTintAlpha: 1" in JS
     assert "autoTintAlphaRange: [0.15, 1.0]" in JS
-    assert "add(el, 0.18, 0.55)" in JS          # top buttons/nav
-    assert "add(meta, 0.22, 0.65)" in JS        # tags/meta panel
-    assert "add(el, 0.38, 0.40, 1.4)" in JS     # tag pills, narrow rim
+    assert "add(el, 0.18, 0, undefined, { edge: false, refraction: 0.25 })" in JS
+    assert "add(meta, 0.22, 0.65, undefined, { noise: false })" in JS
+    assert "add(el, 0.38, 0.40, 1.4, { noise: false })" in JS
     assert "0.24, 0.50" in JS                   # filmstrip dock
     # Refraction/rim/saturation cranked toward the upstream slider
     # showcase end (kcm ranges), body refraction + edge lighting on.
@@ -165,3 +165,44 @@ def test_wallpaper_gaussian_blur_not_mip():
     assert "webglcontextrestored" in appearance
     assert "_WP_DEBAND = { iterations: 4, threshold: 35, range: 16, grain: 4 }" in appearance
     assert ".deband-noise" not in SHELL
+
+
+def test_no_button_ring_no_tagbox_grain():
+    # Hanekawa 2026-12-31: remove the circle around the buttons and
+    # the banding/grain on the tag box entirely. Buttons get no
+    # rim glow/specular/edge lighting and weak refraction; the tag
+    # box/pills skip the shader noise pass, the CSS noise pseudo is
+    # gone, and the dashed separator above the tags is removed.
+    style = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    assert "s.edge ? CONFIG.edgeLighting : 0" in JS
+    assert "s.edge ? CONFIG.rimGlow : 0" in JS
+    assert "s.edge ? CONFIG.rimSpecular : 0" in JS
+    assert "if (!s.noise) continue;" in JS
+    assert "feTurbulence" not in SHELL
+    assert "1px dashed rgba(255,255,255,0.15)" not in style
+    assert ".gallery-viewer-top-btn { position: absolute; top: 30px; " \
+        "background: rgba(15, 15, 20, 0.8); border: none;" in style
+    assert ".gallery-viewer-nav { position: absolute; top: 50%; " \
+        "transform: translateY(-50%); background: rgba(15, 15, 20, 0.8); " \
+        "border: none;" in style
+    # keyboard focus stays visible (not a permanent ring)
+    assert ".gallery-viewer-top-btn:focus-visible" in style
+
+
+def test_panel_banding_stack_baked_no_grain():
+    # Hanekawa 2026-12-31: banding still visible on panels. The
+    # .wp-bg opacity + .glass-panel-content tint composited over
+    # the debanded canvas in 8-bit, scaling its blue-noise dither
+    # below final quantization. The stack is baked into the
+    # deband pass, CSS switches it off while the canvas owns the
+    # layer, dither amplified x1.6 to survive translucent panel
+    # tints, and viewer glass gets +/-0.5 LSB IGN final dither.
+    appearance = (ROOT / "web/js/appearance.js").read_text(encoding="utf-8")
+    assert "function _wpStack()" in appearance
+    assert "uPanelKeep" in appearance and "uOpacity" in appearance
+    assert "(bn-0.5)*1.6/255.0" in appearance
+    assert 'dataset.wpDeband = "on"' in appearance
+    assert ':root[data-wp-deband="on"] .wp-bg{opacity:1!important}' in SHELL
+    assert ':root[data-wp-deband="on"] .glass-panel-content' \
+        '{background:transparent!important}' in SHELL
+    assert "52.9829189" in JS and "(ign - 0.5) / 255.0" in JS

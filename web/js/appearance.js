@@ -125,6 +125,16 @@ function _wpGlInit() {
         uniform sampler2D uTex; uniform sampler2D uBlue;
         uniform vec2 uRes;        // canvas px
         uniform float uBright; uniform float uSat;
+        // Baked compositing stack (Hanekawa 2026-12-31: panel banding):
+        // .wp-bg opacity + .glass-panel-content tint used to composite
+        // over the debanded canvas in 8-bit, scaling its +/-0.5 LSB
+        // blue-noise dither to ~+/-0.2 LSB at the display, so final
+        // quantization contours came back on panels. Baking the stack
+        // into this pass (CSS opacity/tint switched off while the
+        // canvas owns the layer) keeps the dither at final amplitude.
+        uniform vec3 uBg; uniform vec3 uPanel;
+        uniform float uOpacity;
+        uniform vec2 uPanelKeep;  // panel keep at top, bottom
         out vec4 o;
         // haasn's PRNG from mpv's deband shader
         float mod289(float x){ return x - floor(x/289.0)*289.0; }
@@ -158,8 +168,17 @@ function _wpGlInit() {
             }
             vec3 noise = vec3(rand(h), rand(permute(h)), rand(permute(permute(h))));
             col += (${_WP_DEBAND.grain}.0/8192.0)*(noise-0.5);
+            // panel tint (gradient) + layer opacity, baked (above)
+            float keep = mix(uPanelKeep.y, uPanelKeep.x, vUv.y);
+            col = mix(uPanel, col, keep);
+            col = mix(uBg, col, uOpacity);
+            // Blue-noise final dither, amplified x1.6: translucent
+            // panel tints (frost .48) still composite over this in
+            // 8-bit and scale it by ~0.52, landing at ~+/-0.42 LSB
+            // on panels; bare areas get +/-0.8 LSB blue noise
+            // (high-frequency, no visible grain like the overlay).
             float bn = texelFetch(uBlue, ivec2(mod(gl_FragCoord.xy,64.0)), 0).r;
-            col += (bn-0.5)/255.0;
+            col += (bn-0.5)*1.6/255.0;
             o = vec4(col, 1.0);
         }`;
     function shader(type, src) {
@@ -217,7 +236,7 @@ function _wpGlInit() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         const uni = {};
-        for (const n of ["uTex","uBlue","uRes","uBright","uSat"])
+        for (const n of ["uTex","uBlue","uRes","uBright","uSat","uBg","uPanel","uOpacity","uPanelKeep"])
             uni[n] = gl.getUniformLocation(prog, n);
         // float FBOs keep the blur/deband chain off 8-bit steps
         const floatOk = !!gl.getExtension("EXT_color_buffer_float")
@@ -228,6 +247,7 @@ function _wpGlInit() {
             e.preventDefault();
             _wpGl = null; _wpTexCache.clear();
             if (_wpCurrent) _wpCurrent.layer.classList.remove("wp-deband-on");
+            delete document.documentElement.dataset.wpDeband;
         });
         canvas.addEventListener("webglcontextrestored", () => {
             _wpGlFailed = false; _wpDebandRefresh();
@@ -277,6 +297,39 @@ function _wpRecipe() {
     if (surface === "glass") return { blur: 4, bright: 0.85, sat: 1.15 };
     if (surface === "solid") return { blur: 0, bright: 0.55, sat: 1 };
     return { blur: 18, bright: 1, sat: 1 }; // frost
+}
+
+// Compositing stack mirrored from shell.css (.wp-bg opacity +
+// .glass-panel-content tint/gradient), baked into the deband pass
+// so panel banding cannot re-quantize over it. While the canvas
+// owns the layer, CSS switches both off (data-wp-deband="on").
+function _wpCssColor(name, fallback) {
+    try {
+        const v = getComputedStyle(document.documentElement)
+            .getPropertyValue(name).trim();
+        const m = /^#([0-9a-f]{6})$/i.exec(v);
+        if (m) return [0, 2, 4].map(i => parseInt(m[1].substr(i, 2), 16) / 255);
+        const r = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(v);
+        if (r) return [r[1] / 255, r[2] / 255, r[3] / 255];
+    } catch (e) { /* fallback below */ }
+    return fallback;
+}
+function _wpStack() {
+    const root = document.documentElement;
+    const surface = root.dataset.surface || "frost";
+    const light = root.dataset.theme === "light";
+    const lite = root.dataset.effects && root.dataset.effects !== "full";
+    const bg = _wpCssColor("--bg", light ? [0.933, 0.941, 0.957] : [0.043, 0.055, 0.078]);
+    if (surface === "solid")
+        return { bg, panel: bg, opacity: 0.3, keep: [1, 1] };
+    if (surface === "glass") {
+        if (lite) return { bg, panel: bg, opacity: 0.78, keep: [0.28, 0.16] };
+        return { bg, panel: bg, opacity: 0.92, keep: [0.78, 0.62] };
+    }
+    // frost (default): flat panel tint, no gradient; the cycle40
+    // tranche pins .wp-bg opacity to 1 !important for frost
+    if (light) return { bg, panel: bg, opacity: 1, keep: [0.78, 0.78] };
+    return { bg, panel: [5 / 255, 8 / 255, 14 / 255], opacity: 1, keep: [0.86, 0.86] };
 }
 
 function _wpFbo(g, idx, w, h) {
@@ -366,8 +419,14 @@ function _wpDraw() {
     gl.uniform2f(g.uni.uRes, w, h);
     gl.uniform1f(g.uni.uBright, recipe.bright);
     gl.uniform1f(g.uni.uSat, recipe.sat);
+    const stack = _wpStack();
+    gl.uniform3fv(g.uni.uBg, stack.bg);
+    gl.uniform3fv(g.uni.uPanel, stack.panel);
+    gl.uniform1f(g.uni.uOpacity, stack.opacity);
+    gl.uniform2fv(g.uni.uPanelKeep, stack.keep);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     layer.classList.add("wp-deband-on");
+    document.documentElement.dataset.wpDeband = "on";
     layer.style.backgroundImage = "";
     return true;
 }
@@ -393,6 +452,7 @@ function _wpDebandRefresh() {
     if (!_wpDebandAllowed()) {
         const { layer, url } = _wpCurrent;
         layer.classList.remove("wp-deband-on");
+        delete document.documentElement.dataset.wpDeband;
         layer.style.backgroundImage = `url('${url}')`;
         return;
     }

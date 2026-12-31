@@ -560,8 +560,17 @@ void main(void) {
     // rounded-box SDF mask, fwidth-antialiased (onscreen_rounded)
     float f = dist;
     float df = fwidth(f);
-    sum *= 1.0 - clamp(0.5 + f / max(df, 1e-5), 0.0, 1.0);
+    float mask = 1.0 - clamp(0.5 + f / max(df, 1e-5), 0.0, 1.0);
+    sum *= mask;
     if (useOklabSaturation == 1) sum.rgb = oklabSaturate(sum.rgb, saturation);
+    // Final-quantization dither, interleaved gradient noise
+    // (Jimenez) at +/-0.5 LSB: smooth glass gradients (tag box
+    // included) must not band at 8-bit, and this is not the
+    // removed grain/noise pass -- amplitude is one quantization
+    // step, high-frequency, invisible as grain.
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
+        vec2(0.06711056, 0.00583715))));
+    sum.rgb += (ign - 0.5) / 255.0 * mask;
     fragColor = sum * opacity;
 }`;
 
@@ -761,7 +770,7 @@ void main(void) {
 
     function surfaces() {
         const out = [];
-        const add = (el, tint, glow, rim) => {
+        const add = (el, tint, glow, rim, opts) => {
             if (!el) return;
             const rect = el.getBoundingClientRect();
             if (rect.width < 4 || rect.height < 4) return;
@@ -769,20 +778,28 @@ void main(void) {
             if (cs.display === 'none' || cs.visibility === 'hidden') return;
             if (parseFloat(cs.opacity) < 0.05) return;
             out.push({ rect, radii: radiusOf(el, rect), tint, glow,
-                       rim: rim || CONFIG.rimWidth });
+                       rim: rim || CONFIG.rimWidth,
+                       // Hanekawa 2026-12-31: no ring around the round
+                       // buttons (edge:false) and no grain on the tag
+                       // box/pills (noise:false).
+                       edge: !opts || opts.edge !== false,
+                       noise: !opts || opts.noise !== false,
+                       refraction: opts && opts.refraction !== undefined
+                           ? opts.refraction : 1 });
         };
         // Top bar: the round chrome buttons (+ zoom label) and nav.
         // Base tints are auto-scaled per pixel (see CONFIG): these
         // are the bright-backdrop values, dark backdrops go clearer.
         document.querySelectorAll(
-            '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.18, 0.55));
+            '.gallery-viewer-top-btn, .gallery-viewer-nav')
+            .forEach((el) => add(el, 0.18, 0, undefined, { edge: false, refraction: 0.25 }));
         // Tags/meta panel (collapsed bar and expanded panel alike)
         // only under the Customize "glass" material: frost/solid
         // tag boxes are pure CSS recipes in shell.css and must not
         // get the shader lens painted under them.
         const meta = document.documentElement.dataset.surface === 'glass'
             ? document.getElementById('galleryViewerMeta') : null;
-        add(meta, 0.22, 0.65);
+        add(meta, 0.22, 0.65, undefined, { noise: false });
         // Tag pills: chip glass inside the expanded panel, drawn
         // after the panel so each chip replaces the panel glass with
         // its own rimmed lens (darker base tint than the panel, so
@@ -801,7 +818,7 @@ void main(void) {
                     const r = el.getBoundingClientRect();
                     if (r.left < br.left - 1 || r.right > br.right + 1
                         || r.top < br.top - 1 || r.bottom > br.bottom + 1) continue;
-                    add(el, 0.38, 0.40, 1.4);
+                    add(el, 0.38, 0.40, 1.4, { noise: false });
                     pills++;
                 }
             }
@@ -998,11 +1015,18 @@ void main(void) {
             gl.uniform2f(u.rectSizeUv, s.rect.width / vw, s.rect.height / vh);
             gl.uniform1f(u.tintStrength, s.tint);
             gl.uniform1f(u.glowStrength, s.glow);
+            gl.uniform1i(u.edgeLighting, s.edge ? CONFIG.edgeLighting : 0);
+            gl.uniform1i(u.rimGlow, s.edge ? CONFIG.rimGlow : 0);
+            gl.uniform1i(u.rimSpecular, s.edge ? CONFIG.rimSpecular : 0);
+            gl.uniform1f(u.refractionStrength,
+                CONFIG.refractionStrength * s.refraction);
             gl.uniform1f(u.rimWidth, s.rim * dpr);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
             gl.bindVertexArray(state.vao);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             // Additive deband noise, SDF-masked (noise.glsl).
+            // Skipped on the tag box/pills: no grain there at all.
+            if (!s.noise) continue;
             gl.useProgram(noiseProg.p);
             gl.bindTexture(gl.TEXTURE_2D, state.noiseTex);
             gl.uniform1i(noiseProg.u.texUnit, 0);
