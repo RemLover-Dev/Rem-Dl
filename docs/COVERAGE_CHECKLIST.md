@@ -407,3 +407,6 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)
 - [x] `web/js/edit-tools.js` — authored + read whole (2026-12-31, Lane C T3)
 - [x] `test/test_edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `core/batch_ops.py` — authored + read whole (2026-12-31, Lane C T4)
+- [x] `web/js/batch-tools.js` — authored + read whole (2026-12-31, Lane C T4)
+- [x] `test/test_batch_ops.py` — authored + read whole (2026-12-31, Lane C T4)

@@ -3977,6 +3977,61 @@ def gallery_edit_export():
     return jsonify(success=True, saved=os.path.basename(saved),
                    filepath=os.path.relpath(saved, root))
 
+@app.route("/api/gallery/batch", methods=["POST"])
+def gallery_batch():
+    """Batch convert/copy/move (Lane C T4). Dry-run by default; the
+    preview log is the contract — Run re-plans and re-checks
+    no-clobber, so nothing is overwritten even if files appeared
+    between preview and run. No rename, no resize."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources = []
+    for filepath in filepaths[:2000]:
+        full, err = _resolve_gallery_media(str(filepath), jxl_sibling=True)
+        root = None if full is None else _allowed_image_base(full)
+        if err or root is None or not full.startswith(root + os.sep):
+            return jsonify(error="Forbidden"), 403
+        if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+            return jsonify(error="not an image: " + os.path.basename(full)), 400
+        sources.append(full)
+    dest_raw = str(data.get("dest_dir") or "batch-out").strip()
+    if os.path.isabs(dest_raw):
+        dest = os.path.realpath(dest_raw)
+    else:
+        dest = os.path.realpath(os.path.join(MASTER_FOLDER, dest_raw))
+    dest_root = _allowed_image_base(dest + os.sep + ".keep")
+    if dest_root is None or not (dest + os.sep).startswith(dest_root + os.sep):
+        return jsonify(error="destination must be inside the library"), 403
+    from core import batch_ops
+    filters = data.get("filters") if isinstance(data.get("filters"), dict) else None
+    try:
+        entries = batch_ops.plan(
+            sources, dest, action=str(data.get("action") or "convert"),
+            fmt=str(data.get("format") or "jpg"),
+            quality=int(data.get("quality") or 90), filters=filters,
+            profile=data.get("profile") or None)
+    except (ValueError, TypeError) as e:
+        return jsonify(error=str(e)), 400
+    opener = None
+    if any(os.path.splitext(src)[1].lower() in _PSD_RAW_EXTS
+           for src in sources):
+        from core import psd_raw
+
+        def opener(path):
+            if os.path.splitext(path)[1].lower() in _PSD_RAW_EXTS:
+                return psd_raw.decode(path)[0]
+            from PIL import Image as _Image
+            with _Image.open(path) as opened:
+                opened.load()
+                return opened.copy()
+    result = batch_ops.execute(entries, dry_run=data.get("dry_run") is not False,
+                               opener=opener)
+    result["entries"] = [{k: e[k] for k in ("src", "dst", "action", "status", "reason")}
+                         for e in entries]
+    return jsonify(success=True, **result)
+
 @app.route("/api/gallery/viewing", methods=["POST"])
 def gallery_viewing():
     """Client report, lease-based: state 1 (without a lease) opens a viewer
