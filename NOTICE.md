@@ -37,6 +37,29 @@ Optional components, when installed by the user:
   (Hanekawa, 2026-12-31: GPL-3.0, full advantage).
 - Gwenview (GPL-2.0-or-later) crop/annotate was a design reference
   for `core/edit_ops.py`; own implementation, no code copied.
+- Gwenview (GPL-2.0-or-later, https://invent.kde.org/graphics/gwenview,
+  master 68ddbbd) crop/annotate was a design reference for
+  `core/edit_ops.py`; own implementation. Its viewer policies were
+  ported in the Lane G tranche, distributed under GPL-3.0-only per
+  the or-later grant: ZoomMode Autofit/KeepSame/Individual
+  (`lib/zoommode.h`, Copyright 2008 Aurélien Gâteau, 2014 John
+  Zaitseff; `app/viewmainpage.cpp` openUrls setup handling) →
+  zoom persistence in `web/js/script.js`; SlideShow timer policy
+  (`lib/slideshow.cpp`, Copyright 2007 Aurélien Gâteau: interval
+  restart on manual navigation, WaitForEndOfUrl for videos, pause
+  at end without looping) → `web/js/viewer-tools.js`; ThumbnailGroup
+  size buckets + thumbnail generator coalescing
+  (`lib/thumbnailgroup.h`, Copyright 2008 Aurélien Gâteau;
+  `lib/thumbnailprovider/`, Copyright 2000-2007 Aurélien Gâteau,
+  2000 David Faure) → `core/display_thumb.py`; Preloader
+  supersede/downsample scheduling (`app/preloader.cpp`, Copyright
+  2008 Aurélien Gâteau) → neighbor preload in `web/js/script.js`;
+  SaveAllHelper attempt-all + per-item error list
+  (`app/saveallhelper.cpp`, Copyright 2010 Aurélien Gâteau) →
+  settings save-all in `web/js/script.js`. Policy/logic ports, no
+  Qt/KDE code, names, or assets copied.
+- nomacs (GPL-3.0-or-later) batch processing was a design reference
+  for `core/batch_ops.py`; own implementation, no code copied.
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects were design references only).
 - **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass,

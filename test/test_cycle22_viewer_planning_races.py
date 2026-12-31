@@ -28,7 +28,7 @@ def test_boundary_page_flip_retired_by_close_or_newer_nav():
     assert "let _viewerNavGen = 0;" in JS
     close = JS.split("function closeGalleryViewer()")[1][:200]
     assert "_viewerNavGen++" in close
-    nav = JS.split("function viewerNav(dir)")[1].split("function toggleViewerFav")[0]
+    nav = JS.split("function viewerNav(dir, opts)")[1].split("function toggleViewerFav")[0]
     assert "const navGen = ++_viewerNavGen;" in nav
     assert nav.count("if (navGen !== _viewerNavGen) return;") == 2
 

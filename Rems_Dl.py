@@ -217,6 +217,7 @@ _queue_thumb_warm = _display_thumb._queue_thumb_warm
 _send_thumb = _display_thumb._send_thumb
 _serve_stale_thumb = _display_thumb._serve_stale_thumb
 _thumb_alpha_hint = _display_thumb._thumb_alpha_hint
+_thumb_bucket = _display_thumb._thumb_bucket
 _thumb_cache_path = _display_thumb._thumb_cache_path
 _thumb_cache_write = _display_thumb._thumb_cache_write
 _thumb_want = _display_thumb._thumb_want
@@ -4269,7 +4270,10 @@ def gallery_thumb(filepath):
         if rendered is None:
             return "", 415
         return _send_thumb(rendered, "image/png")
-    hit = _thumb_want_fast(full)  # no decode on the serving path
+    # Size bucket (?px=, Gwenview ThumbnailGroup): filmstrip cells ask
+    # for their render size instead of the gallery-tile size.
+    bucket = _thumb_bucket(request.args.get("px"))
+    hit = _thumb_want_fast(full, bucket)  # no decode on the serving path
     if hit and os.path.exists(hit[0]):
         return _send_thumb(hit[0], hit[1])
     # never stall behind an open: a miss during a viewer session (or an
@@ -4282,11 +4286,16 @@ def gallery_thumb(filepath):
         resp.headers["Retry-After"] = "2"
         return resp
     try:
-        want, mime = _thumb_want(full)
+        want, mime = _thumb_want(full, bucket)
         # the want-path check covers reruns; a stale flattened JPEG of an alpha
         # source lives on .jpg and is bypassed here by construction
         if want and os.path.exists(want):
             return _send_thumb(want, mime)
+        if bucket != THUMB_PX:
+            # Non-default buckets are not warmed; generation coalesces
+            # on the per-(path,bucket) lock in _cached_thumb.
+            path, mime = _cached_thumb(full, bucket)
+            return _send_thumb(path, mime)
         # decode is already queued by warm_page_thumbs for this page — wait on
         # that single job instead of decoding the same PNG again on this
         # request thread (a missing entry is impossible in practice, but the
@@ -4298,7 +4307,7 @@ def gallery_thumb(filepath):
             job.result(timeout=30)
         # generation may have produced a different suffix (.png for alpha)
         # than the pre-hint want — re-derive rather than trust the stale path
-        want, mime = _thumb_want(full)
+        want, mime = _thumb_want(full, bucket)
         if want and os.path.exists(want):
             return _send_thumb(want, mime)
         raise RuntimeError("thumb generation failed")

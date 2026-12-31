@@ -144,16 +144,54 @@ function drawMinimap() {
     ctx.strokeStyle = '#ff9ff3'; ctx.lineWidth = 2;
     ctx.strokeRect(45, 30, 90, 60);
 }
-function toggleSlideshow(seconds) {
-    if (_slideshowTimer) {
-        clearInterval(_slideshowTimer); _slideshowTimer = 0; return false;
+/* Slideshow policy ported from Gwenview lib/slideshow.cpp
+ * (GPL-2.0-or-later, Copyright 2007 Aurélien Gâteau; distributed here
+ * under GPL-3.0-only per the or-later grant): a repeating timer whose
+ * interval restarts when the current image changes manually
+ * (setCurrentUrl), videos hold the show until they end
+ * (WaitForEndOfUrl), and reaching the end without looping pauses
+ * instead of spinning. No transition effect: Gwenview has none, and a
+ * fade would fight the viewer's exact-paint pipeline. The old version
+ * called window.viewerNext, which nothing defined — it never advanced. */
+let _slideshowMs = 4000;
+function _slideshowSchedule(ms) {
+    clearTimeout(_slideshowTimer);
+    _slideshowTimer = setTimeout(_slideshowAdvance, ms);
+}
+function _slideshowAdvance() {
+    _slideshowTimer = 0;
+    const viewer = document.getElementById('galleryViewer');
+    if (!viewer || viewer.style.display === 'none') return; // closed: stop
+    if (document.hidden) { _slideshowSchedule(_slideshowMs); return; }
+    const video = document.getElementById('galleryViewerVideo');
+    if (video && !video.ended && !video.paused) {
+        _slideshowSchedule(500); // WaitForEndOfUrl
+        return;
     }
-    const ms = Math.max(500, (seconds || 4) * 1000);
-    _slideshowTimer = setInterval(() => {
-        if (typeof window.viewerNext === 'function') window.viewerNext();
-    }, ms);
+    const moved = typeof window.viewerNext === 'function' && window.viewerNext();
+    if (moved === false) return; // end of list, no loop: pause (Gwenview)
+    _slideshowSchedule(_slideshowMs);
+}
+function slideshowRestart() {
+    if (_slideshowTimer) _slideshowSchedule(_slideshowMs);
+}
+function stopSlideshow() {
+    clearTimeout(_slideshowTimer);
+    _slideshowTimer = 0;
+}
+function toggleSlideshow(seconds) {
+    if (_slideshowTimer) { stopSlideshow(); return false; }
+    const secs = Number(seconds);
+    _slideshowMs = Math.min(3600, Math.max(0.5,
+        isFinite(secs) && secs > 0 ? secs : 4)) * 1000;
+    _slideshowSchedule(_slideshowMs);
     return true;
 }
+document.addEventListener('visibilitychange', () => {
+    // Hidden tab: timers throttle anyway; restart a full interval on
+    // return instead of advancing the moment the user looks back.
+    if (!document.hidden) slideshowRestart();
+});
 function toggleViewerFullscreen() {
     const el = document.getElementById('galleryViewer');
     if (!el) return;
@@ -201,6 +239,7 @@ document.addEventListener('keydown', e => {
             'padding:24px;max-width:480px;font:14px system-ui;line-height:1.7">' +
             '<h3>Shortcuts</h3>1 actual size · W fit width · 0 fit window<br>' +
             'H histogram/picker · M minimap · F fullscreen · ,/. frame step<br>' +
+            'Ctrl+K slideshow (4s, stops at end) · ' +
             'Ctrl+K command palette · ? this overlay · Esc close</div>';
         el.addEventListener('click', () => el.remove());
         document.body.appendChild(el);

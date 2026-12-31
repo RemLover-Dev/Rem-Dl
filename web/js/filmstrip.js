@@ -229,6 +229,7 @@ function _filmstripRenderWindow() {
             (row * cellH + 4) + 'px;width:' + _filmstrip.size +
             'px;height:' + (cellH - 8) + 'px">' +
             '<img src="' + galleryThumbUrl(item.filepath) +
+            '?px=' + Math.round(_filmstrip.size * (window.devicePixelRatio || 1)) +
             '" alt="" loading="lazy" decoding="async" draggable="true">' +
             (_filmstrip.labels ? '<span class="filmstrip-label">' +
                 escapeHtml(item.filename) + '</span>' : '') +
@@ -264,8 +265,7 @@ function _filmstripJump(index) {
         return;
     }
     viewerIndex = index;
-    viewerZoom = 1;
-    showViewerImage();
+    showViewerImage(); // capture/apply zoom persistence inside
 }
 
 function toggleFilmstrip() {

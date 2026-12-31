@@ -571,6 +571,25 @@ os.makedirs(THUMB_CACHE, exist_ok=True)
 # 360KB+ each and paging accumulated them in the webview's image cache —
 # 256px keeps tiles sharp while cutting decoded thumb RAM ~30%
 THUMB_PX = 256
+# Size buckets (Gwenview ThumbnailGroup Normal/Large/XLarge,
+# lib/thumbnailgroup.h + thumbnailprovider group dirs): a request for
+# a small render (filmstrip cells are 56-160 CSS px) must not pay for
+# or transfer the gallery-tile size, and vice versa. Requests snap UP
+# to the next bucket so a bucket never upscales in the browser; the
+# default bucket is THUMB_PX and keeps its existing cache filenames.
+THUMB_BUCKETS = (128, 256, 512)
+
+
+def _thumb_bucket(px):
+    """Snap a requested long-edge px to its cache bucket."""
+    try:
+        px = int(px)
+    except (TypeError, ValueError):
+        return THUMB_PX
+    for bucket in THUMB_BUCKETS:
+        if px <= bucket:
+            return bucket
+    return THUMB_BUCKETS[-1]
 # cache filenames embed THUMB_PX: a size change must not be shadowed by
 # entries generated at the old size
 _LEGACY_THUMB_RE = re.compile(r"^[0-9a-f]{16}\.(jpg|png|json)$")
@@ -623,11 +642,22 @@ def _display_cache_path(full):
     return os.path.join(_display_cache_dir(), hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
 
 
-def _thumb_cache_path(full, thumb_ext=".jpg"):
+def _bucket_path(full, thumb_ext, bucket):
+    # Default bucket keeps the historical 2-arg _thumb_cache_path call
+    # shape (tests monkeypatch it with that signature).
+    if bucket == THUMB_PX:
+        return _thumb_cache_path(full, thumb_ext)
+    return _thumb_cache_path(full, thumb_ext, bucket)
+
+
+def _thumb_cache_path(full, thumb_ext=".jpg", bucket=THUMB_PX):
     # .png and .jpg are separate cache files for the same key: an old
     # flattened JPEG of a transparent source must never be mistaken for a
-    # transparency-preserving thumbnail
-    return os.path.join(_thumb_cache_dir(), hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{THUMB_PX}" + thumb_ext)
+    # transparency-preserving thumbnail. The .json kind hint is shared
+    # across buckets and keeps its historical t256 name.
+    if thumb_ext == ".json":
+        bucket = THUMB_PX
+    return os.path.join(_thumb_cache_dir(), hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{bucket}" + thumb_ext)
 
 
 DISPLAY_CACHE_MAX_BYTES = 512 * 1024 * 1024
@@ -703,11 +733,12 @@ def _evict_caches(full, stat_info=None):
             pass
     except Exception:
         pass
-    for thumb_ext in (".png", ".jpg", ".json"):
-        try:
-            os.remove(_thumb_cache_path(full, thumb_ext))
-        except OSError:
-            pass
+    for bucket in THUMB_BUCKETS:
+        for thumb_ext in (".png", ".jpg", ".json"):
+            try:
+                os.remove(_bucket_path(full, thumb_ext, bucket))
+            except OSError:
+                pass
     for ver in ("display-v4", "display-v3", "display-v2"):
         for suf in (".png", ".jpg"):
             try:
@@ -855,7 +886,7 @@ def _remember_thumb_kind(full, suffix):
         pass  # A missing hint may cost a header probe, never a thumbnail.
 
 
-def _thumb_want_fast(full):
+def _thumb_want_fast(full, bucket=THUMB_PX):
     """Disk/json-only want decision: NEVER decodes the source (no alpha
     probe). None when undecidable without a probe — the calling route then
     decides whether to probe (generation) or fast-fail (serving)."""
@@ -865,7 +896,7 @@ def _thumb_want_fast(full):
             hint = json.load(stream)
         suffix = hint.get("suffix")
         if suffix in (".png", ".jpg") and hint.get("version") == _thumb_source_version(full):
-            return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+            return _bucket_path(full, suffix, bucket), "image/png" if suffix == ".png" else "image/jpeg"
         # hint exists but disagrees with the source (edited/replaced):
         # the disk thumb is stale — fall through to _thumb_want, which
         # drops it and regenerates, instead of fast-serving old pixels
@@ -876,13 +907,13 @@ def _thumb_want_fast(full):
     except (OSError, ValueError, AttributeError):
         return None  # unreadable/corrupt hint: regenerate, don't guess
     if os.path.splitext(full)[1].lower() in _cfg["ext_video"]:
-        return _thumb_cache_path(full, ".jpg"), "image/jpeg"
-    if os.path.isfile(_thumb_cache_path(full, ".png")):
-        return _thumb_cache_path(full, ".png"), "image/png"
+        return _bucket_path(full, ".jpg", bucket), "image/jpeg"
+    if os.path.isfile(_bucket_path(full, ".png", bucket)):
+        return _bucket_path(full, ".png", bucket), "image/png"
     return None
 
 
-def _thumb_want(full):
+def _thumb_want(full, bucket=THUMB_PX):
     """Restore the cached format without opening the source on every launch.
 
     Old JPEG thumbnails still get a one-time alpha check, so legacy flattened
@@ -897,7 +928,8 @@ def _thumb_want(full):
             hint.get("version") == _thumb_source_version(full)
     except (OSError, ValueError, AttributeError):
         trusted = False
-    if not trusted and any(os.path.isfile(_thumb_cache_path(full, ext))
+    if not trusted and any(os.path.isfile(_bucket_path(full, ext, b))
+                           for b in THUMB_BUCKETS
                            for ext in (".json", ".png", ".jpg")):
         _remove_stale_thumb(full)
     try:
@@ -906,10 +938,10 @@ def _thumb_want(full):
     except (OSError, ValueError, AttributeError):
         suffix = None
     if suffix in (".png", ".jpg"):
-        return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+        return _bucket_path(full, suffix, bucket), "image/png" if suffix == ".png" else "image/jpeg"
     if os.path.splitext(full)[1].lower() in _cfg["ext_video"]:
         suffix = ".jpg"
-    elif os.path.isfile(_thumb_cache_path(full, ".png")):
+    elif os.path.isfile(_bucket_path(full, ".png", bucket)):
         suffix = ".png"  # Only alpha-preserving thumbnails use this suffix.
     else:
         # A fresh (never-cached) source is about to be generated anyway —
@@ -920,7 +952,7 @@ def _thumb_want(full):
     if suffix is None:
         return None, None
     _remember_thumb_kind(full, suffix)
-    return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
+    return _bucket_path(full, suffix, bucket), "image/png" if suffix == ".png" else "image/jpeg"
 
 
 def _preserve_converted_thumb(before, after):
@@ -950,8 +982,8 @@ def _preserve_converted_thumb(before, after):
                 pass
 
 
-def _generate_thumb_bytes(full):
-    """(bytes, cache_ext, mime): THUMB_PX thumb. Prefers one ffmpeg pass
+def _generate_thumb_bytes(full, px=THUMB_PX):
+    """(bytes, cache_ext, mime): px thumb. Prefers one ffmpeg pass
     (no in-process decode, so a huge source costs a bounded child instead
     of a resident frame) and falls back to Pillow when ffmpeg is absent or
     fails. PNG (alpha kept, palette transparency included) for transparent
@@ -971,7 +1003,7 @@ def _generate_thumb_bytes(full):
         # 4K H.264 first-frame extraction; falls back to the software chain
         # unchanged when the hardware path is unavailable or fails
         endargs = ["-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
-        vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
+        vf_soft = f"scale={px}:{px}:force_original_aspect_ratio=decrease,pad={px}:{px}:(ow-iw)/2:(oh-ih)/2"
         cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-threads", "1", "-filter_threads", "1",
                     "-y", "-i", "pipe:0", "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
         if sys.platform.startswith("linux"):
@@ -982,7 +1014,7 @@ def _generate_thumb_bytes(full):
                          "-threads", "1", "-filter_threads", "1",
                          "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
                          "-y", "-i", "pipe:0", "-vframes", "1", "-ss", "0",
-                         "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,"
+                         "-vf", f"scale_vaapi=w={px}:h={px}:force_original_aspect_ratio=decrease,"
                          f"hwdownload,format=nv12,format=yuvj420p",
                          *endargs],
                         stdin=fh, capture_output=True, timeout=10, check=False,
@@ -1003,7 +1035,7 @@ def _generate_thumb_bytes(full):
         os.close(fd)
         try:
             res = media_sandbox.run_media_python(
-                "thumb", {"src": full, "out": tmp, "thumb_px": THUMB_PX}, timeout=120)
+                "thumb", {"src": full, "out": tmp, "thumb_px": px}, timeout=120)
             validated = _validated_sandbox_ext(res) if res and res.get("ok") else None
             if validated is not None:
                 with open(tmp, "rb") as fh:
@@ -1026,7 +1058,7 @@ def _generate_thumb_bytes(full):
             if ext == ".jxl" and pillow_jxl is not None:
                 with _decode_gate(full), open(full, "rb") as fh:
                     source = jxl_fast.decode_jxl_image(
-                        fh.read(), THUMB_PX,
+                        fh.read(), px,
                         num_threads=_JXL_DISPLAY_DECODE_THREADS,
                         max_pixels=None if _inprocess_opt_in() else MAX_INPROCESS_PIXELS)
                 if source is None:
@@ -1048,9 +1080,9 @@ def _generate_thumb_bytes(full):
                     except Exception:
                         pass
                 alpha = "A" in img.getbands() or "transparency" in img.info
-                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+                img.draft("RGB", (px * 2, px * 2))
                 # downscale before convert: no full-frame convert copy
-                img = jxl_fast.downscale(img, THUMB_PX)
+                img = jxl_fast.downscale(img, px)
                 if alpha:
                     if img.mode != "RGBA":
                         img = img.convert("RGBA")
@@ -1084,7 +1116,7 @@ def _generate_thumb_bytes(full):
             pass
 
     # image: one ffmpeg pass (alpha sources keep PNG), isolating large/JXL decodes
-    vf = (f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease"
+    vf = (f"scale={px}:{px}:force_original_aspect_ratio=decrease"
           ":flags=lanczos")
     if _thumb_alpha_hint(full):
         codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "png", "pipe:1"],
@@ -1152,9 +1184,9 @@ def _cap_malloc_arenas():
         pass
 
 
-def _thumb_cache_write(data, thumb_ext, full):
+def _thumb_cache_write(data, thumb_ext, full, bucket=THUMB_PX):
     """Atomic disk write + versioned hint for a freshly generated thumb."""
-    cache_path = _thumb_cache_path(full, thumb_ext)
+    cache_path = _bucket_path(full, thumb_ext, bucket)
     tmp = f"{cache_path}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "wb") as f:
@@ -1167,7 +1199,7 @@ def _thumb_cache_write(data, thumb_ext, full):
             pass
     _remember_thumb_kind(full, thumb_ext)
     _prune_generated_caches()
-    return _thumb_cache_path(full, thumb_ext)
+    return _bucket_path(full, thumb_ext, bucket)
 
 
 def _dedup_shared_decode_thumb(path, _source):
@@ -1184,30 +1216,51 @@ def _dedup_shared_decode_thumb(path, _source):
     _thumb_cache_write(data, thumb_ext, path)
 
 
-def _cached_thumb(full):
+# Generation coalescing (Gwenview ThumbnailGenerator cancel/coalesce
+# policy): the gallery route already joins the warm pool's shared job,
+# but redirect_to_thumb and bucket requests called _cached_thumb
+# directly — two concurrent misses decoded the same source twice.
+# One per-(path,bucket) lock; waiters re-check the cache and serve
+# the winner's file. Weak values so the registry cannot grow.
+import weakref as _weakref
+_thumb_gen_locks = _weakref.WeakValueDictionary()
+_thumb_gen_guard = threading.Lock()
+
+
+def _thumb_gen_lock(full, bucket):
+    with _thumb_gen_guard:
+        return _thumb_gen_locks.setdefault((full, bucket), threading.Lock())
+
+
+def _cached_thumb(full, bucket=THUMB_PX):
     """THUMB_PX thumb on disk under thumb_cache — survives restarts, nothing in
     RAM. The disk thumb is trusted only through the versioned hint: legacy
     entries and edited sources regenerate, not serve stale. Exceptions aren't
     cached, so a mid-download read retries next request. Returns
     (cache_path, mime); .png and .jpg caches never collide on one key."""
-    cache_path, mime = _thumb_want(full)
+    cache_path, mime = _thumb_want(full, bucket)
     if cache_path and os.path.isfile(cache_path):
         return cache_path, mime
-    data, thumb_ext, mime = _generate_thumb_bytes(full)
-    cache_path = _thumb_cache_write(data, thumb_ext, full)
-    return cache_path, "image/jpeg" if thumb_ext == ".jpg" else "image/png"
+    with _thumb_gen_lock(full, bucket):
+        cache_path, mime = _thumb_want(full, bucket)
+        if cache_path and os.path.isfile(cache_path):
+            return cache_path, mime
+        data, thumb_ext, mime = _generate_thumb_bytes(full, bucket)
+        cache_path = _thumb_cache_write(data, thumb_ext, full, bucket)
+        return cache_path, "image/jpeg" if thumb_ext == ".jpg" else "image/png"
 
 
 def _remove_stale_thumb(full):
     """Invalidate unusable thumb entries for `full` — only when a hint exists
     but disagrees with the source, or a legacy file sits with no hint."""
-    for thumb_ext in (".json", ".png", ".jpg"):
-        try:
-            p = _thumb_cache_path(full, thumb_ext)
-            if os.path.isfile(p):
-                os.remove(p)
-        except OSError:
-            pass
+    for bucket in THUMB_BUCKETS:
+        for thumb_ext in (".json", ".png", ".jpg"):
+            try:
+                p = _bucket_path(full, thumb_ext, bucket)
+                if os.path.isfile(p):
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 # gallery page returns, then the browser starts asking for its thumbs —

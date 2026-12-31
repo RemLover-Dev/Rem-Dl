@@ -512,6 +512,9 @@ async function loadUIConfig() {
         const hdrBox = document.getElementById("viewerHdr");
         if (hdrBox) hdrBox.checked = uiConfig.viewer_hdr !== false;
         window.__viewerHdrEnabled = uiConfig.viewer_hdr !== false;
+        const zpSel = document.getElementById("zoomPersistence");
+        if (zpSel) zpSel.value = ["keep", "per-image"].includes(uiConfig.zoom_persistence)
+            ? uiConfig.zoom_persistence : "autofit";
         const intentSel = document.getElementById("viewerIntent");
         if (intentSel) intentSel.value =
             uiConfig.viewer_rendering_intent === "perceptual" ? "perceptual" : "relative";
@@ -4336,10 +4339,18 @@ async function saveAllSettings() {
     if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
     if (st) st.textContent = 'Saving…';
     try {
-        for (const save of [saveApiSettings, saveDownloadSettings, saveBlurRatings]) {
-            const result = await save();
-            if (result !== 'Saved!') throw new Error(result || 'Could not save settings.');
+        // SaveAllHelper policy (Gwenview app/saveallhelper.cpp): attempt
+        // every section even when one fails, then report the failures by
+        // name — fail-fast left later sections silently unsaved.
+        const failures = [];
+        for (const [name, save] of [["API", saveApiSettings],
+                ["Download", saveDownloadSettings], ["Blur ratings", saveBlurRatings]]) {
+            try {
+                const result = await save();
+                if (result !== 'Saved!') failures.push(name + ": " + (result || 'Could not save settings.'));
+            } catch (e) { failures.push(name + ": " + (e && e.message || e)); }
         }
+        if (failures.length) throw new Error(failures.join("; "));
         if (window.RemUX) window.RemUX.settingsSaved(started);
         else if (st) st.textContent = 'All changes saved';
         showToast(window.RemUX && window.RemUX.hasUnsavedChanges() ? 'Settings saved. New edits remain unsaved.' : 'Settings saved');
@@ -6646,33 +6657,64 @@ function prefetchViewerNeighbors() {
     if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1200 });
     else setTimeout(run, 350);
 }
+let _neighborPreloadUrls = new Set();
 function _prefetchViewerNeighborsNow() {
-    if (viewerSingle) {
-        for (let i = Math.max(0, viewerSingleIdx - 1); i <= Math.min(viewerSingleList.length - 1, viewerSingleIdx + 1); i++) {
-            if (i === viewerSingleIdx) continue;
+    // Priority/cancellation scheduling (Gwenview app/preloader.cpp:
+    // preload only what the next navigation needs, downsampled to fit;
+    // a newer preload supersedes the old one): the neighbor in the
+    // direction of travel first, then behind, then two ahead (full UI
+    // only — lite's preload budget is current+display+two neighbors).
+    // Pending preloads that fell out of the neighbor set are cancelled
+    // instead of finishing a decode nobody will look at; completed
+    // ones stay in the bounded cache for a flip back.
+    const offsets = [_viewerNavDir, -_viewerNavDir];
+    if (!(typeof lightweightUI === 'function' && lightweightUI()))
+        offsets.push(2 * _viewerNavDir);
+    const urls = [];
+    const urlAt = i => {
+        if (viewerSingle) {
             const p = viewerSingleList[i];
+            if (p === undefined) return null;
             const clean = (() => { try { return decodeURIComponent(p); } catch (e) { return p; } })();
             const ext = ((clean.split('/').pop() || '').split('.').pop() || '').toLowerCase();
-            if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) continue;
-            // display copies decode across server request threads in parallel —
-            // warm those; the neighbor's original bakes into the cache when
-            // the user actually opens it
-            const du = displayImageUrl(fullImageUrl(p, clean.split('/').pop() || "image"));
-            if (du) preloadViewerRaster(du, true);
+            if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
+            return displayImageUrl(fullImageUrl(p, clean.split('/').pop() || "image"));
         }
-        return;
-    }
-    if (viewerIndex < 0 || !galleryState.images) return;
-    for (let i = Math.max(0, viewerIndex - 1); i <= Math.min(galleryState.images.length - 1, viewerIndex + 1); i++) {
-        if (i === viewerIndex) continue;
-        const img = galleryState.images[i];
+        const img = galleryState.images && galleryState.images[i];
+        if (!img) return null;
         const ext = ((img.filename || '').split('.').pop() || '').toLowerCase();
-        if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) continue;
+        if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
         const fp = (img.filepath || '').replace(/\\/g, '/');
-        if (!fp) continue;
-        const du = displayImageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename));
-        if (du) preloadViewerRaster(du, true);
+        if (!fp) return null;
+        return displayImageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename));
+    };
+    const idx = viewerSingle ? viewerSingleIdx : viewerIndex;
+    if (idx < 0) return;
+    for (const off of offsets) {
+        const du = urlAt(idx + off);
+        if (du && !urls.includes(du)) urls.push(du);
     }
+    const desired = new Set(urls);
+    for (const url of _neighborPreloadUrls) {
+        if (desired.has(url)) continue;
+        const record = _viewerPreloadRecords.get(url);
+        if (!record || !record.pending) continue;
+        if (url === viewerResource.url
+                || (viewerDisplayPinned && url === displayImageUrl(viewerResource.url))
+                || record.image === viewerStageImage) continue;
+        _viewerPreloadCache.delete(url);
+        _viewerPreloadRecords.delete(url);
+        if (record.image) {
+            record.image.onload = record.image.onerror = null;
+            record.image.src = '';
+        }
+        if (record.cancel) record.cancel();
+    }
+    _neighborPreloadUrls = desired;
+    // display copies decode across server request threads in parallel —
+    // warm those; the neighbor's original bakes into the cache when
+    // the user actually opens it
+    for (const du of urls) preloadViewerRaster(du, true);
 }
 // viewerZoom is a multiplier relative to fit-to-window (1 = fit).
 // The displayed percentage is viewerFitScale * viewerZoom.
@@ -6684,6 +6726,71 @@ let viewerNaturalWidth = 0;
 let viewerNaturalHeight = 0;
 let viewerPanX = 0;
 let viewerPanY = 0;
+// Zoom persistence (Gwenview ZoomMode Autofit/KeepSame/Individual,
+// lib/zoommode.h + app/viewmainpage.cpp openUrls): the setting was saved
+// but never consumed. State is absolute zoom (fitScale * viewerZoom, so
+// KeepSame keeps the same magnification across differently-sized images,
+// not the same fit-relative ratio) plus the image fraction at the
+// viewport centre, so pan survives viewport/image size changes.
+let _viewerZoomKey = null;
+let _zoomKeepState = null;
+let _viewerNavDir = 1;
+function _viewerZoomMode() {
+    return ["keep", "per-image"].includes(uiConfig.zoom_persistence)
+        ? uiConfig.zoom_persistence : "autofit";
+}
+function captureViewerZoom() {
+    // A video owns the stage: natural dims/fit are the previous raster's,
+    // capturing them would clobber the kept zoom with a fake autofit state.
+    if (document.getElementById('galleryViewerVideo')) return;
+    if (!_viewerZoomKey || !(viewerNaturalWidth > 0) || !(viewerNaturalHeight > 0)
+            || !(viewerFitScale > 0) || !isFinite(viewerZoom)) return;
+    const viewer = document.getElementById("galleryViewer");
+    const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+    const vh = (viewer && viewer.clientHeight) || window.innerHeight;
+    const dispW = viewerNaturalWidth * viewerFitScale * viewerZoom;
+    const dispH = viewerNaturalHeight * viewerFitScale * viewerZoom;
+    if (!(dispW > 0) || !(dispH > 0)) return;
+    const clamp01 = v => Math.min(1, Math.max(0, v));
+    const state = {
+        absZoom: viewerFitScale * viewerZoom,
+        cx: clamp01((vw / 2 - ((vw - dispW) / 2 + viewerPanX)) / dispW),
+        cy: clamp01((vh / 2 - ((vh - dispH) / 2 + viewerPanY)) / dispH),
+    };
+    _zoomKeepState = state;
+    if (typeof _zoomMemory !== "undefined") {
+        _zoomMemory.delete(_viewerZoomKey);
+        _zoomMemory.set(_viewerZoomKey, state);
+        while (_zoomMemory.size > 200) _zoomMemory.delete(_zoomMemory.keys().next().value);
+    }
+}
+function applyViewerZoomPersistence() {
+    // Called from revealViewer once the new fit scale is known.
+    const mode = _viewerZoomMode();
+    const state = mode === "keep" ? _zoomKeepState
+        : mode === "per-image" && typeof _zoomMemory !== "undefined"
+            ? _zoomMemory.get(_viewerZoomKey) : null;
+    if (!state || !(state.absZoom > 0) || !(viewerFitScale > 0)) {
+        viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
+    } else {
+        // Same clamps as manual zoom: floor is actual size when fit
+        // upscales, else fit; ceiling 10x fit-relative.
+        const abs = Math.min(10 * viewerFitScale,
+            Math.max(Math.min(viewerFitScale, 1), state.absZoom));
+        viewerZoom = abs / viewerFitScale;
+        if (viewerZoom <= 1.001) { viewerPanX = 0; viewerPanY = 0; }
+        else {
+            const viewer = document.getElementById("galleryViewer");
+            const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+            const vh = (viewer && viewer.clientHeight) || window.innerHeight;
+            const dispW = viewerNaturalWidth * abs;
+            const dispH = viewerNaturalHeight * abs;
+            viewerPanX = vw / 2 - state.cx * dispW - (vw - dispW) / 2;
+            viewerPanY = vh / 2 - state.cy * dispH - (vh - dispH) / 2;
+        }
+    }
+    updateViewerZoomPct();
+}
 // The pill shows the user-applied zoom offset from fit-to-window (0 = fit).
 // Only values above 0% show the pill; the % glyph is an SVG, not text.
 const VIEWER_ZOOM_PCT_ICON = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" stroke="currentColor" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>`;
@@ -6708,7 +6815,6 @@ function openGalleryViewer(id, force) {
     // ponytail: while an image is open, server-side thumb/preview generation
     // holds — paused before this fetch can even race the display request
     _viewerOpen();
-    viewerZoom = 1;
     // the viewer may page forward while browsing (boundary → next page);
     // on close we restore the page the user actually opened the viewer on,
     // otherwise the tab-switch reload surprises them with a different page
@@ -7353,16 +7459,7 @@ function loadViewerRaster(url, filename) {
         viewerFitWidth = viewerNaturalWidth * viewerFitScale;
         viewerFitHeight = viewerNaturalHeight * viewerFitScale;
 
-        if (!keepZoom) {
-            viewerZoom = 1;
-            viewerPanX = 0;
-            viewerPanY = 0;
-            const zoomLabel = document.getElementById("galleryViewerZoom");
-            if (zoomLabel) {
-                zoomLabel.innerHTML = `0${VIEWER_ZOOM_PCT_ICON}`;
-                zoomLabel.classList.remove('show');
-            }
-        }
+        if (!keepZoom) applyViewerZoomPersistence();
 
         if (keepZoom) {
             // Register before painting; manual zoom builds only its needed sample.
@@ -7548,6 +7645,8 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // leftovers a skipped teardown would strand (same as showViewerImage)
     teardownGalleryVideo(viewer.querySelector('.gallery-video-wrap'));
     viewerDrag.active = false;
+    captureViewerZoom();
+    _viewerZoomKey = galleryPathFromUrl(url) || url;
     viewerZoom = 1;
     const ext = ((filename || "").split('.').pop() || "").toLowerCase();
     if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) {
@@ -7698,6 +7797,8 @@ function showViewerImage(revealDirect) {
     const viewerImg = document.getElementById("galleryViewerImg");
     const img = galleryState.images[viewerIndex];
     if (!img) return closeGalleryViewer();
+    captureViewerZoom();
+    _viewerZoomKey = (img.filepath || img.id || img.filename || "") + "";
     viewerImg.alt = img.filename || "image";
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(getGalleryImageRating(img), revealDirect);
@@ -7974,6 +8075,10 @@ function closeGalleryViewer() {
     const _wasOpen = displayOf(document.getElementById("galleryViewer")) === 'flex';
     const _invoker = _viewerInvoker;
     _viewerNavGen++;
+    captureViewerZoom();
+    _viewerZoomKey = null;
+    _neighborPrefetchGen++; // cancel a scheduled neighbor warm
+    if (typeof stopSlideshow === 'function') stopSlideshow();
     _viewerClose();
     // a paging key still held when the viewer was closed (its ←/→ repeats)
     // must not page the gallery until the key is released
@@ -8026,14 +8131,19 @@ function refreshViewerSingleList() {
     updateViewerNav();
 }
 let _viewerNavLast = 0;
-function viewerNav(dir) {
+function viewerNav(dir, opts) {
     // auto-repeat flood: ~30 repeats/s each starting a server-side display
     // generation + original preload; repeats also keep arriving for a moment
     // after release when threads catch up, so a held key must not queue a
     // load per event. ~70ms = ~14 flips/s held; fresh presses never wait.
     const now = performance.now();
-    if (now - _viewerNavLast < 70) return;
+    if (now - _viewerNavLast < 70) return false;
     _viewerNavLast = now;
+    _viewerNavDir = dir < 0 ? -1 : 1;
+    // Gwenview SlideShow::setCurrentUrl restarts the timer on manual
+    // navigation so the new image gets a full interval.
+    if (!(opts && opts.slideshow) && typeof slideshowRestart === 'function')
+        slideshowRestart();
     const navGen = ++_viewerNavGen;
     if (viewerSingle) {
         // log previews carry their sibling list — walk it like the gallery
@@ -8047,23 +8157,27 @@ function viewerNav(dir) {
                     renderImageHistory();
                     refreshViewerSingleList();
                 });
-                return;
+                return true;
             }
             imageHistoryVisible += 30;
             renderImageHistory();
             refreshViewerSingleList();
         }
-        if (!viewerSingleList.length) return;
+        if (!viewerSingleList.length) return false;
         const n = viewerSingleIdx + dir;
-        if (n < 0) return;
-        if (n >= viewerSingleList.length) { showToast("Last image"); return; }
+        if (n < 0) return false;
+        if (n >= viewerSingleList.length) {
+            if (!(opts && opts.slideshow)) showToast("Last image");
+            return false;
+        }
         const p = viewerSingleList[n];
         let clean = p; try { clean = decodeURIComponent(p); } catch (e) {}
         const fn = (clean.split('/').pop() || "image");
         openViewerSingle(fullImageUrl(p, fn), fn, viewerSingleList, n, viewerSingleBoxId, viewerSingleRating(p, viewerSingleBoxId));
-        return;
+        return true;
     }
-    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = 0; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { showToast("Last image"); return; } if (newIdx < 0 && currentGalleryPage <= 1) { return; } viewerIndex = newIdx; viewerZoom = 1; showViewerImage(); }
+    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return true; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = 0; showViewerImage(); }); return true; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { if (!(opts && opts.slideshow)) showToast("Last image"); return false; } if (newIdx < 0 && currentGalleryPage <= 1) { return false; } viewerIndex = newIdx; showViewerImage(); return true; }
+window.viewerNext = () => viewerNav(1, { slideshow: true });
 function toggleViewerFav() {
     if (viewerSingle) {
         fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) })
@@ -8498,6 +8612,7 @@ function toggleViewerFav() {
         if (!viewer || !canvas || displayOf(canvas) === 'none') return;
         if (viewerNaturalWidth <= 0 || !viewerFitWidth || !viewerFitHeight) return;
 
+        if (!isFinite(delta)) return;
         const oldZoom = viewerZoom;
         // floor is actual size when fit upscales a small image
         // (viewerZoom < 1), else fit-to-window
@@ -8548,8 +8663,12 @@ function toggleViewerFav() {
         const viewer = document.getElementById("galleryViewer");
         const canvas = document.getElementById("galleryViewerCanvas");
         if (!viewer || !canvas || displayOf(canvas) === 'none') return;
-        if (viewerNaturalWidth <= 0 || !(viewerFitScale > 0)) return;
-        viewerZoom = Math.max(0.01, Math.min(10, scale / viewerFitScale));
+        if (viewerNaturalWidth <= 0 || !(viewerFitScale > 0) || !(scale > 0)
+                || !isFinite(scale)) return;
+        // Floor must not block exact 1:1 for tiny images: fitScale 200
+        // needs relative zoom 0.005, below the old flat 0.01 clamp.
+        viewerZoom = Math.max(Math.min(0.01, 1 / viewerFitScale),
+            Math.min(10, scale / viewerFitScale));
         if (viewerZoom > 1.001 && typeof viewerStage2Trigger === 'function')
             viewerStage2Trigger();
         viewerPanX = 0; viewerPanY = 0;
