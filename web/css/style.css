@@ -1686,7 +1686,18 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px s
 .filmstrip-cell:hover { outline-color: color-mix(in srgb, var(--accent-color) 55%, transparent); }
 .filmstrip-cell.current { outline: 2px solid color-mix(in srgb, var(--accent-color) 92%, #fff); outline-offset: -2px; box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) 45%, transparent); }
 .filmstrip-label { display: block; height: 16px; line-height: 16px; padding: 0 4px; font-size: 10px; color: rgba(255, 255, 255, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw img { filter: blur(8px); }
+body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw img {
+    filter: blur(8px);
+    transform: scale(1.15); /* push the gaussian edge fade outside the clip */
+    transition: filter 0.25s ease 0.12s, transform 0.25s ease 0.12s;
+}
+/* same hover reveal as gallery cards: rest 0.2s, then unblur */
+body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw:hover img,
+body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw:focus-visible img {
+    filter: blur(0);
+    transform: scale(1);
+    transition: filter 0.25s ease 0.2s, transform 0.25s ease 0.2s;
+}
 .filmstrip-resize { position: absolute; z-index: 2; }
 .side-bottom .filmstrip-resize { top: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; }
 .side-top .filmstrip-resize { bottom: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; }

@@ -247,9 +247,9 @@ def test_filmstrip_spans_full_gallery_and_reuses_gallery_thumbs():
 
 
 def test_viewer_open_direct_raster_and_parallel_probes():
-    """Gwenview opens by decoding the original downsampled; cold
-    display-copy generation benchmarked slower than direct JPEG
-    decode, and probes must not serialize before first paint."""
+    """Direct original only when known to fit display size: large
+    originals + neighbor preloads regressed loading on WebKitGTK
+    (warm display copy decodes ~2.5x faster); probes race."""
     script = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
     assert "function viewerStageUrl" in script
     assert "viewerDirectRaster" in script
@@ -258,3 +258,17 @@ def test_viewer_open_direct_raster_and_parallel_probes():
     assert "const animated = await sniffPromise;" in script
     # hover + neighbor preload warm the same stage URL the open uses
     assert script.count("viewerStageUrl(") >= 4
+    # size gate: large/unknown dims take the display copy
+    assert "Math.max(Number(width), Number(height)) <= 2560" in script
+    assert "img.width, img.height" in script
+
+
+def test_filmstrip_dragend_and_hover_unblur():
+    """Native drag-out must not strand the strip open; rating blur
+    clears on hover like gallery cards (Hanekawa 2026-12-31)."""
+    js = (ROOT / "web/js/filmstrip.js").read_text(encoding="utf-8")
+    css = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    assert "addEventListener('dragend'" in js
+    assert "_filmstrip.drag = null;" in js
+    assert ".filmstrip-cell.is-nsfw:hover img" in css
+    assert ".filmstrip-cell.is-nsfw:focus-visible img" in css

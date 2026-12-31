@@ -503,7 +503,6 @@ async function loadUIConfig() {
             _performanceSaved = uiConfig.performance_mode === 'full' ? 'full' : 'lite';
         applyPerformanceMode();
         applySurfaceStyle(uiConfig.surface_style);
-        applyConsoleOpacity(uiConfig.console_opacity);
         applyConsoleBlur(uiConfig.console_blur);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
@@ -6732,7 +6731,7 @@ function _prefetchViewerNeighborsNow() {
         if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
         const fp = (img.filepath || '').replace(/\\/g, '/');
         if (!fp) return null;
-        return viewerStageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename), img.filename);
+        return viewerStageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename), img.filename, img.width, img.height);
     };
     const idx = viewerSingle ? viewerSingleIdx : viewerIndex;
     if (idx < 0) return;
@@ -7292,19 +7291,25 @@ function displayImageUrl(fullUrl) {
         ? withBase(u.replace('/api/gallery/file/', '/api/gallery/display/'))
         : '';
 }
-// Gwenview decodes the original downsampled in-process — no server
-// re-encode. Benchmarked 2026-12-31 (4000x3000 JPEG, headless Chromium):
-// direct original decode ~220ms vs cold display-copy generation ~450ms.
-// Browser-native DCT/wavelet formats therefore open from the original;
-// PNG/JXL keep the display copy (huge PNG decode is the slow path it
-// was built for). Animated/deep verdicts still override in loadViewerRaster.
+// Stage-1 URL. Direct-original for every JPEG/WebP/AVIF regressed
+// loading on Hanekawa's KDE/WebKitGTK machine (2026-12-31): neighbor
+// preloads decoded full originals and fought the current image, and
+// a warm 2560px display copy decodes ~2.5x faster than a 4000px+
+// original (benchmarked headless Chromium: 6000x4000 median 923ms
+// original vs 362ms display copy; 1920x1080 direct wins, no copy
+// needed). So: direct only when the image is known to fit the
+// display size anyway; large or unknown dims take the display copy
+// (hover/neighbor warms keep that cache hot, stage 2 swaps in the
+// original for zoom). PNG/JXL always display copy.
 function viewerDirectRaster(url, filename) {
     return /\.(jpe?g|webp|avif)(\?|#|$)/i.test(url || '')
         || /\.(jpe?g|webp|avif)$/i.test(filename || '');
 }
-function viewerStageUrl(fullUrl, filename) {
+function viewerStageUrl(fullUrl, filename, width, height) {
     if (!fullUrl) return '';
-    return viewerDirectRaster(fullUrl, filename)
+    const fits = Number(width) > 0 && Number(height) > 0
+        && Math.max(Number(width), Number(height)) <= 2560;
+    return (fits && viewerDirectRaster(fullUrl, filename))
         ? fullUrl : (displayImageUrl(fullUrl) || fullUrl);
 }
 function galleryThumbUrl(fp) {
@@ -7473,7 +7478,7 @@ function preloadViewerRaster(url, lowPriority) {
     trimViewerCaches(url); // never evict the just-inserted pending entry
     return p;
 }
-function loadViewerRaster(url, filename) {
+function loadViewerRaster(url, filename, width, height) {
     const viewerImg = document.getElementById("galleryViewerImg");
     if (viewerImg) viewerImg.alt = filename || "image";
     // ponytail: single owner — abort the previous load, drop its Blob, revoke its URL
@@ -7540,7 +7545,7 @@ function loadViewerRaster(url, filename) {
         // Reveal still waits for the animated/deep verdicts, so an
         // animated or HDR image never paints the wrong path — the
         // speculative decode just lands in the shared cache.
-        const stageUrl = viewerStageUrl(url, filename);
+        const stageUrl = viewerStageUrl(url, filename, width, height);
         const firstPromise = preloadViewerRaster(stageUrl);
         const sniffPromise = viewerAnimatedRaster
             ? Promise.resolve(true) : sniffViewerAnimated(url, filename);
@@ -8034,7 +8039,7 @@ function showViewerImage(revealDirect) {
         video.preload = 'auto';
         video.addEventListener('canplay', () => { if (video.isConnected && video.paused && !video.ended) video.play().catch(() => {}); }, { once: true });
         attachVideoStallRecovery(video);
-    } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename); }
+    } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename, img.width, img.height); }
     else { clearViewerResource(); viewerImg.removeAttribute('src'); viewerImg.style.display = 'none'; commitViewerBlur(true); }
     { const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(img.favourite); f.setAttribute("aria-pressed", String(!!img.favourite)); }
 

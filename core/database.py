@@ -616,7 +616,6 @@ class DatabaseManager:
             "theme_mode": "dark",
             "performance_mode": "lite",
             "surface_style": "frost",
-            "console_opacity": 62,
             "console_blur": 0,
             "mute_auth_warnings": False,
             "gallery_roots": [],

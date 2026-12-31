@@ -240,6 +240,18 @@ function _filmstripEl() {
         e.stopPropagation();
         _filmstripJump(Number(cell.dataset.index));
     });
+    // Native drag-out swallows pointerup/pointerleave: without this
+    // the pointer-drag state stayed set after drop and
+    // _filmstripScheduleHide refused forever — strip stuck open with
+    // the mouse nowhere near it (Hanekawa 2026-12-31).
+    el.addEventListener('dragend', e => {
+        _filmstrip.drag = null;
+        el.classList.remove('dragging');
+        const r = el.getBoundingClientRect();
+        const inside = e.clientX >= r.left && e.clientX <= r.right
+            && e.clientY >= r.top && e.clientY <= r.bottom;
+        if (!inside) _filmstripScheduleHide();
+    });
     el.addEventListener('dragstart', e => {
         // a drag-scroll in progress wins over drag-out
         if (_filmstrip.drag && _filmstrip.drag.moved) {

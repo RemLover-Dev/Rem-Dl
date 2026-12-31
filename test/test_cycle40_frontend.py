@@ -121,7 +121,7 @@ def test_animated_sniff_wiring():
     assert "_viewerAnimatedCache" in VIEWER
     assert r"!/\.(png|webp|avif|jxl)$/.test(urlPath)" in VIEWER  # png/webp/avif/jxl, filename+URL
     # before reveal, generation-guarded, stage 2 skipped, ext fallback
-    load = SCRIPT.split("function loadViewerRaster(url, filename)")[1].split("\nfunction openViewerSingle")[0]
+    load = SCRIPT.split("function loadViewerRaster(url, filename, width, height)")[1].split("\nfunction openViewerSingle")[0]
     assert load.index("sniffViewerAnimated") < load.index("stage 1: direct original")
     assert "if (animated) {" in load and "viewerDisplayPinned = false" in load
     assert "viewerAnimatedByExt(url, filename)" in load

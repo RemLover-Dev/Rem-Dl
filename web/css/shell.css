@@ -382,7 +382,7 @@ select {
        own backdrop blur the wallpaper character read too clear
        through the log panel (Hanekawa 2026-12-31). Flat, not a
        gradient, so no 8-bit requantize banding returns. */
-    background: color-mix(in srgb, var(--surface) var(--console-opacity, 62%), transparent);
+    background: color-mix(in srgb, var(--surface) 62%, transparent);
 }
 
 /* glass wallpaper softening (frost's lives in the tranche below) */
@@ -1287,11 +1287,12 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
 @media (max-width:720px){.pk-columns{grid-template-columns:minmax(0,1fr)}}
 .pk-col #filmstripSize{flex:0 0 72px;width:72px}
 
-/* Worker panel opacity is user-set (Customize slider, live):
-   --console-opacity drives the flat tint on every surface. */
+/* Worker panel flat tint is fixed at 62% (opacity slider removed
+   2026-12-31: at 100% glass/frost just becomes solid — blur is
+   the user control now). */
 :root[data-surface="frost"] .console-wrapper,
 :root[data-surface="solid"] .console-wrapper{
- background:color-mix(in srgb,var(--surface) var(--console-opacity,62%),transparent)!important}
+ background:color-mix(in srgb,var(--surface) 62%,transparent)!important}
 /* Worker panel blur intensity (--console-blur, Customize slider)
    lives with the frost/glass console rules above. */
 /* STOP keeps its colour on hover (Hanekawa 2026-12-31): the generic
