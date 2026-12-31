@@ -824,11 +824,11 @@ def config_manager():
         if data.get("use_proxy") and proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url):
             return jsonify({"success": False,
                             "error": "proxy_url must start with http://, https:// or socks5://"}), 400
-        settings.update(data)
+        cfg = settings.update(data)
         settings.save_config()
-        if settings.get("use_proxy"):
-            os.environ["HTTP_PROXY"] = str(settings.get("proxy_url") or "")
-            os.environ["HTTPS_PROXY"] = str(settings.get("proxy_url") or "")
+        if cfg.get("use_proxy"):
+            os.environ["HTTP_PROXY"] = str(cfg.get("proxy_url") or "")
+            os.environ["HTTPS_PROXY"] = str(cfg.get("proxy_url") or "")
             # ponytail: broken proxy must never blackhole localhost UI — always bypass
             _np = {h.strip() for h in os.environ.get("no_proxy", "").split(",") if h.strip()}
             os.environ["no_proxy"] = ",".join(sorted(_np | {"127.0.0.1", "localhost"}))
@@ -838,7 +838,7 @@ def config_manager():
             os.environ["HTTPS_PROXY"] = ""
             os.environ["no_proxy"] = "*"
         return jsonify({"success": True})
-    return jsonify(settings.config)
+    return jsonify(settings.snapshot())
 
 _fp_cache = {"data": None, "at": 0.0}
 _FP_CACHE_TTL = 30.0
@@ -1343,11 +1343,36 @@ def _auto_jxl_convert_one(path, effort):
                         shared.notify_convert_tick(os.path.abspath(path))
             finally:
                 if process.poll() is None:  # hung encoder — kill it, original kept
-                    process.terminate()
+                    # Kill the whole tree, not just the worker: its
+                    # encoder grandchild (ffmpeg/cjxl) survived a
+                    # plain terminate/kill and kept the staged output
+                    # and CPU. POSIX: the worker is a session leader,
+                    # so its pid is the process group.
+                    if os.name != 'nt':
+                        import signal as _signal
+                        try:
+                            os.killpg(process.pid, _signal.SIGTERM)
+                        except (ProcessLookupError, PermissionError):
+                            process.terminate()
+                    else:
+                        process.terminate()
                     try:
                         process.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        process.kill()
+                        if os.name != 'nt':
+                            import signal as _signal
+                            try:
+                                os.killpg(process.pid, _signal.SIGKILL)
+                            except (ProcessLookupError, PermissionError):
+                                process.kill()
+                        else:
+                            subprocess.run(
+                                ['taskkill', '/PID', str(process.pid),
+                                 '/T', '/F'],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, check=False)
+                            if process.poll() is None:
+                                process.kill()
                         process.wait()
             if process.returncode != 0 or not response_path.is_file():
                 raise ValueError('Codec worker stopped or timed out; original kept')
@@ -1825,7 +1850,11 @@ def pixiv_exchange_cookie():
         data = {"pixiv_refresh_token": refresh_token}
         if "PHPSESSID" in raw:
             data["pixiv_cookie"] = raw
-        settings.save_api_settings(data)
+        # Same lock as the api-settings load->save span: an unlocked
+        # save here could interleave with a settings save that had
+        # already loaded the old token and resurrect it.
+        with _API_SETTINGS_LOCK:
+            settings.save_api_settings(data)
         return jsonify({"success": True, "refresh_token": _SETTINGS_MASK})
     except Exception as e:
         print_redacted("Pixiv auth error:", e)
@@ -4973,10 +5002,7 @@ def _hash_missing_dedup(gallery):
     Also generates the sites' hash formats for stored images that predate
     source hashing — one resumable pass; a no-op once every row has hashes."""
     try:
-        from core.dedup_store import get_store, set_rescan_thumb_hook
-        # the signature jobs decode every unhashed file; building the thumb
-        # from that same decode halves the cold-cache work for new files
-        set_rescan_thumb_hook(_dedup_shared_decode_thumb)
+        from core.dedup_store import get_store
         entries = []
         for img in gallery["images"]:
             rel = img.get("filepath") or ""
@@ -4985,19 +5011,18 @@ def _hash_missing_dedup(gallery):
             full = os.path.join(MASTER_FOLDER, rel)
             if os.path.isfile(full):
                 entries.append((full, img.get("site")))
-        n = get_store().add_missing(entries)
-        set_rescan_thumb_hook(None)
+        # the signature jobs decode every unhashed file; building the thumb
+        # from that same decode halves the cold-cache work for new files.
+        # Passed explicitly: a module-global hook leaked into
+        # concurrent downloads' decodes and could be cleared under us.
+        n = get_store().add_missing(
+            entries, thumb_hook=_dedup_shared_decode_thumb)
         if n:
             print_redacted(f"Backfilled {n} dedup records for unhashed images")
         get_store().backfill_source_hashes()
         return n
     except Exception as e:
         print_redacted("Dedup backfill error:", e)
-        try:
-            from core.dedup_store import set_rescan_thumb_hook
-            set_rescan_thumb_hook(None)
-        except Exception:
-            pass
         return 0
 
 # one scan at a time: a manual rescan racing the deferred startup scan runs
@@ -5935,19 +5960,26 @@ def handle_connect():
         cookie = request.cookies.get(access_guard.cookie_name)
     except Exception:
         pass
-    if cookie and not access_guard.session_valid(cookie):
-        # session rotated/revoked between handshake auth and connect;
-        # a valid bearer header still authenticates the socket
-        _auth = ""
-        try:
-            _auth = request.headers.get("Authorization", "")
-        except Exception:
-            pass
-        if not (_auth.startswith("Bearer ")
-                and access_guard.token_valid(_auth[7:])):
-            return False
-        cookie = None
+    # Validate + register atomically against revocation: the
+    # revocation listener takes _CONNECTED_LOCK to find doomed
+    # sids, so holding it across session_valid() means a revoke
+    # either lands first (validation fails) or waits and then
+    # finds this sid registered and disconnects it. Validating
+    # before the lock left a window where the revoker scanned
+    # an empty registry and the dead session connected anyway.
     with _CONNECTED_LOCK:
+        if cookie and not access_guard.session_valid(cookie):
+            # session rotated/revoked between handshake auth and connect;
+            # a valid bearer header still authenticates the socket
+            _auth = ""
+            try:
+                _auth = request.headers.get("Authorization", "")
+            except Exception:
+                pass
+            if not (_auth.startswith("Bearer ")
+                    and access_guard.token_valid(_auth[7:])):
+                return False
+            cookie = None
         sid = _request_sid()
         _CONNECTED_SIDS.add(sid)
         _SID_SESSION_KEYS[sid] = access_guard.session_key(cookie)
@@ -6430,7 +6462,47 @@ def handle_queue_bump(data):
         _start_job_thread(promoted)
     _emit_queue_state()
 
+_heal_lock = threading.Lock()
+_heal_state = {"running": False, "pending": False}
+
+
 def _heal_bare_gallery_tags():
+    # Single runner with a pending-rerun flag. Every rescan used to
+    # re-run the whole preparation (mutating resident entries via
+    # clear_stale_md5_misses) and spawn a thread whose refetch then
+    # bounced off md5_refetch's single-flight lock — so bare entries
+    # found by a rescan during a heal were never healed until some
+    # later rescan happened to run. Now a call during a heal just
+    # marks pending and the runner re-prepares once it finishes.
+    with _heal_lock:
+        if _heal_state["running"]:
+            _heal_state["pending"] = True
+            return
+        _heal_state["running"] = True
+    try:
+        threading.Thread(target=_heal_loop, daemon=True).start()
+    except BaseException:
+        with _heal_lock:
+            _heal_state["running"] = False
+            _heal_state["pending"] = False
+        raise
+
+
+def _heal_loop():
+    while True:
+        try:
+            _heal_bare_gallery_tags_once()
+        except Exception as e:
+            print_redacted("md5 tag recovery error:", e)
+        with _heal_lock:
+            if _heal_state["pending"]:
+                _heal_state["pending"] = False
+                continue
+            _heal_state["running"] = False
+            return
+
+
+def _heal_bare_gallery_tags_once():
     """Rescanned files arrive carrying only their folder name — refetch the
     real tags by md5 in the background.
 
@@ -6469,20 +6541,13 @@ def _heal_bare_gallery_tags():
     print_redacted(f"Recovering tags for {len(todo)} gallery images that only know their folder "
           f"({len(bare)} bare: {no_api} no md5 API, {checked} checked absent)")
 
-    def _run():
-        try:
-            stats = md5_refetch.refetch_gallery_bare(entries=todo, progress=print)
-        except Exception as e:
-            print_redacted("md5 tag recovery error:", e)
-            return
-        if stats.get("refetched"):
-            _invalidate_fp_cache()
-        print_redacted(f"Recovered tags for {stats.get('refetched', 0)} images "
-              f"(not found: {stats.get('not_found', 0)}, "
-              f"unsupported site: {stats.get('unsupported', 0)}, "
-              f"failed: {stats.get('failed', 0)})")
-
-    threading.Thread(target=_run, daemon=True).start()
+    stats = md5_refetch.refetch_gallery_bare(entries=todo, progress=print)
+    if stats.get("refetched"):
+        _invalidate_fp_cache()
+    print_redacted(f"Recovered tags for {stats.get('refetched', 0)} images "
+          f"(not found: {stats.get('not_found', 0)}, "
+          f"unsupported site: {stats.get('unsupported', 0)}, "
+          f"failed: {stats.get('failed', 0)})")
 
 
 def _master_root_accessible():

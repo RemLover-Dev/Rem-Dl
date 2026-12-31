@@ -102,8 +102,51 @@ def preserve_file_dates(source, target, original_stat):
         _copy_windows_creation_time(source, target)
 
 
+_file_locks = {}
+_file_locks_guard = threading.Lock()
+
+
+class _FileLock:
+    """Refcounted per-path lock. Auto-convert (download hook) and a
+    manual Lab job can encode the same file at once; without this
+    their commits interleaved — install, verify, unlink — and one
+    could unlink/verify against the other's half-swapped state.
+    Serializing the commit makes the loser re-check the source
+    version afterwards and keep the winner's output."""
+
+    def __init__(self, path):
+        self.key = os.path.normcase(os.path.abspath(str(path)))
+        self.lock = None
+
+    def __enter__(self):
+        with _file_locks_guard:
+            entry = _file_locks.get(self.key)
+            if entry is None:
+                entry = _file_locks[self.key] = [threading.RLock(), 0]
+            entry[1] += 1
+            self.lock = entry[0]
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.lock.release()
+        with _file_locks_guard:
+            entry = _file_locks.get(self.key)
+            if entry is not None:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    del _file_locks[self.key]
+        return False
+
+
 def commit_replacement(source, staged, name, source_hash, preview_directory, relocate=None):
     """Publish verified bytes before unlinking input; undo index/file on failure."""
+    with _FileLock(source):
+        return _commit_replacement_locked(
+            source, staged, name, source_hash, preview_directory, relocate)
+
+
+def _commit_replacement_locked(source, staged, name, source_hash, preview_directory, relocate=None):
     from core import shared
     if source.is_symlink():
         raise ValueError('Source became a symbolic link; original retained')

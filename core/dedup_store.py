@@ -407,15 +407,11 @@ def _content_bbox(rgb: Image.Image):
     return diff.point([0] * (BORDER_TOL + 1) + [255] * (255 - BORDER_TOL)).getbbox()
 
 
-# optional callback (path, PIL.Image) executed inside the decode worker while
-# the image is still open — lets the thumbnail pipeline share the dedup decode
-_thumb_hook = None
-
-
-def set_rescan_thumb_hook(fn) -> None:
-    """Register/clear (None) the shared-decode thumbnail builder."""
-    global _thumb_hook
-    _thumb_hook = fn
+# The shared-decode thumbnail builder is passed explicitly
+# (add_missing(thumb_hook=...)): it used to be a module global set
+# before a rescan backfill and cleared after, so a concurrent
+# download's signature decode inherited the rescan hook — and the
+# rescan's clear could strip it mid-backfill for another caller.
 
 
 def _flatten_to_rgb(img: Image.Image) -> Image.Image:
@@ -477,10 +473,13 @@ def _open_capped(path: str):
         yield img
 
 
-def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, int, int]:
+def _prepare_content(path: str, work_max_dim: int = 1024,
+                     thumb_hook=None) -> tuple[Image.Image, int, int]:
     """Bounded-RAM content extraction: downscale before alpha flatten & border trim,
-    returning (trimmed_rgb, original_content_w, original_content_h)."""
-    hook = _thumb_hook
+    returning (trimmed_rgb, original_content_w, original_content_h).
+    thumb_hook(path, PIL.Image), when given, runs inside the decode
+    while the image is still open (shared-decode thumbnails)."""
+    hook = thumb_hook
     with _open_capped(path) as img:
         orig_w, orig_h = img.size
         try:
@@ -522,9 +521,9 @@ def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, 
     return rgb, cw, ch
 
 
-def _prepare(path: str):
+def _prepare(path: str, thumb_hook=None):
     """(RGB thumbnail for hashing, content_w, content_h)."""
-    rgb, cw, ch = _prepare_content(path)
+    rgb, cw, ch = _prepare_content(path, thumb_hook=thumb_hook)
     if max(rgb.size) > MAX_DIM:
         scale = MAX_DIM / max(rgb.size)
         new_size = (max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale)))
@@ -568,8 +567,8 @@ def sizes_comparable(new_path: str, old_path: str) -> bool:
     return _is_jxl(new_path) == _is_jxl(old_path)
 
 
-def compute_signature(path: str) -> Signature:
-    rgb, cw, ch = _prepare(path)
+def compute_signature(path: str, thumb_hook=None) -> Signature:
+    rgb, cw, ch = _prepare(path, thumb_hook=thumb_hook)
 
     return Signature(
         phash=_compute_phash_pure(rgb),
@@ -592,11 +591,12 @@ def compute_signature(path: str) -> Signature:
 _UNREADABLE = object()   # sentinel: signature job failed (corrupt/unreadable image)
 
 
-def _signature_job(path: str):
+def _signature_job(path: str, thumb_hook=None):
     """Worker: (Signature, None) or (None, error text). Module-level so a
-    process pool can pickle it."""
+    process pool can pickle it (thumb_hook only ever rides the
+    thread pool; see iter_signatures)."""
     try:
-        return compute_signature(path), None
+        return compute_signature(path, thumb_hook=thumb_hook), None
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
 
@@ -661,10 +661,16 @@ def _ordered_parallel(func, items, workers=None, kind=None):
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def iter_signatures(paths, workers=None, executor=None):
+def iter_signatures(paths, workers=None, executor=None, thumb_hook=None):
     """Public: yield (path, Signature | None, error | None) in input order,
     hashing in parallel."""
-    return _ordered_parallel(_signature_job, paths, workers, executor)
+    if thumb_hook is None:
+        return _ordered_parallel(_signature_job, paths, workers, executor)
+    # A hook is an in-process callback: it cannot pickle to a
+    # process pool, so hooked batches always decode on threads.
+    from functools import partial
+    return _ordered_parallel(partial(_signature_job, thumb_hook=thumb_hook),
+                             paths, workers, "thread")
 
 
 def _hist_corr_shift(h1: list[float], h2: list[float], max_shift: int = 5) -> float:
@@ -1629,7 +1635,7 @@ class DedupStore:
             print_redacted(f"[DEDUP] re-hashed {done} stored images with the current pipeline")
         return done
 
-    def add_missing(self, entries, workers=None) -> int:
+    def add_missing(self, entries, workers=None, thumb_hook=None) -> int:
         """Hash image files that have no record yet (e.g. added manually).
 
         `entries` is an iterable of (absolute filepath, site). Files already
@@ -1647,7 +1653,8 @@ class DedupStore:
             existing.add(fp)
             todo.append((fp, site))
         added = 0
-        gen = iter_signatures([fp for fp, _ in todo], workers)
+        gen = iter_signatures([fp for fp, _ in todo], workers,
+                              thumb_hook=thumb_hook)
         try:
             # pace the backfill: sleep between signatures hands cores back to
             # thumbnail decodes — the user's first gallery view must not wait

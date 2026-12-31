@@ -664,6 +664,10 @@ class SettingsManager:
         if base_dir is None:
             base_dir = _app_base_dir()
         self.base_dir = base_dir
+        # Guards config swaps: update() publishes a whole new dict,
+        # readers take a snapshot, so nobody observes a torn mix of
+        # old and new values (proxy on with the old URL, etc.).
+        self._lock = threading.RLock()
         self.config = {
             "use_proxy": env_bool("USE_PROXY", False),
             "proxy_url": os.getenv("PROXY_URL", "http://127.0.0.1:10808"),
@@ -684,7 +688,13 @@ class SettingsManager:
         }
 
     def get(self, key, default=None):
-        return self.config.get(key, default)
+        with self._lock:
+            return self.config.get(key, default)
+
+    def snapshot(self):
+        """A consistent copy of the whole config."""
+        with self._lock:
+            return dict(self.config)
 
     _BOOL_KEYS = frozenset({"use_proxy", "verify_tls", "dedup_enabled", "auto_convert_jxl"})
     # key -> (cast, min, max); floats that land on a whole number store as int
@@ -737,13 +747,19 @@ class SettingsManager:
         return True, value
 
     def update(self, data):
-        if not isinstance(data, dict):
-            return
-        for key, value in data.items():
-            if key in self.config:
-                accepted, coerced = self._coerce(key, value)
-                if accepted:
-                    self.config[key] = coerced
+        """Apply a settings patch atomically; returns the snapshot
+        that was published (callers must not re-read key by key)."""
+        with self._lock:
+            if not isinstance(data, dict):
+                return dict(self.config)
+            new = dict(self.config)
+            for key, value in data.items():
+                if key in new:
+                    accepted, coerced = self._coerce(key, value)
+                    if accepted:
+                        new[key] = coerced
+            self.config = new
+            return dict(new)
 
     def _env_path(self):
         return os.path.join(self.base_dir, ".env")
@@ -768,24 +784,26 @@ class SettingsManager:
 
 
     def save_config(self):
+        cfg = self.snapshot()  # one generation, never a torn mix
         env_keys = {
-            "USE_PROXY": str(self.config['use_proxy']).lower(),
-            "PROXY_URL": self.config['proxy_url'],
-            "VERIFY_TLS": str(self.config['verify_tls']).lower(),
-            "API_TIMEOUT": str(self.config['api_timeout']),
-            "RETRY_WAIT": str(self.config['retry_wait']),
-            "ANTI_BAN_PAUSE": str(self.config['anti_ban_pause']),
-            "DOWNLOAD_RETRIES": str(self.config['download_retries']),
-            "DEDUP_ENABLED": str(self.config.get('dedup_enabled', True)).lower(),
-            "AUTO_CONVERT_JXL": str(self.config.get('auto_convert_jxl', False)).lower(),
-            "JXL_EFFORT": str(self.config.get('jxl_effort', 5)),
-            "REQ_RATE_LIMIT": str(self.config['req_rate_limit'])
+            "USE_PROXY": str(cfg['use_proxy']).lower(),
+            "PROXY_URL": cfg['proxy_url'],
+            "VERIFY_TLS": str(cfg['verify_tls']).lower(),
+            "API_TIMEOUT": str(cfg['api_timeout']),
+            "RETRY_WAIT": str(cfg['retry_wait']),
+            "ANTI_BAN_PAUSE": str(cfg['anti_ban_pause']),
+            "DOWNLOAD_RETRIES": str(cfg['download_retries']),
+            "DEDUP_ENABLED": str(cfg.get('dedup_enabled', True)).lower(),
+            "AUTO_CONVERT_JXL": str(cfg.get('auto_convert_jxl', False)).lower(),
+            "JXL_EFFORT": str(cfg.get('jxl_effort', 5)),
+            "REQ_RATE_LIMIT": str(cfg['req_rate_limit'])
         }
-        self._upsert_env_keys(env_keys)
-        os.environ["DEDUP_ENABLED"] = env_keys["DEDUP_ENABLED"]
-        os.environ["VERIFY_TLS"] = env_keys["VERIFY_TLS"]
-        # the rate gate reads the env live — apply changes without a restart
-        os.environ["REQ_RATE_LIMIT"] = env_keys["REQ_RATE_LIMIT"]
+        with _DB_LOCK:
+            self._upsert_env_keys(env_keys)
+            os.environ["DEDUP_ENABLED"] = env_keys["DEDUP_ENABLED"]
+            os.environ["VERIFY_TLS"] = env_keys["VERIFY_TLS"]
+            # the rate gate reads the env live — apply without restart
+            os.environ["REQ_RATE_LIMIT"] = env_keys["REQ_RATE_LIMIT"]
 
     def save_api_settings(self, data):
         # Everything (keys, passwords, cookies included) goes back to .env so
@@ -820,16 +838,24 @@ class SettingsManager:
                     and isinstance(data[field], (str, int, float))}
         if not env_keys:
             return
-        self._upsert_env_keys(env_keys)
-        for k, v in env_keys.items():
-            os.environ[k] = v
+        # File write + env publish under one lock (load_api_settings
+        # takes it too): publishing env after releasing let a reader
+        # merge the NEW file with the OLD env — and env wins, so it
+        # saw the pre-save secret.
+        with _DB_LOCK:
+            self._upsert_env_keys(env_keys)
+            for k, v in env_keys.items():
+                os.environ[k] = v
 
     def load_api_settings(self):
         from dotenv import dotenv_values
-        config = dotenv_values(self._env_path(), interpolate=False)
-        # runtime env (set by save_api_settings / load_dotenv) wins over file
-        resolved = dict(config)
-        resolved.update(os.environ)
+        with _DB_LOCK:
+            config = dotenv_values(self._env_path(), interpolate=False)
+            # runtime env (set by save_api_settings / load_dotenv)
+            # wins over file; read both under the save lock so the
+            # pair is one generation, not file-new/env-old
+            resolved = dict(config)
+            resolved.update(os.environ)
         return {
             "rule34_api_key": resolved.get("RULE34_API_KEY", ""),
             "rule34_user_id": resolved.get("RULE34_USER_ID", ""),
@@ -852,11 +878,14 @@ class SettingsManager:
 
 
 _settings_instance = None
+_settings_lock = threading.Lock()
 
 def get_settings(base_dir=None):
     global _settings_instance
     if _settings_instance is None:
-        _settings_instance = SettingsManager(base_dir)
+        with _settings_lock:
+            if _settings_instance is None:
+                _settings_instance = SettingsManager(base_dir)
     return _settings_instance
 
 # same batched-write trap as gallery.json: a lost image_history record takes

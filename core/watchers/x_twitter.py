@@ -14,7 +14,7 @@ import asyncio
 import os
 import time
 
-from workers.x_twitter import TWSCRAPE_DB, XWorker
+from workers.x_twitter import TWSCRAPE_DB, TWSCRAPE_DB_LOCK, XWorker
 
 
 def _chmod_pool_db():
@@ -121,7 +121,11 @@ def fetch_pages(api_tag, w):
     # watcher; a baseline (first) check only needs the newest window,
     # older posts are swallowed as pre-existing noise by the engine
     cap = MAX_WINDOW + 1 if initialized else MAX_WINDOW
-    tweets = asyncio.run(_walk(api_tag, handle, _since(w), cap))
+    # Serialize on the shared twscrape pool DB: several X watchers
+    # (pool threads) plus a download scan used to upsert the same
+    # account row and search on it concurrently.
+    with TWSCRAPE_DB_LOCK:
+        tweets = asyncio.run(_walk(api_tag, handle, _since(w), cap))
     if initialized and len(tweets) > MAX_WINDOW:
         raise RuntimeError(
             f"too many new posts since the last check (over {MAX_WINDOW})"

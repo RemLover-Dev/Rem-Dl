@@ -13,6 +13,20 @@ from core import media_sandbox
 from core.jxl.service import JxlService
 
 _view_lock = threading.Lock()
+# path -> in-flight response count. browser_png(leased=True) takes a
+# lease before releasing _view_lock and the route releases it when
+# the response closes, so a later comparison's cache prune cannot
+# unlink a PNG that is still being served.
+_png_leases = {}
+
+
+def _release_png_lease(path):
+    with _view_lock:
+        count = _png_leases.get(str(path), 0) - 1
+        if count > 0:
+            _png_leases[str(path)] = count
+        else:
+            _png_leases.pop(str(path), None)
 _log = logging.getLogger("RemsDl.Jxl")
 
 # Curated user-facing messages raised by JxlService.start()'s synchronous
@@ -55,11 +69,15 @@ def _prune_browser_png_cache(cache, keep):
     total = 0
     for index, p in enumerate(files):
         total += _stat(p)[1]
-        if p != keep and (index >= 3 and (index >= 12 or total > 256 * 1024 * 1024)):
-            p.unlink(missing_ok=True)
+        if p != keep and not _png_leases.get(str(p)) and \
+                (index >= 3 and (index >= 12 or total > 256 * 1024 * 1024)):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass  # still open elsewhere (Windows): prune next time
 
 
-def browser_png(path, cache, difference_with=None):
+def browser_png(path, cache, difference_with=None, leased=False):
     """One decode at a time, on-demand; persist normalized pixels for old WebViews."""
     source = Path(path)
     identity = []
@@ -72,6 +90,8 @@ def browser_png(path, cache, difference_with=None):
     target = cache / (hashlib.sha256('|'.join(identity).encode()).hexdigest() + '.png')
     with _view_lock:
         if target.exists():
+            if leased:
+                _png_leases[str(target)] = _png_leases.get(str(target), 0) + 1
             return target
         from core.jxl.resources import estimate_memory, memory_budget
         budget = memory_budget()
@@ -98,6 +118,8 @@ def browser_png(path, cache, difference_with=None):
                 if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 0:
                     os.replace(temporary, target)
                     _prune_browser_png_cache(cache, target)
+                    if leased:
+                        _png_leases[str(target)] = _png_leases.get(str(target), 0) + 1
                     return target
             except Exception:
                 pass
@@ -110,6 +132,8 @@ def browser_png(path, cache, difference_with=None):
             if res and res.get("ok") and temporary.is_file():
                 os.replace(temporary, target)
                 _prune_browser_png_cache(cache, target)
+                if leased:
+                    _png_leases[str(target)] = _png_leases.get(str(target), 0) + 1
                 return target
             temporary.unlink(missing_ok=True)
         # In-process decode is the last resort (sandboxed paths failed,
@@ -138,6 +162,8 @@ def browser_png(path, cache, difference_with=None):
         finally:
             temporary.unlink(missing_ok=True)
         _prune_browser_png_cache(cache, target)
+        if leased:
+            _png_leases[str(target)] = _png_leases.get(str(target), 0) + 1
     return target
 
 
@@ -220,10 +246,19 @@ def register(app, master, folder_picker, image_picker, changed, cache, replaced=
         result = service.result(token)
         if result is None or not result.get('comparison_available') or side not in ('original', 'converted', 'difference'):
             return jsonify(error='The temporary original is no longer available. Compare the latest completed replacement.'), 404
+        path = None
         try:
             path = browser_png(result['comparison_source'] if side != 'converted' else result['output'], cache,
-                               result['output'] if side == 'difference' else None)
-            return send_file(path, mimetype='image/png', conditional=True)
+                               result['output'] if side == 'difference' else None,
+                               leased=True)
+            response = send_file(path, mimetype='image/png', conditional=True)
+            # Hold the prune lease until the response is done
+            # streaming; releasing at return let the next
+            # comparison's prune unlink this file mid-serve.
+            response.call_on_close(lambda: _release_png_lease(path))
+            return response
         except Exception:
+            if path is not None:
+                _release_png_lease(path)
             return jsonify(error='Unable to decode comparison. Check that both files still exist.'), 400
     return service

@@ -180,7 +180,11 @@ def _set_runtime(wid, fields, snapshot=None):
         for w in raw["watchers"]:
             if w["watcher_id"] == wid:
                 if snapshot is not None and (
-                        (snapshot.get("initialized") and not w.get("initialized"))
+                        # disabled mid-check: suppressing the ingest
+                        # but advancing the checkpoint would skip
+                        # these posts for good on re-enable
+                        not w.get("enabled")
+                        or (snapshot.get("initialized") and not w.get("initialized"))
                         # reconfigured mid-check (incl. during baseline):
                         # baseline_at/tags/ratings moved under us, so this
                         # verdict belongs to the old query
@@ -279,6 +283,11 @@ def update(wid, data):
             return None, f"ratings are not supported by {w.get('source')}"
         config_changed = any(k in fields and fields[k] != w.get(k)
                              for k in ("tags", "ratings"))
+        if "enabled" in fields and fields["enabled"] != bool(w.get("enabled")):
+            # invalidate any in-flight snapshot: a check that started
+            # before the toggle must not notify/persist after it,
+            # even if the watcher is toggled back on mid-check
+            w["config_rev"] = int(_num(w.get("config_rev"))) + 1
         w.update(fields)
         if config_changed:
             # a different result set needs a fresh baseline: no flood of
@@ -397,10 +406,11 @@ def _entries(w, posts):
 
 
 def _still_current(w):
-    """False when the watcher was reconfigured/deleted mid-check: its
-    results belong to the old query and must not be ingested."""
+    """False when the watcher was disabled/reconfigured/deleted
+    mid-check: its results belong to the old state and must not be
+    ingested or announced."""
     cur = next((x for x in list_watchers() if x["watcher_id"] == w["watcher_id"]), None)
-    return (cur is not None
+    return (cur is not None and bool(cur.get("enabled"))
             and int(_num(cur.get("config_rev"))) == int(_num(w.get("config_rev"))))
 
 
@@ -438,6 +448,17 @@ def check_watcher(w):
 def _check_watcher(w):
     wid = w.get("watcher_id")
     src = w.get("source")
+    # The snapshot may have sat in the pool queue (or the manual-run
+    # list) while the user disabled/deleted/reconfigured the watcher:
+    # revalidate against the store before fetching anything. A
+    # snapshot with no stored record (direct internal call) keeps
+    # the old path; _still_current still gates its ingest.
+    _stored = next((x for x in list_watchers()
+                    if x["watcher_id"] == wid), None)
+    if _stored is not None and (not _stored.get("enabled")
+            or int(_num(_stored.get("config_rev")))
+            != int(_num(w.get("config_rev")))):
+        return {"new": 0, "error": ""}
     mod = None
     try:
         mod = _source(src)
@@ -620,7 +641,7 @@ def check_now(source=None):
                 try:
                     if res.get("error"):
                         _log(f"[{w['source']}] {res['error']}")
-                    if res.get("new"):
+                    if res.get("new") and _still_current(w):
                         _emit(w, res["new"])
                 finally:
                     _release(wid)
@@ -723,7 +744,7 @@ def _submit(w):
             res = check_watcher(w)
             if res.get("error") and res["error"] != prev_error:
                 _log(f"[{w['source']}] {res['error']}")
-            if res.get("new"):
+            if res.get("new") and _still_current(w):
                 _emit(w, res["new"])
         finally:
             _release(wid)

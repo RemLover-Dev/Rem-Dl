@@ -26,9 +26,19 @@ _token_lock = threading.Lock()
 _token_cache = {"key": None, "token": "", "until": 0.0}
 
 
-def _login_token(login, pw, force=False):
+def _login_token(login, pw, force=False, stale=None):
     key = (login, pw)
     with _token_lock:
+        if (force and stale is not None and _token_cache["key"] == key
+                and time.time() < _token_cache["until"]
+                and (_token_cache["token"] != stale
+                     or not _token_cache["token"])):
+            # Another watcher already re-authed (or already failed:
+            # the negative cache) for the token this caller found
+            # dead. Without this, N watchers hitting 401 on the same
+            # revoked token each force a fresh login POST in turn —
+            # the lock serialized the stampede, it did not stop it.
+            return _token_cache["token"]
         if (not force and _token_cache["key"] == key
                 and time.time() < _token_cache["until"]):
             # a cached "" is a recent login failure (negative cache
@@ -58,7 +68,7 @@ def _login_token(login, pw, force=False):
         return token
 
 
-def _headers(force=False):
+def _headers(force=False, stale=None):
     h = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
          "Accept": "application/json",
          "Referer": "https://www.sankakucomplex.com/"}
@@ -68,7 +78,7 @@ def _headers(force=False):
         login = cfg.get("sanka_login") or ""
         pw = cfg.get("sanka_password") or ""
         if login and pw:
-            token = _login_token(login, pw, force=force)
+            token = _login_token(login, pw, force=force, stale=stale)
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
@@ -76,14 +86,18 @@ def _headers(force=False):
 
 def fetch(api_tag, pid):
     """One page (1-based; pid stays 0-based)."""
+    headers = _headers()
     resp = get(f"{API}/posts",
                params={"limit": LIMIT, "page": pid + 1, "tags": api_tag},
-               headers=_headers())
+               headers=headers)
     if resp.status_code in (401, 403) and not os.getenv("SANKA_ACCESS_TOKEN"):
-        # cached login token may have been revoked early: re-auth once
+        # cached login token may have been revoked early: re-auth
+        # once, naming the dead token so concurrent watchers share
+        # the one re-auth instead of stampeding the login endpoint
+        stale = headers.get("Authorization", "").removeprefix("Bearer ")
         resp = get(f"{API}/posts",
                    params={"limit": LIMIT, "page": pid + 1, "tags": api_tag},
-                   headers=_headers(force=True))
+                   headers=_headers(force=True, stale=stale))
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()

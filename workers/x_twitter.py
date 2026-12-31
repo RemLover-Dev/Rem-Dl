@@ -1,5 +1,6 @@
 import asyncio
 import io
+import threading
 import json
 import math
 import os
@@ -19,6 +20,12 @@ from workers import BaseWorker
 
 # session store lives with the other per-install runtime state, not the cwd
 TWSCRAPE_DB = os.path.join(DATABASE_DIR, "x_accounts.db")
+# One twscrape pool DB, two users (this download worker and the X
+# tag watcher): concurrent add_account_cookies/search sessions on
+# the same account row corrupt each other's session state, so every
+# pool use serializes on this lock. Held across the scan: the pool
+# session, not just the sqlite file, is the shared resource.
+TWSCRAPE_DB_LOCK = threading.Lock()
 
 _HANDLE_RE = re.compile(r"(?:twitter\.com|x\.com)/@?([A-Za-z0-9_]+)", re.IGNORECASE)
 _HANDLE_OK_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
@@ -314,6 +321,18 @@ class XWorker(BaseWorker):
         self._tighten_pool_db()
 
     async def scraper_task(self):
+        # Serialize against the X watcher (and other X downloads) on
+        # the shared twscrape pool; see TWSCRAPE_DB_LOCK. Acquired
+        # off the event loop so a waiting scan does not stall it.
+        await asyncio.to_thread(TWSCRAPE_DB_LOCK.acquire)
+        try:
+            if self.stop_event.is_set():
+                return
+            await self._scraper_task_locked()
+        finally:
+            TWSCRAPE_DB_LOCK.release()
+
+    async def _scraper_task_locked(self):
         if not self.handle:
             self.log("Enter a username first (e.g. @rem or x.com/rem).")
             return

@@ -9,6 +9,14 @@
     let plugins = [];
     let externalTimer = null;
     let lastPublished = '';
+    // Load sequencing: overlapping loads (boot + mutation reloads)
+    // could land out of order and resurrect deleted themes/plugins
+    // or a pre-assign assignment. Mutations bump the sequence too,
+    // so a load issued before a mutation never overwrites it.
+    let _themesSeq = 0;
+    let _pluginsSeq = 0;
+    let _externalBusy = false;
+    let _externalGen = 0;
 
     // Server-derived vars are already sanitized; re-check client-side so
     // a compromised response still cannot smuggle CSS text into :root.
@@ -75,16 +83,19 @@
     }
 
     async function loadThemes() {
+        const seq = ++_themesSeq;
         try {
             const r = await fetch('/api/themes', { cache: 'no-store' });
             const d = await r.json();
+            if (seq !== _themesSeq) return;
             if (!r.ok || !d.success) throw new Error(d.error || 'themes failed');
             themes = d.themes;
             assignment = d.assignment;
             renderThemes();
             window.applyThemePack(currentVariant());
         } catch (e) {
-            themeStatus('Could not load theme packs: ' + escapeHtml(e.message || e));
+            if (seq === _themesSeq)
+                themeStatus('Could not load theme packs: ' + escapeHtml(e.message || e));
         }
     }
 
@@ -100,6 +111,7 @@
     }
 
     window.assignThemePack = async function (id, variant) {
+        _themesSeq++;  // invalidate loads issued before this mutation
         try {
             const d = await postJson('/api/themes/assign', { id, variant });
             assignment = d.assignment;
@@ -116,6 +128,7 @@
     };
 
     window.importThemePackText = async function () {
+        _themesSeq++;  // invalidate loads issued before this mutation
         const box = document.getElementById('themeImportText');
         const text = (box?.value || '').trim();
         if (!text) { themeStatus('Paste theme JSON first.'); return; }
@@ -131,6 +144,7 @@
     };
 
     window.importThemePackFile = async function (input) {
+        _themesSeq++;  // invalidate loads issued before this mutation
         const file = input?.files?.[0];
         if (!file) return;
         try {
@@ -157,6 +171,7 @@
     };
 
     window.deleteThemePack = async function (id) {
+        _themesSeq++;  // invalidate loads issued before this mutation
         try {
             await postJson('/api/themes/delete', { id });
             await loadThemes();
@@ -222,9 +237,11 @@
     }
 
     async function loadPlugins() {
+        const seq = ++_pluginsSeq;
         try {
             const r = await fetch('/api/plugins', { cache: 'no-store' });
             const d = await r.json();
+            if (seq !== _pluginsSeq) return;
             if (!r.ok || !d.success) throw new Error(d.error || 'plugins failed');
             plugins = d.plugins;
             renderPlugins();
@@ -233,12 +250,16 @@
                 ? `${changed} plugin${changed === 1 ? '' : 's'} changed since approval and ${changed === 1 ? 'is' : 'are'} disabled until re-approved.`
                 : '');
             syncExternalTimer();
-        } catch (e) { pluginStatus('Could not load plugins: ' + (e.message || e)); }
+        } catch (e) {
+            if (seq === _pluginsSeq)
+                pluginStatus('Could not load plugins: ' + (e.message || e));
+        }
     }
     window.loadPlugins = loadPlugins;
 
     let armedApprove = null;
     window.approvePlugin = async function (id, btn) {
+        _pluginsSeq++;  // invalidate loads issued before this mutation
         const p = plugins.find(x => x.id === id);
         if (!p) return;
         // Two-step explicit trust action (customConfirm is not global):
@@ -262,6 +283,7 @@
     };
 
     window.pluginAction = async function (action, id, arg) {
+        _pluginsSeq++;  // invalidate loads issued before this mutation
         try {
             if (action === 'enable')
                 await postJson('/api/plugins/enable', { id, enabled: arg === 'true' });
@@ -279,6 +301,7 @@
     };
 
     window.pluginFormatOptin = async function (id, format, optin) {
+        _pluginsSeq++;  // invalidate loads issued before this mutation
         try {
             await postJson('/api/plugins/format_optin', { id, format, optin });
             await loadPlugins();
@@ -303,6 +326,13 @@
     }
 
     async function externalTick() {
+        // Single-flight: setInterval does not wait for the async
+        // tick, so slow ticks overlapped — an older state publish
+        // could land after a newer one, and host commands fetched
+        // by both ticks executed twice in the UI.
+        if (_externalBusy) return;
+        _externalBusy = true;
+        const gen = _externalGen;
         try {
             const images = (typeof galleryState !== 'undefined' && galleryState.images) || [];
             const idx = typeof viewerIndex !== 'undefined' ? viewerIndex : -1;
@@ -314,21 +344,30 @@
                 selection,
             });
             if (payload !== lastPublished) {
-                lastPublished = payload;
-                await fetch('/api/plugins/state', {
+                const pr = await fetch('/api/plugins/state', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: payload,
                 });
+                // Mark published only after success: marking first
+                // meant a failed POST was never retried until the
+                // state happened to change again.
+                if (pr.ok) lastPublished = payload;
             }
+            if (gen !== _externalGen) return;
             const r = await fetch('/api/plugins/commands/pending',
                 { cache: 'no-store' });
             const d = await r.json().catch(() => ({}));
+            // The timer may have stopped (last external tool
+            // disabled/revoked) while this tick was in flight:
+            // commands fetched before that must not execute after it.
+            if (gen !== _externalGen) return;
             (d.commands || []).forEach(c => {
                 const fn = HOST_COMMANDS[c.command];
                 if (fn) fn();
             });
         } catch (e) { /* next tick retries; external tools are optional */ }
+        finally { _externalBusy = false; }
     }
 
     function syncExternalTimer() {
@@ -340,6 +379,7 @@
             clearInterval(externalTimer);
             externalTimer = null;
             lastPublished = '';
+            _externalGen++;  // in-flight tick must not act after stop
         }
     }
 

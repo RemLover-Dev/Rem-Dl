@@ -1491,6 +1491,9 @@ function syncNekosapiTags() {
 let watcherTags = [];
 let gelWatchers = [];
 let editingWatcherId = null;
+let _gelWatchersSeq = 0;
+let _watcherSaving = false;
+const _watcherBusy = new Set();  // ids with a toggle/delete in flight
 
 function addWatcherTag() {
     let input = document.getElementById("watcherTag");
@@ -1543,12 +1546,17 @@ function onWatcherSourceChange(sel) {
 }
 
 async function loadGelWatchers() {
+    // Sequenced: overlapping loads (tab switch + save + check-now
+    // timer) could land out of order and resurrect a deleted or
+    // re-enabled watcher in the list.
+    const seq = ++_gelWatchersSeq;
     try {
         const r = await fetch("/api/watchers");
         const d = await r.json();
+        if (seq !== _gelWatchersSeq) return;
         gelWatchers = d.watchers || [];
         renderGelWatcherList();
-    } catch (e) { console.error("watchers load failed", e); }
+    } catch (e) { if (seq === _gelWatchersSeq) console.error("watchers load failed", e); }
 }
 
 function relTime(ts) {
@@ -1587,7 +1595,23 @@ function renderGelWatcherList() {
 }
 
 async function saveGelWatcher() {
+    // Double-submit guard: a second click while the POST is in
+    // flight created a duplicate watcher (create) or raced the
+    // update against itself.
+    if (_watcherSaving) return;
     if (!watcherTags.length) { showToast("Add at least one tag first", { warn: true }); return; }
+    _watcherSaving = true;
+    const saveBtn = document.getElementById("watcherSaveBtn");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+        await _saveGelWatcherOnce();
+    } finally {
+        _watcherSaving = false;
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+
+async function _saveGelWatcherOnce() {
     const body = {
         source: watcherSourceId(),
         tags: watcherTags,
@@ -1851,14 +1875,22 @@ async function removeTagExclude(tag) {
 }
 
 async function toggleGelWatcher(id, enabled) {
-    await fetch("/api/watchers/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: enabled }) });
-    await loadGelWatchers();
+    if (_watcherBusy.has(id)) return;
+    _watcherBusy.add(id);
+    try {
+        await fetch("/api/watchers/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: enabled }) });
+        await loadGelWatchers();
+    } finally { _watcherBusy.delete(id); }
 }
 
 async function deleteGelWatcher(id) {
-    if (!await customConfirm("Delete this watcher? Its notifications stay in the Notifications tab.", "Delete")) return;
-    await fetch("/api/watchers/" + id, { method: "DELETE" });
-    await loadGelWatchers();
+    if (_watcherBusy.has(id)) return;
+    _watcherBusy.add(id);
+    try {
+        if (!await customConfirm("Delete this watcher? Its notifications stay in the Notifications tab.", "Delete")) return;
+        await fetch("/api/watchers/" + id, { method: "DELETE" });
+        await loadGelWatchers();
+    } finally { _watcherBusy.delete(id); }
 }
 
 function checkGelWatchersNow() {
@@ -3702,14 +3734,22 @@ function setNotifDot(n) {
     const btn = d && d.closest("button");
     if (btn) btn.setAttribute("aria-label", n > 0 ? `Notifications (${n} unread)` : "Notifications");
 }
-// startup: show the dot for unread that arrived before this page load
-fetch("/api/notifications").then(r => r.json()).then(d => setNotifDot((d && d.unread) || 0)).catch(() => {});
+let _notifSeq = 0;
+// startup: show the dot for unread that arrived before this page load.
+// Sequenced with loadNotifications: a slow startup response landing
+// after the page was viewed (and marked read) relit the dot.
+fetch("/api/notifications").then(r => r.json()).then(d => { if (_notifSeq === 0) setNotifDot((d && d.unread) || 0); }).catch(() => {});
 
 async function loadNotifications() {
+    // Sequenced: overlapping loads could land out of order, and a
+    // stale load must not render old items, relight the dot, or
+    // mark-read notifications it never showed.
+    const seq = ++_notifSeq;
     try {
         // one general list: every source mixed, newest first
         const resp = await fetch("/api/notifications?source=all");
         const data = await resp.json();
+        if (seq !== _notifSeq) return;
         notifItems = data.items || [];
         renderNotifications();
         setNotifDot(data.unread || 0);
@@ -3721,7 +3761,7 @@ async function loadNotifications() {
         if (notifItems.some(i => !i.read)) {
             const r = await fetch("/api/notifications/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: "all" }) });
             const rd = await r.json();
-            setNotifDot((rd && rd.unread) || 0);
+            if (seq === _notifSeq) setNotifDot((rd && rd.unread) || 0);
         }
     } catch (e) { console.error("Notifications load failed", e); }
 }

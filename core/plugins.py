@@ -228,7 +228,14 @@ def _kill_tree(proc):
     revoked plugin's children do not outlive it."""
     try:
         if os.name == "posix":
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            # start_new_session makes the plugin a group leader, so
+            # its pid IS the pgid. killpg(pid) still reaches
+            # grandchildren after the leader itself has exited,
+            # where getpgid(pid) raises and the group would live on.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             return
     except (OSError, ProcessLookupError):
         pass
@@ -306,8 +313,24 @@ def _communicate_capped(proc, stdin_bytes, timeout, cap,
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
         proc.wait()
+    join_deadline = time.monotonic() + 2
     for thread in threads:
-        thread.join(timeout=2)
+        thread.join(timeout=max(0, join_deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        # A grandchild inherited the pipes and is holding them open
+        # past the plugin's own exit: the drained bytes are still
+        # moving, so joining them now would hand back a torn prefix
+        # (and leak the drain threads). Kill the whole session and
+        # re-join; if a pipe still will not close, fail the run
+        # instead of returning partial output as if it were whole.
+        _kill_tree(proc)
+        join_deadline = time.monotonic() + 2
+        for thread in threads:
+            thread.join(timeout=max(0, join_deadline - time.monotonic()))
+        if any(thread.is_alive() for thread in threads):
+            return None, "plugin output pipes did not close"
+        if error is None:
+            error = "plugin output pipes did not close"
     if error is None and overflow:
         error = "plugin output exceeded the size cap"
     if error is not None:
@@ -695,6 +718,19 @@ class PluginManager:
                 or plugin["manifest"]["type"] != "external-tool":
             return None
         with self._lock:
+            # Re-verify under the lock before caching: a revoke /
+            # disable / rotate that landed while _find() was hashing
+            # cleared the cache and bumped the generation, and an
+            # unconditional insert here would resurrect the dead
+            # token for the cache TTL. Trust mutations hold this
+            # same lock across their state save + invalidation, so
+            # the re-check serializes against them.
+            entry = self._entry(self._load_state(), matched)
+            if not entry.get("enabled") \
+                    or entry.get("approved_hash") != plugin["approved_hash"] \
+                    or not hmac.compare_digest(
+                        digest, entry.get("token_hash") or ""):
+                return None
             self._auth_cache[cache_key] = (plugin, time.monotonic() + 2.0)
         return plugin
 
@@ -731,11 +767,14 @@ class PluginManager:
             return None, "command not in the allowlist"
         if "run-commands" not in plugin["manifest"]["capabilities"]:
             return None, "plugin did not declare run-commands"
-        # The auth snapshot may predate a revoke/disable (brief auth
-        # cache); queued commands re-check live trust state.
-        if not self._still_trusted(plugin):
-            return None, "plugin is no longer trusted and enabled"
         with self._lock:
+            # The auth snapshot may predate a revoke/disable (brief
+            # auth cache); re-check live trust state INSIDE the lock:
+            # checking before it let a revoke land between the check
+            # and the enqueue, and _invalidate's queue purge had
+            # already run, so the dead plugin's command survived.
+            if not self._still_trusted(plugin):
+                return None, "plugin is no longer trusted and enabled"
             self._commands = [c for c in self._commands
                               if c["expires"] > time.time()][-31:]
             self._command_seq += 1
@@ -753,10 +792,17 @@ class PluginManager:
 
 
 _manager = None
+_manager_lock = threading.Lock()
 
 
 def get_plugin_manager():
+    # Double-checked locking: two first callers racing here used to
+    # build two managers, splitting trust state, the auth cache and
+    # the host-command queue between them (a revoke on one never
+    # reached the other).
     global _manager
     if _manager is None:
-        _manager = PluginManager()
+        with _manager_lock:
+            if _manager is None:
+                _manager = PluginManager()
     return _manager

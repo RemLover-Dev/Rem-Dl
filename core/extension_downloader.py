@@ -285,6 +285,7 @@ def _install_source(local_path, ext_id):
         raise SecurityError("Extension target escapes extension directory")
     if _is_link(os.path.join(root, ext_id)):
         raise SecurityError("Extension target cannot be a symbolic link")
+    uninstall_rev = manager.uninstall_rev(ext_id)
     with _INSTALL_LOCK, tempfile.TemporaryDirectory(prefix=".install-", dir=root,
                                         ignore_cleanup_errors=True) as work:
         stage = os.path.join(work, "stage")
@@ -330,10 +331,30 @@ def _install_source(local_path, ext_id):
             raise SecurityError("Source must be an extension directory or ZIP")
         # Revalidate what actually landed in staging: the source walk
         # above is check-then-copy, and the fingerprint/sidecar below
-        # would otherwise bless a swapped-in link as verified.
+        # would otherwise bless a swapped-in link as verified. Caps
+        # are re-checked on the staged tree too: a source swapped
+        # between the walk and copytree could otherwise stage an
+        # unbounded tree the pre-copy count never saw.
+        staged_files = 0
+        staged_bytes = 0
         for parent, dirs, files in os.walk(stage):
             if any(_is_link(os.path.join(parent, n)) for n in dirs + files):
                 raise SecurityError("Extension cannot contain symbolic links")
+            staged_files += len(dirs) + len(files)
+            if staged_files > MAX_FILES:
+                raise SecurityError("Extension exceeds extraction limits")
+            for name in files:
+                try:
+                    info = os.lstat(os.path.join(parent, name))
+                except OSError:
+                    raise SecurityError(
+                        "Extension contains an unreadable file") from None
+                if not stat.S_ISREG(info.st_mode):
+                    raise SecurityError(
+                        "Extension contains a non-regular file")
+                staged_bytes += info.st_size
+                if staged_bytes > MAX_EXTRACTED:
+                    raise SecurityError("Extension exceeds extraction limits")
         manifest_path = os.path.join(stage, "manifest.json")
         if not os.path.isfile(manifest_path):
             raise SecurityError("Extension manifest is missing")
@@ -364,6 +385,17 @@ def _install_source(local_path, ext_id):
         # The whole swap holds the manager's lifecycle lock so a
         # concurrent uninstall/enable cannot interleave with it.
         with manager.locked():
+            if manager.uninstall_rev(ext_id) != uninstall_rev:
+                # Uninstalled while this install was staging: the
+                # uninstall was the later user action, so the swap
+                # must not resurrect (and auto-enable) the extension.
+                raise RuntimeError(
+                    "Extension was uninstalled during install")
+            if _is_link(os.path.join(root, ext_id)):
+                # Target became a link after the pre-staging check;
+                # never swap through it.
+                raise SecurityError(
+                    "Extension target cannot be a symbolic link")
             previous_enabled = manager.is_enabled(ext_id)
             previous_active = ext_id in manager.active_plugins
             had_previous = os.path.exists(target)
@@ -426,6 +458,8 @@ _SAFE_SECURITY_MESSAGES = {
     'Extension archive exceeds download limit': 'Extension archive exceeds download limit',
     'Extension archive exceeds extraction limits': 'Extension archive exceeds extraction limits',
     'Extension cannot contain symbolic links': 'Extension cannot contain symbolic links',
+    'Extension contains a non-regular file': 'Extension contains a non-regular file',
+    'Extension contains an unreadable file': 'Extension contains an unreadable file',
     'Extension entry point must be a .py file': 'Extension entry point must be a .py file',
     'Extension exceeds extraction limits': 'Extension exceeds extraction limits',
     'Extension manifest is missing': 'Extension manifest is missing',

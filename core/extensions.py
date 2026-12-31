@@ -227,7 +227,19 @@ class ExtensionManager:
         # folder -> (stat signature, integrity status) for catalog
         # display; load/enable always re-verify with a full fingerprint
         self._integrity_cache: dict[str, tuple] = {}
+        # ext_id -> uninstall count. An install that started before
+        # an uninstall must not resurrect (and auto-enable) the
+        # extension when its staging finishes afterwards: the
+        # installer snapshots this at entry and aborts the swap if
+        # it moved. A reinstall started after the uninstall sees
+        # the new count and proceeds.
+        self._uninstall_rev: dict[str, int] = {}
         os.makedirs(EXTENSIONS_DIR, exist_ok=True)
+
+    def uninstall_rev(self, ext_id: str) -> int:
+        with self._lock:
+            return self._uninstall_rev.get(
+                self._canonical_id(ext_id), 0)
 
     @staticmethod
     def _canonical_id(ext_id):
@@ -727,6 +739,11 @@ class ExtensionManager:
         if not isinstance(ext_id, str) or not _EXT_ID_RE.fullmatch(ext_id):
             return False
         ext_id = self._canonical_id(ext_id)
+        # Tombstone first: an install already staging this id aborts
+        # its swap instead of resurrecting what is being removed,
+        # even if the folder removal below fails.
+        self._uninstall_rev[ext_id] = \
+            self._uninstall_rev.get(ext_id, 0) + 1
         self.unload_extension(ext_id)
 
         # The folder is removed whether or not its manifest is still
@@ -795,15 +812,19 @@ class ExtensionManager:
 
 # Singleton manager instance
 _extension_manager: ExtensionManager | None = None
+_extension_manager_lock = threading.Lock()
 
 
 def get_extension_manager(app=None, socketio=None) -> ExtensionManager:
+    # Locked: two first callers used to build two managers, splitting
+    # active_plugins and the lifecycle lock between them.
     global _extension_manager
-    if _extension_manager is None:
-        _extension_manager = ExtensionManager(app=app, socketio=socketio)
-    else:
-        if app and not _extension_manager.app:
-            _extension_manager.app = app
-        if socketio and not _extension_manager.socketio:
-            _extension_manager.socketio = socketio
-    return _extension_manager
+    with _extension_manager_lock:
+        if _extension_manager is None:
+            _extension_manager = ExtensionManager(app=app, socketio=socketio)
+        else:
+            if app and not _extension_manager.app:
+                _extension_manager.app = app
+            if socketio and not _extension_manager.socketio:
+                _extension_manager.socketio = socketio
+        return _extension_manager
