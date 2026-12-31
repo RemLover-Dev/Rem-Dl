@@ -913,6 +913,74 @@ function viewerPixelUrl(url, longEdge) {
     const withEdge = longEdge ? px + '?long_edge=' + longEdge : px;
     return typeof withBase === 'function' ? withBase(withEdge) : withEdge;
 }
+/* HDR tone-map curves ported from ImageGlass (commit 14efc11)
+ * Common/Photoing/Codecs/SkiaCodecs/HdrToneMapper.cs
+ * https://github.com/d2phap/ImageGlass
+ * Copyright (C) 2010-2027 DUONG DIEU PHAP
+ * Copyright (C) 2026 Hanekawa and Lord AM (RemLover-Dev) (modifications)
+ * GPL-3.0-only. SPDX-License-Identifier: GPL-3.0-only
+ * SDR fallback only: when the display grants extended tone mapping
+ * the browser does this and highlights pass untouched. Before this,
+ * the SDR path was a CSS brightness/contrast filter over clipped
+ * highlights. Input v is in BT.2408 reference-white units
+ * (1.0 = 203 nits); output is SDR-linear (1.0 = SDR white). */
+function hdrToneCurveWhiteLevel(peakNits, compression) {
+    // Declared peak (MaxCLL/mastering) wins; fallback covers a
+    // 1200-nit grade. Clamp [1, 24]; compression adds headroom past
+    // the peak (0 = at peak, 1 = 4x) since grades exceed metadata.
+    const base = peakNits > 0
+        ? Math.min(24, Math.max(1, peakNits / 203)) : 6;
+    return base * (1 + 3 * compression);
+}
+function hdrToneMapValue(mode, v, whiteLevel, compression) {
+    if (!(v > 0)) return 0;
+    if (mode === 'reinhard') {
+        // Extended Reinhard, wide shoulder; knee 0.7 -> 0.3.
+        const knee = 0.7 - 0.4 * compression, range = 1 - knee;
+        return v <= knee ? v : knee + range * (v - knee) / (v - knee + range);
+    }
+    if (mode === 'aces') {
+        // ACES-style filmic tanh shoulder; knee 0.5 -> 0.1.
+        const knee = 0.5 - 0.4 * compression, range = 1 - knee;
+        return v <= knee ? v : knee + range * Math.tanh((v - knee) / range);
+    }
+    // BT.2408 reference-white anchored roll-off (extended Reinhard
+    // reaching SDR white exactly at whiteLevel): a knee curve clips
+    // the large share of real HDR grades above reference white.
+    return Math.min(1, v * (1 + v / (whiteLevel * whiteLevel)) / (1 + v));
+}
+let _viewerToneLut = null, _viewerToneLutKey = '';
+function viewerToneMapLut(mode, peakNits, compression, linear) {
+    const white = hdrToneCurveWhiteLevel(peakNits, compression);
+    const key = mode + '|' + white.toFixed(3) + '|' + compression + '|' + linear;
+    if (_viewerToneLut && _viewerToneLutKey === key) return _viewerToneLut;
+    const lut = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) {
+        const raw = viewerHalfToFloat(i);
+        // linear planes: 100-nit units; encoded planes: 1.0 = SDR
+        // white (80 nits) behind the P3/sRGB TRC. Both -> ref units.
+        let v;
+        if (linear) v = raw * 100 / 203;
+        else {
+            const a = Math.abs(raw);
+            const lin = a <= 0.04045 ? a / 12.92
+                : Math.pow((a + 0.055) / 1.055, 2.4);
+            v = (raw < 0 ? -lin : lin) * 80 / 203;
+        }
+        const mapped = hdrToneMapValue(mode, v, white, compression);
+        lut[i] = mapped <= 0.0031308 ? 12.92 * mapped
+            : 1.055 * Math.pow(mapped, 1 / 2.4) - 0.055;
+    }
+    _viewerToneLut = lut; _viewerToneLutKey = key;
+    return lut;
+}
+function viewerHdrToneMode() {
+    try {
+        const mode = localStorage.getItem('hdrToneCurve') || 'bt2408';
+        return ['bt2408', 'reinhard', 'aces', 'off'].includes(mode)
+            ? mode : 'bt2408';
+    } catch (e) { return 'bt2408'; }
+}
 let _viewerLinearEncodeLut = null;
 function viewerHalfToFloat(bits) {
     const sign = (bits >> 15) & 1, exp = (bits >> 10) & 0x1f, frac = bits & 0x3ff;
@@ -966,7 +1034,23 @@ async function fetchViewerPixels(url, longEdge, signal) {
     const planes = new Float16Array(buf); // G,B,R,A planes
     const bits = new Uint16Array(buf);
     const linear = format.indexOf('linear') === 0;
-    const lut = linear ? viewerLinearEncodeLut() : null;
+    const masteringPeak = Number(resp.headers.get('X-Rems-Pixel-Mastering-Peak')) || 0;
+    const maxCll = Number(resp.headers.get('X-Rems-Pixel-Max-Cll')) || 0;
+    const maxFall = Number(resp.headers.get('X-Rems-Pixel-Max-Fall')) || 0;
+    // SDR fallback: tone-map HDR highlights with a real curve instead
+    // of clipping at SDR white (ImageGlass HdrToneMapper). Extended
+    // displays keep the untouched float path.
+    const toneMode = hdr && !pipe.hdrExtended ? viewerHdrToneMode() : 'off';
+    let compression = 0;
+    try {
+        compression = Math.min(1, Math.max(0,
+            Number(localStorage.getItem('hdrCompression') || 0) || 0));
+    } catch (e) { /* storage unavailable: default curve */ }
+    const toneLut = toneMode !== 'off'
+        ? viewerToneMapLut(toneMode, maxCll || masteringPeak,
+                           compression, linear)
+        : null;
+    const lut = toneLut || (linear ? viewerLinearEncodeLut() : null);
     const canvas = document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = viewerCanvasContext(canvas);
@@ -977,7 +1061,7 @@ async function fetchViewerPixels(url, longEdge, signal) {
         const out = data.data;
         for (let i = 0; i < n; i++) {
             const o = i * 4;
-            if (linear) {
+            if (lut) {
                 out[o] = lut[bits[2 * n + i]];
                 out[o + 1] = lut[bits[i]];
                 out[o + 2] = lut[bits[n + i]];
@@ -993,7 +1077,7 @@ async function fetchViewerPixels(url, longEdge, signal) {
         const pixels = new Float32Array(n * 4);
         for (let i = 0; i < n; i++) {
             const o = i * 4;
-            if (linear) {
+            if (lut) {
                 pixels[o] = lut[bits[2 * n + i]];
                 pixels[o + 1] = lut[bits[i]];
                 pixels[o + 2] = lut[bits[n + i]];
@@ -1010,10 +1094,7 @@ async function fetchViewerPixels(url, longEdge, signal) {
     canvas.naturalWidth = w;
     canvas.naturalHeight = h;
     canvas.src = url;
-    const masteringPeak = Number(resp.headers.get('X-Rems-Pixel-Mastering-Peak')) || 0;
-    const maxCll = Number(resp.headers.get('X-Rems-Pixel-Max-Cll')) || 0;
-    const maxFall = Number(resp.headers.get('X-Rems-Pixel-Max-Fall')) || 0;
-    canvas._pixelMeta = { naturalW, naturalH, hdr, format,
+    canvas._pixelMeta = { naturalW, naturalH, hdr, format, toneMode,
         masteringPeak, maxCll, maxFall,
         full: w === naturalW && h === naturalH };
     if (hdr) {

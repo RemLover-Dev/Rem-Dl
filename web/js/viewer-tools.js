@@ -105,7 +105,7 @@ document.addEventListener('mousemove', e => {
  * compare overlay, command palette. */
 const _zoomMemory = new Map();
 let _slideshowTimer = 0;
-function applyHdrTonemap() {
+function applyHdrTonemap(cycle) {
     const canvas = document.getElementById('galleryViewerCanvas');
     const stage = window.viewerStageImage;
     if (!canvas || !stage) return;
@@ -113,6 +113,18 @@ function applyHdrTonemap() {
     const extended = typeof viewerColorPipeline === 'function' &&
         viewerColorPipeline().hdrExtended;
     if (!hdr || extended) { canvas.style.filter = ''; return; }
+    if (cycle) {
+        // Cycle the SDR tone curve (ImageGlass HdrToneMapper modes);
+        // it applies on the next image open, the CSS trim below is
+        // immediate. bt2408 -> reinhard -> aces -> off.
+        const modes = ['bt2408', 'reinhard', 'aces', 'off'];
+        const current = typeof viewerHdrToneMode === 'function'
+            ? viewerHdrToneMode() : 'bt2408';
+        const next = modes[(modes.indexOf(current) + 1) % modes.length];
+        try { localStorage.setItem('hdrToneCurve', next); } catch (e) {}
+        console.info('[viewer] HDR tone curve:', next,
+            '(applies on next open)');
+    }
     const exp = Number(localStorage.getItem('hdrExposure') || 0);
     const sat = Number(localStorage.getItem('hdrSaturation') || 1);
     const hi = Number(localStorage.getItem('hdrHighlight') || 1);
@@ -154,9 +166,56 @@ function drawMinimap() {
  * fade would fight the viewer's exact-paint pipeline. The old version
  * called window.viewerNext, which nothing defined — it never advanced. */
 let _slideshowMs = 4000;
+/* Pause/countdown/wake-lock policy from ImageGlass
+ * Common/ServiceProviders/SlideshowProvider.cs (commit 14efc11,
+ * GPL-3.0-only, Copyright (C) 2010-2027 DUONG DIEU PHAP): pause
+ * freezes the countdown with its remaining time (resume does not
+ * restart a full interval), a sleep guard holds while running, and
+ * the interval has a floor so a bad config cannot spin the UI. */
+let _slideshowPaused = false;
+let _slideshowDeadline = 0;
+let _slideshowRemainingMs = 0;
+let _slideshowWakeLock = null;
+function _slideshowWakeLockSync() {
+    try {
+        if (typeof navigator === 'undefined' || !navigator.wakeLock) return;
+        if (_slideshowTimer && !_slideshowWakeLock) {
+            navigator.wakeLock.request('screen')
+                .then(lock => { _slideshowWakeLock = lock; })
+                .catch(() => {});
+        } else if (!_slideshowTimer && _slideshowWakeLock) {
+            _slideshowWakeLock.release().catch(() => {});
+            _slideshowWakeLock = null;
+        }
+    } catch (e) { /* wake lock is best-effort */ }
+}
 function _slideshowSchedule(ms) {
     clearTimeout(_slideshowTimer);
+    _slideshowDeadline = Date.now() + ms;
     _slideshowTimer = setTimeout(_slideshowAdvance, ms);
+    _slideshowWakeLockSync();
+}
+function pauseSlideshow() {
+    if (!_slideshowTimer || _slideshowPaused) return false;
+    _slideshowRemainingMs = Math.max(0, _slideshowDeadline - Date.now());
+    clearTimeout(_slideshowTimer);
+    _slideshowTimer = 0;
+    _slideshowPaused = true;
+    _slideshowWakeLockSync();
+    return true;
+}
+function resumeSlideshow() {
+    if (!_slideshowPaused) return false;
+    _slideshowPaused = false;
+    _slideshowSchedule(_slideshowRemainingMs > 0
+        ? _slideshowRemainingMs : _slideshowMs);
+    _slideshowRemainingMs = 0;
+    return true;
+}
+function slideshowCountdownSeconds() {
+    if (_slideshowPaused) return _slideshowRemainingMs / 1000;
+    if (!_slideshowTimer) return 0;
+    return Math.max(0, _slideshowDeadline - Date.now()) / 1000;
 }
 function _slideshowAdvance() {
     _slideshowTimer = 0;
@@ -178,8 +237,12 @@ function slideshowRestart() {
 function stopSlideshow() {
     clearTimeout(_slideshowTimer);
     _slideshowTimer = 0;
+    _slideshowPaused = false;
+    _slideshowRemainingMs = 0;
+    _slideshowWakeLockSync();
 }
 function toggleSlideshow(seconds) {
+    if (_slideshowPaused) { resumeSlideshow(); return true; }
     if (_slideshowTimer) { stopSlideshow(); return false; }
     const secs = Number(seconds);
     _slideshowMs = Math.min(3600, Math.max(0.5,
@@ -216,7 +279,7 @@ document.addEventListener('keydown', e => {
         else if (cmd === 'slideshow') toggleSlideshow(4);
         else if (cmd === 'fullscreen') toggleViewerFullscreen();
         else if (cmd === 'frame-export') exportCurrentFrame();
-        else if (cmd === 'tonemap') applyHdrTonemap();
+        else if (cmd === 'tonemap') applyHdrTonemap(true);
         return;
     }
     if (!viewer || viewer.style.display === 'none') return;
