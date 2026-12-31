@@ -1156,6 +1156,17 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
    panel): drop the CSS border so the shader rim is the single edge;
    the category tint fill stays over it for colour identity */
 :root[data-glass-shader="on"] .g-tag-pill{border-color:transparent}
+/* Tag visibility on bright/white images (Hanekawa 2026-12-31):
+   pastel category text needs a dark chip under it on every
+   material, not only shader glass (pill tint 0.60 there). Dark
+   backing gradient over the category fill + a tight 1px shadow
+   (the old 4px global shadow smeared at 11px; this does not).
+   Light frost/solid keep dark text on light chips, no backing. */
+.g-tag-pill{background-image:linear-gradient(rgb(10 12 18/.34),rgb(10 12 18/.34));
+ text-shadow:0 1px 2px rgb(0 0 0/.55);font-weight:550}
+[data-theme="light"]:root[data-surface="frost"] .g-tag-pill,
+[data-theme="light"]:root[data-surface="solid"] .g-tag-pill{
+ background-image:none;text-shadow:none}
 /* clearer glass needs its own readability shadow (the fallback's
    came from the near-solid tint): title/badges/zoom + icon buttons.
    Pills keep text-shadow:none — it smears at 11px (style.css). */

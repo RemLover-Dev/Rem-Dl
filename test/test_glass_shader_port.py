@@ -106,8 +106,8 @@ def test_beauty_tuning_values():
     assert "autoTintAlpha: 1" in JS
     assert "autoTintAlphaRange: [0.15, 1.0]" in JS
     assert "add(el, 0.18, 0, undefined, { edge: false, refraction: 0.25 })" in JS
-    assert "add(meta, 0.22, 0.65, undefined, { noise: false })" in JS
-    assert "add(el, 0.38, 0.40, 1.4, { noise: false })" in JS
+    assert "metaExpanded ? 0.34 : 0.22" in JS
+    assert "add(el, 0.60, 0.40, 1.4, { noise: false })" in JS
     assert "0.24, 0.50" in JS                   # filmstrip dock
     # Refraction/rim/saturation cranked toward the upstream slider
     # showcase end (kcm ranges), body refraction + edge lighting on.
@@ -230,3 +230,18 @@ def test_tagbox_banding_separator_restored():
     assert 'repeating-conic-gradient(#fff 0 25%,#000 0 50%) 0 0/2px 2px' in SHELL
     assert "opacity:.0039" in SHELL
     assert "feTurbulence" not in SHELL  # grain does not return
+
+
+def test_tag_visibility_and_float_blur_levels():
+    # Hanekawa 2026-12-31: tags unreadable on white images, banding
+    # still visible. Pill chip tint 0.38 -> 0.60, expanded panel
+    # tint 0.22 -> 0.34 (collapsed keeps clean glass), dark CSS
+    # backing + tight shadow on pills for frost/CSS-glass, and the
+    # glass blur levels go RGBA16F float so slow gradients are not
+    # posterized in 8-bit before the final dither.
+    assert "metaExpanded ? 0.34 : 0.22" in JS
+    assert "add(el, 0.60, 0.40, 1.4, { noise: false })" in JS
+    assert "EXT_color_buffer_float" in JS
+    assert "gl.RGBA16F" in JS and "state.floatOk" in JS
+    assert "linear-gradient(rgb(10 12 18/.34),rgb(10 12 18/.34))" in SHELL
+    assert "text-shadow:0 1px 2px rgb(0 0 0/.55)" in SHELL

@@ -639,14 +639,20 @@ void main(void) {
         return { p, u: uniforms };
     }
 
-    function makeTexture(gl, w, h, filter) {
+    function makeTexture(gl, w, h, filter, float) {
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        if (w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        if (w && float) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0,
+                gl.RGBA, gl.HALF_FLOAT, null);
+        } else if (w) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0,
+                gl.RGBA, gl.UNSIGNED_BYTE, null);
+        }
         return tex;
     }
 
@@ -662,6 +668,15 @@ void main(void) {
             depth: false, stencil: false, preserveDrawingBuffer: false,
         });
         if (!gl) { state.failed = true; return false; }
+        // Float blur levels: RGBA8 half-res levels posterized slow
+        // gradients before the final dither ever saw them — the
+        // tag-box banding that survived x1.6 dither (Hanekawa
+        // 2026-12-31). Same float-FBO approach as the wallpaper
+        // deband in appearance.js; RGBA8 fallback where no float
+        // render targets exist.
+        state.floatOk = !!(gl.getExtension('EXT_color_buffer_float')
+            || gl.getExtension('EXT_color_buffer_half_float'));
+        if (state.floatOk) gl.getExtension('OES_texture_half_float_linear');
         try {
             state.programs = {
                 down: program(gl, DOWN), up: program(gl, UP),
@@ -801,7 +816,13 @@ void main(void) {
         // get the shader lens painted under them.
         const meta = document.documentElement.dataset.surface === 'glass'
             ? document.getElementById('galleryViewerMeta') : null;
-        add(meta, 0.22, 0.65, undefined, { noise: false });
+        // Expanded panel is a reading surface: stronger tint than
+        // the collapsed bar so tag text survives white images
+        // (Hanekawa 2026-12-31); collapsed keeps the clean glass.
+        const metaExpanded = meta
+            && meta.matches(':hover, .menu-pin, .band-pin, :focus-within');
+        add(meta, metaExpanded ? 0.34 : 0.22, 0.65, undefined,
+            { noise: false });
         // Tag pills: chip glass inside the expanded panel, drawn
         // after the panel so each chip replaces the panel glass with
         // its own rimmed lens (darker base tint than the panel, so
@@ -820,7 +841,9 @@ void main(void) {
                     const r = el.getBoundingClientRect();
                     if (r.left < br.left - 1 || r.right > br.right + 1
                         || r.top < br.top - 1 || r.bottom > br.bottom + 1) continue;
-                    add(el, 0.38, 0.40, 1.4, { noise: false });
+                    // 0.60: pastel category text on a white image
+                    // needs the chip itself dark (0.38 left it ~1.6:1)
+                    add(el, 0.60, 0.40, 1.4, { noise: false });
                     pills++;
                 }
             }
@@ -841,7 +864,7 @@ void main(void) {
         for (let i = 1; i <= CONFIG.iterations; i++) {
             const lw = Math.max(1, Math.round(w / (2 ** i)));
             const lh = Math.max(1, Math.round(h / (2 ** i)));
-            const tex = makeTexture(gl, lw, lh, gl.LINEAR);
+            const tex = makeTexture(gl, lw, lh, gl.LINEAR, state.floatOk);
             const fbo = gl.createFramebuffer();
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
