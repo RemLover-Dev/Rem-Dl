@@ -28,7 +28,14 @@ def test_frost_smooth_no_wavy_double_blur():
     assert "filter:blur(18px) brightness(1) saturate(1)!important" in TRANCHE
     assert "blur(16px) saturate(150%)" not in TRANCHE
     assert "background:linear-gradient(150deg" not in TRANCHE
-    assert "feTurbulence" in TRANCHE  # anti-banding dither
+    # anti-banding dither: kwin-style per-pixel uniform noise canvas
+    # (appearance.js), overlay blend; the frost-only SVG fractal
+    # overlay left dark gradients banded and is gone
+    assert ".deband-noise{" in TRANCHE
+    assert "mix-blend-mode" not in TRANCHE.split(".deband-noise{")[1].split("}")[0]
+    appearance = (Path(__file__).resolve().parents[1] / "web/js/appearance.js").read_text(encoding="utf-8")
+    assert "_ensureDebandNoise" in appearance
+    assert "_debandTileFor" in appearance
     large = TRANCHE.split("large surfaces: flat tint", 1)[1].split("popovers float", 1)[0]
     assert "background:var(--frost)!important" in large
     assert "backdrop-filter:none!important" in large

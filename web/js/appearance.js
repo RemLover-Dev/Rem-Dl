@@ -2,6 +2,68 @@
 // Loaded before script.js; uiConfig/currentActiveTheme are globals it
 // declares, only touched at call time (after both files have run).
 
+// Deband dither: kwin-effects-glass (GPL-3.0) kills blur banding with a
+// per-pixel uniform-noise texture (256x256, NEAREST/REPEAT) over the
+// blurred backdrop. The old SVG feTurbulence overlay was fractal
+// (spatially smooth) at 3.5% opacity and frost-only, so dark-blue
+// wallpaper gradients still stepped visibly. This canvas is per-pixel
+// sign noise on every surface, plain alpha (no mix-blend: a viewport
+// blend layer caused tile artifacts/glitch specks, cycle41). Alphas are
+// theme-tuned so the mean delta is ~0 on dark (or light) gradients:
+// white specks need far less alpha than black ones on a dark backdrop.
+let _debandCanvas = null;
+let _debandTile = null;
+function _debandTileFor(theme) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 256;
+    const tctx = tile.getContext("2d");
+    if (!tctx) return null;
+    const img = tctx.createImageData(256, 256);
+    const light = theme === "light";
+    const whiteA = light ? 15 : 4;   // /255
+    const blackA = light ? 4 : 15;   // /255
+    for (let i = 0; i < img.data.length; i += 4) {
+        if (Math.random() < 0.5) {
+            img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+            img.data[i + 3] = whiteA;
+        } else {
+            img.data[i + 3] = blackA;
+        }
+    }
+    tctx.putImageData(img, 0, 0);
+    return tile;
+}
+function _drawDebandNoise() {
+    if (!_debandCanvas || !_debandTile) return;
+    _debandCanvas.width = window.innerWidth;
+    _debandCanvas.height = window.innerHeight;
+    const ctx = _debandCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = ctx.createPattern(_debandTile, "repeat");
+    ctx.fillRect(0, 0, _debandCanvas.width, _debandCanvas.height);
+}
+function _ensureDebandNoise() {
+    if (_debandCanvas) return;
+    _debandTile = _debandTileFor(document.documentElement.dataset.theme);
+    if (!_debandTile) return;
+    _debandCanvas = document.createElement("canvas");
+    _debandCanvas.className = "deband-noise";
+    _debandCanvas.setAttribute("aria-hidden", "true");
+    _drawDebandNoise();
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(_drawDebandNoise, 150);
+    });
+    document.body.appendChild(_debandCanvas);
+}
+function _refreshDebandNoise(theme) {
+    if (!_debandCanvas) return;
+    _debandTile = _debandTileFor(theme);
+    _drawDebandNoise();
+}
+document.addEventListener("DOMContentLoaded", _ensureDebandNoise);
+
 function applySurfaceStyle(style) {
     const value = ["frost", "glass", "solid"].includes(style) ? style : "frost";
     document.documentElement.dataset.surface = value;
@@ -67,6 +129,7 @@ function applyRenderTheme(themeStr) {
     themeStr = themeStr === 'light' ? 'light' : 'dark';
     currentActiveTheme = themeStr;
     document.documentElement.setAttribute('data-theme', themeStr);
+    _refreshDebandNoise(themeStr);
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) themeMeta.content = themeStr === 'light' ? '#eef1f6' : '#0b0e14';
 

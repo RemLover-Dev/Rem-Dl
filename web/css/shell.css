@@ -649,9 +649,13 @@ input,select,textarea{max-width:100%}
    surfaces are a flat tint with no backdrop-filter of their own.
    A faint static noise dither breaks up any remaining 8-bit banding. */
 :root[data-surface="glass"] .wp-bg{inset:0;transform:none}
-:root[data-surface="frost"] .wp-bg::after{content:"";position:absolute;inset:0;
- background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
- opacity:.028;pointer-events:none}
+/* deband noise canvas (appearance.js): kwin-style per-pixel sign
+   noise, plain alpha (no mix-blend viewport layer: tile artifacts),
+   theme-tuned alphas = zero mean, over wallpaper + panels on every
+   surface; replaces the frost-only SVG fractal overlay that left
+   dark gradients banded. Static layer, pointer-transparent. */
+.deband-noise{position:fixed;inset:0;z-index:1;pointer-events:none}
+@media (prefers-reduced-transparency: reduce){.deband-noise{display:none}}
 :root[data-surface="frost"] .glass-panel-content{background:rgba(5,8,14,.14)}
 [data-theme="light"]:root[data-surface="frost"] .glass-panel-content{background:color-mix(in srgb,var(--bg) 22%,transparent)}
 /* light gallery on frost sits on the app bg, not a white slab (dark stays #000) */
@@ -710,9 +714,6 @@ input,select,textarea{max-width:100%}
 :root:not([data-effects="full"])[data-surface="glass"] .glass-panel-content{
  background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 72%,transparent),color-mix(in srgb,var(--bg) 84%,transparent));
 }
-/* frost+lite: keep the deband dither, drop the viewport-wide blend
-   (mix-blend re-blends against everything beneath it every paint) */
-:root:not([data-effects="full"])[data-surface="frost"] body::after{mix-blend-mode:normal}
 :root[data-surface="frost"] .tab-buttons{border-left:none!important;border-top:none!important;border-bottom:none!important;border-radius:0}
 :root[data-surface="frost"] .settings-card,:root[data-surface="frost"] .dual-progress-container,
 :root[data-surface="frost"] .console-wrapper,:root[data-surface="frost"] .image-card-log{border-radius:var(--card-r)!important}
@@ -948,15 +949,14 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 [data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
 /* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
    no crop/zoom from negative inset or scale); waves/banding are killed
-   by an un-blurred noise dither overlay, not by dimming. The dither
-   lives on body::after because a child of .wp-bg would be blurred by
-   the wallpaper filter itself. */
+   by the un-blurred .deband-noise canvas overlay (appearance.js), not
+   by dimming. It sits outside .wp-bg because a child would be blurred
+   by the wallpaper filter itself. */
 /* glitch specks: full-screen filter blur rasterizes in tiles; without
    its own composited layer, stale/unblurred tile fragments show as
    colored pixel specks over the frost. translateZ(0) promotes the
    wallpaper to one layer rasterized once (no scale/zoom/darken). */
 :root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}
-:root[data-surface="frost"] body::after{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 :root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
 /* All danger buttons are pink (Hanekawa 2026-12-30: every red button
    pink like Reset): original --btn-stop-bg #ff9ff3 from main, pink

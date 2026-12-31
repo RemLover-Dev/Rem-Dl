@@ -75,10 +75,11 @@ def test_color_wheel_cache_and_listener_cleanup():
 def test_glass_lite_readability_and_frost_lite_blend():
     assert ':root:not([data-effects="full"])[data-surface="glass"] .settings-card' in SHELL
     assert "var(--surface) 84%" in SHELL
-    assert ':root:not([data-effects="full"])[data-surface="frost"] body::after{mix-blend-mode:normal}' in SHELL
-    # deband dither preserved, but no viewport-wide mix-blend layer
-    # (tile artifacts = glitch specks); plain low-opacity noise instead
+    # deband dither is a plain-alpha noise canvas now; still no
+    # viewport-wide mix-blend layer (tile artifacts = glitch specks)
+    assert ".deband-noise{" in SHELL
     assert "mix-blend-mode:overlay" not in SHELL
+    assert "body::after" not in SHELL
 
 
 def test_ponytail_shadowed_rules_deleted():
