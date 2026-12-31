@@ -11,6 +11,8 @@ import re
 import copy
 import threading
 
+from core.atomic_io import write_json
+
 _lock = threading.Lock()
 _state = {"path": None, "data": None}
 _DEFAULT = {"siblings": {}, "parents": {}, "source_filters": {}}
@@ -48,15 +50,20 @@ def _load():
     return data
 
 
-def _save():
+def _save(data):
+    """Persist `data` durably before it becomes the live state.
+
+    write_json stages to a unique temp file, fsyncs it, renames, and
+    fsyncs the directory — the old fixed ``path + ".tmp"`` with no fsync
+    could tear on crash and collided with any other writer staging the
+    same name. Callers swap _state["data"] only after this returns, so
+    a failed write never leaves memory ahead of disk.
+    """
     path = _state["path"]
     if not path:
         return
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(_state["data"], fh)
-    os.replace(tmp, path)
+    write_json(path, data, backup=False)
 
 
 def _sanitize(mapping):
@@ -108,12 +115,13 @@ def set_relation(kind, tag, values):
         return False
     vals = [v for v in values if v != tag]
     with _lock:
-        data = _load()
+        data = copy.deepcopy(_load())
         if vals:
             data[kind][tag] = vals
         else:
             data[kind].pop(tag, None)
-        _save()
+        _save(data)
+        _state["data"] = data
     return True
 
 
@@ -153,10 +161,11 @@ def set_source_filter(source, whitelist, blacklist):
     if white is None or black is None:
         return False
     with _lock:
-        data = _load()
+        data = copy.deepcopy(_load())
         data["source_filters"][str(source).strip().lower()] = {
             "whitelist": white, "blacklist": black}
-        _save()
+        _save(data)
+        _state["data"] = data
     return True
 
 
@@ -164,7 +173,9 @@ def filter_import_tags(source, tags):
     """Apply per-source whitelist/blacklist to a tag dict/list."""
     with _lock:
         spec = _load()["source_filters"].get(str(source).strip().lower()) or {}
-    white, black = set(spec.get("whitelist") or []), set(spec.get("blacklist") or [])
+        # copy under the lock: the live lists must not escape it
+        white = set(spec.get("whitelist") or [])
+        black = set(spec.get("blacklist") or [])
     if isinstance(tags, dict):
         out = {}
         for bucket, vals in tags.items():

@@ -1,4 +1,5 @@
 import atexit
+import copy
 from core import fastjson as json
 import logging
 import os
@@ -96,30 +97,41 @@ class DatabaseManager:
 
     # --- User Learned Tags (Smart Low-Memory Tag Cache) ---
     @staticmethod
-    def load_learned_tags():
+    def _learned_cache_locked():
+        """The live cache; caller must hold _DB_LOCK and not let it escape."""
         global _learned_cache
+        if _learned_cache is None:
+            _learned_cache = {}
+            if os.path.exists(LEARNED_TAGS_FILE):
+                try:
+                    with open(LEARNED_TAGS_FILE, 'r', encoding='utf-8') as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        _learned_cache = loaded
+                except Exception:
+                    _learned_cache = {}
+        return _learned_cache
+
+    @staticmethod
+    def load_learned_tags():
+        # A copy: returning the live dict let callers mutate/iterate it
+        # outside _DB_LOCK while add_learned_tags rewrote it in place.
         with _DB_LOCK:
-            if _learned_cache is None:
-                _learned_cache = {}
-                if os.path.exists(LEARNED_TAGS_FILE):
-                    try:
-                        with open(LEARNED_TAGS_FILE, 'r', encoding='utf-8') as f:
-                            _learned_cache = json.load(f)
-                    except Exception:
-                        _learned_cache = {}
-            return _learned_cache
+            return copy.deepcopy(DatabaseManager._learned_cache_locked())
 
     @staticmethod
     def save_learned_tags(data):
         global _learned_cache, _learned_dirty, _learned_timer
         with _DB_LOCK:
-            _learned_cache = data
+            # disk first, memory second: a failed write must not leave
+            # the cache claiming state the file does not have, with the
+            # dirty flag already cleared so nothing retries it
+            DatabaseManager.save_json(LEARNED_TAGS_FILE, data)
+            _learned_cache = copy.deepcopy(data)
             _learned_dirty = False
             if _learned_timer is not None:
                 _learned_timer.cancel()
                 _learned_timer = None
-            # write atomically via save_json (.tmp + replace)
-            DatabaseManager.save_json(LEARNED_TAGS_FILE, data)
 
     @staticmethod
     def _schedule_learned_flush():
@@ -142,8 +154,11 @@ class DatabaseManager:
                 timer.cancel()
             if not _learned_dirty or _learned_cache is None:
                 return
-            _learned_dirty = False
+            # clear dirty only after the write lands: clearing first
+            # meant a failed flush was never retried and the learned
+            # tags vanished on exit
             DatabaseManager.save_json(LEARNED_TAGS_FILE, _learned_cache)
+            _learned_dirty = False
 
     @staticmethod
     def add_learned_tag(site, tag):
@@ -155,7 +170,7 @@ class DatabaseManager:
         global _learned_dirty
         site = str(site).lower().strip()
         with _DB_LOCK:
-            data = DatabaseManager.load_learned_tags()
+            data = DatabaseManager._learned_cache_locked()
             site_list = data.setdefault(site, [])
             known = set(site_list)
             changed = False
@@ -180,6 +195,7 @@ class DatabaseManager:
         q = "_".join(str(query).lower().split())
         if not q:
             return []
+        # load_learned_tags returns a copy, safe to iterate unlocked
         tags = DatabaseManager.load_learned_tags().get(site, [])
         return [t for t in tags if "_".join(str(t).lower().split()).startswith(q)][:limit]
 

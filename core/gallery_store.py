@@ -167,11 +167,21 @@ class GalleryStore:
         self._lock = threading.RLock()
         self._conn = None
         self._migrated = False
+        self._closed = False
+        # ids first inserted outside a full-replace save (a download landing
+        # while a rescan snapshot is in flight): the next save_entries whose
+        # snapshot predates them must not prune them (see save_entries)
+        self._recent_insert_ids = set()
 
     # --- connection / schema -------------------------------------------------
 
     def _connect(self):
         with self._lock:
+            if self._closed:
+                # A closed store must stay closed: silently reconnecting
+                # resurrects a second live store on the same DB next to
+                # the singleton that replaced this one.
+                raise RuntimeError("gallery store is closed")
             if self._conn is not None:
                 return self._conn
             os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
@@ -500,16 +510,21 @@ class GalleryStore:
 
     def all_entries_with_tags(self):
         """Full entries — offline scripts only; this is the resident-RAM path."""
-        conn = self._connect()
-        cols = ", ".join(ENTRY_FIELDS)
-        rows = conn.execute(f"SELECT {cols} FROM gallery ORDER BY rowid").fetchall()
-        tagmap = self._tags_for_ids(conn, [r["id"] for r in rows])
-        out = []
-        for r in rows:
-            d = _entry_from_row(r)
-            d["tags"] = tagmap.get(d["id"], {})
-            out.append(d)
-        return out
+        # Under the writer lock like every other read on the shared
+        # connection: unlocked, this saw another thread's uncommitted
+        # (possibly half-pruned) transaction and could interleave its
+        # two queries with a commit, returning torn entry/tag pairs.
+        with self._lock:
+            conn = self._connect()
+            cols = ", ".join(ENTRY_FIELDS)
+            rows = conn.execute(f"SELECT {cols} FROM gallery ORDER BY rowid").fetchall()
+            tagmap = self._tags_for_ids(conn, [r["id"] for r in rows])
+            out = []
+            for r in rows:
+                d = _entry_from_row(r)
+                d["tags"] = tagmap.get(d["id"], {})
+                out.append(d)
+            return out
 
     # --- gallery: writes -----------------------------------------------------
 
@@ -533,8 +548,9 @@ class GalleryStore:
                 downloaded_at=excluded.downloaded_at,
                 rating=excluded.rating, sources=excluded.sources,
                 meta_mtime=excluded.meta_mtime,
-                md5_misses=excluded.md5_misses, width=excluded.width,
-                height=excluded.height""",
+                md5_misses=excluded.md5_misses,
+                width=COALESCE(excluded.width, gallery.width),
+                height=COALESCE(excluded.height, gallery.height)""",
             (gid, fn, e.get("filepath"), e.get("site"),
              1 if e.get("favourite") else 0, e.get("downloaded_at"),
              e.get("rating"),
@@ -573,11 +589,24 @@ class GalleryStore:
                         "save_entries: refusing to prune "
                         f"{len(existing)} gallery entries from an empty save; "
                         "pass allow_empty=True to clear the gallery")
-                stale = [gid for gid in existing if gid not in present]
+                # Rows inserted after the caller's snapshot was taken are
+                # absent from `entries` through no fault of their own —
+                # pruning them deletes a just-downloaded entry and its
+                # tags. Give such rows one save of grace: a later snapshot
+                # either includes them (clearing the mark below) or still
+                # omits them once the grace is spent, and then they prune
+                # like any other dead row.
+                absent = [gid for gid in existing if gid not in present]
+                stale = [gid for gid in absent
+                         if gid not in self._recent_insert_ids]
+                protected = [gid for gid in absent
+                             if gid in self._recent_insert_ids]
                 for gid in stale:
                     conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
                     conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
                 conn.commit()
+                self._recent_insert_ids.difference_update(present)
+                self._recent_insert_ids.difference_update(protected)
             except Exception:
                 # a half-done prune left open would ride the next unrelated commit
                 conn.rollback()
@@ -588,11 +617,19 @@ class GalleryStore:
         """Upsert only the given entries; rows absent here remain untouched."""
         with self._lock:
             conn = self._connect()
+            existing = {r["id"] for r in
+                        conn.execute("SELECT id FROM gallery")}
             try:
                 for e in entries:
+                    gid = str(e.get("id") or e.get("filepath")
+                              or e.get("filename") or "")
+                    is_new = bool(gid) and gid not in existing
+                    existing.add(gid)
                     gid = self._upsert_fields_locked(conn, e)
                     if gid is None:
                         continue
+                    if is_new:
+                        self._recent_insert_ids.add(gid)
                     if "tags" in e:
                         self._set_tags_locked(conn, gid, e["tags"])
                 conn.commit()
@@ -601,8 +638,25 @@ class GalleryStore:
                 raise
 
     @contextmanager
+    def _txn_locked(self):
+        """Commit on success, roll back on any failure (lock held by caller).
+
+        Writers that skipped the rollback left a half-done transaction open
+        on the shared connection, to be flushed by the next unrelated
+        commit — or seen torn by the next reader."""
+        conn = self._connect()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+    @contextmanager
     def _reader(self):
         """Short-lived WAL snapshot; don't queue reads behind a Python writer."""
+        if self._closed:
+            raise RuntimeError("gallery store is closed")
         if self.db_path == ':memory:':
             with self._lock:
                 yield self._connect()
@@ -678,23 +732,23 @@ class GalleryStore:
         conds = " OR ".join("lower(filepath) LIKE '%." + ext + "'"
                             for ext in ("jxl", "jpg", "jpeg", "png", "webp",
                                         "gif", "bmp", "tiff", "tif"))
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute(
                 "UPDATE gallery SET width = NULL, height = NULL "
                 "WHERE width = -1 AND height = -1 AND (" + conds + ")")
-            conn.commit()
 
     def set_dims_bulk(self, rows):
         """[(width, height, id)] written in one transaction — the backfill's
         commit-per-row made 30k probes crawl at sqlite's fsync pace."""
         if not rows:
             return
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
+            # Only fill still-missing dims: the batch was probed from a
+            # snapshot, and a concurrent writer may have stored real
+            # dims since — a stale -1/probe must not overwrite them.
             conn.executemany(
-                "UPDATE gallery SET width = ?, height = ? WHERE id = ?", rows)
-            conn.commit()
+                "UPDATE gallery SET width = ?, height = ? WHERE id = ? "
+                "AND (width IS NULL OR height IS NULL)", rows)
 
     def all_ids(self):
         """Every gallery id — the starting set for an all-negation search."""
@@ -704,12 +758,19 @@ class GalleryStore:
     def insert_entry(self, record):
         with self._lock:
             conn = self._connect()
+            gid = str(record.get("id") or record.get("filepath")
+                      or record.get("filename") or "")
+            is_new = bool(gid) and conn.execute(
+                "SELECT 1 FROM gallery WHERE id = ?",
+                (gid,)).fetchone() is None
             try:
                 self._insert_entry_locked(conn, record)
                 conn.commit()
             except Exception:
                 conn.rollback()
                 raise
+            if is_new:
+                self._recent_insert_ids.add(gid)
 
     def update_fields(self, gid, fields):
         """Update non-tag columns only — tags are not reachable from here."""
@@ -747,47 +808,45 @@ class GalleryStore:
         ids = list(ids)
         if not ids:
             return 0
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             marks = ",".join("?" * len(ids))
             cur = conn.execute(
                 f"UPDATE gallery SET favourite = ? WHERE id IN ({marks})",
                 [1 if value else 0] + ids)
-            conn.commit()
             return cur.rowcount
 
     def delete(self, gid):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
             conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
-            conn.commit()
+            self._recent_insert_ids.discard(gid)
 
     def delete_by_filename(self, filename):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             gids = [r["id"] for r in conn.execute(
                 "SELECT id FROM gallery WHERE filename = ?", (filename,))]
             for gid in gids:
                 conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
                 conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
-            conn.commit()
+                self._recent_insert_ids.discard(gid)
             return bool(gids)
 
     def replace_all(self, entries):
         """Wholesale rewrite (offline scripts). Writes tags from real data."""
         with self._lock:
             conn = self._connect()
-            conn.execute("BEGIN")
             try:
+                conn.execute("BEGIN")
                 conn.execute("DELETE FROM gallery_tags")
                 conn.execute("DELETE FROM gallery")
                 for e in entries:
                     self._insert_entry_locked(conn, e)
                 conn.execute("COMMIT")
             except Exception:
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
+            self._recent_insert_ids.clear()
 
     # --- image history -------------------------------------------------------
 
@@ -956,17 +1015,13 @@ class GalleryStore:
 
     def history_delete(self, filename):
         """Legacy basename delete; callers should prefer ID/path methods."""
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute("DELETE FROM image_history WHERE filename = ?", (filename,))
-            conn.commit()
             return cur.rowcount
 
     def history_delete_by_id(self, history_id):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute("DELETE FROM image_history WHERE seq = ?", (int(history_id),))
-            conn.commit()
             return cur.rowcount
 
     def history_count_by_filename(self, filename):
@@ -981,14 +1036,12 @@ class GalleryStore:
         if not path:
             return 0
         normalized = path.replace("\\", "/")
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute(
                 "DELETE FROM image_history WHERE filepath = ? "
                 "OR REPLACE(filepath, '\\', '/') = ?",
                 (path, normalized),
             )
-            conn.commit()
             return cur.rowcount
 
     def history_delete_by_site_filepath(self, site, filepath):
@@ -996,21 +1049,17 @@ class GalleryStore:
         if not path:
             return 0
         normalized = path.replace("\\", "/")
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute(
                 "DELETE FROM image_history WHERE site = ? AND (filepath = ? "
                 "OR REPLACE(filepath, '\\', '/') = ?)",
                 (site, path, normalized),
             )
-            conn.commit()
             return cur.rowcount
 
     def history_clear(self):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute("DELETE FROM image_history")
-            conn.commit()
 
     def history_replace(self, entries):
         """Rewrite every history row, preserving the caller's list order.
@@ -1022,8 +1071,8 @@ class GalleryStore:
         with self._lock:
             conn = self._connect()
             n = len(entries)
-            conn.execute("BEGIN")
             try:
+                conn.execute("BEGIN")
                 conn.execute("DELETE FROM image_history")
                 conn.executemany(
                     """INSERT INTO image_history
@@ -1034,11 +1083,13 @@ class GalleryStore:
                      for i, e in enumerate(entries)])
                 conn.execute("COMMIT")
             except Exception:
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
 
     def close(self):
         with self._lock:
+            self._closed = True
             if self._conn is not None:
                 try:
                     self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
