@@ -1,6 +1,10 @@
 # Third-party notices
 
-Rem-Dl is GPL-3.0-licensed. Optional components, when installed by the user:
+Rem-Dl is GPL-3.0-only-licensed (see LICENSE). The complete
+inventory of third-party code, bundled assets, and dependencies is
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); this file is the
+attribution record for optional components and design references.
+Optional components, when installed by the user:
 
 - **pyvips** (MIT) binding to **libvips** (LGPL-2.1-or-later, dynamically
   linked at runtime; source: https://github.com/libvips/libvips).

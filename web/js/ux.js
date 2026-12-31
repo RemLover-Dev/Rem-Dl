@@ -134,8 +134,6 @@
         }],
         'toggle-menu': ['click', el => toggleMenu(el.dataset.arg)],
         'select-sort': ['click', el => selectSort(el, el.dataset.arg)],
-        'select-stars': ['click', el => selectStars(el, el.dataset.arg)],
-        'select-label': ['click', el => selectLabel(el, el.dataset.arg)],
         'select-history-sort': ['click', el => selectHistorySort(el, el.dataset.arg)],
         'open-history-picker': ['click', el => openHistoryPicker(el)],
         'theme-mode': ['change', el => changeThemeMode(el.value)],

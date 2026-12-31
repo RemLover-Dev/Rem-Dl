@@ -6,6 +6,10 @@
 # application; this image is the fallback for servers and minimal distros.
 FROM python:3.12-slim
 
+LABEL org.opencontainers.image.title="Rem-Dl" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/RemLover-Dev/Rem-Dl"
+
 WORKDIR /app
 
 # Docker needs an interface listener inside the container. Publish the host

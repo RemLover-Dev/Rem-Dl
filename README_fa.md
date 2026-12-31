@@ -399,6 +399,6 @@ mkdir -p dist/Rems_Dl/database && cp database/*_tag_names.json dist/Rems_Dl/data
 
 ## مجوز
 
-[GPL-3.0 License](LICENSE) برای کد خودمان؛ اطلاعیه‌های شخص ثالث در همان فایل آمده است: `workers/pixiv.py` تحت GPL-2.0 (اقتباس از gallery-dl) و وابستگی `rule34Py` تحت GPL-3.0 است.
+[GPL-3.0 License](LICENSE) (GPL-3.0-only) برای کد خودمان؛ `workers/pixiv.py` تحت GPL-2.0-or-later (اقتباس از gallery-dl) و وابستگی `rule34Py` تحت GPL-3.0-only است. فهرست کامل اطلاعیه‌های شخص ثالث در [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) و سابقهٔ انتساب در [NOTICE.md](NOTICE.md) آمده است.
 
 </div>

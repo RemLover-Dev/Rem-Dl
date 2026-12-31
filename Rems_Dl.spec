@@ -12,6 +12,10 @@ added_files = [
     ('web', 'web'),
     ('icon', 'icon'),
     ('.env.example', '.'),
+    # GPL-3.0 + third-party notices ship inside every binary/archive
+    ('LICENSE', '.'),
+    ('NOTICE.md', '.'),
+    ('THIRD_PARTY_NOTICES.md', '.'),
 ]
 
 # Collect package distribution metadata so importlib.metadata finds them in frozen bundles

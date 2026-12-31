@@ -9,9 +9,9 @@ JS = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "web/js").glob("*.j
 
 EXPECTED_COUNTS = {
     "open-tab": 26,  # + Library tab (2026-12-31)
-    "toggle-dropdown": 19,  # +1: All Stars filter (2026-12-31)
+    "toggle-dropdown": 18,
     "toggle-menu": 3,
-    "select-sort": 4,  # + Most/Fewest Stars (2026-12-31)
+    "select-sort": 2,
     "select-history-sort": 2,
     "open-history-picker": 2,
     "theme-mode": 3,

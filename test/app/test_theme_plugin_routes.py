@@ -108,3 +108,34 @@ def test_plugin_routes_approve_external_flow(client):
     r = http.get("/api/plugins/external/state", headers=headers,
                  environ_base={"REMOTE_ADDR": "192.168.1.5"})
     assert r.status_code == 401
+
+
+def test_theme_import_object_body_size_cap(client):
+    http, _manager = client
+    from core.theme_packs import MAX_THEME_BYTES
+    big = dict(THEME, padding="y" * (MAX_THEME_BYTES + 1))
+    r = http.post("/api/themes/import", json={"theme": big})
+    assert r.status_code == 413
+
+
+def test_theme_slug_collision_import_and_delete_one(client):
+    http, _manager = client
+    ids = []
+    try:
+        for name, accent in (("Collide!", "#ff5fa2"),
+                             ("Collide?", "#00ff00")):
+            theme = dict(THEME, name=name,
+                         colors=dict(THEME["colors"], accent=accent))
+            r = http.post("/api/themes/import", json={"theme": theme})
+            assert r.status_code == 200, r.get_json()
+            ids.append(r.get_json()["theme"]["id"])
+        assert ids == ["collide-dark", "collide-dark-2"]
+        # Deleting one colliding pack leaves the other standing.
+        r = http.post("/api/themes/delete", json={"id": ids[0]})
+        assert r.status_code == 200
+        themes = http.get("/api/themes").get_json()["themes"]
+        remaining = [t["id"] for t in themes if t["id"].startswith("collide")]
+        assert remaining == ["collide-dark-2"]
+    finally:
+        for tid in ids:
+            http.post("/api/themes/delete", json={"id": tid})

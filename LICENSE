@@ -685,12 +685,12 @@ own license terms, as listed below. If you redistribute the application --
 especially the prebuilt binaries from GitHub Releases -- you must comply
 with these licenses for the parts they cover.
 
-1. workers/pixiv.py -- GPL-2.0-only
+1. workers/pixiv.py -- GPL-2.0-or-later
    This file contains code adapted from gallery-dl
-   (https://codeberg.org/mikf/gallery-dl, Copyright 2014-2026 Mike Faehrmann,
-   license GPL-2.0-only). It is therefore distributed under the terms of the
-   GNU General Public License version 2. See the header of that file and
-   https://www.gnu.org/licenses/old-licenses/gpl-2.0.html.
+   (https://codeberg.org/mikf/gallery-dl, Copyright 2014-2026 Mike Faehrmann).
+   Per the header of that file it is distributed under the terms of the
+   GNU General Public License version 2 or (at your option) any later
+   version. See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html.
 
 2. gallery-dl tool (bundled dependency, run out-of-process) -- GPL-2.0-only
    The Zerochan worker and the Pixiv OAuth helper flow can drive a
@@ -709,6 +709,9 @@ with these licenses for the parts they cover.
    in requirements.txt plus this repository. See
    https://www.gnu.org/licenses/gpl-3.0.html.
 
-In short: our own code is GPL-3.0-only; workers/pixiv.py and gallery-dl are
-GPL-2.0-only (compatible with GPL-3.0); and the rule34Py library is
-GPL-3.0-only.
+In short: our own code is GPL-3.0-only; workers/pixiv.py is
+GPL-2.0-or-later and gallery-dl is GPL-2.0-only (both compatible with
+GPL-3.0); and the rule34Py library is GPL-3.0-only. The complete
+inventory of third-party code, bundled assets, and dependencies is in
+THIRD_PARTY_NOTICES.md, with the attribution record in NOTICE.md; both
+files ship with the application.

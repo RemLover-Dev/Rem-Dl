@@ -1104,10 +1104,21 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
 .gallery-viewer-top-btn.copy{right:184px}
 .gallery-viewer-top-btn.fit-width{right:224px}
 .gallery-viewer-top-btn.actual-size{right:264px}
+/* Focus eye slides right into the corner (144px -> 16px) instead of
+ * jumping there: `right` never changes, only the transform animates,
+ * so entering and leaving focus mode are the same motion reversed. */
+.gallery-viewer-top-btn.focus-mode{
+ transform:translateX(0);will-change:transform;
+ transition:transform .45s cubic-bezier(.4,0,.2,1),opacity .25s ease,
+  background-color .15s ease,color .15s ease!important}
 .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{
- opacity:.16!important;top:16px;right:16px}
+ opacity:.16!important;top:16px!important;right:144px!important;
+ transform:translateX(128px)!important}
 .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover,
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:focus-visible{opacity:1}
+.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:focus-visible{
+ opacity:1!important}
+@media (prefers-reduced-motion:reduce){
+ .gallery-viewer-top-btn.focus-mode{transition:none!important}}
 /* ===== WebGL2 glass shader (web/js/glass-shader.js) =====
    Port of kwin-effects-glass (GPL-3.0, see NOTICE.md): dual-Kawase
    blur + SDF refraction/rim/noise drawn on one canvas under the

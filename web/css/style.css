@@ -1529,19 +1529,9 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     transition: none !important;
 }
 
-/* Keep the focus toggle stationary in focus mode only; applying right:40px
-   in both states covered the Close button (cycle 25). */
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode,
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover {
-    position: absolute !important;
-    top: 30px !important;
-    right: 40px !important;
-    left: auto !important;
-    transform: none !important;
-    animation: none !important;
-    transition: none !important;
-    will-change: auto !important;
-}
+/* The focus toggle's focus-mode position/opacity/slide live in
+   shell.css (compact cluster + translateX slide to the corner);
+   pinning right/transform/transition here made it jump instead. */
 
 /* Restore normal layout when focus mode is off; preserve the existing
    single-image/start/end navigation rules and video-control opacity logic. */
@@ -1558,11 +1548,6 @@ input[type="number"]:focus::-webkit-outer-spin-button {
     display: flex;
 }
 
-/* Slight transparency for the stationary focus toggle, only while Focus Mode is active. */
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode,
-.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover {
-    opacity: 0.82 !important;
-}
 
 /* Remove the unwanted frame around the gallery image/viewer. */
 #galleryViewer {
@@ -1667,11 +1652,10 @@ input[type="number"]:focus::-webkit-outer-spin-button {
 /* cycle24: visible keyboard focus */
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 45%, transparent) !important; outline-offset: 2px; }
 
-/* ===== Viewer filmstrip + user star rating =====
+/* ===== Viewer filmstrip =====
    Overlay chrome on true black: the strip never resizes the image,
    it floats over the letterbox. Pink accent ring = current item,
-   matching the fav/pink language; stars are the same pink, not a
-   stock gold, so the viewer keeps one accent. */
+   matching the fav/pink language, so the viewer keeps one accent. */
 .gallery-viewer-top-btn.filmstrip-btn { left: 40px; color: var(--accent-color); }
 .gallery-viewer-top-btn.filmstrip-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-color) 26%, rgba(15, 15, 20, 0.8)); border-color: color-mix(in srgb, var(--accent-color) 55%, transparent); }
 .viewer-filmstrip { position: absolute; z-index: 10009; background: rgba(8, 8, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.1); scrollbar-width: thin; }
@@ -1685,15 +1669,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px s
 .viewer-filmstrip.show-labels .filmstrip-cell img { height: calc(100% - 16px); }
 .filmstrip-cell:hover { outline-color: color-mix(in srgb, var(--accent-color) 55%, transparent); }
 .filmstrip-cell.current { outline: 2px solid color-mix(in srgb, var(--accent-color) 92%, #fff); outline-offset: -2px; box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) 45%, transparent); }
-.filmstrip-cell[class*="label-"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.55); }
-.filmstrip-cell.label-red::after, .rating-dot.label-red { background: #ff5c5c; }
-.filmstrip-cell.label-yellow::after, .rating-dot.label-yellow { background: #ffd23f; }
-.filmstrip-cell.label-green::after, .rating-dot.label-green { background: #51cf66; }
-.filmstrip-cell.label-blue::after, .rating-dot.label-blue { background: #4dabf7; }
-.filmstrip-cell.label-purple::after, .rating-dot.label-purple { background: #b197fc; }
-.filmstrip-cell.label-pink::after, .rating-dot.label-pink { background: #ff9ff3; }
-.filmstrip-stars { position: absolute; left: 4px; bottom: 3px; color: var(--accent-color); font-size: 11px; letter-spacing: 1px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); pointer-events: none; }
-.viewer-filmstrip.show-labels .filmstrip-stars { bottom: 19px; }
 .filmstrip-label { display: block; height: 16px; line-height: 16px; padding: 0 4px; font-size: 10px; color: rgba(255, 255, 255, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw img { filter: blur(8px); }
 .filmstrip-resize { position: absolute; z-index: 2; }
@@ -1701,40 +1676,14 @@ body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw im
 .side-top .filmstrip-resize { bottom: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; }
 .side-left .filmstrip-resize { top: 0; bottom: 0; right: 0; width: 6px; cursor: ew-resize; }
 .side-right .filmstrip-resize { top: 0; bottom: 0; left: 0; width: 6px; cursor: ew-resize; }
-/* meta capsule + rating bar step aside for a bottom/top strip */
+/* meta capsule steps aside for a bottom/top strip */
 .gallery-viewer.strip-bottom .gallery-viewer-meta { bottom: calc(var(--strip-size, 84px) + 40px); }
 .gallery-viewer.strip-top .gallery-viewer-meta { bottom: 30px; }
-.gallery-viewer.strip-bottom .viewer-rating-bar { bottom: calc(var(--strip-size, 84px) + 24px); }
-.gallery-viewer.chrome-idle .viewer-filmstrip,
-.gallery-viewer.chrome-idle .viewer-rating-bar { opacity: 0.12; transition: opacity .6s ease; }
-.gallery-viewer.focus .viewer-filmstrip,
-.gallery-viewer.focus .viewer-rating-bar { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
-.viewer-rating-bar { position: absolute; left: 24px; bottom: 24px; z-index: 10010; display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: rgba(15, 18, 25, 0.92); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); color: #fff; }
-.rating-bar-stars { display: inline-flex; gap: 1px; }
-.rating-star { background: none; border: 0; padding: 2px; font-size: 17px; line-height: 1; color: rgba(255, 255, 255, 0.32); cursor: pointer; }
-.rating-star:hover { color: color-mix(in srgb, var(--accent-color) 70%, #fff); }
-.rating-star.on { color: var(--accent-color); text-shadow: 0 0 8px color-mix(in srgb, var(--accent-color) 55%, transparent); }
-.rating-bar-labels { display: inline-flex; gap: 5px; }
-.rating-dot { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.55); padding: 0; cursor: pointer; opacity: 0.45; }
-.rating-dot:hover { opacity: 0.85; }
-.rating-dot.on { opacity: 1; outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 1px; }
-.rating-bar-comment { width: 150px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; color: #fff; font-size: 12px; padding: 5px 10px; }
-.rating-bar-comment::placeholder { color: rgba(255, 255, 255, 0.45); }
-.rating-bar-comment:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent-color) 65%, transparent); outline-offset: 1px; }
-/* gallery card: user stars + colour label, bottom-left over the thumb */
-.gallery-card-stars { position: absolute; left: 6px; bottom: 5px; z-index: 3; color: var(--accent-color); font-size: 12px; letter-spacing: 1px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95); pointer-events: none; }
-.gallery-card-label-dot { position: absolute; left: 6px; top: 6px; z-index: 3; width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.55); pointer-events: none; }
-.gallery-card-label-dot.label-red { background: #ff5c5c; }
-.gallery-card-label-dot.label-yellow { background: #ffd23f; }
-.gallery-card-label-dot.label-green { background: #51cf66; }
-.gallery-card-label-dot.label-blue { background: #4dabf7; }
-.gallery-card-label-dot.label-purple { background: #b197fc; }
-.gallery-card-label-dot.label-pink { background: #ff9ff3; }
+.gallery-viewer.chrome-idle .viewer-filmstrip { opacity: 0.12; transition: opacity .6s ease; }
+.gallery-viewer.focus .viewer-filmstrip { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
 @media (max-width: 768px) {
     .gallery-viewer-top-btn.filmstrip-btn { left: 20px; }
-    .viewer-rating-bar { left: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
-    .rating-bar-comment { width: 90px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .viewer-filmstrip, .viewer-rating-bar { transition: none; }
+    .viewer-filmstrip { transition: none; }
 }

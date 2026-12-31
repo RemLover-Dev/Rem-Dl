@@ -1,5 +1,5 @@
 'use strict';
-/* Viewer filmstrip + user star rating bar.
+/* Viewer filmstrip.
  *
  * Filmstrip: thumbnail strip on any side (bottom default), windowed
  * rendering (only the visible cells + overscan exist in the DOM,
@@ -10,14 +10,9 @@
  * via HTML5 DownloadURL where the browser supports it. Thumbs come
  * from the existing /api/gallery/thumb/ endpoint as-is.
  *
- * Rating bar: the user's own 0-5 stars, colour label and comment
- * for the open gallery item (POST /api/gallery/user_rating; the
- * server mirrors to an XMP sidecar). Not the content rating.
- *
  * Loaded after script.js; cross-references are call-time globals.
  * script.js calls filmstripSync() when the viewer image changes.
  */
-const FILMSTRIP_LABELS = ['red', 'yellow', 'green', 'blue', 'purple', 'pink'];
 const _filmstrip = {
     on: storeGet('filmstrip_on') !== 'false',
     side: ['bottom', 'top', 'left', 'right'].includes(storeGet('filmstrip_side'))
@@ -183,10 +178,6 @@ function _filmstripTooltip(item) {
     if (img) {
         if (img.width > 0 && img.height > 0)
             lines.push(img.width + ' × ' + img.height);
-        const stars = Number(img.user_rating) || 0;
-        if (stars) lines.push('★'.repeat(stars) + '☆'.repeat(5 - stars));
-        if (img.color_label) lines.push('Label: ' + img.color_label);
-        if (img.user_comment) lines.push(img.user_comment);
         if (img.site) lines.push(img.site);
     }
     return lines.join('\n');
@@ -225,13 +216,11 @@ function _filmstripRenderWindow() {
         const row = vertical ? Math.floor(i / cols) : 0;
         const col = vertical ? i % cols : i;
         const img = item.img;
-        const stars = img ? Number(img.user_rating) || 0 : 0;
         const nsfw = img && typeof ratingBlurred === 'function' &&
             ratingBlurred(getGalleryImageRating(img));
         html += '<div class="filmstrip-cell' +
             (i === _filmstrip.current ? ' current' : '') +
             (nsfw ? ' is-nsfw' : '') +
-            (img && img.color_label ? ' label-' + img.color_label : '') +
             '" role="option" aria-selected="' +
             (i === _filmstrip.current) + '" data-index="' + i +
             '" draggable="true" title="' +
@@ -241,8 +230,6 @@ function _filmstripRenderWindow() {
             'px;height:' + (cellH - 8) + 'px">' +
             '<img src="' + galleryThumbUrl(item.filepath) +
             '" alt="" loading="lazy" decoding="async" draggable="true">' +
-            (stars ? '<span class="filmstrip-stars">' +
-                '★'.repeat(stars) + '</span>' : '') +
             (_filmstrip.labels ? '<span class="filmstrip-label">' +
                 escapeHtml(item.filename) + '</span>' : '') +
             '</div>';
@@ -288,124 +275,6 @@ function toggleFilmstrip() {
     filmstripSync();
 }
 
-/* --- user rating bar --- */
-function _ratingBarEl() {
-    let el = document.getElementById('viewerRatingBar');
-    if (el) return el;
-    const viewer = document.getElementById('galleryViewer');
-    if (!viewer) return null;
-    el = document.createElement('div');
-    el.id = 'viewerRatingBar';
-    el.className = 'viewer-rating-bar';
-    el.innerHTML =
-        '<span class="rating-bar-stars" role="radiogroup" ' +
-        'aria-label="Your star rating">' +
-        [1, 2, 3, 4, 5].map(n =>
-            '<button type="button" class="rating-star" data-stars="' + n +
-            '" role="radio" aria-checked="false" title="Rate ' + n +
-            ' star' + (n > 1 ? 's' : '') + ' (Alt+' + n + ')">★</button>'
-        ).join('') + '</span>' +
-        '<span class="rating-bar-labels" aria-label="Colour label">' +
-        FILMSTRIP_LABELS.map(c =>
-            '<button type="button" class="rating-dot label-' + c +
-            '" data-label="' + c + '" title="' + c +
-            ' label" aria-label="' + c + ' label"></button>').join('') +
-        '</span>' +
-        '<input type="text" class="rating-bar-comment" maxlength="2000" ' +
-        'placeholder="Comment…" aria-label="Comment on this image">';
-    viewer.appendChild(el);
-    el.querySelector('.rating-bar-stars').addEventListener('click', e => {
-        const btn = e.target.closest('.rating-star');
-        if (!btn) return;
-        const img = _ratingBarImage();
-        if (!img) return;
-        const n = Number(btn.dataset.stars);
-        // clicking the current rating again clears it
-        _saveUserRating({ stars: (Number(img.user_rating) || 0) === n ? 0 : n });
-    });
-    el.querySelector('.rating-bar-labels').addEventListener('click', e => {
-        const btn = e.target.closest('.rating-dot');
-        if (!btn) return;
-        const img = _ratingBarImage();
-        if (!img) return;
-        _saveUserRating({
-            color_label: img.color_label === btn.dataset.label
-                ? '' : btn.dataset.label });
-    });
-    const comment = el.querySelector('.rating-bar-comment');
-    const commit = () => {
-        const img = _ratingBarImage();
-        if (img && comment.value.trim() !== (img.user_comment || ''))
-            _saveUserRating({ comment: comment.value.trim() });
-    };
-    comment.addEventListener('blur', commit);
-    comment.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); comment.blur(); }
-        e.stopPropagation(); // viewer keys (arrows, G) stay out of typing
-    });
-    return el;
-}
-
-function _ratingBarImage() {
-    if (typeof viewerSingle !== 'undefined' && viewerSingle) return null;
-    return (galleryState.images || [])[viewerIndex] || null;
-}
-
-function _ratingBarSync() {
-    const el = _ratingBarEl();
-    if (!el) return;
-    const img = _ratingBarImage();
-    el.style.display = img ? '' : 'none';
-    if (!img) return;
-    const stars = Number(img.user_rating) || 0;
-    el.querySelectorAll('.rating-star').forEach(btn => {
-        const on = Number(btn.dataset.stars) <= stars;
-        btn.classList.toggle('on', on);
-        btn.setAttribute('aria-checked',
-            String(Number(btn.dataset.stars) === stars));
-    });
-    el.querySelectorAll('.rating-dot').forEach(btn =>
-        btn.classList.toggle('on', btn.dataset.label === img.color_label));
-    const comment = el.querySelector('.rating-bar-comment');
-    if (document.activeElement !== comment)
-        comment.value = img.user_comment || '';
-}
-
-async function _saveUserRating(fields) {
-    const img = _ratingBarImage();
-    if (!img) return;
-    try {
-        const resp = await fetch('/api/gallery/user_rating', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(Object.assign({ id: img.id }, fields)),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || !data.success)
-            throw new Error(data.error || ('rating ' + resp.status));
-        img.user_rating = data.user_rating;
-        img.user_comment = data.user_comment;
-        img.color_label = data.color_label;
-        if (data.sidecar === false && typeof showToast === 'function')
-            showToast('Rating saved in the library; the XMP sidecar ' +
-                'could not be written', { warn: true });
-    } catch (e) {
-        console.error('user rating save failed:', e);
-        if (typeof showToast === 'function')
-            showToast('Could not save rating', { warn: true });
-    }
-    _ratingBarSync();
-    const spacer = document.querySelector('#viewerFilmstrip .filmstrip-spacer');
-    if (spacer) spacer.dataset.window = '';
-    _filmstripRenderWindow();
-    // the gallery card behind the viewer carries the same badge
-    if (typeof renderGallery === 'function') renderGallery();
-}
-
-function setViewerStars(n) {
-    if (_ratingBarImage()) _saveUserRating({ stars: n });
-}
-
 /* Called by script.js whenever the viewer image changes (and on
  * close, where the viewer is hidden and everything just parks). */
 function filmstripSync() {
@@ -424,9 +293,6 @@ function filmstripSync() {
         _filmstripScrollToCurrent();
         _filmstripRenderWindow();
     }
-    _ratingBarSync();
-    const bar = document.getElementById('viewerRatingBar');
-    if (bar && !open) bar.style.display = 'none';
     const btn = document.getElementById('galleryViewerFilmstrip');
     if (btn) btn.setAttribute('aria-pressed', String(_filmstrip.on));
 }
@@ -471,10 +337,6 @@ document.addEventListener('keydown', e => {
     if ((e.key === 'g' || e.key === 'G') && !e.altKey) {
         e.preventDefault();
         toggleFilmstrip();
-    } else if (e.altKey && /^[0-5]$/.test(e.key)) {
-        // plain 0/1 are zoom keys in this viewer; Alt+digit rates
-        e.preventDefault();
-        setViewerStars(Number(e.key));
     }
 });
 document.addEventListener('DOMContentLoaded', _filmstripSyncSettings);

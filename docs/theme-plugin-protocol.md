@@ -85,10 +85,15 @@ Lifecycle, enforced server-side:
    request must echo the hash the UI displayed.
 3. **Changed files auto-disable.** If any file differs from the pinned
    hash the plugin is `changed`, cannot enable or run, and stays that
-   way until re-approved. The hash is re-verified immediately before
-   every execution.
+   way until re-approved. The hash (v2: versioned, length-framed
+   relpath + content, `__pycache__` included) is re-verified
+   immediately before every execution, and execution redirects the
+   Python bytecode cache to a fresh temp directory so planted `.pyc`
+   files are never read.
 4. **Enable** is separate from approval. Revoking trust deletes the
-   pinned hash, enable flag, format opt-ins and any API token.
+   pinned hash, enable flag, format opt-ins and any API token, kills
+   any in-flight run of that plugin, and drops its queued host
+   commands; disabling does the same to in-flight/queued work.
 5. Codec plugins additionally need a **per-format opt-in** (checkbox
    per declared format). `codec_for_format()` resolves live — highest
    priority opted-in codec wins over built-ins, no restart needed.
@@ -96,7 +101,8 @@ Lifecycle, enforced server-side:
 Execution is always out-of-process: argv list, never a shell string;
 scrubbed environment (PATH + plugin id); plugin folder as cwd;
 10 s (command) / 30 s (codec) timeout; stdout/stderr capped at
-64 KiB; codec output capped at 256 MiB. Entry points must live inside
+64 KiB and codec output at 256 MiB, both enforced while the plugin
+runs (it is killed at the cap, not buffered first). Entry points must live inside
 the plugin folder (no symlinks, no `__pycache__`); `.py` entries run
 with the app's Python, anything else must be directly executable.
 

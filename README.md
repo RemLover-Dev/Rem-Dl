@@ -95,7 +95,7 @@ again.
   `brew install vips`), and imagecodecs native-depth decode for
   Ultra HDR (libultrahdr bundled in the wheel — no separate native
   dep), EXR, HEIF/HEIC. Absence is graceful: ffmpeg/Pillow paths
-  remain. License notices in `NOTICE.md`.
+  remain. License notices in `THIRD_PARTY_NOTICES.md` / `NOTICE.md`.
 - **Library:** tag siblings/parents expand searches, `system:`
   predicates (`system:duplicate`, `system:filesize>2mb`,
   `system:width>1920`, `system:rating=explicit`, `system:favourite`),
@@ -444,7 +444,7 @@ The Linux build lands in `dist/Rems_Dl/Rems_Dl` (no `.exe` extension). Notes:
 ## FAQ
 
 **Is Rem-Dl free?**
-Yes. Rem-Dl is open source under the GPL-3.0 License. `workers/pixiv.py` is GPL-2.0 (adapted from gallery-dl), and `rule34Py` is GPL-3.0; the notices are in [LICENSE](LICENSE).
+Yes. Rem-Dl is open source under the GPL-3.0 License. `workers/pixiv.py` is GPL-2.0-or-later (adapted from gallery-dl), and `rule34Py` is GPL-3.0; see [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [NOTICE.md](NOTICE.md).
 
 **Does Rem-Dl work on macOS?**
 It can run from source on macOS, but prebuilt releases target Windows and Linux only. There is no macOS installer or tested build.
@@ -506,4 +506,4 @@ This software is provided for **educational and archiving purposes only**. Some 
 
 ## License
 
-[GPL-3.0 License](LICENSE) for our own code, with third-party notices in the same file: `workers/pixiv.py` is GPL-2.0-only (adapted from gallery-dl, bundled as a dependency and run out-of-process), and the `rule34Py` dependency is GPL-3.0-only. See [LICENSE](LICENSE) for details.
+[GPL-3.0 License](LICENSE) (GPL-3.0-only) for our own code. `workers/pixiv.py` is GPL-2.0-or-later (adapted from gallery-dl, which is bundled as a dependency and run out-of-process), and the `rule34Py` dependency is GPL-3.0-only. The complete third-party inventory is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with the attribution record in [NOTICE.md](NOTICE.md); all three files ship with the application.

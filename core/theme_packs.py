@@ -11,6 +11,7 @@ The built-in default packs describe the shipped palette exactly; applying
 one clears pack overrides and leaves the legacy color palette in charge,
 so the default look is preserved byte-for-byte.
 """
+import json
 import re
 
 FORMAT = "remdl-theme"
@@ -19,7 +20,7 @@ FORMAT_VERSION = 1
 BASE_KEYS = ("accent", "accent2", "background", "surface", "text",
              "muted", "border")
 REQUIRED_KEYS = ("accent", "background", "surface", "text")
-TOP_KEYS = {"format", "name", "author", "version", "variant",
+TOP_KEYS = {"format", "id", "name", "author", "version", "variant",
             "description", "colors"}
 VARIANTS = ("dark", "light")
 MAX_CUSTOM_THEMES = 32
@@ -105,6 +106,21 @@ def slugify(name, variant):
     return f"{slug}-{variant}"
 
 
+def unique_theme_id(base_id, taken):
+    """base_id, or base_id-2, -3, ... — the first id not in taken.
+
+    Distinct names slugify to the same id ("Mine!" / "Mine?", or a
+    custom "Rem Pink" vs the built-in); without disambiguation the
+    later pack shadowed the earlier one and deleting either deleted
+    both."""
+    if base_id not in taken:
+        return base_id
+    n = 2
+    while f"{base_id}-{n}" in taken:
+        n += 1
+    return f"{base_id}-{n}"
+
+
 def validate_theme(obj):
     """(normalized_theme | None, errors, warnings).
 
@@ -139,6 +155,15 @@ def validate_theme(obj):
     if variant not in VARIANTS:
         errors.append("variant must be 'dark' or 'light'")
         variant = "dark"
+    # An explicit id (written back on import/export so a disambiguated
+    # pack keeps its identity) must be a plain slug for this variant.
+    explicit_id = obj.get("id")
+    if explicit_id is not None and (
+            not isinstance(explicit_id, str)
+            or not _ID_RE.match(explicit_id)
+            or not re.search(rf"-{variant}(-\d+)?\Z", explicit_id)):
+        errors.append("id must be a slug ending in the variant")
+        explicit_id = None
     colors_in = obj.get("colors")
     if not isinstance(colors_in, dict):
         errors.append("colors must be an object")
@@ -181,7 +206,7 @@ def validate_theme(obj):
                 f"(aim for {floor}:1)")
     theme = {
         "format": FORMAT,
-        "id": slugify(name, variant),
+        "id": explicit_id or slugify(name, variant),
         "name": name.strip(),
         "author": author.strip(),
         "version": version,
@@ -314,11 +339,16 @@ def resolve_assignment(config):
     custom = {}
     raw = config.get("theme_packs") if isinstance(config, dict) else None
     if isinstance(raw, list):
+        # Built-in ids are taken first: a custom pack slugifying to
+        # one gets a suffix instead of shadowing / being shadowed.
+        taken = set(BUILTIN_BY_ID)
         for item in raw[:MAX_CUSTOM_THEMES]:
             theme, errors, _ = validate_theme(item) \
                 if isinstance(item, dict) else (None, ["bad"], [])
             if theme and not errors:
                 theme["builtin"] = False
+                theme["id"] = unique_theme_id(theme["id"], taken)
+                taken.add(theme["id"])
                 custom[theme["id"]] = theme
     assignment = config.get("theme_assignment") \
         if isinstance(config, dict) else None
@@ -347,6 +377,14 @@ def validate_theme_config(config):
         if not isinstance(packs, list) or len(packs) > MAX_CUSTOM_THEMES:
             return "Invalid theme_packs"
         for item in packs:
+            # The per-pack byte cap applies here too: writing packs
+            # through ui_config must not bypass MAX_THEME_BYTES.
+            try:
+                size = len(json.dumps(item).encode("utf-8"))
+            except (TypeError, ValueError):
+                return "Invalid theme pack: not JSON data"
+            if size > MAX_THEME_BYTES:
+                return "Invalid theme pack: theme file too large"
             _theme, errors, _w = validate_theme(item)
             if errors:
                 return f"Invalid theme pack: {errors[0]}"

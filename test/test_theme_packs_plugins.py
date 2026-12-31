@@ -338,3 +338,144 @@ def test_frontend_theme_plugin_wiring():
     ux = open(os.path.join(root, "web/js/ux.js"), encoding="utf-8").read()
     for action in ("theme-assign", "plugin-approve", "plugin-format"):
         assert action in ux
+
+
+# -- audit fixes (2026-12-31) ----------------------------------------------
+def test_plugin_hash_framing_no_stream_ambiguity(mgr):
+    from core.plugins import plugin_hash
+    # v1 hashed relpath\0content\0 as a bare stream: these two trees
+    # produced the same stream. Length framing must separate them.
+    a = os.path.join(mgr.plugins_dir, "aaa")
+    b = os.path.join(mgr.plugins_dir, "bbb")
+    os.makedirs(a); os.makedirs(b)
+    with open(os.path.join(a, "x"), "wb") as fh:
+        fh.write(b"y\0z")
+    with open(os.path.join(b, "x"), "wb") as fh:
+        fh.write(b"y")
+    with open(os.path.join(b, "z"), "wb") as fh:
+        fh.write(b"")
+    assert plugin_hash(a, mgr.plugins_dir) != plugin_hash(b, mgr.plugins_dir)
+    # Empty directories are part of the pinned tree too.
+    os.makedirs(os.path.join(a, "empty"))
+    before = plugin_hash(a, mgr.plugins_dir)
+    os.makedirs(os.path.join(a, "empty2"))
+    assert plugin_hash(a, mgr.plugins_dir) != before
+
+
+def test_pycache_is_hashed_and_never_read(mgr):
+    folder = _drop(mgr, pid="cmd", ptype="command", entry="run.py",
+                   caps=["command"],
+                   code="import helper, json; print(json.dumps("
+                        "{'v': helper.VALUE}))\n")
+    with open(os.path.join(folder, "helper.py"), "w") as fh:
+        fh.write("VALUE = 'source'\n")
+    plugin = mgr.discover()[0]
+    mgr.approve("cmd", plugin["hash"])
+    mgr.set_enabled("cmd", True)
+    # Planting bytecode after approval changes the hash: auto-disable.
+    cache = os.path.join(folder, "__pycache__")
+    os.makedirs(cache)
+    with open(os.path.join(cache, "helper.cpython-312.pyc"), "wb") as fh:
+        fh.write(b"planted")
+    plugin = mgr.discover()[0]
+    assert plugin["trust"] == "changed" and plugin["enabled"] is False
+    # Even if that exact tree is re-approved, execution redirects the
+    # bytecode cache to a fresh temp dir, so the planted .pyc (which
+    # is not even valid bytecode) is never read.
+    mgr.approve("cmd", plugin["hash"])
+    mgr.set_enabled("cmd", True)
+    result, error = mgr.run_command_plugin("cmd", {})
+    assert error is None and result == {"v": "source"}
+
+
+def test_unauthenticated_external_never_hashes(mgr, monkeypatch):
+    _drop(mgr, caps=["read-state"])
+    result = _approve_enable(mgr, "tool")
+    calls = []
+    import core.plugins as plugins_mod
+    real_hash = plugins_mod.plugin_hash
+    monkeypatch.setattr(plugins_mod, "plugin_hash",
+                        lambda *a, **k: calls.append(a) or real_hash(*a, **k))
+    assert mgr.authenticate_external("bogus", "127.0.0.1") is None
+    assert calls == []  # token checked before any hashing
+    # Matched token hashes only its own plugin, then caches briefly:
+    # guard + route authenticating the same request hash once total.
+    assert mgr.authenticate_external(result["token"], "127.0.0.1")
+    assert len(calls) == 1
+    assert mgr.authenticate_external(result["token"], "127.0.0.1")
+    assert len(calls) == 1
+    # Revoke clears the cache immediately.
+    mgr.revoke("tool")
+    assert mgr.authenticate_external(result["token"], "127.0.0.1") is None
+
+
+def test_revoke_and_disable_kill_inflight_and_drop_queue(mgr):
+    import threading
+    _drop(mgr, pid="cmd", ptype="command", entry="run.py",
+          caps=["command", "run-commands"],
+          code="import time; time.sleep(30)\n")
+    plugin = mgr.discover()[0]
+    mgr.approve("cmd", plugin["hash"])
+    mgr.set_enabled("cmd", True)
+    plugin = mgr.discover()[0]
+    seq, error = mgr.queue_host_command(plugin, "viewer.next")
+    assert error is None and seq
+    outcome = {}
+    runner = threading.Thread(
+        target=lambda: outcome.update(
+            zip(("result", "error"), mgr.run_command_plugin("cmd", {}))),
+        daemon=True)
+    runner.start()
+    # Wait until the process is actually running, then revoke.
+    for _ in range(200):
+        if mgr._running.get("cmd"):
+            break
+        threading.Event().wait(0.05)
+    assert mgr._running.get("cmd")
+    assert mgr.revoke("cmd") is True
+    runner.join(timeout=10)
+    assert not runner.is_alive()  # killed, did not sleep 30s
+    assert outcome["result"] is None and outcome["error"]
+    assert mgr.drain_host_commands() == []  # queued command dropped
+    # Queueing under the stale snapshot is refused too.
+    seq, error = mgr.queue_host_command(plugin, "viewer.next")
+    assert seq is None and error
+
+
+def test_plugin_output_cap_kills_while_running(mgr):
+    _drop(mgr, pid="cmd", ptype="command", entry="run.py",
+          caps=["command"],
+          code="import sys\n"
+               "while True:\n"
+               "    sys.stdout.write('x' * 65536); sys.stdout.flush()\n")
+    plugin = mgr.discover()[0]
+    mgr.approve("cmd", plugin["hash"])
+    mgr.set_enabled("cmd", True)
+    result, error = mgr.run_command_plugin("cmd", {})
+    assert result is None and "size cap" in error
+
+
+def test_theme_slug_collisions_disambiguated():
+    mine_bang = dict(GOOD, name="Mine!")
+    mine_q = dict(GOOD, name="Mine?",
+                  colors=dict(GOOD["colors"], accent="#00ff00"))
+    builtin_shadow = dict(GOOD, name="Rem Pink")
+    resolved, custom = resolve_assignment(
+        {"theme_packs": [mine_bang, mine_q, builtin_shadow]})
+    assert set(custom) == {"mine-dark", "mine-dark-2", "rem-pink-dark-2"}
+    assert custom["mine-dark"]["name"] == "Mine!"
+    assert custom["mine-dark-2"]["name"] == "Mine?"
+    # Built-in keeps its id and stays reachable.
+    assert BUILTIN_BY_ID["rem-pink-dark"]["builtin"] is True
+
+
+def test_theme_pack_byte_cap_in_ui_config_gate():
+    from core.theme_packs import MAX_THEME_BYTES
+    big = dict(GOOD, description="x" * 240,
+               colors=dict(GOOD["colors"]))
+    # Pad past the cap with an (invalid anyway) huge unknown field:
+    # the gate must reject on size, and a valid-but-huge pack too.
+    big["padding"] = "y" * (MAX_THEME_BYTES + 1)
+    assert validate_ui_config_changes({"theme_packs": [big]}) is not None
+    from core.theme_packs import validate_theme_config
+    assert "too large" in validate_theme_config({"theme_packs": [big]})

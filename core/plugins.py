@@ -25,9 +25,11 @@ import json
 import os
 import re
 import secrets
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -69,25 +71,42 @@ def _is_link(path):
     return bool(isjunction and isjunction(path))
 
 
+HASH_VERSION = 2
+
+
 def plugin_hash(folder, root=None):
-    """SHA-256 over every file (relpath + bytes), or None if the folder
+    """SHA-256 over every file and directory, or None if the folder
     contains anything unhashable (symlink, special file, oversize).
-    __pycache__ is excluded: Python rewrites it, and entry points are
-    never loaded from it."""
+
+    Framing (v2): a versioned domain separator, then per entry a
+    kind byte plus 8-byte big-endian length prefixes for the relpath
+    and (for files) the content size, so no two different trees can
+    produce the same byte stream by shifting bytes between a path
+    and a file body. __pycache__ is hashed like everything else:
+    Python imports planted .pyc files from it, so excluding it let
+    unapproved bytecode ride on an approved tree (execution also
+    redirects the bytecode cache to a fresh temp dir, see _run).
+    Approvals pinned under the v1 framing simply read as "changed"
+    and need one re-approval."""
     folder = os.path.realpath(folder)
     root = os.path.realpath(root or PLUGINS_DIR)
     if not folder.startswith(root + os.sep):
         return None
     h = hashlib.sha256()
+    h.update(b"rems-plugin-hash\x00")
+    h.update(bytes([HASH_VERSION]))
     count = total = 0
     for parent, dirs, files in os.walk(folder):
-        kept = []
+        dirs.sort()
         for d in dirs:
-            if _is_link(os.path.join(parent, d)):
+            full = os.path.join(parent, d)
+            if _is_link(full):
                 return None
-            if d != "__pycache__":
-                kept.append(d)
-        dirs[:] = sorted(kept)
+            rel = os.path.relpath(full, folder).replace(os.sep, "/")
+            rel_b = rel.encode("utf-8")
+            h.update(b"d")
+            h.update(len(rel_b).to_bytes(8, "big"))
+            h.update(rel_b)
         for name in sorted(files):
             full = os.path.join(parent, name)
             try:
@@ -102,17 +121,22 @@ def plugin_hash(folder, root=None):
             if count > MAX_PLUGIN_FILES or total > MAX_PLUGIN_BYTES:
                 return None
             rel = os.path.relpath(full, folder).replace(os.sep, "/")
-            h.update(rel.encode("utf-8"))
-            h.update(b"\0")
+            rel_b = rel.encode("utf-8")
+            h.update(b"f")
+            h.update(len(rel_b).to_bytes(8, "big"))
+            h.update(rel_b)
+            h.update(size.to_bytes(8, "big"))
+            read = 0
             try:
                 with open(full, "rb") as stream:
                     for chunk in iter(lambda: stream.read(1 << 20), b""):
+                        read += len(chunk)
                         h.update(chunk)
             except OSError:
                 return None
-            h.update(b"\0")
+            if read != size:
+                return None  # changed under us: never pin a moving tree
     return h.hexdigest() if count else None
-
 
 def validate_manifest(obj, folder_id):
     """(manifest | None, errors). Strict: unknown keys and undeclared
@@ -175,6 +199,101 @@ def validate_manifest(obj, folder_id):
     }, []
 
 
+
+def _kill_tree(proc):
+    """Kill a plugin process and (POSIX) its whole session, so a
+    revoked plugin's children do not outlive it."""
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            return
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _communicate_capped(proc, stdin_bytes, timeout, cap,
+                        watch_path=None, watch_cap=None):
+    """Feed stdin, drain stdout/stderr with a hard byte cap, enforce
+    the timeout and the watched output-file size while running.
+    Returns (proc-like, error); proc.stdout/stderr are bytes."""
+    out, err = [], []
+    overflow = []
+
+    def drain(stream, sink):
+        total = 0
+        try:
+            while True:
+                chunk = stream.read1(65536) if hasattr(stream, "read1") \
+                    else stream.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cap:
+                    overflow.append(True)
+                    _kill_tree(proc)
+                    break
+                sink.append(chunk)
+        except (OSError, ValueError):
+            pass
+
+    def feed():
+        try:
+            if stdin_bytes:
+                proc.stdin.write(stdin_bytes)
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+
+    threads = [threading.Thread(target=drain, args=(proc.stdout, out),
+                                daemon=True),
+               threading.Thread(target=drain, args=(proc.stderr, err),
+                                daemon=True),
+               threading.Thread(target=feed, daemon=True)]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + timeout
+    error = None
+    while True:
+        try:
+            proc.wait(timeout=0.05)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if overflow:
+            error = "plugin output exceeded the size cap"
+            break
+        if watch_path and watch_cap:
+            try:
+                if os.path.getsize(watch_path) > watch_cap:
+                    error = "codec output size out of bounds"
+                    _kill_tree(proc)
+                    break
+            except OSError:
+                pass
+        if time.monotonic() >= deadline:
+            error = f"plugin timed out after {timeout}s"
+            _kill_tree(proc)
+            break
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        proc.wait()
+    for thread in threads:
+        thread.join(timeout=2)
+    if error is None and overflow:
+        error = "plugin output exceeded the size cap"
+    if error is not None:
+        return None, error
+    proc.stdout = b"".join(out)
+    proc.stderr = b"".join(err)
+    return proc, None
+
+
 class PluginManager:
     """Discovery + trust state + out-of-process execution + external API
     state (published photo/list/selection, navigation events, host
@@ -190,6 +309,9 @@ class PluginManager:
         self._events = []
         self._commands = []
         self._command_seq = 0
+        self._running = {}       # pid -> set of live Popen
+        self._generation = {}    # pid -> trust generation (revoke bumps)
+        self._auth_cache = {}    # (digest, addr) -> (plugin, expiry)
         os.makedirs(self.plugins_dir, exist_ok=True)
 
     # -- persisted trust state -------------------------------------------
@@ -208,9 +330,9 @@ class PluginManager:
         return entry if isinstance(entry, dict) else {}
 
     # -- discovery --------------------------------------------------------
-    def discover(self):
-        """All plugins with manifest, current hash, and trust state.
-        Never executes plugin code."""
+    def discover(self, only_pid=None):
+        """All plugins (or just only_pid) with manifest, current
+        hash, and trust state. Never executes plugin code."""
         state = self._load_state()
         out = []
         try:
@@ -218,6 +340,8 @@ class PluginManager:
         except OSError:
             return out
         for name in names:
+            if only_pid is not None and name != only_pid:
+                continue
             folder = os.path.join(self.plugins_dir, name)
             if not _ID_RE.match(name) or _is_link(folder) \
                     or not os.path.isdir(folder):
@@ -265,16 +389,32 @@ class PluginManager:
         return out
 
     def _find(self, pid):
-        for plugin in self.discover():
-            if plugin["id"] == pid:
-                return plugin
-        return None
+        found = self.discover(only_pid=pid)
+        return found[0] if found else None
 
     def public_list(self):
         return [{k: v for k, v in p.items() if k != "folder"}
                 for p in self.discover()]
 
     # -- trust actions ----------------------------------------------------
+    def _invalidate(self, pid, kill=False):
+        """Drop cached auth + queued host commands for pid; with
+        kill=True also stop its in-flight processes. Bumping the
+        generation makes a run that hashed but has not spawned yet
+        abort instead of exec'ing under revoked trust."""
+        self._generation[pid] = self._generation.get(pid, 0) + 1
+        self._auth_cache = {k: v for k, v in self._auth_cache.items()
+                            if v[0]["id"] != pid}
+        self._commands = [c for c in self._commands
+                          if c["plugin"] != pid]
+        if kill:
+            for proc in list(self._running.get(pid, ())):
+                _kill_tree(proc)
+
+    def _still_trusted(self, plugin):
+        entry = self._entry(self._load_state(), plugin["id"])
+        return bool(entry.get("enabled")) and \
+            entry.get("approved_hash") == plugin["approved_hash"]
     def approve(self, pid, expected_hash):
         """Pin the current hash. The caller must echo the hash the UI
         displayed; a mismatch means the files changed under the user."""
@@ -293,6 +433,7 @@ class PluginManager:
                     and not entry.get("token_hash"):
                 token = self._issue_token(entry)
             self._save_state(state)
+            self._invalidate(pid)
             return {"plugin": self._find(pid), "token": token}, None
 
     @staticmethod
@@ -311,6 +452,7 @@ class PluginManager:
             entry = state["plugins"].setdefault(pid, {})
             token = self._issue_token(entry)
             self._save_state(state)
+            self._invalidate(pid)
             return token, None
 
     def revoke(self, pid):
@@ -320,6 +462,7 @@ class PluginManager:
                 return False
             del state["plugins"][pid]
             self._save_state(state)
+            self._invalidate(pid, kill=True)
             return True
 
     def set_enabled(self, pid, enabled):
@@ -332,6 +475,9 @@ class PluginManager:
             state = self._load_state()
             state["plugins"].setdefault(pid, {})["enabled"] = bool(enabled)
             self._save_state(state)
+            # Disabling stops in-flight runs and queued commands too,
+            # not just future ones.
+            self._invalidate(pid, kill=not enabled)
             return True, None
 
     def set_format_optin(self, pid, fmt, optin):
@@ -378,35 +524,70 @@ class PluginManager:
             return [sys.executable, entry]
         return [entry]
 
-    def _run(self, plugin, args, stdin_bytes=b"", timeout=COMMAND_TIMEOUT):
+    def _run(self, plugin, args, stdin_bytes=b"", timeout=COMMAND_TIMEOUT,
+             watch_path=None, watch_cap=None):
         """Out-of-process, argv only, scrubbed env, capped output.
-        Re-verifies the hash immediately before exec: approval covers
-        exactly the bytes that were approved."""
-        if plugin_hash(plugin["folder"], self.plugins_dir) != plugin["approved_hash"]:
+
+        Trust is re-verified against the live state and the tree is
+        re-hashed immediately before spawn; the generation check and
+        process registration happen under the lock, so a revoke or
+        disable either lands first (this run aborts) or finds the
+        registered process and kills it. Output is drained with a
+        hard cap while the process runs — a plugin spewing gigabytes
+        is killed at the cap, not buffered first. watch_path (codec
+        output file) is size-polled the same way."""
+        generation = self._generation.get(plugin["id"], 0)
+        if not self._still_trusted(plugin):
+            return None, "plugin is no longer trusted and enabled"
+        if plugin_hash(plugin["folder"], self.plugins_dir) \
+                != plugin["approved_hash"]:
             return None, "plugin files changed since approval"
         argv = self._entry_argv(plugin)
         if argv is None:
             return None, "entry point missing or escapes the plugin folder"
-        env = {"PATH": os.environ.get("PATH", ""),
-               "REMS_PLUGIN_ID": plugin["id"],
-               "PYTHONDONTWRITEBYTECODE": "1"}
-        if os.name == "nt":
-            for key in ("SystemRoot", "TEMP", "TMP"):
-                if key in os.environ:
-                    env[key] = os.environ[key]
-        try:
-            proc = subprocess.run(
-                argv + args, input=stdin_bytes, capture_output=True,
-                timeout=timeout, shell=False, env=env,
-                cwd=plugin["folder"])
-        except subprocess.TimeoutExpired:
-            return None, f"plugin timed out after {timeout}s"
-        except OSError as exc:
-            return None, f"plugin failed to start: {exc.strerror or exc}"
-        if len(proc.stdout) > MAX_OUTPUT_BYTES \
-                or len(proc.stderr) > MAX_OUTPUT_BYTES:
-            return None, "plugin output exceeded the size cap"
-        return proc, None
+        with tempfile.TemporaryDirectory(
+                prefix="rems-plugin-pycache-") as pycache:
+            env = {"PATH": os.environ.get("PATH", ""),
+                   "REMS_PLUGIN_ID": plugin["id"],
+                   "PYTHONDONTWRITEBYTECODE": "1",
+                   # Planted __pycache__/.pyc in the plugin tree is
+                   # never read: the cache lives in a fresh temp dir.
+                   "PYTHONPYCACHEPREFIX": pycache}
+            if os.name == "nt":
+                for key in ("SystemRoot", "TEMP", "TMP"):
+                    if key in os.environ:
+                        env[key] = os.environ[key]
+            popen_kw = {}
+            if os.name == "posix":
+                popen_kw["start_new_session"] = True
+            elif os.name == "nt":
+                popen_kw["creationflags"] = \
+                    subprocess.CREATE_NEW_PROCESS_GROUP
+            with self._lock:
+                if self._generation.get(plugin["id"], 0) != generation \
+                        or not self._still_trusted(plugin):
+                    return None, "plugin trust was revoked before it ran"
+                try:
+                    proc = subprocess.Popen(
+                        argv + args, stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        shell=False, env=env, cwd=plugin["folder"],
+                        **popen_kw)
+                except OSError as exc:
+                    return None, \
+                        f"plugin failed to start: {exc.strerror or exc}"
+                self._running.setdefault(plugin["id"], set()).add(proc)
+            try:
+                return _communicate_capped(
+                    proc, stdin_bytes, timeout, MAX_OUTPUT_BYTES,
+                    watch_path, watch_cap)
+            finally:
+                with self._lock:
+                    running = self._running.get(plugin["id"])
+                    if running is not None:
+                        running.discard(proc)
+                        if not running:
+                            del self._running[plugin["id"]]
 
     def run_command_plugin(self, pid, request):
         plugin = self._find(pid)
@@ -437,7 +618,9 @@ class PluginManager:
             return None, None
         proc, error = self._run(
             plugin, ["decode", os.path.abspath(input_path),
-                     os.path.abspath(output_path)], timeout=CODEC_TIMEOUT)
+                     os.path.abspath(output_path)], timeout=CODEC_TIMEOUT,
+            watch_path=os.path.abspath(output_path),
+            watch_cap=MAX_CODEC_OUTPUT_BYTES)
         if error:
             return plugin["id"], error
         if proc.returncode != 0:
@@ -452,22 +635,44 @@ class PluginManager:
 
     # -- external-tool API ------------------------------------------------
     def authenticate_external(self, token, remote_addr):
-        """Plugin for a localhost external-tool token, or None. Only
-        trusted+enabled external-tool plugins; hash compared in
-        constant time; the raw token is never stored."""
+        """Plugin for a localhost external-tool token, or None.
+
+        The token hash is matched against stored state first — an
+        unauthenticated request never triggers plugin discovery or
+        tree hashing (that was a loopback DoS: every bogus request
+        hashed every plugin, twice). Only a matched token pays for
+        hashing its own plugin to confirm trust, and that result is
+        cached briefly because the access guard and the route both
+        authenticate the same request; any trust mutation clears
+        the cache immediately."""
         if remote_addr not in ("127.0.0.1", "::1") \
                 or not isinstance(token, str) or not token:
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
+        cache_key = (digest, remote_addr)
+        with self._lock:
+            cached = self._auth_cache.get(cache_key)
+            if cached and cached[1] > time.monotonic():
+                return cached[0]
         state = self._load_state()
-        for plugin in self.discover():
-            if not plugin["enabled"] or not plugin["manifest"] \
-                    or plugin["manifest"]["type"] != "external-tool":
+        matched = None
+        for pid, entry in state.get("plugins", {}).items():
+            if not isinstance(entry, dict):
                 continue
-            stored = self._entry(state, plugin["id"]).get("token_hash")
+            stored = entry.get("token_hash")
             if stored and hmac.compare_digest(digest, stored):
-                return plugin
-        return None
+                matched = pid
+                break
+        if matched is None:
+            return None
+        plugin = self._find(matched)
+        if plugin is None or not plugin["enabled"] \
+                or not plugin["manifest"] \
+                or plugin["manifest"]["type"] != "external-tool":
+            return None
+        with self._lock:
+            self._auth_cache[cache_key] = (plugin, time.monotonic() + 2.0)
+        return plugin
 
     def publish_state(self, current, items, selection):
         """UI-published snapshot external tools read. Bounded, plain
@@ -502,6 +707,10 @@ class PluginManager:
             return None, "command not in the allowlist"
         if "run-commands" not in plugin["manifest"]["capabilities"]:
             return None, "plugin did not declare run-commands"
+        # The auth snapshot may predate a revoke/disable (brief auth
+        # cache); queued commands re-check live trust state.
+        if not self._still_trusted(plugin):
+            return None, "plugin is no longer trusted and enabled"
         with self._lock:
             self._commands = [c for c in self._commands
                               if c["expires"] > time.time()][-31:]
