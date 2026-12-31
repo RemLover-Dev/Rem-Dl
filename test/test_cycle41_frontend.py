@@ -98,9 +98,14 @@ def test_glass_lite_readability_and_frost_lite_blend():
     assert "backgroundSize" in APPEAR
     assert ':root[data-surface="glass"] .console-wrapper {\n' \
         '    backdrop-filter: blur(var(--console-blur, 0px));' in SHELL
-    # fixed 62% flat tint (opacity slider removed 2026-12-31:
-    # 100% glass/frost is just solid; blur is the user control)
-    assert "background: color-mix(in srgb, var(--surface) 62%, transparent);" in SHELL
+    # fixed 25% flat tint, restored to the old 20-30% range
+    # (opacity slider removed 2026-12-31: 100% glass/frost is
+    # just solid; blur is the user control)
+    assert "background: color-mix(in srgb, var(--surface) 25%, transparent);" in SHELL
+    assert "var(--surface) 62%" not in SHELL
+    # Library tab removed from nav (Hanekawa 2026-12-31);
+    # backend/content kept, no nav entry points at it
+    assert 'data-arg="Library"' not in INDEX
     assert 'id="consoleOpacity"' not in INDEX
     assert "console-opacity" not in UX
     assert "changeConsoleOpacity" not in APPEAR

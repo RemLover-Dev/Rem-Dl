@@ -8,7 +8,7 @@ UX = (ROOT / "web/js/ux.js").read_text(encoding="utf-8")
 JS = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "web/js").glob("*.js")}
 
 EXPECTED_COUNTS = {
-    "open-tab": 26,  # + Library tab (2026-12-31)
+    "open-tab": 25,  # Library tab removed (2026-12-31)
     "toggle-dropdown": 18,
     "toggle-menu": 3,
     "select-sort": 2,
