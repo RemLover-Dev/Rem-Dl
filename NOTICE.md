@@ -13,15 +13,20 @@ Rem-Dl is GPL-3.0-licensed. Optional components, when installed by the user:
   virtualizer in `web/js/virtual-grid.js` (own implementation).
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects were design references only).
-- **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass):
-  the viewer glass recipe in `web/css/shell.css` is a translation of its
-  default parameters into CSS — blur strength 6/15 with finetune 3
-  (dual-Kawase kernel sigma ≈ 15px → `blur(15px)`), saturation
-  compensation 1.18 + 0.13·0.89 ≈ 1.30, brightness/contrast 1.0, tint as
-  a separate fill layer, 1.9px rim with top-right/bottom-left specular
-  corners, and additive deband noise ≈ +0.8%. No shader or source code
-  was copied; values were re-derived for CSS `backdrop-filter` (which
-  cannot reproduce the shader's luma-gated saturation or refraction).
-  Adopted at the project owner's direction (Hanekawa, 2026-12-31
-  10:34 Tehran: "the license is now gpl 3"); Rem-Dl is GPL-3.0-only
-  and this entry is the attribution record for the translated recipe.
+- **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass,
+  commit a589608): shader code ported to WebGL2 in
+  `web/js/glass-shader.js` — dual-Kawase down/upsample 9-tap kernels
+  with luma-gated saturation compensation, the onscreen rounded-box
+  SDF mask, glass SDF refraction (plain + Snell's-law IOR with RGB
+  fringing), rim OKLab glow and corner speculars, OKLab saturation,
+  and the additive 256x256 deband noise. Values follow its defaults
+  where the existing CSS recipe already did (BlurStrength 6/15 ->
+  3 iterations at offset 3.2, finetune 3 -> 0.89, saturation
+  compensation 1.18 + 0.13*0.89, brightness/contrast 1.0, RimWidth
+  19 -> 1.9px, specular corners top-right/bottom-left); refraction
+  and rim, off by default upstream, are enabled at modest strengths
+  documented in that file. The CSS `backdrop-filter` glass in
+  `web/css/shell.css` remains as the fallback when WebGL2 is
+  unavailable. Adopted at the project owner's direction (Hanekawa,
+  2026-12-31 10:34 Tehran: "the license is now gpl 3"); Rem-Dl is
+  GPL-3.0-only and this entry is the attribution record for the port.

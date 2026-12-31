@@ -1108,3 +1108,36 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
  opacity:.16!important;top:16px;right:16px}
 .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover,
 .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:focus-visible{opacity:1}
+/* ===== WebGL2 glass shader (web/js/glass-shader.js) =====
+   Port of kwin-effects-glass (GPL-3.0, see NOTICE.md): dual-Kawase
+   blur + SDF refraction/rim/noise drawn on one canvas under the
+   viewer chrome. Only while data-glass-shader="on" (set after the
+   first successful render); otherwise the CSS backdrop-filter glass
+   above is the fallback and renders exactly as before. While on,
+   the CSS border/inset edge is dropped — the shader rim is the one
+   edge, so no double arc — and the meta noise ::before is off
+   because the shader's SDF-masked noise pass replaces it. */
+.gallery-viewer .glass-shader-canvas{display:block;position:absolute;inset:0;
+ width:100%;height:100%;pointer-events:none;z-index:10008}
+.gallery-viewer.chrome-idle .glass-shader-canvas{opacity:.12;transition:opacity .6s ease}
+.gallery-viewer.focus .glass-shader-canvas{opacity:0}
+:root[data-glass-shader="on"] .gallery-viewer-meta,
+:root[data-glass-shader="on"] .gallery-viewer-meta:hover,
+:root[data-glass-shader="on"] .gallery-viewer-meta.menu-pin,
+:root[data-glass-shader="on"] .gallery-viewer-meta.band-pin{
+ background:var(--glass-fill);border-color:transparent;
+ box-shadow:0 8px 32px rgb(0 0 0/.45);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-glass-shader="on"] .gallery-viewer-meta::before{display:none}
+:root[data-glass-shader="on"] .gallery-viewer-top-btn,
+:root[data-glass-shader="on"] .gallery-viewer-nav{
+ background:rgb(15 15 20/.18);border-color:transparent;
+ box-shadow:0 6px 18px -6px rgb(0 0 0/.55);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-glass-shader="on"] .viewer-filmstrip{
+ background:rgb(8 8 12/.30);border-color:transparent;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+/* focus mode hides the canvas; the one surviving button keeps its
+   solid CSS glass so it never floats transparent over the image */
+:root[data-glass-shader="on"] .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{
+ background:rgb(15 15 20/.8);border-color:rgb(255 255 255/.15)}
