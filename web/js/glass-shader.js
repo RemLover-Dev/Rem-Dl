@@ -36,16 +36,27 @@
  *     chain (3 iterations, offset 3.2 — BlurStrength 6/15 upstream —
  *     scaled by the finetune factor 0.5 + 3*0.13 = 0.89), then drawn
  *     only inside the rounded rects of the viewer chrome: the top
- *     button bar, the tags/meta panel and the filmstrip dock.
+ *     buttons/nav, the tags/meta panel, the tag pills inside the
+ *     expanded panel, and the filmstrip dock. (Gallery cards and the
+ *     app shell stay CSS glass: their backdrop is the wallpaper, not
+ *     the viewer image, so they would need a second canvas/texture.)
  *   - One canvas under the chrome; per-surface uniforms carry each
  *     rect, corner radii and tint strength. The SDF mask (with the
  *     noise pass masked the same way) is what keeps corners round:
  *     nothing is painted outside the rounded rect, so no square noise
  *     corners and no second CSS edge arc (shell.css drops the border
  *     and inset edge while the shader is on).
- *   - Values upstream leaves off by default (refraction, rim) are
- *     enabled at the modest strengths in CONFIG below; everything
- *     else follows the upstream defaults / the existing CSS recipe.
+ *   - Values upstream leaves off by default (refraction, rim, body
+ *     refraction, edge lighting, auto-tint, OKLab saturation) are
+ *     enabled toward the showcase end of the upstream slider ranges
+ *     (kcm/blur_config.ui) in CONFIG below: upstream tint is fully
+ *     transparent (#00000000) and its beauty shots are cranked
+ *     refraction/rim/saturation over a colourful backdrop, so the
+ *     old near-solid dark tint was the main flatness. Tint is now
+ *     auto-scaled by backdrop brightness (bright backdrop -> more
+ *     dark tint for white text, dark backdrop -> near-clear glass)
+ *     and the CSS fills over the shader are thinned to match; the
+ *     blur chain itself still follows the upstream defaults.
  *
  * Fallback: if WebGL2 is unavailable, effects are lite, the user
  * prefers reduced transparency / forced colors, the source image is
@@ -64,40 +75,52 @@
         finetune: 0.89,
         // 1.18 + 0.13 * 0.89, applied on the i==2 upsample (blur.cpp).
         saturationCompensation: 1.18 + 0.13 * 0.89,
-        // OKLab saturation (upstream default off / 1.0): ported and
-        // wired, value kept at the upstream default.
+        // OKLab saturation (upstream default off / 1.0): cranked to
+        // 1.30 on top of the luma-gated compensation above, so colour
+        // survives the tint instead of going muddy.
         useOklabSaturation: 1,
-        saturation: 1.0,
-        // Tint: the existing CSS glass fill rgb(26 13 22 / .66).
+        saturation: 1.30,
+        // Tint colour: the existing CSS glass fill rgb(26 13 22).
+        // Upstream tint defaults to fully transparent; the per-surface
+        // strengths in surfaces() are base values that auto-tint
+        // scales by |backdropGray - tintGray| mapped through
+        // [0.35, 1.0] (glass.glsl adjustedTintStrength): a bright
+        // backdrop keeps most of the dark tint (white text stays
+        // readable), a dark one drops to ~35% of it (near-clear).
         tintColor: [26 / 255, 13 / 255, 22 / 255],
         tintGray: 0.299 * 26 / 255 + 0.587 * 13 / 255 + 0.114 * 22 / 255,
-        autoTintAlpha: 0,
-        autoTintAlphaRange: [0.0, 1.0],
+        autoTintAlpha: 1,
+        autoTintAlphaRange: [0.35, 1.0],
         // Refraction (upstream defaults off; enabled here, scaled the
         // way settings.cpp scales the config sliders: strength/20,
         // normalPow/2, fringing/20, offsetStrength/2, bevel/10).
         physicallyBasedRefraction: 1,
-        refractionStrength: 0.35,       // IOR 1.35 in snells-glass
-        refractionEdgeSize: 18,         // CSS px band, clamped in shader
-        refractionNormalPow: 1.0,       // config 2/2 (upstream default)
-        refractionRGBFringing: 0.15,    // config 3/20
-        refractionOffsetStrength: 4.0,  // config 8/2 (upstream default)
-        refractionBevelIntensity: 1.0, // config 10/10 (upstream default)
-        bodyRefraction: 0,              // upstream default off
+        refractionStrength: 0.55,       // config 11/20, IOR 1.55
+        refractionEdgeSize: 26,         // CSS px band, clamped in shader
+        refractionNormalPow: 1.5,       // config 3/2: crisper bevel
+        refractionRGBFringing: 0.30,    // config 6/20
+        refractionOffsetStrength: 5.0,  // config 10/2
+        refractionBevelIntensity: 1.25, // config 12.5/10 (range .5-1.5)
+        bodyRefraction: 1,              // upstream default off; lens
+                                        // pull continues past the band
         bodyRefractionReach: 40,        // upstream default
-        bodyRefractionStrength: 0.25,   // config 25/100 (upstream default)
-        // Rim (upstream defaults off; glow alpha matches the CSS rim
-        // .22, RimWidth 19 -> 1.9px, specular scale 10 -> 1.0,
-        // specular corners top-right + bottom-left, white).
-        edgeLighting: 0,
+        bodyRefractionStrength: 0.35,   // config 35/100
+        // Rim (upstream defaults off): edge lighting on, glow and
+        // width cranked toward the wide end of the upstream ranges
+        // (RimWidth slider 10-40 -> 1.0-4.0px, specular scale 0-20
+        // -> 0-2.0), specular corners top-right + bottom-left, white,
+        // glow tinted from the backdrop in OKLab (rimGlowColorMix).
+        // Per-surface glow strengths live in surfaces(); tag pills
+        // get a narrower rim there so 21px chips are not all edge.
+        edgeLighting: 1,
         rimGlow: 1,
         glowColor: [1, 1, 1],
-        glowStrength: 0.22,
+        glowStrength: 0.50,
         glowOffset: 0,
         rimGlowColorMix: 1,
         rimSpecular: 1,
-        rimSpecularScale: 0.55, // thinner than upstream 1.0: 36px round buttons
-        rimWidth: 1.9,
+        rimSpecularScale: 1.0,  // upstream default 10/10
+        rimWidth: 3.2,         // RimWidth 32/10
         rimSpecularTopLeft: 0,
         rimSpecularTopRight: 1,
         rimSpecularBottomLeft: 1,
@@ -708,22 +731,49 @@ void main(void) {
 
     function surfaces() {
         const out = [];
-        const add = (el, tint, glow) => {
+        const add = (el, tint, glow, rim) => {
             if (!el) return;
             const rect = el.getBoundingClientRect();
             if (rect.width < 4 || rect.height < 4) return;
             const cs = getComputedStyle(el);
             if (cs.display === 'none' || cs.visibility === 'hidden') return;
             if (parseFloat(cs.opacity) < 0.05) return;
-            out.push({ rect, radii: radiusOf(el, rect), tint, glow });
+            out.push({ rect, radii: radiusOf(el, rect), tint, glow,
+                       rim: rim || CONFIG.rimWidth });
         };
         // Top bar: the round chrome buttons (+ zoom label) and nav.
+        // Base tints are auto-scaled per pixel (see CONFIG): these
+        // are the bright-backdrop values, dark backdrops go clearer.
         document.querySelectorAll(
-            '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.38, 0.16));
+            '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.36, 0.42));
         // Tags/meta panel (collapsed bar and expanded panel alike).
-        add(document.getElementById('galleryViewerMeta'), 0.66, 0.22);
+        const meta = document.getElementById('galleryViewerMeta');
+        add(meta, 0.52, 0.50);
+        // Tag pills: chip glass inside the expanded panel, drawn
+        // after the panel so each chip replaces the panel glass with
+        // its own rimmed lens (darker base tint than the panel, so
+        // pastel category text stays readable on bright backdrops).
+        // Only while expanded, only
+        // pills fully inside the (scrollable) tags box — a pill
+        // clipped by the box must not paint its full rect — capped
+        // so a huge tag list cannot flood the frame.
+        if (meta && meta.matches(':hover, .menu-pin, .band-pin')) {
+            const box = meta.querySelector('.g-meta-tags');
+            if (box) {
+                const br = box.getBoundingClientRect();
+                let pills = 0;
+                for (const el of box.querySelectorAll('.g-tag-pill')) {
+                    if (pills >= 64) break;
+                    const r = el.getBoundingClientRect();
+                    if (r.left < br.left - 1 || r.right > br.right + 1
+                        || r.top < br.top - 1 || r.bottom > br.bottom + 1) continue;
+                    add(el, 0.60, 0.28, 1.6);
+                    pills++;
+                }
+            }
+        }
         // Filmstrip dock.
-        add(document.querySelector('.viewer-filmstrip'), 0.55, 0.12);
+        add(document.querySelector('.viewer-filmstrip'), 0.44, 0.36);
         return out;
     }
 
@@ -779,7 +829,7 @@ void main(void) {
         const surf = surfaces();
         const sig = key + '#' + surf.map((s) => [
             s.rect.left, s.rect.top, s.rect.width, s.rect.height,
-            s.radii.join(','), s.tint, s.glow].join(':')).join(';')
+            s.radii.join(','), s.tint, s.glow, s.rim].join(':')).join(';')
             + '#' + viewer.className;
         if (!animated && sig === state.signature && state.active) return true;
         state.signature = sig;
@@ -912,6 +962,7 @@ void main(void) {
             gl.uniform2f(u.rectSizeUv, s.rect.width / vw, s.rect.height / vh);
             gl.uniform1f(u.tintStrength, s.tint);
             gl.uniform1f(u.glowStrength, s.glow);
+            gl.uniform1f(u.rimWidth, s.rim * dpr);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
             gl.bindVertexArray(state.vao);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

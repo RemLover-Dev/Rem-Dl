@@ -45,7 +45,7 @@ def test_glass_sdf_refraction_and_snell():
     # Snell's law: IOR = 1 + strength, refract() with 1/ior, dispersion
     assert "float ior = 1.0 + refractionStrength" in JS
     assert "refract(viewRay, glassNormal, 1.0 / ior)" in JS
-    assert "refractionStrength: 0.35" in JS
+    assert "refractionStrength: 0.55" in JS
     assert "physicallyBasedRefraction: 1" in JS
     # plain refraction path + RGB fringing kept as upstream
     assert "glassRefraction" in JS and "fringingFactor" in JS
@@ -57,12 +57,12 @@ def test_rim_oklab_and_noise():
     # OKLab conversions (upstream matrices) + backdrop-tinted glow
     assert "0.2104542553" in JS and "4.0767416621" in JS
     assert "glowTintFromBackdrop" in JS and "oklabSaturate" in JS
-    # specular corners top-right + bottom-left, RimWidth 19 -> 1.9px
+    # specular corners top-right + bottom-left, RimWidth 32 -> 3.2px
     assert "rimSpecularTopRight: 1" in JS
     assert "rimSpecularBottomLeft: 1" in JS
     assert "rimSpecularTopLeft: 0" in JS
     assert "rimSpecularBottomRight: 0" in JS
-    assert "rimWidth: 1.9" in JS
+    assert "rimWidth: 3.2" in JS
     # additive noise: 256x256, uniform [0, 5), NEAREST/REPEAT, and
     # SDF-masked so it cannot paint square corners
     assert "noiseStrength: 5" in JS and "noiseSize: 256" in JS
@@ -73,9 +73,10 @@ def test_rim_oklab_and_noise():
 
 
 def test_surfaces_and_fallback_contract():
-    # top bar buttons, tags/meta panel, filmstrip dock
+    # top bar buttons, tags/meta panel, tag pills, filmstrip dock
     assert ".gallery-viewer-top-btn" in JS
     assert "galleryViewerMeta" in JS
+    assert ".g-tag-pill" in JS
     assert ".viewer-filmstrip" in JS
     # fallback gates: lite effects, reduced transparency, forced
     # colors, privacy-blurred image, opt-out, WebGL2 absence
@@ -95,3 +96,36 @@ def test_surfaces_and_fallback_contract():
     # script wired after viewer.js, before script.js
     assert INDEX.index("js/viewer.js") < INDEX.index("js/glass-shader.js")
     assert INDEX.index("js/glass-shader.js") < INDEX.index("js/script.js")
+
+
+def test_beauty_tuning_values():
+    # Tint is auto-scaled by backdrop brightness (upstream autoTint),
+    # not the old near-solid fixed 0.38-0.66 dark fill: bright
+    # backdrop keeps the base tint, dark drops to 35% of it.
+    assert "autoTintAlpha: 1" in JS
+    assert "autoTintAlphaRange: [0.35, 1.0]" in JS
+    assert "add(el, 0.36, 0.42)" in JS          # top buttons/nav
+    assert "add(meta, 0.52, 0.50)" in JS        # tags/meta panel
+    assert "add(el, 0.60, 0.28, 1.6)" in JS     # tag pills, narrow rim
+    assert "0.44, 0.36" in JS                   # filmstrip dock
+    # Refraction/rim/saturation cranked toward the upstream slider
+    # showcase end (kcm ranges), body refraction + edge lighting on.
+    assert "saturation: 1.30" in JS
+    assert "refractionEdgeSize: 26" in JS
+    assert "refractionRGBFringing: 0.30" in JS
+    assert "refractionBevelIntensity: 1.25" in JS
+    assert "bodyRefraction: 1" in JS
+    assert "edgeLighting: 1" in JS
+    assert "rimSpecularScale: 1.0" in JS
+    # Pills only while the panel is expanded and fully inside the
+    # scrollable tags box, capped per frame.
+    assert "meta.matches(':hover, .menu-pin, .band-pin')" in JS
+    assert "pills >= 64" in JS
+    # CSS fills over the shader thinned to match (fallback untouched:
+    # the .66 solid + --glass-fill recipe above still render as-is).
+    on = SHELL.split('[data-glass-shader="on"]', 1)[1]
+    assert "rgb(15 15 20/.08)" in on
+    assert "rgb(8 8 12/.14)" in on
+    assert "rgb(16 6 12/.18)" in on
+    assert ".g-tag-pill{border-color:transparent}" in SHELL
+    assert "background:var(--glass-fill),rgb(26 13 22/.66);" in SHELL

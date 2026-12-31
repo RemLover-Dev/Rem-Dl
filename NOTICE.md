@@ -34,10 +34,13 @@ Optional components, when installed by the user:
   and the additive 256x256 deband noise. Values follow its defaults
   where the existing CSS recipe already did (BlurStrength 6/15 ->
   3 iterations at offset 3.2, finetune 3 -> 0.89, saturation
-  compensation 1.18 + 0.13*0.89, brightness/contrast 1.0, RimWidth
-  19 -> 1.9px, specular corners top-right/bottom-left); refraction
-  and rim, off by default upstream, are enabled at modest strengths
-  documented in that file. The CSS `backdrop-filter` glass in
+  compensation 1.18 + 0.13*0.89, brightness/contrast 1.0, specular
+  corners top-right/bottom-left); refraction, rim, body refraction,
+  edge lighting, auto-tint and OKLab saturation, off by default
+  upstream, are enabled toward the showcase end of the upstream
+  slider ranges (e.g. RimWidth 32 -> 3.2px) as documented in that
+  file. No new upstream code was added by that tuning. The CSS
+  `backdrop-filter` glass in
   `web/css/shell.css` remains as the fallback when WebGL2 is
   unavailable. Adopted at the project owner's direction (Hanekawa,
   2026-12-31 10:34 Tehran: "the license is now gpl 3"); Rem-Dl is
