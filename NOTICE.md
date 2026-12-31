@@ -82,3 +82,31 @@ Optional components, when installed by the user:
   unavailable. Adopted at the project owner's direction (Hanekawa,
   2026-12-31 10:34 Tehran: "the license is now gpl 3"); Rem-Dl is
   GPL-3.0-only and this entry is the attribution record for the port.
+- **ImageGlass** (GPL-3.0-only, https://github.com/d2phap/ImageGlass,
+  commit 14efc11; Copyright (C) 2010-2027 DUONG DIEU PHAP): logic
+  ported from C#/Avalonia to Python/JS at the project owner's
+  direction (Hanekawa, 2026-12-31) — ThumbnailDiskCache LRU-by-access
+  eviction (`Common/Photoing/ThumbnailDiskCache.cs`) →
+  `core/display_thumb.py`; SaveStaging staged save + three-strategy
+  promote (`Common/Photoing/Codecs/Registry/SaveStaging.cs`) →
+  `core/atomic_io.py`, used by batch convert/copy/move and edit
+  export; CodecRegistry priority selection + CodecDeclinedException
+  decline semantics (`Common/Photoing/Codecs/Registry/`) →
+  `core/optional_engines.py`; HdrToneMapper BT.2408/Reinhard/ACES
+  curves + declared-peak white level
+  (`Common/Photoing/Codecs/SkiaCodecs/HdrToneMapper.cs`) →
+  `web/js/viewer.js` SDR fallback; PhotoManager file-watcher policy
+  (300 ms debounce/coalesce, rename handling, external-edit cache
+  invalidation; `Common/Photoing/Manager/PhotoManager_FileWatcher.cs`)
+  → `core/folder_watch.py` polling snapshots; LivePhotoDetector
+  motion-photo detection/extraction
+  (`Common/Photoing/Photos/LivePhotoDetector.cs`) →
+  `core/motion_photo.py`; PrintLayoutEngine pagination/placement
+  (`Common/Printing/`) → `core/print_pdf.py`; SlideshowProvider
+  pause-with-remaining/countdown/sleep-guard
+  (`Common/ServiceProviders/SlideshowProvider.cs`) →
+  `web/js/viewer-tools.js`; LosslessCompressionTool
+  only-if-smaller rule (`Tools/Builtins/LosslessCompression/`,
+  MagickCodec optimizer) → `core/lossless.py`. Each file carries the
+  upstream copyright header. No ImageGlass name, logo, icons, Pro/
+  licensing code, Avalonia controls, or Skia plumbing used.

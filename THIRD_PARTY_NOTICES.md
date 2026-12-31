@@ -84,7 +84,21 @@ into frozen builds where applicable). In particular:
 
 ## Design references (no code copied)
 
-ImageGlass, Gwenview, Hydrus, Grabber, and other desktop
-viewers were studied as design/technique references. Where a
-technique was translated rather than copied, the source file says so
-and [NOTICE.md](NOTICE.md) records it.
+Gwenview, Hydrus, Grabber, and other desktop viewers were studied
+as design/technique references. Where a technique was translated
+rather than copied, the source file says so and
+[NOTICE.md](NOTICE.md) records it.
+
+## Ported code (GPL)
+
+- **ImageGlass** (GPL-3.0-only, https://github.com/d2phap/ImageGlass,
+  commit 14efc11; Copyright (C) 2010-2027 DUONG DIEU PHAP) — logic
+  ported into `core/display_thumb.py` (thumbnail LRU),
+  `core/atomic_io.py` (save staging/promote),
+  `core/optional_engines.py` (codec registry/decline),
+  `web/js/viewer.js` (HDR tone curves), `core/folder_watch.py`,
+  `core/motion_photo.py`, `core/print_pdf.py`,
+  `web/js/viewer-tools.js` (slideshow pause), `core/lossless.py`.
+  Full record in [NOTICE.md](NOTICE.md); each file carries the
+  upstream copyright header. No trademarks, Pro/licensing code,
+  Avalonia or Skia code used.

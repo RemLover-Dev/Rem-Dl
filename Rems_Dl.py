@@ -4017,6 +4017,121 @@ def gallery_batch():
                          for e in entries]
     return jsonify(success=True, **result)
 
+
+def _resolve_sources(filepaths, limit=2000):
+    """Shared gallery-source resolution for the ImageGlass-lane
+    routes: (sources, error_response). Same containment contract as
+    gallery_batch."""
+    sources = []
+    for filepath in filepaths[:limit]:
+        full, err = _resolve_gallery_media(str(filepath), jxl_sibling=True)
+        root = None if full is None else _allowed_image_base(full)
+        if err or root is None or not full.startswith(root + os.sep):
+            return None, (jsonify(error="Forbidden"), 403)
+        if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+            return None, (jsonify(
+                error="not an image: " + os.path.basename(full)), 400)
+        sources.append(full)
+    return sources, None
+
+
+@app.route("/api/gallery/motion_photo", methods=["POST"])
+def gallery_motion_photo():
+    """Motion/live photo probe + embedded-video extraction
+    (ImageGlass LivePhotoDetector, core/motion_photo.py). POST
+    {filepath} -> {motion_photo, video_bytes}; POST
+    {filepath, extract: true} -> the embedded MP4 itself."""
+    data = _json_dict() or {}
+    sources, error = _resolve_sources([data.get("filepath") or ""], limit=1)
+    if error:
+        return error
+    from core import motion_photo
+    found, offset = motion_photo.detect(sources[0])
+    if data.get("extract") is True:
+        if not found:
+            return jsonify(error="not a motion photo"), 404
+        payload = motion_photo.extract_bytes(sources[0], offset)
+        if payload is None:
+            return jsonify(error="embedded video unreadable"), 415
+        from flask import Response
+        resp = Response(payload, mimetype="video/mp4")
+        resp.headers["Content-Disposition"] = (
+            'inline; filename="motion.mp4"')
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+    return jsonify(success=True, motion_photo=bool(found),
+                   video_bytes=int(offset) if found else 0)
+
+
+@app.route("/api/gallery/print_pdf", methods=["POST"])
+def gallery_print_pdf():
+    """Print-to-PDF (ImageGlass PrintLayoutEngine, core/print_pdf.py):
+    {filepaths, layout:{kind:full|grid|contact|fixed,count,grid,
+    size_in}, paper, orientation, margins, captions, fit} -> PDF."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources, error = _resolve_sources(filepaths, limit=500)
+    if error:
+        return error
+    from core import print_pdf
+    layout = data.get("layout") if isinstance(data.get("layout"), dict)         else {"kind": "full"}
+    if layout.get("kind") not in ("full", "grid", "contact", "fixed"):
+        return jsonify(error="unknown layout kind"), 400
+    opener = None
+    if any(os.path.splitext(src)[1].lower() in _PSD_RAW_EXTS
+           for src in sources):
+        from core import psd_raw
+
+        def opener(path):
+            if os.path.splitext(path)[1].lower() in _PSD_RAW_EXTS:
+                return psd_raw.decode(path)[0]
+            from PIL import Image as _Image
+            with _Image.open(path) as opened:
+                opened.load()
+                return opened.copy()
+    try:
+        payload = print_pdf.render_pdf(
+            sources, layout=layout,
+            paper=str(data.get("paper") or "a4"),
+            orientation=str(data.get("orientation") or "auto"),
+            margins=str(data.get("margins") or "normal"),
+            captions=data.get("captions") is True,
+            fit=str(data.get("fit") or "fit"), opener=opener)
+    except Exception as e:
+        print_redacted("Print PDF error:", e)
+        return jsonify(error="print failed (details in server logs)"), 500
+    if not payload:
+        return jsonify(error="nothing to print"), 400
+    from flask import Response
+    resp = Response(payload, mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = 'attachment; filename="prints.pdf"'
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@app.route("/api/gallery/lossless", methods=["POST"])
+def gallery_lossless():
+    """Lossless compression (ImageGlass LosslessCompressionTool,
+    core/lossless.py): in-place, only when strictly smaller and
+    pixel-identical. {filepaths} -> per-file results + saved bytes.
+    Changed files get their caches evicted (external-edit rule)."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources, error = _resolve_sources(filepaths)
+    if error:
+        return error
+    from core import lossless
+    outcome = lossless.compress_many(sources)
+    for source, result in zip(sources, outcome["results"]):
+        result["filepath"] = os.path.basename(result.pop("path"))
+        if result["changed"]:
+            _evict_caches(source)
+    return jsonify(success=True, **outcome)
+
 @app.route("/api/gallery/viewing", methods=["POST"])
 def gallery_viewing():
     """Client report, lease-based: state 1 (without a lease) opens a viewer
@@ -4866,56 +4981,103 @@ def _hash_missing_dedup(gallery):
 # two unlocked walkers over the same resident list
 _rescan_gate = threading.Lock()
 
-@app.route("/api/gallery/rescan", methods=["POST"])
-def rescan_gallery():
+def _start_rescan():
+    """Run the library rescan on a thread (gate-deduped). Shared by
+    the rescan route and the folder watcher."""
+    threading.Thread(target=_rescan_worker, daemon=True).start()
+
+
+def _rescan_worker():
     # os.walk the whole library + dedup hashing takes seconds — a sync
     # request holds the connection the whole time; run it in a thread and
     # announce completion over the existing socket
-    def _rescan():
-        if not _rescan_gate.acquire(blocking=False):
-            socketio.emit("gallery_rescan_done", {"success": True, "skipped": True})
-            return
+    if not _rescan_gate.acquire(blocking=False):
+        socketio.emit("gallery_rescan_done", {"success": True, "skipped": True})
+        return
+    try:
+        gallery, count_added, count_fixed, _checked = _scan_and_merge_gallery()
+        _TS_CACHE.clear()
+        # deleted files must not linger as empty gallery cards until the
+        # next restart — the startup prune alone left them visible all
+        # session (manual rescans run far more often)
+        with shared._GALLERY_LOCK:
+            removed_names = _prune_dead_gallery_entries(gallery)
+        for item in removed_names:
+            socketio.emit("image_deleted", item)
         try:
-            gallery, count_added, count_fixed, _checked = _scan_and_merge_gallery()
-            _TS_CACHE.clear()
-            # deleted files must not linger as empty gallery cards until the
-            # next restart — the startup prune alone left them visible all
-            # session (manual rescans run far more often)
-            with shared._GALLERY_LOCK:
-                removed_names = _prune_dead_gallery_entries(gallery)
-            for item in removed_names:
-                socketio.emit("image_deleted", item)
+            from core.dedup_store import get_store
+            count_removed_records = get_store().count_missing_files()
+        except Exception as e:
+            print_redacted("Dedup sweep error:", e)
+            count_removed_records = 0
+        # SAVE BEFORE the dedup backfill: hashing 11k newly found images
+        # takes many minutes — closing the app mid-hash (daemon thread)
+        # used to discard the whole scan, so the folder read "as if it
+        # was never added". Persist first, refresh the UI, hash after.
+        shared.save_gallery(gallery)
+        try:
+            from core.gallery_store import get_store as get_gallery_store
+            get_gallery_store().checkpoint()
+        except Exception:
+            pass
+        socketio.emit("gallery_rescan_done", {
+            "success": True, "added": count_added, "fixed": count_fixed,
+            "removed_entries": len(removed_names),
+            "removed_records": 0,
+            "retained_records": count_removed_records})
+        shared.start_dims_backfill()
+        _hash_missing_dedup(gallery)
+        _heal_bare_gallery_tags()
+    except Exception as e:
+        print_redacted("Rescan error:", e)
+        socketio.emit("gallery_rescan_done", {"success": False})
+    finally:
+        _rescan_gate.release()
+@app.route("/api/gallery/rescan", methods=["POST"])
+def rescan_gallery():
+    _start_rescan()
+    return jsonify({"success": True, "started": True})
+
+
+_folder_watcher = None
+
+
+def _start_folder_watch():
+    """Live folder watch (ImageGlass PhotoManager_FileWatcher policy,
+    core/folder_watch.py): external adds/removes/edits/renames in the
+    library invalidate caches and trigger one coalesced rescan
+    instead of waiting for a manual rescan. Poll interval via
+    REMS_FOLDER_WATCH_SECONDS (default 30; 0 disables)."""
+    global _folder_watcher
+    try:
+        interval = float(os.environ.get("REMS_FOLDER_WATCH_SECONDS", "30"))
+    except ValueError:
+        interval = 30.0
+    if interval <= 0 or _folder_watcher is not None:
+        return None
+    from core.folder_watch import FolderWatcher
+
+    def _on_events(events, root):
+        # An external edit invalidates cached thumbs/display copies
+        # (upstream rule); membership changes go through the rescan.
+        for rel in events["changed"] + events["removed"] + \
+                [old for old, _new in events["renamed"]]:
             try:
-                from core.dedup_store import get_store
-                count_removed_records = get_store().count_missing_files()
-            except Exception as e:
-                print_redacted("Dedup sweep error:", e)
-                count_removed_records = 0
-            # SAVE BEFORE the dedup backfill: hashing 11k newly found images
-            # takes many minutes — closing the app mid-hash (daemon thread)
-            # used to discard the whole scan, so the folder read "as if it
-            # was never added". Persist first, refresh the UI, hash after.
-            shared.save_gallery(gallery)
-            try:
-                from core.gallery_store import get_store as get_gallery_store
-                get_gallery_store().checkpoint()
+                _evict_caches(os.path.join(root, rel))
             except Exception:
                 pass
-            socketio.emit("gallery_rescan_done", {
-                "success": True, "added": count_added, "fixed": count_fixed,
-                "removed_entries": len(removed_names),
-                "removed_records": 0,
-                "retained_records": count_removed_records})
-            shared.start_dims_backfill()
-            _hash_missing_dedup(gallery)
-            _heal_bare_gallery_tags()
-        except Exception as e:
-            print_redacted("Rescan error:", e)
-            socketio.emit("gallery_rescan_done", {"success": False})
-        finally:
-            _rescan_gate.release()
-    threading.Thread(target=_rescan, daemon=True).start()
-    return jsonify({"success": True, "started": True})
+        print_redacted(
+            "Folder watch: "
+            f"+{len(events['added'])} -{len(events['removed'])} "
+            f"~{len(events['changed'])} renamed {len(events['renamed'])}"
+            " — rescanning")
+        _start_rescan()
+
+    _folder_watcher = FolderWatcher(
+        MASTER_FOLDER, _on_events, interval=interval,
+        extensions=EXTENSIONS_IMAGE | EXTENSIONS_VIDEO)
+    _folder_watcher.start()
+    return _folder_watcher
 
 @app.route("/test/emit_startup_rescan", methods=["POST"])
 def _test_emit_startup_rescan():  # pragma: no cover — headless E2E only
@@ -6572,6 +6734,10 @@ if __name__ == "__main__":
                 pass
 
         threading.Thread(target=_warm_caches, args=(_rescan_thread,), daemon=True).start()
+        try:
+            _start_folder_watch()
+        except Exception as e:
+            print_redacted(f"Folder watch failed to start: {e}", flush=True)
         pixiv_notify.start_watcher(
             get_config=lambda: {
                 "use_proxy": settings.get("use_proxy"),

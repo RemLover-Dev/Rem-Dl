@@ -417,3 +417,8 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_gwenview_lane.py` — authored + read whole (2026-12-31)
 - [x] `core/psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)
 - [x] `test/test_psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)
+- [x] `core/motion_photo.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/folder_watch.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/print_pdf.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/lossless.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `test/test_imageglass_lane.py` — authored + read whole (2026-12-31, ImageGlass lane)
