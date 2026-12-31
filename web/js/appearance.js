@@ -2,71 +2,320 @@
 // Loaded before script.js; uiConfig/currentActiveTheme are globals it
 // declares, only touched at call time (after both files have run).
 
-// Deband dither: kwin-effects-glass (GPL-3.0) kills blur banding with a
-// per-pixel uniform-noise texture (256x256, NEAREST/REPEAT) over the
-// blurred backdrop. The old SVG feTurbulence overlay was fractal
-// (spatially smooth) at 3.5% opacity and frost-only, so dark-blue
-// wallpaper gradients still stepped visibly. This canvas is per-pixel
-// sign noise on every surface, plain alpha (no mix-blend: a viewport
-// blend layer caused tile artifacts/glitch specks, cycle41). Alphas are
-// theme-tuned so the mean delta is ~0 on dark (or light) gradients:
-// white specks need far less alpha than black ones on a dark backdrop.
-let _debandCanvas = null;
-let _debandTile = null;
-function _debandTileFor(theme) {
-    const tile = document.createElement("canvas");
-    tile.width = tile.height = 256;
-    const tctx = tile.getContext("2d");
-    if (!tctx) return null;
-    const img = tctx.createImageData(256, 256);
-    const light = theme === "light";
-    const whiteA = light ? 15 : 4;   // /255
-    const blackA = light ? 4 : 15;   // /255
-    for (let i = 0; i < img.data.length; i += 4) {
-        if (Math.random() < 0.5) {
-            img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-            img.data[i + 3] = whiteA;
-        } else {
-            img.data[i + 3] = blackA;
+// Wallpaper debanding, mpv-style (Hanekawa 2026-12-31: the per-pixel
+// grain overlay from be471e7 was visible grain, remove it; mpv and the
+// mpv anime builds deband perfectly, match those).
+//
+// Algorithm ported from mpv's deband shader (haasn; LGPL-2.1-or-later,
+// compatible with this GPL-3.0 tree — see NOTICE.md), parameters from
+// the mpv-for-anime preset: iterations=4, threshold=35, range=16,
+// grain=4 (mpv defaults are 1/48/16/32; anime configs drop grain to 4
+// because grain shows on flat colours). Per iteration the pixel is
+// compared against the average of 4 samples at quarter-turn offsets
+// at a random distance/direction within i*range; if every channel is
+// within threshold/(i*16384) the average replaces the pixel, else the
+// pixel is kept (edges/detail survive). Grain is added last at mpv
+// amplitude: (grain/8192)*(noise-0.5) = +/-0.062 LSB at grain=4 — the
+// removed overlay ran ~2.5 LSB stdev, ~40x that, hence visible grain.
+//
+// The shader runs on the wallpaper itself (WebGL2, float), replacing
+// the CSS background + filter blur for the wallpaper layer: blur is a
+// mip LOD sample (frost blur(18px), glass blur(4px) brightness(.85)
+// saturate(1.15), solid brightness(.55)), cover-crop matches
+// background-size:cover. Debanding after the blur, in float, is what
+// mpv does to a decoded frame; an overlay on already-quantized pixels
+// can only mask bands with grain. Final 8-bit quantization uses a
+// 64x64 void-and-cluster blue-noise threshold (libplacebo's default
+// dither is blue noise) at +/-0.5 LSB, so the local average is the
+// true float value and no contour survives. Static seed: this is a
+// still UI, temporal grain would shimmer.
+// Fallback: no WebGL2 / reduced-transparency / forced-colors / any
+// failure -> plain CSS wallpaper exactly as before, no grain overlay.
+const _WP_DEBAND = { iterations: 4, threshold: 35, range: 16, grain: 4 };
+// 64x64 void-and-cluster blue-noise ranks (Ulichney), generated
+// offline; low-frequency energy 0.07% vs 3.5% for white noise.
+const _BLUE_NOISE_B64 = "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";
+let _wpGl = null;          // {canvas, gl, prog, uni, bnTex}
+let _wpGlFailed = false;
+let _wpCurrent = null;     // {layer, url}
+const _wpTexCache = new Map(); // url -> {tex, w, h}, LRU cap 4
+
+function _wpDebandAllowed() {
+    if (_wpGlFailed) return false;
+    try {
+        if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false;
+        if (window.matchMedia("(forced-colors: active)").matches) return false;
+    } catch (e) { /* matchMedia always exists in practice */ }
+    return true;
+}
+
+function _wpGlInit() {
+    if (_wpGl) return _wpGl;
+    const canvas = document.createElement("canvas");
+    canvas.className = "wp-deband";
+    canvas.setAttribute("aria-hidden", "true");
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl) { _wpGlFailed = true; return null; }
+    const vs = `#version 300 es
+        layout(location=0) in vec2 p; out vec2 vUv;
+        void main(){ vUv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+    const fs = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        uniform sampler2D uTex; uniform sampler2D uBlue;
+        uniform vec2 uCover;      // uv scale for background-size:cover
+        uniform vec2 uRes;        // canvas px
+        uniform float uLod;       // blur as mip level
+        uniform float uBright; uniform float uSat;
+        out vec4 o;
+        // haasn's PRNG from mpv's deband shader
+        float mod289(float x){ return x - floor(x/289.0)*289.0; }
+        float permute(float x){ return mod289((34.0*x+1.0)*x); }
+        float rand(float x){ return fract(x*0.024390243); }
+        vec3 grade(vec3 c){
+            float l = dot(c, vec3(0.2126,0.7152,0.0722));
+            return mix(vec3(l), c, uSat) * uBright;
         }
+        vec3 sampleWp(vec2 uv){ return grade(textureLod(uTex, uv, uLod).rgb); }
+        vec3 average(vec2 uv, float range, inout float h){
+            float dist = rand(h)*range; h = permute(h);
+            float dir = rand(h)*6.2831853; h = permute(h);
+            vec2 off = vec2(cos(dir), sin(dir)) * dist / uRes * uCover;
+            vec3 ref0 = sampleWp(uv + vec2( off.x,  off.y));
+            vec3 ref1 = sampleWp(uv + vec2(-off.y,  off.x));
+            vec3 ref2 = sampleWp(uv + vec2(-off.x, -off.y));
+            vec3 ref3 = sampleWp(uv + vec2( off.y, -off.x));
+            return (ref0+ref1+ref2+ref3)*0.25;
+        }
+        void main(){
+            vec2 uv = (vUv-0.5)*uCover + 0.5;
+            vec3 col = sampleWp(uv);
+            vec3 m = vec3(gl_FragCoord.xy, 22.759) + 1.0;
+            float h = permute(permute(permute(m.x)+m.y)+m.z);
+            for (int i=1; i<=${_WP_DEBAND.iterations}; i++){
+                vec3 avg = average(uv, float(i)*${_WP_DEBAND.range}.0, h);
+                vec3 diff = abs(col-avg);
+                float thres = ${_WP_DEBAND.threshold}.0/(float(i)*16384.0);
+                col = mix(avg, col, step(thres, diff));
+            }
+            vec3 noise = vec3(rand(h), rand(permute(h)), rand(permute(permute(h))));
+            col += (${_WP_DEBAND.grain}.0/8192.0)*(noise-0.5);
+            float bn = texelFetch(uBlue, ivec2(mod(gl_FragCoord.xy,64.0)), 0).r;
+            col += (bn-0.5)/255.0;
+            o = vec4(col, 1.0);
+        }`;
+    function shader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        return s;
     }
-    tctx.putImageData(img, 0, 0);
-    return tile;
+    try {
+        const prog = gl.createProgram();
+        gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs));
+        gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        const bnTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, bnTex);
+        const raw = atob(_BLUE_NOISE_B64);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 64, 64, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        const uni = {};
+        for (const n of ["uTex","uBlue","uCover","uRes","uLod","uBright","uSat"])
+            uni[n] = gl.getUniformLocation(prog, n);
+        _wpGl = { canvas, gl, prog, uni, bnTex };
+    } catch (e) { _wpGlFailed = true; window._wpGlError = String(e && e.message || e); return null; }
+    return _wpGl;
 }
-function _drawDebandNoise() {
-    if (!_debandCanvas || !_debandTile) return;
-    _debandCanvas.width = window.innerWidth;
-    _debandCanvas.height = window.innerHeight;
-    const ctx = _debandCanvas.getContext("2d");
-    if (!ctx) return;
-    ctx.fillStyle = ctx.createPattern(_debandTile, "repeat");
-    ctx.fillRect(0, 0, _debandCanvas.width, _debandCanvas.height);
-}
-function _ensureDebandNoise() {
-    if (_debandCanvas) return;
-    _debandTile = _debandTileFor(document.documentElement.dataset.theme);
-    if (!_debandTile) return;
-    _debandCanvas = document.createElement("canvas");
-    _debandCanvas.className = "deband-noise";
-    _debandCanvas.setAttribute("aria-hidden", "true");
-    _drawDebandNoise();
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(_drawDebandNoise, 150);
+
+function _wpTexture(url) {
+    const hit = _wpTexCache.get(url);
+    if (hit) { _wpTexCache.delete(url); _wpTexCache.set(url, hit); return Promise.resolve(hit); }
+    return new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => {
+            const g = _wpGlInit();
+            if (!g) return resolve(null);
+            const gl = g.gl;
+            const tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            const entry = { tex, w: img.naturalWidth, h: img.naturalHeight };
+            _wpTexCache.set(url, entry);
+            while (_wpTexCache.size > 4) {
+                const oldest = _wpTexCache.keys().next().value;
+                gl.deleteTexture(_wpTexCache.get(oldest).tex);
+                _wpTexCache.delete(oldest);
+            }
+            resolve(entry);
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
     });
-    document.body.appendChild(_debandCanvas);
 }
-function _refreshDebandNoise(theme) {
-    if (!_debandCanvas) return;
-    _debandTile = _debandTileFor(theme);
-    _drawDebandNoise();
+
+// Surface recipes mirror shell.css .wp-bg rules (blur/brightness/
+// saturate); opacity stays CSS on the layer so theme/effects opacity
+// rules keep working untouched.
+function _wpRecipe() {
+    const surface = document.documentElement.dataset.surface || "frost";
+    if (surface === "glass") return { blur: 4, bright: 0.85, sat: 1.15 };
+    if (surface === "solid") return { blur: 0, bright: 0.55, sat: 1 };
+    return { blur: 18, bright: 1, sat: 1 }; // frost
 }
-document.addEventListener("DOMContentLoaded", _ensureDebandNoise);
+
+function _wpDraw() {
+    if (!_wpCurrent || !_wpDebandAllowed()) return false;
+    const g = _wpGlInit();
+    if (!g) return false;
+    const { layer, url } = _wpCurrent;
+    const entry = _wpTexCache.get(url);
+    if (!entry) return false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(window.innerWidth * dpr));
+    const h = Math.max(1, Math.round(window.innerHeight * dpr));
+    if (g.canvas.width !== w || g.canvas.height !== h) {
+        g.canvas.width = w; g.canvas.height = h;
+    }
+    if (g.canvas.parentElement !== layer) layer.appendChild(g.canvas);
+    const gl = g.gl;
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(g.prog);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.bnTex);
+    gl.uniform1i(g.uni.uTex, 0); gl.uniform1i(g.uni.uBlue, 1);
+    // cover: scale uv so the image fills, cropping the long axis
+    const imgAspect = entry.w / entry.h, viewAspect = w / h;
+    const cover = imgAspect > viewAspect
+        ? [viewAspect / imgAspect, 1] : [1, imgAspect / viewAspect];
+    gl.uniform2f(g.uni.uCover, cover[0], cover[1]);
+    gl.uniform2f(g.uni.uRes, w, h);
+    const recipe = _wpRecipe();
+    // source px per screen px along the uncropped axis
+    const srcPerPx = imgAspect > viewAspect ? entry.h / h : entry.w / w;
+    const lod = recipe.blur > 0
+        ? Math.max(0, Math.log2(recipe.blur * dpr * srcPerPx)) : 0;
+    gl.uniform1f(g.uni.uLod, lod);
+    gl.uniform1f(g.uni.uBright, recipe.bright);
+    gl.uniform1f(g.uni.uSat, recipe.sat);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    layer.classList.add("wp-deband-on");
+    layer.style.backgroundImage = "";
+    return true;
+}
+
+// Called by updateBackground (script.js) instead of setting the CSS
+// background. Returns true when the deband canvas owns the layer
+// (drawn now, or CSS bg kept underneath until the texture lands);
+// false -> caller sets the CSS background as before.
+function renderWallpaperDeband(layer, url) {
+    if (!_wpDebandAllowed() || !_wpGlInit()) return false;
+    _wpCurrent = { layer, url };
+    if (_wpTexCache.has(url)) return _wpDraw();
+    _wpTexture(url).then(entry => {
+        if (!entry || !_wpCurrent || _wpCurrent.url !== url) return;
+        if (!_wpDraw()) layer.style.backgroundImage = `url('${url}')`;
+    });
+    return true; // previous wallpaper/CSS bg stays until first draw
+}
+
+function _wpDebandRefresh() {
+    if (!_wpCurrent) return;
+    if (!_wpDebandAllowed()) {
+        const { layer, url } = _wpCurrent;
+        layer.classList.remove("wp-deband-on");
+        layer.style.backgroundImage = `url('${url}')`;
+        return;
+    }
+    if (_wpTexCache.has(_wpCurrent.url)) _wpDraw();
+    else renderWallpaperDeband(_wpCurrent.layer, _wpCurrent.url);
+}
+let _wpResizeTimer = null;
+window.addEventListener("resize", () => {
+    clearTimeout(_wpResizeTimer);
+    _wpResizeTimer = setTimeout(_wpDebandRefresh, 150);
+});
+try {
+    window.matchMedia("(prefers-reduced-transparency: reduce)")
+        .addEventListener("change", _wpDebandRefresh);
+    window.matchMedia("(forced-colors: active)")
+        .addEventListener("change", _wpDebandRefresh);
+} catch (e) { /* older WebKit: no change events, initial check stands */ }
 
 function applySurfaceStyle(style) {
     const value = ["frost", "glass", "solid"].includes(style) ? style : "frost";
     document.documentElement.dataset.surface = value;
+    _wpDebandRefresh();
     const radio = document.querySelector(`input[name="surfaceStyle"][value="${value}"]`);
     if (radio) radio.checked = true;
     return value;
@@ -129,7 +378,6 @@ function applyRenderTheme(themeStr) {
     themeStr = themeStr === 'light' ? 'light' : 'dark';
     currentActiveTheme = themeStr;
     document.documentElement.setAttribute('data-theme', themeStr);
-    _refreshDebandNoise(themeStr);
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) themeMeta.content = themeStr === 'light' ? '#eef1f6' : '#0b0e14';
 

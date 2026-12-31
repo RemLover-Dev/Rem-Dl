@@ -649,13 +649,14 @@ input,select,textarea{max-width:100%}
    surfaces are a flat tint with no backdrop-filter of their own.
    A faint static noise dither breaks up any remaining 8-bit banding. */
 :root[data-surface="glass"] .wp-bg{inset:0;transform:none}
-/* deband noise canvas (appearance.js): kwin-style per-pixel sign
-   noise, plain alpha (no mix-blend viewport layer: tile artifacts),
-   theme-tuned alphas = zero mean, over wallpaper + panels on every
-   surface; replaces the frost-only SVG fractal overlay that left
-   dark gradients banded. Static layer, pointer-transparent. */
-.deband-noise{position:fixed;inset:0;z-index:1;pointer-events:none}
-@media (prefers-reduced-transparency: reduce){.deband-noise{display:none}}
+/* wallpaper deband canvas (appearance.js): mpv-style deband shader
+   renders the wallpaper itself (blur as mip LOD, threshold-gated
+   local-average replacement, grain=4, blue-noise final dither).
+   No grain overlay: the be471e7 per-pixel noise was visible grain.
+   When the canvas owns the layer the CSS filter/background must not
+   re-blur it; opacity rules on .wp-bg still apply. */
+.wp-bg .wp-deband{position:absolute;inset:0;width:100%;height:100%;display:block}
+:root[data-surface] .wp-bg.wp-deband-on{filter:none!important;background-image:none!important}
 :root[data-surface="frost"] .glass-panel-content{background:rgba(5,8,14,.14)}
 [data-theme="light"]:root[data-surface="frost"] .glass-panel-content{background:color-mix(in srgb,var(--bg) 22%,transparent)}
 /* light gallery on frost sits on the app bg, not a white slab (dark stays #000) */
@@ -949,9 +950,8 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
 [data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
 /* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
    no crop/zoom from negative inset or scale); waves/banding are killed
-   by the un-blurred .deband-noise canvas overlay (appearance.js), not
-   by dimming. It sits outside .wp-bg because a child would be blurred
-   by the wallpaper filter itself. */
+   by the mpv-style deband canvas inside .wp-bg (appearance.js, which
+   disables this filter while it owns the layer), not by dimming. */
 /* glitch specks: full-screen filter blur rasterizes in tiles; without
    its own composited layer, stale/unblurred tile fragments show as
    colored pixel specks over the frost. translateZ(0) promotes the

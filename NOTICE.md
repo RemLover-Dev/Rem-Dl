@@ -62,6 +62,14 @@ Optional components, when installed by the user:
   for `core/batch_ops.py`; own implementation, no code copied.
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects were design references only).
+- **mpv deband shader** (LGPL-2.1-or-later, by Niklas Haas / haasn,
+  https://github.com/mpv-player/mpv): the debanding algorithm and its
+  PRNG (mod289/permute/rand, quarter-turn neighbour averaging,
+  threshold/(i*16384) gating, grain/8192 noise) ported to WebGL2 in
+  `web/js/appearance.js`, parameters from the mpv-for-anime preset
+  (iterations=4, threshold=35, range=16, grain=4). Final quantization
+  dither is an own-generated 64x64 void-and-cluster blue-noise tile
+  (Ulichney's algorithm), libplacebo-style.
 - **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass,
   commit a589608): shader code ported to WebGL2 in
   `web/js/glass-shader.js` — dual-Kawase down/upsample 9-tap kernels

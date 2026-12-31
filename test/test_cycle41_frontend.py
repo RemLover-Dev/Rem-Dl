@@ -75,9 +75,10 @@ def test_color_wheel_cache_and_listener_cleanup():
 def test_glass_lite_readability_and_frost_lite_blend():
     assert ':root:not([data-effects="full"])[data-surface="glass"] .settings-card' in SHELL
     assert "var(--surface) 84%" in SHELL
-    # deband dither is a plain-alpha noise canvas now; still no
-    # viewport-wide mix-blend layer (tile artifacts = glitch specks)
-    assert ".deband-noise{" in SHELL
+    # debanding is the mpv-style wallpaper shader now; no grain
+    # overlay, no viewport-wide mix-blend layer (tile artifacts)
+    assert ".wp-deband{" in SHELL
+    assert ".deband-noise" not in SHELL
     assert "mix-blend-mode:overlay" not in SHELL
     assert "body::after" not in SHELL
 

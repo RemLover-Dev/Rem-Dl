@@ -884,7 +884,11 @@ function updateBackground(tabName) {
     // of an already-decoded image is atomic, so nothing can flash.
     const apply = () => {
         if (myGen !== _wpGen) return;
-        _wpLayer.style.backgroundImage = `url('${url}')`;
+        // mpv-style deband canvas owns the layer when it can
+        // (appearance.js); CSS background is the fallback
+        if (!(typeof renderWallpaperDeband === 'function'
+                && renderWallpaperDeband(_wpLayer, url)))
+            _wpLayer.style.backgroundImage = `url('${url}')`;
         _wpLayer.dataset.url = url;
     };
     if (_wpReady[url]) { _markWpReady(url); apply(); }
