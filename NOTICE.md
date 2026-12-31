@@ -22,6 +22,6 @@ Rem-Dl is GPL-3.0-licensed. Optional components, when installed by the user:
   corners, and additive deband noise ≈ +0.8%. No shader or source code
   was copied; values were re-derived for CSS `backdrop-filter` (which
   cannot reproduce the shader's luma-gated saturation or refraction).
-  Adopted at the project owner's direction ahead of the MIT → GPL-3.0
-  relicense (now landed); this entry is the attribution record for the
-  translated recipe.
+  Adopted at the project owner's direction (Hanekawa, 2026-12-31
+  10:34 Tehran: "the license is now gpl 3"); Rem-Dl is GPL-3.0-only
+  and this entry is the attribution record for the translated recipe.

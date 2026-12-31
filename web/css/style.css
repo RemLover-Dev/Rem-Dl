@@ -774,14 +774,17 @@ select:hover { border-color: color-mix(in srgb, var(--title-color) 45%, transpar
 .gallery-card.selected {
     /* ambient glow on the card itself: overflow:hidden clips the ::after
        ring's outer shadow, and positive spread drew a square second arc
-       outside the corner (Hanekawa 2026-12-31) — blur + negative spread */
-    box-shadow: 0 0 18px -4px color-mix(in srgb, var(--title-color) 55%, transparent);
-    border-color: rgba(45, 212, 191, 0.55);
+       outside the corner (Hanekawa 2026-12-31) — blur + negative spread.
+       Border is the ring's own colour so border + inset ring read as one
+       edge, not two parallel arcs (Hanekawa, same day); glow spread -2
+       so it hugs that edge with no dark dip between ring and glow. */
+    box-shadow: 0 0 14px -2px color-mix(in srgb, var(--title-color) 55%, transparent);
+    border-color: var(--title-color);
     z-index: 1;
 }
 .gallery-card:hover {
-    box-shadow: 0 0 18px -4px color-mix(in srgb, var(--title-color) 55%, transparent);
-    border-color: rgba(45, 212, 191, 0.55);
+    box-shadow: 0 0 14px -2px color-mix(in srgb, var(--title-color) 55%, transparent);
+    border-color: var(--title-color);
     z-index: 2;
 }
 /* real checkbox — mirrors the heart, other side of the card

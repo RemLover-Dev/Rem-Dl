@@ -1046,8 +1046,7 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
 .action-btn:hover,.gallery-dropdown-btn:hover{
  background-color:var(--accent-soft);
  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--title-color) 55%,transparent),
- 0 0 0 1px color-mix(in srgb,var(--title-color) 28%,transparent),
- 0 0 16px -5px color-mix(in srgb,var(--title-color) 50%,transparent),
+ 0 0 14px -2px color-mix(in srgb,var(--title-color) 50%,transparent),
  0 6px 18px -10px rgb(0 0 0/.65)}
 .action-btn:active{transform:translateY(1px)}
 .gallery-card{position:relative}

@@ -32,7 +32,7 @@ def test_gallery_card_glow_on_card_not_clipped_pseudo():
     # Ambient glow on the card itself (overflow:hidden clips ::after's
     # outer shadow); ::after keeps only the inset ring.
     assert STYLE.count(
-        "box-shadow: 0 0 18px -4px color-mix(in srgb, var(--title-color) 55%, transparent);"
+        "box-shadow: 0 0 14px -2px color-mix(in srgb, var(--title-color) 55%, transparent);"
     ) == 2  # hover + selected
     after = SHELL.split(".gallery-card::after{", 1)[1].split("}", 1)[0]
     assert "inset 0 0 0 2px var(--title-color)" in after
@@ -60,3 +60,14 @@ def test_glass_tokens_match_kwin_default_recipe():
     assert "rgb(26 13 22/.66)" in SHELL  # tint fill carries readability
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "kwin-effects-glass" in notice
+
+
+def test_card_edge_is_single_not_double():
+    # Dim teal border arc outside the bright inset ring read as two
+    # parallel edges; border now matches the ring colour exactly and
+    # the button/pill recipe has no tight outer ring second arc.
+    cards = STYLE.split(".gallery-card.selected {", 1)[1].split(".gallery-card .gallery-card-select", 1)[0]
+    assert cards.count("border-color: var(--title-color);") == 2
+    assert "rgba(45, 212, 191, 0.55)" not in STYLE
+    recipe = SHELL.split(".action-btn:hover,.gallery-dropdown-btn:hover{", 1)[1].split("}", 1)[0]
+    assert "0 0 0 1px" not in recipe

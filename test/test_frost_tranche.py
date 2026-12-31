@@ -174,7 +174,7 @@ def test_glow_hover_only_symmetric_gallery_and_pills():
     # Hanekawa 2026-12-31: positive spread drew a square second arc
     # outside rounded corners; every glow is blur + negative spread now
     assert "0 0 18px -4px" in CSS
-    assert ".gallery-card:hover {\n    box-shadow: 0 0 18px -4px" in style
+    assert ".gallery-card:hover {\n    box-shadow: 0 0 14px -2px" in style
     assert ".gallery-card.selected {" in style
     assert "contain: layout paint;\n    cursor: pointer;\n    background: #0a0e17" not in style
     assert "padding: 14px;" in style  # grid room so glow not cropped
