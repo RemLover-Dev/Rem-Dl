@@ -20,9 +20,15 @@
 //
 // The shader runs on the wallpaper itself (WebGL2, float), replacing
 // the CSS background + filter blur for the wallpaper layer: blur is a
-// mip LOD sample (frost blur(18px), glass blur(4px) brightness(.85)
+// real separable Gaussian (sigma = the CSS blur radius, frost 18px,
+// glass 4px brightness(.85)
 // saturate(1.15), solid brightness(.55)), cover-crop matches
-// background-size:cover. Debanding after the blur, in float, is what
+// background-size:cover. (A mip-LOD sample was tried first: a mip
+// level is a box downscale whose std-dev is width/sqrt(12), ~3.5x
+// weaker than a Gaussian of the same nominal radius, so the
+// wallpaper rendered sharp behind the panels — Hanekawa 2026-12-31.
+// The Gaussian runs at reduced resolution with sigma ~3 FBO px,
+// float where renderable.) Debanding after the blur, in float, is what
 // mpv does to a decoded frame; an overlay on already-quantized pixels
 // can only mask bands with grain. Final 8-bit quantization uses a
 // 64x64 void-and-cluster blue-noise threshold (libplacebo's default
@@ -117,9 +123,7 @@ function _wpGlInit() {
         precision highp float;
         in vec2 vUv;
         uniform sampler2D uTex; uniform sampler2D uBlue;
-        uniform vec2 uCover;      // uv scale for background-size:cover
         uniform vec2 uRes;        // canvas px
-        uniform float uLod;       // blur as mip level
         uniform float uBright; uniform float uSat;
         out vec4 o;
         // haasn's PRNG from mpv's deband shader
@@ -130,11 +134,11 @@ function _wpGlInit() {
             float l = dot(c, vec3(0.2126,0.7152,0.0722));
             return mix(vec3(l), c, uSat) * uBright;
         }
-        vec3 sampleWp(vec2 uv){ return grade(textureLod(uTex, uv, uLod).rgb); }
+        vec3 sampleWp(vec2 uv){ return grade(texture(uTex, uv).rgb); }
         vec3 average(vec2 uv, float range, inout float h){
             float dist = rand(h)*range; h = permute(h);
             float dir = rand(h)*6.2831853; h = permute(h);
-            vec2 off = vec2(cos(dir), sin(dir)) * dist / uRes * uCover;
+            vec2 off = vec2(cos(dir), sin(dir)) * dist / uRes;
             vec3 ref0 = sampleWp(uv + vec2( off.x,  off.y));
             vec3 ref1 = sampleWp(uv + vec2(-off.y,  off.x));
             vec3 ref2 = sampleWp(uv + vec2(-off.x, -off.y));
@@ -142,7 +146,7 @@ function _wpGlInit() {
             return (ref0+ref1+ref2+ref3)*0.25;
         }
         void main(){
-            vec2 uv = (vUv-0.5)*uCover + 0.5;
+            vec2 uv = vUv; // blur pass already cover-cropped
             vec3 col = sampleWp(uv);
             vec3 m = vec3(gl_FragCoord.xy, 22.759) + 1.0;
             float h = permute(permute(permute(m.x)+m.y)+m.z);
@@ -175,6 +179,35 @@ function _wpGlInit() {
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0);
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        // Separable Gaussian blur pass (sigma in FBO px, 13 taps at
+        // sigma/3 spacing, weights renormalized in-shader). First
+        // pass also cover-crops via uCover; second pass uCover=1.
+        const blurFs = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        uniform sampler2D uTex;
+        uniform vec2 uDir;   // tap step in uv (sigma/3 along one axis)
+        uniform vec2 uCover;
+        out vec4 o;
+        void main(){
+            vec2 base = (vUv-0.5)*uCover + 0.5;
+            vec3 sum = vec3(0.0); float wsum = 0.0;
+            for (int i=-6; i<=6; i++){
+                float w = exp(-0.5*pow(float(i)/3.0, 2.0));
+                sum += texture(uTex, base + uDir*float(i)).rgb * w;
+                wsum += w;
+            }
+            o = vec4(sum/wsum, 1.0);
+        }`;
+        const blurProg = gl.createProgram();
+        gl.attachShader(blurProg, shader(gl.VERTEX_SHADER, vs));
+        gl.attachShader(blurProg, shader(gl.FRAGMENT_SHADER, blurFs));
+        gl.linkProgram(blurProg);
+        if (!gl.getProgramParameter(blurProg, gl.LINK_STATUS))
+            throw new Error(gl.getProgramInfoLog(blurProg));
+        const blurUni = {};
+        for (const n of ["uTex","uDir","uCover"])
+            blurUni[n] = gl.getUniformLocation(blurProg, n);
         const bnTex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, bnTex);
         const raw = atob(_BLUE_NOISE_B64);
@@ -184,9 +217,21 @@ function _wpGlInit() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         const uni = {};
-        for (const n of ["uTex","uBlue","uCover","uRes","uLod","uBright","uSat"])
+        for (const n of ["uTex","uBlue","uRes","uBright","uSat"])
             uni[n] = gl.getUniformLocation(prog, n);
-        _wpGl = { canvas, gl, prog, uni, bnTex };
+        // float FBOs keep the blur/deband chain off 8-bit steps
+        const floatOk = !!gl.getExtension("EXT_color_buffer_float")
+            || !!gl.getExtension("EXT_color_buffer_half_float");
+        _wpGl = { canvas, gl, prog, uni, bnTex, blurProg, blurUni,
+                  floatOk, fbos: [null, null] };
+        canvas.addEventListener("webglcontextlost", e => {
+            e.preventDefault();
+            _wpGl = null; _wpTexCache.clear();
+            if (_wpCurrent) _wpCurrent.layer.classList.remove("wp-deband-on");
+        });
+        canvas.addEventListener("webglcontextrestored", () => {
+            _wpGlFailed = false; _wpDebandRefresh();
+        });
     } catch (e) { _wpGlFailed = true; window._wpGlError = String(e && e.message || e); return null; }
     return _wpGl;
 }
@@ -234,6 +279,30 @@ function _wpRecipe() {
     return { blur: 18, bright: 1, sat: 1 }; // frost
 }
 
+function _wpFbo(g, idx, w, h) {
+    const gl = g.gl;
+    let f = g.fbos[idx];
+    if (f && f.w === w && f.h === h) return f;
+    if (f) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (g.floatOk)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    f = { tex, fbo, w, h };
+    g.fbos[idx] = f;
+    return f;
+}
+
 function _wpDraw() {
     if (!_wpCurrent || !_wpDebandAllowed()) return false;
     const g = _wpGlInit();
@@ -242,30 +311,59 @@ function _wpDraw() {
     const entry = _wpTexCache.get(url);
     if (!entry) return false;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(window.innerWidth * dpr));
-    const h = Math.max(1, Math.round(window.innerHeight * dpr));
+    // Size from the layer box, not the window: innerWidth/Height can
+    // disagree with the fixed layer (scrollbars, webview chrome,
+    // maximize races) and a stale/stretched canvas left a sharp
+    // seam strip (Hanekawa 2026-12-31).
+    const rect = layer.getBoundingClientRect();
+    const cssW = rect.width > 0 ? rect.width : window.innerWidth;
+    const cssH = rect.height > 0 ? rect.height : window.innerHeight;
+    const w = Math.max(1, Math.round(cssW * dpr));
+    const h = Math.max(1, Math.round(cssH * dpr));
     if (g.canvas.width !== w || g.canvas.height !== h) {
         g.canvas.width = w; g.canvas.height = h;
     }
     if (g.canvas.parentElement !== layer) layer.appendChild(g.canvas);
     const gl = g.gl;
-    gl.viewport(0, 0, w, h);
-    gl.useProgram(g.prog);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, entry.tex);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.bnTex);
-    gl.uniform1i(g.uni.uTex, 0); gl.uniform1i(g.uni.uBlue, 1);
+    const recipe = _wpRecipe();
     // cover: scale uv so the image fills, cropping the long axis
     const imgAspect = entry.w / entry.h, viewAspect = w / h;
     const cover = imgAspect > viewAspect
         ? [viewAspect / imgAspect, 1] : [1, imgAspect / viewAspect];
-    gl.uniform2f(g.uni.uCover, cover[0], cover[1]);
+    // Gaussian blur at reduced resolution: sigma ~3 FBO px whatever
+    // the surface radius (frost 18 / glass 4 CSS px). Solid: sigma 0,
+    // still cover-cropped through the same pass.
+    const sigmaPx = recipe.blur * dpr;
+    const scale = sigmaPx > 0 ? Math.min(1, 3 / sigmaPx) : 1;
+    const bw = Math.max(2, Math.round(w * scale));
+    const bh = Math.max(2, Math.round(h * scale));
+    const sigmaFbo = sigmaPx * scale;
+    const tmp = _wpFbo(g, 0, bw, bh);
+    const blurred = _wpFbo(g, 1, bw, bh);
+    gl.useProgram(g.blurProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(g.blurUni.uTex, 0);
+    // horizontal: source -> tmp (cover-crop here)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fbo);
+    gl.viewport(0, 0, bw, bh);
+    gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+    gl.uniform2f(g.blurUni.uCover, cover[0], cover[1]);
+    gl.uniform2f(g.blurUni.uDir, sigmaFbo / 3 / bw, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // vertical: tmp -> blurred
+    gl.bindFramebuffer(gl.FRAMEBUFFER, blurred.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, tmp.tex);
+    gl.uniform2f(g.blurUni.uCover, 1, 1);
+    gl.uniform2f(g.blurUni.uDir, 0, sigmaFbo / 3 / bh);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // deband pass to screen, sampling the blurred wallpaper
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(g.prog);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blurred.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.bnTex);
+    gl.uniform1i(g.uni.uTex, 0); gl.uniform1i(g.uni.uBlue, 1);
     gl.uniform2f(g.uni.uRes, w, h);
-    const recipe = _wpRecipe();
-    // source px per screen px along the uncropped axis
-    const srcPerPx = imgAspect > viewAspect ? entry.h / h : entry.w / w;
-    const lod = recipe.blur > 0
-        ? Math.max(0, Math.log2(recipe.blur * dpr * srcPerPx)) : 0;
-    gl.uniform1f(g.uni.uLod, lod);
     gl.uniform1f(g.uni.uBright, recipe.bright);
     gl.uniform1f(g.uni.uSat, recipe.sat);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -281,6 +379,7 @@ function _wpDraw() {
 function renderWallpaperDeband(layer, url) {
     if (!_wpDebandAllowed() || !_wpGlInit()) return false;
     _wpCurrent = { layer, url };
+    if (_wpRo) _wpRo.observe(layer);
     if (_wpTexCache.has(url)) return _wpDraw();
     _wpTexture(url).then(entry => {
         if (!entry || !_wpCurrent || _wpCurrent.url !== url) return;
@@ -300,11 +399,18 @@ function _wpDebandRefresh() {
     if (_wpTexCache.has(_wpCurrent.url)) _wpDraw();
     else renderWallpaperDeband(_wpCurrent.layer, _wpCurrent.url);
 }
-let _wpResizeTimer = null;
-window.addEventListener("resize", () => {
-    clearTimeout(_wpResizeTimer);
-    _wpResizeTimer = setTimeout(_wpDebandRefresh, 150);
-});
+let _wpResizeRaf = 0;
+function _wpScheduleRefresh() {
+    if (_wpResizeRaf) return;
+    _wpResizeRaf = requestAnimationFrame(() => {
+        _wpResizeRaf = 0;
+        _wpDebandRefresh();
+    });
+}
+window.addEventListener("resize", _wpScheduleRefresh);
+// layer box can change without a window resize (webview chrome,
+// maximize); observe it directly so no stale canvas stretches
+const _wpRo = window.ResizeObserver ? new ResizeObserver(_wpScheduleRefresh) : null;
 try {
     window.matchMedia("(prefers-reduced-transparency: reduce)")
         .addEventListener("change", _wpDebandRefresh);

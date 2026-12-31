@@ -650,7 +650,8 @@ input,select,textarea{max-width:100%}
    A faint static noise dither breaks up any remaining 8-bit banding. */
 :root[data-surface="glass"] .wp-bg{inset:0;transform:none}
 /* wallpaper deband canvas (appearance.js): mpv-style deband shader
-   renders the wallpaper itself (blur as mip LOD, threshold-gated
+   renders the wallpaper itself (Gaussian blur at the surface
+   sigma, threshold-gated
    local-average replacement, grain=4, blue-noise final dither).
    No grain overlay: the be471e7 per-pixel noise was visible grain.
    When the canvas owns the layer the CSS filter/background must not

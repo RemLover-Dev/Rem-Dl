@@ -26,9 +26,10 @@ def test_gpl_header_and_attribution():
 
 
 def test_dual_kawase_chain_values():
-    # BlurStrength 6/15 -> 3 iterations offset 3.2, finetune 3 -> 0.89
-    assert "iterations: 3" in JS
-    assert "blurOffset: 3.2" in JS
+    # clean liquid glass (kwin reference): 1 iteration offset 1.8,
+    # centre clear instead of frosted (upstream was 3 / 3.2)
+    assert "iterations: 1" in JS
+    assert "blurOffset: 1.8" in JS
     assert "finetune: 0.89" in JS
     assert JS.count("sum / 16.0") == 1  # downsample kernel
     assert "sum /= 16.0" in JS  # upsample kernel
@@ -45,7 +46,7 @@ def test_glass_sdf_refraction_and_snell():
     # Snell's law: IOR = 1 + strength, refract() with 1/ior, dispersion
     assert "float ior = 1.0 + refractionStrength" in JS
     assert "refract(viewRay, glassNormal, 1.0 / ior)" in JS
-    assert "refractionStrength: 0.55" in JS
+    assert "refractionStrength: 0.75" in JS
     assert "physicallyBasedRefraction: 1" in JS
     # plain refraction path + RGB fringing kept as upstream
     assert "glassRefraction" in JS and "fringingFactor" in JS
@@ -57,15 +58,15 @@ def test_rim_oklab_and_noise():
     # OKLab conversions (upstream matrices) + backdrop-tinted glow
     assert "0.2104542553" in JS and "4.0767416621" in JS
     assert "glowTintFromBackdrop" in JS and "oklabSaturate" in JS
-    # specular corners top-right + bottom-left, RimWidth 32 -> 3.2px
+    # specular corners top-right + bottom-left, rimWidth 2.2px sharp
     assert "rimSpecularTopRight: 1" in JS
     assert "rimSpecularBottomLeft: 1" in JS
     assert "rimSpecularTopLeft: 0" in JS
     assert "rimSpecularBottomRight: 0" in JS
-    assert "rimWidth: 3.2" in JS
-    # additive noise: 256x256, uniform [0, 5), NEAREST/REPEAT, and
+    assert "rimWidth: 2.2" in JS
+    # additive noise: 256x256, uniform [0, 2), NEAREST/REPEAT, and
     # SDF-masked so it cannot paint square corners
-    assert "noiseStrength: 5" in JS and "noiseSize: 256" in JS
+    assert "noiseStrength: 2" in JS and "noiseSize: 256" in JS
     assert "Math.random() * CONFIG.noiseStrength" in JS
     assert "gl.NEAREST" in JS and "gl.REPEAT" in JS
     noise = JS.split("const NOISE", 1)[1].split("`;", 1)[0]
@@ -99,24 +100,24 @@ def test_surfaces_and_fallback_contract():
 
 
 def test_beauty_tuning_values():
-    # Tint is auto-scaled by backdrop brightness (upstream autoTint),
-    # not the old near-solid fixed 0.38-0.66 dark fill: bright
-    # backdrop keeps the base tint, dark drops to 35% of it.
+    # Clean liquid glass: base tints roughly halved, dark backdrop
+    # drops to 15% of base (near-clear centre), bright keeps base
+    # so white text stays readable.
     assert "autoTintAlpha: 1" in JS
-    assert "autoTintAlphaRange: [0.35, 1.0]" in JS
-    assert "add(el, 0.36, 0.42)" in JS          # top buttons/nav
-    assert "add(meta, 0.52, 0.50)" in JS        # tags/meta panel
-    assert "add(el, 0.60, 0.28, 1.6)" in JS     # tag pills, narrow rim
-    assert "0.44, 0.36" in JS                   # filmstrip dock
+    assert "autoTintAlphaRange: [0.15, 1.0]" in JS
+    assert "add(el, 0.18, 0.55)" in JS          # top buttons/nav
+    assert "add(meta, 0.22, 0.65)" in JS        # tags/meta panel
+    assert "add(el, 0.38, 0.40, 1.4)" in JS     # tag pills, narrow rim
+    assert "0.24, 0.50" in JS                   # filmstrip dock
     # Refraction/rim/saturation cranked toward the upstream slider
     # showcase end (kcm ranges), body refraction + edge lighting on.
-    assert "saturation: 1.30" in JS
-    assert "refractionEdgeSize: 26" in JS
-    assert "refractionRGBFringing: 0.30" in JS
-    assert "refractionBevelIntensity: 1.25" in JS
+    assert "saturation: 1.15" in JS
+    assert "refractionEdgeSize: 34" in JS
+    assert "refractionRGBFringing: 0.20" in JS
+    assert "refractionBevelIntensity: 1.5" in JS
     assert "bodyRefraction: 1" in JS
     assert "edgeLighting: 1" in JS
-    assert "rimSpecularScale: 1.0" in JS
+    assert "rimSpecularScale: 1.6" in JS
     # Pills only while the panel is expanded and fully inside the
     # scrollable tags box, capped per frame.
     assert "meta.matches(':hover, .menu-pin, .band-pin')" in JS
@@ -144,3 +145,23 @@ def test_adaptive_tint_from_backdrop():
     # CSS fallback/sheens carry no plum/pink fill either
     assert "26 13 22" not in SHELL
     assert "255 182 213" not in SHELL
+
+
+def test_wallpaper_gaussian_blur_not_mip():
+    # Wallpaper blur is a real separable Gaussian at the CSS sigma
+    # (frost 18 / glass 4), not a mip-LOD sample: a mip box downscale
+    # is ~3.5x weaker than the Gaussian, so the wallpaper rendered
+    # sharp behind panels, and a window-sized stale canvas left a
+    # seam strip (Hanekawa 2026-12-31). Canvas sizes from the layer
+    # box, redraws on layer resize, recovers from context loss; the
+    # mpv deband + blue-noise dither stay, no grain overlay.
+    appearance = (ROOT / "web/js/appearance.js").read_text(encoding="utf-8")
+    assert "textureLod" not in appearance
+    assert "uLod" not in appearance
+    assert "exp(-0.5*pow(float(i)/3.0, 2.0))" in appearance
+    assert "layer.getBoundingClientRect()" in appearance
+    assert "ResizeObserver" in appearance
+    assert "webglcontextlost" in appearance
+    assert "webglcontextrestored" in appearance
+    assert "_WP_DEBAND = { iterations: 4, threshold: 35, range: 16, grain: 4 }" in appearance
+    assert ".deband-noise" not in SHELL

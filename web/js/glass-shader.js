@@ -48,7 +48,14 @@
  *     and inset edge while the shader is on).
  *   - Values upstream leaves off by default (refraction, rim, body
  *     refraction, edge lighting, auto-tint, OKLab saturation) are
- *     enabled toward the showcase end of the upstream slider ranges
+ *     Clean liquid glass (Hanekawa 2026-12-31, kwin reference):
+ *     clear centre, refraction concentrated in a strong edge band
+ *     bending backdrop lines at the rim, bright specular rim,
+ *     minimal tint/frost in the middle. Blur chain is 1 iteration
+ *     offset 1.8, base tints roughly halved, body refraction
+ *     weakened so the interior stays clean, edge refraction/rim
+ *     cranked. Values upstream leaves off are enabled toward the
+ *     showcase end of the upstream slider ranges
  *     (kcm/blur_config.ui) in CONFIG below: upstream tint is fully
  *     transparent (#00000000) and its beauty shots are cranked
  *     refraction/rim/saturation over a colourful backdrop, so the
@@ -68,18 +75,20 @@
     'use strict';
 
     const CONFIG = Object.freeze({
-        // dual-Kawase chain: BlurStrength 6/15 -> 3 iterations, offset
-        // 3.2 (blur.cpp blurStrengthValues), BlurFinetune 3 -> 0.89.
-        iterations: 3,
-        blurOffset: 3.2,
+        // dual-Kawase chain, clean-glass tuning: 1 iteration, offset
+        // 1.8 (upstream BlurStrength 6/15 was 3 / 3.2 — that frosted
+        // the centre; the kwin reference centre is clear).
+        iterations: 1,
+        blurOffset: 1.8,
         finetune: 0.89,
-        // 1.18 + 0.13 * 0.89, applied on the i==2 upsample (blur.cpp).
+        // 1.18 + 0.13 * 0.89 (blur.cpp); with 1 iteration there is
+        // no upsample step, kept for chain-length changes.
         saturationCompensation: 1.18 + 0.13 * 0.89,
         // OKLab saturation (upstream default off / 1.0): cranked to
         // 1.30 on top of the luma-gated compensation above, so colour
         // survives the tint instead of going muddy.
         useOklabSaturation: 1,
-        saturation: 1.30,
+        saturation: 1.15,
         // Tint colour adapts to the backdrop per pixel
         // (adaptiveTintColor in the shader): the backdrop's own hue
         // at a fixed dark OKLab lightness, chroma damped and capped,
@@ -97,21 +106,21 @@
         // readable), a dark one drops to ~35% of it (near-clear).
         tintGray: 18 / 255,
         autoTintAlpha: 1,
-        autoTintAlphaRange: [0.35, 1.0],
+        autoTintAlphaRange: [0.15, 1.0],
         // Refraction (upstream defaults off; enabled here, scaled the
         // way settings.cpp scales the config sliders: strength/20,
         // normalPow/2, fringing/20, offsetStrength/2, bevel/10).
         physicallyBasedRefraction: 1,
-        refractionStrength: 0.55,       // config 11/20, IOR 1.55
-        refractionEdgeSize: 26,         // CSS px band, clamped in shader
-        refractionNormalPow: 1.5,       // config 3/2: crisper bevel
-        refractionRGBFringing: 0.30,    // config 6/20
+        refractionStrength: 0.75,       // config 15/20, IOR 1.75
+        refractionEdgeSize: 34,         // CSS px band, clamped in shader
+        refractionNormalPow: 2.2,       // config 3/2: crisper bevel
+        refractionRGBFringing: 0.20,    // config 6/20
         refractionOffsetStrength: 5.0,  // config 10/2
-        refractionBevelIntensity: 1.25, // config 12.5/10 (range .5-1.5)
+        refractionBevelIntensity: 1.5,  // config 15/10 (range .5-1.5)
         bodyRefraction: 1,              // upstream default off; lens
                                         // pull continues past the band
-        bodyRefractionReach: 40,        // upstream default
-        bodyRefractionStrength: 0.35,   // config 35/100
+        bodyRefractionReach: 24,        // upstream default
+        bodyRefractionStrength: 0.15,   // config 35/100
         // Rim (upstream defaults off): edge lighting on, glow and
         // width cranked toward the wide end of the upstream ranges
         // (RimWidth slider 10-40 -> 1.0-4.0px, specular scale 0-20
@@ -122,12 +131,12 @@
         edgeLighting: 1,
         rimGlow: 1,
         glowColor: [1, 1, 1],
-        glowStrength: 0.50,
+        glowStrength: 0.65,
         glowOffset: 0,
         rimGlowColorMix: 1,
         rimSpecular: 1,
-        rimSpecularScale: 1.0,  // upstream default 10/10
-        rimWidth: 3.2,         // RimWidth 32/10
+        rimSpecularScale: 1.6,  // upstream default 10/10
+        rimWidth: 2.2,         // RimWidth 32/10
         rimSpecularTopLeft: 0,
         rimSpecularTopRight: 1,
         rimSpecularBottomLeft: 1,
@@ -135,7 +144,7 @@
         rimAdaptToRefraction: 0,
         rimAdaptMultiplier: 0.2,        // config 2/10 (upstream default)
         // Additive deband noise, uniform [0, 5) / 255 (mean +0.8%).
-        noiseStrength: 5,
+        noiseStrength: 2,
         noiseSize: 256,
         maxDpr: 1.5,
     });
@@ -766,14 +775,14 @@ void main(void) {
         // Base tints are auto-scaled per pixel (see CONFIG): these
         // are the bright-backdrop values, dark backdrops go clearer.
         document.querySelectorAll(
-            '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.36, 0.42));
+            '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.18, 0.55));
         // Tags/meta panel (collapsed bar and expanded panel alike)
         // only under the Customize "glass" material: frost/solid
         // tag boxes are pure CSS recipes in shell.css and must not
         // get the shader lens painted under them.
         const meta = document.documentElement.dataset.surface === 'glass'
             ? document.getElementById('galleryViewerMeta') : null;
-        add(meta, 0.52, 0.50);
+        add(meta, 0.22, 0.65);
         // Tag pills: chip glass inside the expanded panel, drawn
         // after the panel so each chip replaces the panel glass with
         // its own rimmed lens (darker base tint than the panel, so
@@ -792,13 +801,13 @@ void main(void) {
                     const r = el.getBoundingClientRect();
                     if (r.left < br.left - 1 || r.right > br.right + 1
                         || r.top < br.top - 1 || r.bottom > br.bottom + 1) continue;
-                    add(el, 0.60, 0.28, 1.6);
+                    add(el, 0.38, 0.40, 1.4);
                     pills++;
                 }
             }
         }
         // Filmstrip dock.
-        add(document.querySelector('.viewer-filmstrip'), 0.44, 0.36);
+        add(document.querySelector('.viewer-filmstrip'), 0.24, 0.50);
         return out;
     }
 
