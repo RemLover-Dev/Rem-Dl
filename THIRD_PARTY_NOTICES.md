@@ -25,6 +25,13 @@ inventory.
   corresponding source is the upstream rule34Py release within the
   range pinned there, plus this repository.
   https://pypi.org/project/rule34Py/
+- **nomacs** (GPL-3.0-or-later, https://github.com/nomacs/nomacs,
+  v3.22.6 commit 15949b7) — manipulator formulas, PaintPlugin
+  annotation modes, and the batch profile model ported into
+  `core/adjust_ops.py`, `core/edit_ops.py`, and `core/batch_ops.py`
+  with upstream copyright headers in each file; full record in
+  [NOTICE.md](NOTICE.md). Its bundled third-party components
+  (exiv2, LibRaw, libqpsd, QuaZip, Breeze) are not included.
 - **kwin-effects-glass** (GPL-3.0,
   https://github.com/4v3ngR/kwin-effects-glass) — the viewer glass
   recipe in `web/css/shell.css` is a translation of its default
@@ -77,7 +84,7 @@ into frozen builds where applicable). In particular:
 
 ## Design references (no code copied)
 
-ImageGlass, nomacs, Gwenview, Hydrus, Grabber, and other desktop
+ImageGlass, Gwenview, Hydrus, Grabber, and other desktop
 viewers were studied as design/technique references. Where a
 technique was translated rather than copied, the source file says so
 and [NOTICE.md](NOTICE.md) records it.

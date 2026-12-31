@@ -1,19 +1,41 @@
-"""Batch convert / copy / move (Lane C, T4).
-
-Design reference (own implementation): nomacs (GPL-3.0-or-later) batch
-processing — filter a subset, preview old -> new names, every action
-logged, overwrite is opt-in there and never happens here. Scope is
-deliberately convert + copy/move ONLY: no rename (the stem always
-survives; convert changes only the extension) and no resize.
+# Batch profile model adapted/ported from nomacs 3.22.6
+# (commit 15949b7), ImageLounge/src/DkGui/DkBatch.cpp and
+# ImageLounge/src/DkCore/DkBatchInfo.cpp: a named profile is an
+# ordered manipulator chain + output format/dir + dry-run preview
+# list with per-file old->new and per-module log.
+# https://github.com/nomacs/nomacs
+# Copyright (C) 2011-2016 Markus Diem <markus@nomacs.org>
+# Copyright (C) 2011-2016 Stefan Fiel <stefan@nomacs.org>
+# Copyright (C) 2011-2016 Florian Kleber <florian@nomacs.org>
+# Copyright (C) 2026 Hanekawa and Lord AM (RemLover-Dev) (modifications)
+#
+# This file is free software under the GNU General Public License
+# v3.0 or (at your option) any later version. See LICENSE /
+# THIRD_PARTY_NOTICES.md.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Modifications: ported from C++/Qt to Python/Pillow, 2026-12-31.
+# Deliberate scope limits vs upstream: convert + copy/move ONLY —
+# no rename pattern (the stem always survives; convert changes only
+# the extension), no resize manipulator, and overwrite never happens
+# (upstream makes it opt-in; here destinations are skipped instead).
+"""Batch convert / copy / move with manipulator-chain profiles.
 
 plan() is pure/dry-run; execute() re-checks no-clobber at write time
 so a file that appeared after the preview is skipped, not replaced.
+A profile (or an explicit ``adjust`` spec) adds a manipulator chain
+(core/adjust_ops.py) that runs inside convert, before encoding; the
+dry-run log names the chain per file so preview == executed work.
+Copy/move never adjust (bytes stay identical) — an adjust spec with
+copy/move is rejected instead of silently ignored.
 """
 import os
 import shutil
 import tempfile
 
 from PIL import Image
+
+from core import adjust_ops
 
 ACTIONS = ("convert", "copy", "move")
 _FORMATS = {"jpg": ("JPEG", ".jpg"), "jpeg": ("JPEG", ".jpg"),
@@ -26,6 +48,16 @@ PROFILES = {
     "jpeg-high": {"action": "convert", "format": "jpg", "quality": 95},
     "png-lossless": {"action": "convert", "format": "png"},
     "webp": {"action": "convert", "format": "webp", "quality": 88},
+    # manipulator-chain profiles (nomacs batch model)
+    "jpeg-auto": {"action": "convert", "format": "jpg", "quality": 90,
+                  "adjust": {"auto_adjust": True}},
+    "jpeg-normalize": {"action": "convert", "format": "jpg",
+                       "quality": 90, "adjust": {"normalize": True}},
+    "png-grayscale": {"action": "convert", "format": "png",
+                      "adjust": {"grayscale": True}},
+    "webp-sharpen": {"action": "convert", "format": "webp",
+                     "quality": 88,
+                     "adjust": {"unsharp": 2, "unsharp_amount": 60}},
 }
 MAX_SOURCES = 2000
 
@@ -56,7 +88,7 @@ def _filtered(src, filters):
 
 
 def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
-         filters=None, profile=None):
+         filters=None, profile=None, adjust=None):
     """Dry-run entries: {src, dst, action, status, reason}.
 
     status: ok | skip-exists | skip-duplicate | skip-filter | error.
@@ -69,10 +101,16 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
         action = spec["action"]
         fmt = spec.get("format", fmt)
         quality = spec.get("quality", quality)
+        if adjust is None:
+            adjust = spec.get("adjust")
     if action not in ACTIONS:
         raise ValueError(f"action must be one of {ACTIONS}")
     if action == "convert" and str(fmt).lower() not in _FORMATS:
         raise ValueError(f"format must be one of {sorted(_FORMATS)}")
+    adjust = adjust_ops.validate_adjust(adjust)
+    if action != "convert" and not adjust_ops.is_identity(adjust):
+        raise ValueError("adjustments need a convert action; "
+                         "copy/move keep bytes identical")
     sources = list(sources or [])
     if len(sources) > MAX_SOURCES:
         raise ValueError(f"at most {MAX_SOURCES} sources per batch")
@@ -87,7 +125,8 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
             dst = os.path.join(dest_dir, os.path.basename(src))
         entry = {"src": src, "dst": dst, "action": action,
                  "format": str(fmt).lower() if action == "convert" else None,
-                 "quality": quality, "status": "ok", "reason": ""}
+                 "quality": quality, "adjust": adjust,
+                 "status": "ok", "reason": ""}
         reason = _filtered(src, filters)
         if reason:
             entry.update(status="skip-filter", reason=reason)
@@ -108,7 +147,7 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
     return entries
 
 
-def _convert(src, dst, fmt, quality, opener):
+def _convert(src, dst, fmt, quality, opener, adjust=None):
     pil_format, _ext = _FORMATS[fmt]
     if opener is not None:
         image = opener(src)
@@ -118,6 +157,8 @@ def _convert(src, dst, fmt, quality, opener):
         with Image.open(src) as opened:
             opened.load()
             image = opened.copy()
+    if adjust and not adjust_ops.is_identity(adjust):
+        image = adjust_ops.apply_adjust(image, adjust)
     if pil_format in ("JPEG", "BMP") and image.mode not in ("RGB", "L"):
         bg = Image.new("RGB", image.size, (255, 255, 255))
         rgba = image.convert("RGBA")
@@ -152,9 +193,11 @@ def execute(entries, dry_run=True, opener=None):
             skipped += 1
             log.append(f"SKIP {label} ({entry['reason']})")
             continue
+        chain = adjust_ops.describe(entry.get("adjust"))
+        suffix = f" [{chain}]" if chain != "no adjustment" else ""
         if dry_run:
             done += 1
-            log.append(f"WOULD {entry['action'].upper()} {label}")
+            log.append(f"WOULD {entry['action'].upper()} {label}{suffix}")
             continue
         try:
             os.makedirs(os.path.dirname(entry["dst"]) or ".", exist_ok=True)
@@ -164,13 +207,13 @@ def execute(entries, dry_run=True, opener=None):
                 continue
             if entry["action"] == "convert":
                 _convert(entry["src"], entry["dst"], entry["format"],
-                         entry["quality"], opener)
+                         entry["quality"], opener, entry.get("adjust"))
             elif entry["action"] == "copy":
                 shutil.copy2(entry["src"], entry["dst"])
             else:  # move
                 shutil.move(entry["src"], entry["dst"])
             done += 1
-            log.append(f"OK {entry['action'].upper()} {label}")
+            log.append(f"OK {entry['action'].upper()} {label}{suffix}")
         except Exception as e:  # one bad file must not kill the batch
             failed += 1
             log.append(f"FAIL {label} ({type(e).__name__}: {e})")

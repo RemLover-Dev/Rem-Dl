@@ -1,12 +1,39 @@
 'use strict';
-/* Crop + annotation editor (Lane C T3). Hand-rolled vector ops over an
- * overlay canvas aligned to the viewer stage; ops/crop stay in
+/* Crop + annotation + adjustment editor. Hand-rolled vector ops over
+ * an overlay canvas aligned to the viewer stage; ops/crop stay in
  * original-image pixels (pixel-exact readout), undo/redo snapshot the
- * op list, export is a server-side flattened save-as copy — the
- * original is only overwritten after an explicit confirm. Aspect
- * presets follow Gwenview's ratio-constrained crop model. */
+ * op list + adjust spec, export is a server-side flattened save-as
+ * copy — the original is only overwritten after an explicit confirm.
+ * Aspect presets follow Gwenview's ratio-constrained crop model.
+ * Adjustment sliders are the nomacs manipulator set (brightness /
+ * hue / saturation / gamma ported server-side in core/adjust_ops.py,
+ * plus standard contrast); the canvas preview approximates them with
+ * CSS filters — export is the exact math. Filled-rect and blur-region
+ * tools follow nomacs PaintPlugin modes. */
+const _EDIT_ADJUST_DEFAULTS = { brightness: 0, contrast: 0, hue: 0,
+    saturation: 0, gamma: 1, auto_adjust: false, grayscale: false,
+    invert: false };
 const _edit = { on: false, tool: 'crop', crop: null, ops: [],
+                adjust: { ..._EDIT_ADJUST_DEFAULTS },
                 undo: [], redo: [], drag: null, natW: 0, natH: 0 };
+function _editAdjustActive() {
+    return Object.keys(_EDIT_ADJUST_DEFAULTS).some(
+        k => _edit.adjust[k] !== _EDIT_ADJUST_DEFAULTS[k]);
+}
+/* CSS-filter approximation of the server adjust chain (preview only;
+ * gamma/auto-adjust have no CSS equivalent — gamma is approximated
+ * with brightness, auto-adjust previews after export). */
+function _editAdjustFilter(a) {
+    const parts = [];
+    if (a.grayscale) parts.push('grayscale(1)');
+    if (a.invert) parts.push('invert(1)');
+    if (a.hue) parts.push(`hue-rotate(${a.hue}deg)`);
+    if (a.saturation) parts.push(`saturate(${1 + a.saturation / 100})`);
+    const bright = 1 + a.brightness / 200 + (a.gamma - 1) * 0.22;
+    if (bright !== 1) parts.push(`brightness(${Math.max(0, bright)})`);
+    if (a.contrast) parts.push(`contrast(${1 + a.contrast / 100})`);
+    return parts.join(' ');
+}
 const _EDIT_ASPECTS = { free: null, '1:1': [1, 1], '4:3': [4, 3],
     '3:4': [3, 4], '3:2': [3, 2], '2:3': [2, 3], '16:9': [16, 9],
     '9:16': [9, 16], original: 'original' };
@@ -24,22 +51,27 @@ function _editCurrent() {
     } catch (e) { return null; }
 }
 function _editSnapshot() {
-    _edit.undo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops }));
+    _edit.undo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops,
+                                     adjust: _edit.adjust }));
     if (_edit.undo.length > 100) _edit.undo.shift();
     _edit.redo.length = 0;
 }
 function _editRestore(json) {
     const s = JSON.parse(json);
-    _edit.crop = s.crop; _edit.ops = s.ops; _editDraw();
+    _edit.crop = s.crop; _edit.ops = s.ops;
+    _edit.adjust = { ..._EDIT_ADJUST_DEFAULTS, ...(s.adjust || {}) };
+    _editSyncAdjust(); _editDraw();
 }
 function editUndo() {
     if (!_edit.undo.length) return;
-    _edit.redo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops }));
+    _edit.redo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops,
+                                     adjust: _edit.adjust }));
     _editRestore(_edit.undo.pop());
 }
 function editRedo() {
     if (!_edit.redo.length) return;
-    _edit.undo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops }));
+    _edit.undo.push(JSON.stringify({ crop: _edit.crop, ops: _edit.ops,
+                                     adjust: _edit.adjust }));
     _editRestore(_edit.redo.pop());
 }
 function _editEls() {
@@ -52,7 +84,8 @@ function _editEls() {
         'justify-content:center;max-width:96vw;background:rgba(10,8,14,.88);' +
         'color:#eee;border:1px solid rgba(255,159,243,.45);border-radius:12px;' +
         'padding:8px 10px;font:12px system-ui';
-    const tools = ['crop', 'arrow', 'rect', 'ellipse', 'line', 'freehand', 'text'];
+    const tools = ['crop', 'arrow', 'rect', 'fill-rect', 'ellipse',
+                   'line', 'freehand', 'blur', 'text'];
     bar.innerHTML =
         tools.map(t => `<button type="button" data-edit-tool="${t}">${t}</button>`).join('') +
         '<select id="editAspect" aria-label="Crop aspect">' +
@@ -68,7 +101,19 @@ function _editEls() {
         '<button type="button" id="editClearBtn">Clear</button>' +
         '<label><input id="editOverwrite" type="checkbox"> overwrite original</label>' +
         '<button type="button" id="editExportBtn">Export copy</button>' +
-        '<button type="button" id="editCloseBtn">Close</button>';
+        '<button type="button" id="editCloseBtn">Close</button>' +
+        '<span style="flex-basis:100%"></span>' +
+        [['brightness', -100, 100, 1], ['contrast', -100, 100, 1],
+         ['hue', -180, 180, 1], ['saturation', -100, 100, 1],
+         ['gamma', 0.2, 3, 0.05]].map(([k, lo, hi, step]) =>
+            `<label>${k} <input id="editAdj-${k}" type="range" min="${lo}"` +
+            ` max="${hi}" step="${step}" value="${_EDIT_ADJUST_DEFAULTS[k]}"` +
+            ` style="width:90px" aria-label="${k}"></label>`).join('') +
+        [['auto_adjust', 'auto'], ['grayscale', 'gray'],
+         ['invert', 'invert']].map(([k, label]) =>
+            `<label><input id="editAdj-${k}" type="checkbox"> ${label}</label>`
+            ).join('') +
+        '<button type="button" id="editAdjResetBtn">Reset adjust</button>';
     document.getElementById('galleryViewer').appendChild(bar);
     const cv = document.createElement('canvas');
     cv.id = 'editCanvas';
@@ -80,15 +125,62 @@ function _editEls() {
     document.getElementById('editUndoBtn').addEventListener('click', editUndo);
     document.getElementById('editRedoBtn').addEventListener('click', editRedo);
     document.getElementById('editClearBtn').addEventListener('click', () => {
-        _editSnapshot(); _edit.crop = null; _edit.ops = []; _editDraw();
+        _editSnapshot(); _edit.crop = null; _edit.ops = [];
+        _edit.adjust = { ..._EDIT_ADJUST_DEFAULTS };
+        _editSyncAdjust(); _editDraw();
     });
     document.getElementById('editCloseBtn').addEventListener('click', toggleEditTools);
     document.getElementById('editExportBtn').addEventListener('click', editExport);
     document.getElementById('editAspect').addEventListener('change', _editDraw);
+    const pv = document.createElement('canvas');
+    pv.id = 'editPreviewCanvas';
+    pv.style.cssText = 'position:absolute;z-index:34;display:none;' +
+        'pointer-events:none';
+    document.getElementById('galleryViewer').appendChild(pv);
+    let adjusting = false;
+    Object.keys(_EDIT_ADJUST_DEFAULTS).forEach(k => {
+        const el = document.getElementById('editAdj-' + k);
+        el.addEventListener('input', () => {
+            if (!adjusting) { _editSnapshot(); adjusting = true; }
+            _edit.adjust[k] = el.type === 'checkbox'
+                ? el.checked : Number(el.value);
+            _editDraw();
+        });
+        el.addEventListener('change', () => { adjusting = false; });
+    });
+    document.getElementById('editAdjResetBtn').addEventListener('click',
+        () => { _editSnapshot();
+                _edit.adjust = { ..._EDIT_ADJUST_DEFAULTS };
+                _editSyncAdjust(); _editDraw(); });
     cv.addEventListener('pointerdown', _editDown);
     cv.addEventListener('pointermove', _editMove);
     cv.addEventListener('pointerup', _editUp);
     return bar;
+}
+function _editSyncAdjust() {
+    Object.keys(_EDIT_ADJUST_DEFAULTS).forEach(k => {
+        const el = document.getElementById('editAdj-' + k);
+        if (!el) return;
+        if (el.type === 'checkbox') el.checked = !!_edit.adjust[k];
+        else el.value = _edit.adjust[k];
+    });
+}
+function _editDrawPreview(r) {
+    const pv = document.getElementById('editPreviewCanvas');
+    if (!pv) return;
+    if (!_editAdjustActive()) { pv.style.display = 'none'; return; }
+    const vr = document.getElementById('galleryViewer')
+        .getBoundingClientRect();
+    pv.style.left = (r.left - vr.left) + 'px';
+    pv.style.top = (r.top - vr.top) + 'px';
+    pv.style.width = r.width + 'px'; pv.style.height = r.height + 'px';
+    pv.width = Math.max(1, Math.round(r.width));
+    pv.height = Math.max(1, Math.round(r.height));
+    const ctx = pv.getContext('2d');
+    ctx.filter = _editAdjustFilter(_edit.adjust) || 'none';
+    try { ctx.drawImage(_editStage(), 0, 0, pv.width, pv.height); }
+    catch (e) { /* stage not drawable yet; overlay still works */ }
+    pv.style.display = 'block';
 }
 function _editLayout() {
     const stage = _editStage(), cv = document.getElementById('editCanvas');
@@ -159,7 +251,8 @@ function _editUp(e) {
     if (_edit.tool === 'freehand' && d.points.length > 1)
         _edit.ops.push({ type: 'freehand', points: d.points,
                          color: d.color, width: d.width });
-    else if (['arrow', 'rect', 'ellipse', 'line'].includes(_edit.tool))
+    else if (['arrow', 'rect', 'fill-rect', 'ellipse', 'line',
+                   'blur'].includes(_edit.tool))
         _edit.ops.push({ type: _edit.tool, x0: d.start.x, y0: d.start.y,
                          x1: p.x, y1: p.y, color: d.color, width: d.width });
     _editDraw();
@@ -169,6 +262,7 @@ function _editDraw() {
     const r = _editLayout();
     const cv = document.getElementById('editCanvas');
     if (!r || !cv) return;
+    _editDrawPreview(r);
     const ctx = cv.getContext('2d');
     const sx = cv.width / _edit.natW, sy = cv.height / _edit.natH;
     ctx.clearRect(0, 0, cv.width, cv.height);
@@ -178,6 +272,26 @@ function _editDraw() {
         if (op.type === 'rect')
             ctx.strokeRect(op.x0 * sx, op.y0 * sy,
                            (op.x1 - op.x0) * sx, (op.y1 - op.y0) * sy);
+        else if (op.type === 'fill-rect')
+            ctx.fillRect(Math.min(op.x0, op.x1) * sx,
+                         Math.min(op.y0, op.y1) * sy,
+                         Math.abs(op.x1 - op.x0) * sx,
+                         Math.abs(op.y1 - op.y0) * sy);
+        else if (op.type === 'blur') {
+            const bx = Math.min(op.x0, op.x1) * sx;
+            const by = Math.min(op.y0, op.y1) * sy;
+            const bw = Math.abs(op.x1 - op.x0) * sx;
+            const bh = Math.abs(op.y1 - op.y0) * sy;
+            ctx.save();
+            ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
+            ctx.filter = `blur(${Math.max(1, (op.width || 4) * sx)}px)`;
+            try { ctx.drawImage(_editStage(), 0, 0, cv.width, cv.height); }
+            catch (e) { ctx.fillStyle = 'rgba(128,128,128,.6)';
+                        ctx.fillRect(bx, by, bw, bh); }
+            ctx.restore();
+            ctx.strokeStyle = 'rgba(255,159,243,.7)'; ctx.lineWidth = 1;
+            ctx.strokeRect(bx, by, bw, bh);
+        }
         else if (op.type === 'ellipse') {
             ctx.beginPath();
             ctx.ellipse((op.x0 + op.x1) / 2 * sx, (op.y0 + op.y1) / 2 * sy,
@@ -195,14 +309,21 @@ function _editDraw() {
                 i ? ctx.lineTo(x * sx, y * sy) : ctx.moveTo(x * sx, y * sy));
             ctx.stroke();
             if (op.type === 'arrow') {
-                const a = Math.atan2(op.y1 - op.y0, op.x1 - op.x0);
-                const head = Math.max(10, op.width * 4);
-                [2.65, -2.65].forEach(sp => {
-                    ctx.beginPath(); ctx.moveTo(op.x1 * sx, op.y1 * sy);
-                    ctx.lineTo((op.x1 + head * Math.cos(a + sp)) * sx,
-                               (op.y1 + head * Math.sin(a + sp)) * sy);
-                    ctx.stroke();
-                });
+                /* filled head, same geometry as the server export */
+                const dx = (op.x1 - op.x0) * sx, dy = (op.y1 - op.y0) * sy;
+                const len = Math.hypot(dx, dy) || 1;
+                const ux = dx / len, uy = dy / len;
+                const thick = (op.width || 4) * sx;
+                let headLen = (18 + (op.width || 4) * 4) * sx;
+                if (len < headLen) headLen = len + thick * 2;
+                const bx = op.x0 * sx + ux * (len + thick * 2 - headLen);
+                const by = op.y0 * sy + uy * (len + thick * 2 - headLen);
+                const half = (10 + (op.width || 4) * 2) / 2 * sx;
+                ctx.beginPath();
+                ctx.moveTo(op.x1 * sx, op.y1 * sy);
+                ctx.lineTo(bx - uy * half, by + ux * half);
+                ctx.lineTo(bx + uy * half, by - ux * half);
+                ctx.closePath(); ctx.fill();
             }
         }
     };
@@ -239,6 +360,7 @@ async function editExport() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filepath: img.filepath, crop: _edit.crop,
             ops: _edit.ops, aspect: document.getElementById('editAspect').value,
+            adjust: _editAdjustActive() ? _edit.adjust : null,
             overwrite_original: overwrite }) });
     const d = await r.json().catch(() => ({}));
     const readout = document.getElementById('editReadout');
@@ -259,9 +381,14 @@ function toggleEditTools() {
                      (stage && stage.naturalHeight) || 0;
         if (!_edit.natW || !_editCurrent()) { _edit.on = false; return false; }
         _edit.crop = null; _edit.ops = []; _edit.undo = []; _edit.redo = [];
+        _edit.adjust = { ..._EDIT_ADJUST_DEFAULTS }; _editSyncAdjust();
     }
     bar.style.display = _edit.on ? 'flex' : 'none';
     cv.style.display = _edit.on ? 'block' : 'none';
+    if (!_edit.on) {
+        const pv = document.getElementById('editPreviewCanvas');
+        if (pv) pv.style.display = 'none';
+    }
     if (_edit.on) _editDraw();
     return _edit.on;
 }

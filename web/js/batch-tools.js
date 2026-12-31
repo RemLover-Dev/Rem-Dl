@@ -19,6 +19,10 @@ function _batchPanel() {
         '<option value="jpeg-high">Convert to JPEG (high)</option>' +
         '<option value="png-lossless">Convert to PNG</option>' +
         '<option value="webp">Convert to WebP</option>' +
+        '<option value="jpeg-auto">JPEG + auto adjust</option>' +
+        '<option value="jpeg-normalize">JPEG + normalize</option>' +
+        '<option value="png-grayscale">PNG grayscale</option>' +
+        '<option value="webp-sharpen">WebP + sharpen</option>' +
         '<option value="copy">Copy as-is</option>' +
         '<option value="move">Move as-is</option></select>' +
         '<input id="batchDest" type="text" value="batch-out" ' +

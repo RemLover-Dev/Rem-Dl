@@ -412,5 +412,7 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_batch_ops.py` — authored + read whole (2026-12-31, Lane C T4)
 - [x] `web/js/glass-shader.js` — authored + read whole (2026-12-31)
 - [x] `test/test_glass_shader_port.py` — authored + read whole (2026-12-31)
+- [x] `core/adjust_ops.py` — authored + read whole (2026-12-31, Lane N nomacs port)
+- [x] `test/test_adjust_ops.py` — authored + read whole (2026-12-31, Lane N)
 - [x] `core/psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)
 - [x] `test/test_psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)

@@ -3892,8 +3892,8 @@ def gallery_edit_export():
     try:
         saved = edit_ops.export_edit(
             full, dst, crop=data.get("crop"), ops=data.get("ops") or [],
-            aspect=data.get("aspect"), overwrite_original=overwrite,
-            opener=opener)
+            aspect=data.get("aspect"), adjust=data.get("adjust"),
+            overwrite_original=overwrite, opener=opener)
     except PermissionError as e:
         return jsonify(error=str(e)), 409
     except (ValueError, FileExistsError) as e:
@@ -3938,7 +3938,8 @@ def gallery_batch():
             sources, dest, action=str(data.get("action") or "convert"),
             fmt=str(data.get("format") or "jpg"),
             quality=int(data.get("quality") or 90), filters=filters,
-            profile=data.get("profile") or None)
+            profile=data.get("profile") or None,
+            adjust=data.get("adjust"))
     except (ValueError, TypeError) as e:
         return jsonify(error=str(e)), 400
     opener = None

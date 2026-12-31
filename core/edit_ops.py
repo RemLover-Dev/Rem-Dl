@@ -1,27 +1,44 @@
-"""Crop + annotation export (Lane C, T3).
-
-Design references (own implementation, no code copied): Gwenview
-(GPL-2.0-or-later) ratio-constrained crop widget — aspect preset drives
-the rect, pixel spinboxes/readout stay exact; its annotate toolset
-(arrows/shapes/text) as a vector-op list over the image. nomacs
-(GPL-3.0-or-later) save-a-copy editing: the original is never touched
-unless the user explicitly confirms overwriting it.
+# Arrowhead geometry and the blur/filled-rect annotation modes are
+# adapted/ported from nomacs 3.22.6 (commit 15949b7),
+# ImageLounge/plugins/PaintPlugin/src/DkPaintPlugin.cpp
+# (getArrowHead/getShorterLine/getBlur, mode_square_fill)
+# https://github.com/nomacs/nomacs
+# Copyright (C) 2011-2013 Markus Diem <markus@nomacs.org>
+# Copyright (C) 2011-2013 Stefan Fiel <stefan@nomacs.org>
+# Copyright (C) 2011-2013 Florian Kleber <florian@nomacs.org>
+# Copyright (C) 2026 Hanekawa and Lord AM (RemLover-Dev) (modifications)
+#
+# This file is free software under the GNU General Public License
+# v3.0 or (at your option) any later version. See LICENSE /
+# THIRD_PARTY_NOTICES.md.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Modifications: ported from C++/Qt to Python/Pillow, 2026-12-31; the
+# rest of this file is Rem-Dl's own crop/annotation implementation
+# (Gwenview ratio-constrained crop as design reference, nomacs
+# save-a-copy editing: the original is never touched unless the user
+# explicitly confirms overwriting it).
+"""Crop + annotation + adjustment export.
 
 Ops are plain JSON dicts in ORIGINAL-image pixel coordinates:
-  {"type": "arrow"|"rect"|"ellipse"|"line", "x0","y0","x1","y1",
-   "color": "#rrggbb", "width": int}
+  {"type": "arrow"|"rect"|"fill-rect"|"ellipse"|"line"|"blur",
+   "x0","y0","x1","y1", "color": "#rrggbb", "width": int}
   {"type": "freehand", "points": [[x, y], ...], "color", "width"}
   {"type": "text", "x","y", "text": str, "color", "size": int}
-Crop is {"x","y","w","h"} in original pixels or None. Rendering draws
-ops first, then crops, so annotations outside the crop are clipped —
-exactly what the overlay shows.
+"blur" gaussian-blurs its rect (radius = width, nomacs PaintPlugin
+redaction blur; color ignored). Crop is {"x","y","w","h"} in original
+pixels or None. Rendering applies adjustments first, then draws ops,
+then crops, so annotations outside the crop are clipped — exactly
+what the overlay shows, and annotation colours stay true.
 """
 import math
 import os
 import re
 import tempfile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from core import adjust_ops
 
 ASPECT_PRESETS = {
     "free": None, "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4),
@@ -85,7 +102,8 @@ def validate_ops(ops, width, height):
         kind = op.get("type")
         color = _color(op)
         width_px = _num(op.get("width", 4), 1, 64)
-        if kind in ("arrow", "rect", "ellipse", "line"):
+        if kind in ("arrow", "rect", "fill-rect", "ellipse", "line",
+                    "blur"):
             out.append({"type": kind, "color": color, "width": width_px,
                         "x0": _num(op.get("x0"), 0, width - 1),
                         "y0": _num(op.get("y0"), 0, height - 1),
@@ -131,22 +149,54 @@ def _font(size):
 
 
 def _draw_arrow(draw, op):
+    """Filled triangular head + shortened shaft (nomacs PaintPlugin
+    getArrowHead/getShorterLine: head length 18 + 4*thickness, head
+    half-width (10 + 2*thickness)/2, both capped by shaft length)."""
     x0, y0, x1, y1 = op["x0"], op["y0"], op["x1"], op["y1"]
-    draw.line([x0, y0, x1, y1], fill=op["color"], width=op["width"])
-    angle = math.atan2(y1 - y0, x1 - x0)
-    head = max(10, op["width"] * 4)
-    for spread in (2.65, -2.65):  # ~152 degrees back from the shaft
-        draw.line([x1, y1,
-                   x1 + head * math.cos(angle + spread),
-                   y1 + head * math.sin(angle + spread)],
-                  fill=op["color"], width=op["width"])
+    thick = op["width"]
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length < 1:
+        draw.ellipse([x1 - thick, y1 - thick, x1 + thick, y1 + thick],
+                     fill=op["color"])
+        return
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    head_len = 18 + thick * 4
+    if length < head_len:
+        head_len = length + thick * 2
+    base_x = x0 + ux * (length + thick * 2 - head_len)
+    base_y = y0 + uy * (length + thick * 2 - head_len)
+    draw.line([x0, y0, base_x, base_y], fill=op["color"], width=thick)
+    half = (10 + thick * 2) / 2
+    draw.polygon([(x1, y1),
+                  (base_x - uy * half, base_y + ux * half),
+                  (base_x + uy * half, base_y - ux * half)],
+                 fill=op["color"])
 
 
-def render(image, crop=None, ops=(), aspect=None):
-    """Flattened RGBA copy: ops drawn, then crop applied. Input image
-    is not mutated."""
-    img = image.convert("RGBA")
+def _blur_region(img, op):
+    """nomacs PaintPlugin getBlur: gaussian-blur the selected rect in
+    place (radius = pen width; upstream renders the blur three times,
+    which a single Pillow pass at the same radius approximates)."""
+    x0, x1 = sorted((op["x0"], op["x1"]))
+    y0, y1 = sorted((op["y0"], op["y1"]))
+    x1, y1 = min(img.width, x1 + 1), min(img.height, y1 + 1)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return img
+    region = img.crop((x0, y0, x1, y1)).filter(
+        ImageFilter.GaussianBlur(op["width"]))
+    img.paste(region, (x0, y0))
+    return img
+
+
+def render(image, crop=None, ops=(), aspect=None, adjust=None):
+    """Flattened RGBA copy: adjustments, then ops, then crop. Input
+    image is not mutated."""
+    img = adjust_ops.apply_adjust(image, adjust)
     ops = validate_ops(list(ops), img.width, img.height)
+    # blur ops act on pixels, so they run before vector drawing
+    for op in ops:
+        if op["type"] == "blur":
+            img = _blur_region(img, op)
     if ops:
         draw = ImageDraw.Draw(img)
         for op in ops:
@@ -156,6 +206,9 @@ def render(image, crop=None, ops=(), aspect=None):
             elif kind == "rect":
                 draw.rectangle([op["x0"], op["y0"], op["x1"], op["y1"]],
                                outline=op["color"], width=op["width"])
+            elif kind == "fill-rect":
+                draw.rectangle([op["x0"], op["y0"], op["x1"], op["y1"]],
+                               fill=op["color"])
             elif kind == "ellipse":
                 draw.ellipse([op["x0"], op["y0"], op["x1"], op["y1"]],
                              outline=op["color"], width=op["width"])
@@ -187,7 +240,7 @@ def unique_path(path):
     raise FileExistsError(path)
 
 
-def export_edit(src, dst, crop=None, ops=(), aspect=None,
+def export_edit(src, dst, crop=None, ops=(), aspect=None, adjust=None,
                 confirm_overwrite=False, overwrite_original=False,
                 opener=None):
     """Render src with crop/ops and write dst atomically.
@@ -215,7 +268,8 @@ def export_edit(src, dst, crop=None, ops=(), aspect=None,
         with Image.open(src) as opened:
             opened.load()
             image = opened.copy()
-    flat = render(image, crop=crop, ops=ops, aspect=aspect)
+    flat = render(image, crop=crop, ops=ops, aspect=aspect,
+                  adjust=adjust)
     if _EXPORT_FORMATS[ext] == "JPEG":
         bg = Image.new("RGB", flat.size, (255, 255, 255))
         bg.paste(flat, mask=flat.split()[3])

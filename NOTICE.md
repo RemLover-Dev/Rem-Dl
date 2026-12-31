@@ -18,11 +18,25 @@ Optional components, when installed by the user:
 - **psd-tools** (MIT) and **rawpy** (MIT) wrapping **LibRaw**
   (LGPL-2.1-or-later / CDDL-1.0, dynamically linked by the wheel) —
   optional PSD/RAW engines used by `core/psd_raw.py` when installed.
-- Gwenview (GPL-2.0-or-later) crop/annotate and nomacs
-  (GPL-3.0-or-later) batch processing were design references for
-  `core/edit_ops.py` / `core/batch_ops.py`; own implementation, no
-  code copied. Rem-Dl is GPL-3.0-only, so either licence would also
-  permit porting with attribution.
+- **nomacs** (GPL-3.0-or-later, https://github.com/nomacs/nomacs,
+  version 3.22.6, commit 15949b7; Copyright (C) 2011-2016 Markus
+  Diem, Stefan Fiel, Florian Kleber): manipulator formulas ported
+  from `DkManipulators.cpp` / `DkManipulatorsIpl.cpp` /
+  `DkImageStorage.cpp` into `core/adjust_ops.py` (hue/saturation/
+  brightness, exposure/offset/gamma soft-clip LUT, auto-adjust,
+  normalize, grayscale, invert, flip, threshold, blur, unsharp);
+  PaintPlugin arrowhead geometry, blur-region and filled-rect modes
+  ported from `plugins/PaintPlugin/src/DkPaintPlugin.cpp` into
+  `core/edit_ops.py`; batch profile model (manipulator chain +
+  output format/dir + dry-run preview/log) ported from
+  `DkGui/DkBatch.cpp` / `DkCore/DkBatchInfo.cpp` into
+  `core/batch_ops.py` (convert/copy only — no rename, no resize).
+  Each file carries the full upstream copyright header. nomacs'
+  bundled third-party code (exiv2, LibRaw, libqpsd, QuaZip, Breeze
+  icons) is not used. Adopted at the project owner's direction
+  (Hanekawa, 2026-12-31: GPL-3.0, full advantage).
+- Gwenview (GPL-2.0-or-later) crop/annotate was a design reference
+  for `core/edit_ops.py`; own implementation, no code copied.
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects were design references only).
 - **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass,
