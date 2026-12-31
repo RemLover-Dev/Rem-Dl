@@ -266,8 +266,12 @@ def _start_publish_reaper():
                 _pop_and_publish(fp, expected=cur)
             except Exception as e:
                 # One malformed spec / raising callback must not kill
-                # the sole reaper or block the other due specs.
+                # the sole reaper or block the other due specs. Drop
+                # the failing spec (identity-checked): leaving it
+                # queued retries it every scan forever, flooding the
+                # log and starving later specs behind it.
                 print_redacted(f"[PUBLISH] publish failed for {fp}: {e}")
+                _drop_pending_publish(fp, cur)
 
     try:
         threading.Thread(target=_reap, name="rems-publish-reaper",

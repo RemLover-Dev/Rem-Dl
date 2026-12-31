@@ -44,18 +44,27 @@ def test_reaper_bad_spec_does_not_block_good_spec(monkeypatch):
         attempts.append(filepath)
         if filepath == "bad.jpg":
             raise RuntimeError("malformed spec")
+        # like the real _pop_and_publish: a published spec leaves
+        # the queue, so later scans do not re-attempt it (leaving
+        # it queued made attempts grow past the expected list
+        # between polls — the CI flake)
+        shared._PENDING_PUBLISH.pop(filepath, None)
         return True
 
     monkeypatch.setattr(shared, "_pop_and_publish", fake_pop)
     shared._PENDING_PUBLISH["bad.jpg"] = {"site": "s", "grace_at": 0}
     shared._PENDING_PUBLISH["good.jpg"] = {"site": "s", "grace_at": 0}
-    shared._start_publish_reaper()
-    shared._PUBLISH_WAKE.set()
+    try:
+        shared._start_publish_reaper()
+        shared._PUBLISH_WAKE.set()
 
-    assert _wait_for(lambda: attempts == ["bad.jpg", "good.jpg"])
-    # the reaper survived the raising spec
-    assert shared._publish_reaper_started is True
-    shared._PENDING_PUBLISH.clear()
+        assert _wait_for(lambda: attempts == ["bad.jpg", "good.jpg"])
+        # the reaper survived the raising spec, and the bad spec
+        # was dropped instead of retried every scan
+        assert shared._publish_reaper_started is True
+        assert "bad.jpg" not in shared._PENDING_PUBLISH
+    finally:
+        shared._PENDING_PUBLISH.clear()
 
 
 def test_reaper_thread_start_failure_resets_flag(monkeypatch):
