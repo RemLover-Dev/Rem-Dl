@@ -19,6 +19,7 @@ from curl_cffi import requests as curl_requests
 
 from core import media_sandbox
 from core.shared import (
+    await_thread,
     MAX_DOWNLOAD_BYTES,
     get_following_validated_redirects,
     open_no_follow,
@@ -396,7 +397,7 @@ class ZerochanWorker(BaseWorker):
         return session.get(url, allow_redirects=False, **kwargs)
 
     async def _curl_get_text(self, url, headers=None, timeout=30):
-        resp = await asyncio.to_thread(self._blocking_get, url, headers, timeout, True)
+        resp = await await_thread(self._blocking_get, url, headers, timeout, True)
         status = int(getattr(resp, "status_code", 0) or 0)
         try:
             text = resp.text or ""
@@ -432,9 +433,11 @@ class ZerochanWorker(BaseWorker):
             # credentials must never ride a redirect to another host: POST
             # without following (the session still stores Set-Cookie), and
             # validate the one URL we do send them to
-            validate_public_url("https://www.zerochan.net/login",
-                                resolve=not getattr(self, "proxy", None))
-            r = await asyncio.to_thread(
+            # blocking DNS — off the event loop
+            await await_thread(validate_public_url,
+                               "https://www.zerochan.net/login",
+                               resolve=not getattr(self, "proxy", None))
+            r = await await_thread(
                 session.post, "https://www.zerochan.net/login",
                 data=payload, timeout=30, allow_redirects=False,
                 headers={"Referer": "https://www.zerochan.net/login",
@@ -718,7 +721,7 @@ class ZerochanWorker(BaseWorker):
             return "", ""
         url = f"https://www.zerochan.net/{pid}"
         try:
-            resp = await asyncio.to_thread(
+            resp = await await_thread(
                 self._blocking_get, url,
                 {"Referer": "https://www.zerochan.net/",
                  "User-Agent": self._api_user_agent()}, 30, True)
@@ -767,7 +770,7 @@ class ZerochanWorker(BaseWorker):
         try:
             qs = urllib.parse.urlencode(params)
             url = f"https://www.zerochan.net/{self.encoded_tag}?{qs}"
-            resp = await asyncio.to_thread(
+            resp = await await_thread(
                 self._blocking_get, url,
                 {"Referer": "https://www.zerochan.net/",
                  "Accept": "application/json",
@@ -819,7 +822,7 @@ class ZerochanWorker(BaseWorker):
         url = f"https://www.zerochan.net/{self.encoded_tag}?xml=1&p={page}"
         media = "{http://search.yahoo.com/mrss/}"
         try:
-            resp = await asyncio.to_thread(
+            resp = await await_thread(
                 self._blocking_get, url,
                 {"Referer": "https://www.zerochan.net/",
                  "Accept": "application/xml",
@@ -879,7 +882,7 @@ class ZerochanWorker(BaseWorker):
         for ext in ("jpg", "png", "webp", "gif"):
             cand = f"https://static.zerochan.net/.full.{pid}.{ext}"
             try:
-                resp = await asyncio.to_thread(_probe, cand)
+                resp = await await_thread(_probe, cand)
                 if resp is None:
                     continue
                 status = int(getattr(resp, "status_code", 0) or 0)
@@ -1103,7 +1106,7 @@ class ZerochanWorker(BaseWorker):
             self.log(f"Pre-download dedup check failed for {filename}: {e}")
         # Same bytes under a different filename ("Name.full.ID.ext" from the
         # page vs ".full.ID.ext" from the probe) are dropped before transfer.
-        if not await asyncio.to_thread(
+        if not await await_thread(
                 self._claim_source_md5, filepath, source_md5, tags_list, artists,
                 characters, copyrights, metadata_tags, outfits, groups,
                 hair, eyes):
@@ -1227,7 +1230,7 @@ class ZerochanWorker(BaseWorker):
                     return ctype, encoding, total, got, head, generated
 
                 ctype, encoding, total, got, head, generated = \
-                    await asyncio.to_thread(_do_download)
+                    await await_thread(_do_download)
                 if self.stop_event.is_set():
                     if os.path.exists(part_path):
                         os.remove(part_path)
@@ -1254,7 +1257,7 @@ class ZerochanWorker(BaseWorker):
 
                 # persistent perceptual-hash dedup (see core/shared.py); all
                 # formats of the bytes just served are the site's own hashes
-                dup = await asyncio.to_thread(check_duplicate, filepath, self.name,
+                dup = await await_thread(check_duplicate, filepath, self.name,
                                               source_md5=generated["md5"],
                                               generated_hashes=generated)
                 if dup is not None and dup.is_duplicate:
@@ -1264,8 +1267,8 @@ class ZerochanWorker(BaseWorker):
                         pass
                     self.enqueued_count -= 1
                     self.duplicate_count += 1
-                    await asyncio.to_thread(self._remember_filename, filename)
-                    await asyncio.to_thread(absorb_duplicate, dup, self.name, tags_list,
+                    await await_thread(self._remember_filename, filename)
+                    await await_thread(absorb_duplicate, dup, self.name, tags_list,
                                             artists, characters, copyrights,
                                             metadata_tags, outfits)
                     return False
@@ -1391,7 +1394,7 @@ class ZerochanWorker(BaseWorker):
             if use_gallery_dl:
                 # the whole tag is listed once; later pages are local slices
                 self.log(f"Scanning gallery-dl... (Page {page})")
-                posts, engine_ok = await asyncio.to_thread(
+                posts, engine_ok = await await_thread(
                     self._gallery_dl_enumerate, self.encoded_tag, page, page_size)
                 if not engine_ok:
                     self.log("gallery-dl engine unavailable — switching "

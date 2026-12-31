@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 
 from core.database import DatabaseManager
 from core.shared import (
+    await_thread,
     BaseDownloader,
     folder_component,
     media_subdir,
@@ -147,5 +148,5 @@ class BaseWorker(BaseDownloader, ABC):
         def _merge_save():
             self.tag_cache = DatabaseManager.merge_save_json(
                 types_file, self.tag_cache)
-        await asyncio.to_thread(_merge_save)
+        await await_thread(_merge_save)
         return self.tag_cache

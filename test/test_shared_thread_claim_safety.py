@@ -40,7 +40,7 @@ def _wait_for(predicate, timeout=3.0):
 def test_reaper_bad_spec_does_not_block_good_spec(monkeypatch):
     attempts = []
 
-    def fake_pop(filepath, converted_abs=None):
+    def fake_pop(filepath, converted_abs=None, expected=None):
         attempts.append(filepath)
         if filepath == "bad.jpg":
             raise RuntimeError("malformed spec")

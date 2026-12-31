@@ -2,7 +2,7 @@ import asyncio
 import os
 import random
 
-from core.shared import pace_requests
+from core.shared import await_thread, pace_requests, pace_session
 from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
 
 # Safeguard importlib.metadata in frozen bundles (e.g. PyInstaller standalone / portable builds)
@@ -125,6 +125,9 @@ class Rule34Worker(BaseWorker):
             client.session.proxies = {"http": "", "https": "", "no_proxy": "*"}
             client.session.verify = self._verify_tls()
 
+        # rule34Py's sync session is shared across search threads:
+        # pace + serialize request initiation like every other worker
+        pace_session(client.session)
         self.client = client
         return session
 
@@ -151,7 +154,7 @@ class Rule34Worker(BaseWorker):
             for attempt in range(max_retries):
                 try:
                     await pace_requests()
-                    results = await asyncio.to_thread(self.client.search, self.api_tags, page_id=page, limit=page_limit, exclude_ai=self.exclude_ai)
+                    results = await await_thread(self.client.search, self.api_tags, page_id=page, limit=page_limit, exclude_ai=self.exclude_ai)
                     break
                 except TypeError as e:
                     # malformed API payload (lib choking on shape): never

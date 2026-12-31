@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import errno
 import hashlib
+import itertools
 import ipaddress
 import math
 from core import fastjson as json
@@ -31,6 +32,32 @@ if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.pa
         pass
 HISTORY_LOCK = threading.Lock()
 STOP_EVENTS = {}
+
+
+async def await_thread(fn, *args, **kwargs):
+    """asyncio.to_thread that cancellation cannot orphan.
+
+    Cancelling a task awaiting to_thread leaves the thread running:
+    a STOP then raced the still-writing thread with cleanup (second
+    write/close on the same .part, claim released while the claim
+    thread later recorded it, dedup verdict landing after publish
+    cleanup). Shield the thread, keep awaiting it through any number
+    of cancellations, and only then re-raise CancelledError — so
+    cleanup always runs after the single writer has finished."""
+    task = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        # retrieve (and drop) the thread's outcome so it is not logged
+        # as never-retrieved; cancellation is what the caller sees
+        if not task.cancelled():
+            task.exception()
+        raise asyncio.CancelledError()
+    return task.result()
 
 # Generous per-file download ceiling: booru originals/videos stay far
 # under this, but a hostile or broken CDN streaming forever must not
@@ -223,16 +250,20 @@ def _start_publish_reaper():
                     continue
             elif now - cur.get("grace_at", now) < PUBLISH_GRACE_S:
                 continue  # dedup-swap grace window still open
-            due.append(fp)
+            due.append((fp, cur))
           except Exception:
-            # malformed spec: drop it, never wedge/flood the reaper
-            with _PUBLISH_HOLD_LOCK:
-                _PENDING_PUBLISH.pop(fp, None)
+            # malformed spec: drop it (only if still the same spec — a
+            # fresh spec for this path must not be popped by our stale
+            # snapshot), never wedge/flood the reaper
+            _drop_pending_publish(fp, cur)
         # _pop_pending_publish takes the same lock — keep it OUT of the
         # with-block above or the non-reentrant lock wedges
-        for fp in due:
+        for fp, cur in due:
             try:
-                _pop_and_publish(fp)
+                # identity-checked: the snapshot's spec may already have
+                # been released and replaced by a fresh held spec for
+                # the same path — never publish the fresh one early
+                _pop_and_publish(fp, expected=cur)
             except Exception as e:
                 # One malformed spec / raising callback must not kill
                 # the sole reaper or block the other due specs.
@@ -246,27 +277,67 @@ def _start_publish_reaper():
             _publish_reaper_started = False
         raise
 
-def _pop_and_publish(filepath: str, converted_abs=None) -> bool:
+def _drop_pending_publish(filepath, expected):
+    """Remove `expected` from the pending queue (primary or overflow)
+    only if it is still queued; a replacement spec is untouched."""
+    with _PUBLISH_HOLD_LOCK:
+        if _PENDING_PUBLISH.get(filepath) is expected:
+            del _PENDING_PUBLISH[filepath]
+            _promote_overflow_locked(filepath)
+        else:
+            queue = _PENDING_OVERFLOW.get(filepath) or []
+            for i, queued in enumerate(queue):
+                if queued is expected:
+                    del queue[i]
+                    break
+            if not queue:
+                _PENDING_OVERFLOW.pop(filepath, None)
+
+
+def _promote_overflow_locked(filepath):
+    """Caller holds _PUBLISH_HOLD_LOCK and just freed the primary slot:
+    the next queued spec for this path becomes primary (its grace
+    window is long past, so the reaper publishes it next scan)."""
+    queue = _PENDING_OVERFLOW.get(filepath)
+    if queue:
+        _PENDING_PUBLISH[filepath] = queue.pop(0)
+        if not queue:
+            _PENDING_OVERFLOW.pop(filepath, None)
+        _PUBLISH_WAKE.set()
+
+
+def _pop_and_publish(filepath: str, converted_abs=None, expected=None) -> bool:
     """Pop one held/graced spec and publish it, counting the in-flight span —
     finish_report's banner waiter counts _PUBLISHING too, so 'All downloads
-    completed' can never log while the last card is still being appended."""
-    spec = _pop_pending_publish(filepath)
+    completed' can never log while the last card is still being appended.
+    With `expected`, only that exact spec may be popped (reaper snapshots)."""
+    spec = _pop_pending_publish(filepath, expected=expected)
     if spec is None:
         return False
     if converted_abs:
         _repoint_converted(spec, converted_abs)
+    # generation-keyed: two specs for one path publishing at once must
+    # not clobber each other's in-flight marker
+    gen = spec.get("_gen")
     with _PUBLISH_HOLD_LOCK:
-        _PUBLISHING[filepath] = spec.get("site")
+        _PUBLISHING.setdefault(filepath, {})[gen] = spec.get("site")
     try:
         _publish_spec(spec)
     finally:
         with _PUBLISH_HOLD_LOCK:
-            _PUBLISHING.pop(filepath, None)
+            live = _PUBLISHING.get(filepath) or {}
+            live.pop(gen, None)
+            if not live:
+                _PUBLISHING.pop(filepath, None)
     return True
 
-def _pop_pending_publish(filepath: str):
+def _pop_pending_publish(filepath: str, expected=None):
     with _PUBLISH_HOLD_LOCK:
+        if expected is not None and _PENDING_PUBLISH.get(filepath) is not expected:
+            return None  # snapshot went stale; fresh spec stays queued
         spec = _PENDING_PUBLISH.pop(filepath, None)
+        if spec is not None:
+            _promote_overflow_locked(filepath)
         if spec is not None:
             site = spec.get("site")
             if _CONVERT_CURRENT.get(site) == spec.get("filename"):
@@ -279,6 +350,8 @@ def _pop_pending_publish(filepath: str):
         if st:
             with _PUBLISH_HOLD_LOCK:
                 left = sum(1 for s in _PENDING_PUBLISH.values() if s.get("site") == site)
+                left += sum(1 for q in _PENDING_OVERFLOW.values() for s in q
+                            if s.get("site") == site)
             socketio_emit("conversion_progress",
                           {"worker": site, "done": max(0, st["total"] - left),
                            "total": st["total"]})
@@ -398,7 +471,10 @@ def finish_report(site: str, downloaded: int, failed: int, duplicates: int,
     # banner waits, and those must not keep this batch's box open
     with _PUBLISH_HOLD_LOCK:
         mine = {fp for fp, s in _PENDING_PUBLISH.items() if s.get("site") == site}
-        mine |= {fp for fp, st in _PUBLISHING.items() if st == site}
+        mine |= {fp for fp, q in _PENDING_OVERFLOW.items()
+                 if any(s.get("site") == site for s in q)}
+        mine |= {fp for fp, live in _PUBLISHING.items()
+                 if site in (live.values() if isinstance(live, dict) else [live])}
     if not mine:
         if text:
             log(text)
@@ -834,8 +910,10 @@ def _strip_cross_host_auth(headers, from_url, to_url):
 async def validated_session_get(session, url, headers=None, timeout=None,
                                 resolve=True, max_redirects=5):
     """aiohttp GET that re-validates every redirect hop (aiohttp's own
-    redirect following would fetch the target unchecked)."""
-    validate_public_url(url, resolve=resolve)
+    redirect following would fetch the target unchecked). Validation
+    does blocking DNS (getaddrinfo) — run it in a thread, never on
+    the event loop, or one slow resolver stalls every worker."""
+    await await_thread(validate_public_url, url, resolve=resolve)
     current, hdrs = url, dict(headers or {})
     for _ in range(max_redirects + 1):
         resp = await session.get(current, headers=hdrs, timeout=timeout,
@@ -848,7 +926,8 @@ async def validated_session_get(session, url, headers=None, timeout=None,
                 await resp.__aexit__(None, None, None)
             return
         try:
-            target = validated_redirect_url(current, location, resolve=resolve)
+            target = await await_thread(validated_redirect_url, current,
+                                        location, resolve=resolve)
         except BaseException:
             await resp.__aexit__(None, None, None)
             raise
@@ -923,7 +1002,15 @@ PUBLISH_HOLD_MAX_S = _env_float("PUBLISH_HOLD_MAX_S", 180)
 _PUBLISH_HOLD_LOCK = threading.Lock()
 _PUBLISH_WAKE = threading.Event()
 _PENDING_PUBLISH = {}
-_PUBLISHING = {}  # filepath -> site: popped but its card not appended yet
+# filepath -> [spec, ...]: a second download landing on a path whose
+# first spec is still held/graced queues behind it instead of
+# overwriting (and silently losing) the first spec
+_PENDING_OVERFLOW = {}
+_PUBLISHING = {}  # filepath -> {gen: site}: popped, card not appended yet
+# filepath -> newest generation that began publishing; a stale spec's
+# retraction must not delete rows a newer spec for the path created
+_LAST_PUBLISHED_GEN = {}
+_PUBLISH_GEN = itertools.count(1)
 
 def mark_download_held(abs_fp):
     """Rems_Dl queues a conversion for this download — hold its cards until
@@ -956,6 +1043,13 @@ def _publish_spec(spec):
     a keep-larger kill discards the publication outright; a kill racing the
     publish itself is retracted right after the log card is appended."""
     filepath = spec["filepath"]
+    gen = spec.get("_gen")
+    if gen is not None:
+        with _PUBLISH_HOLD_LOCK:
+            if len(_LAST_PUBLISHED_GEN) > 20000:
+                _LAST_PUBLISHED_GEN.clear()
+            if gen > _LAST_PUBLISHED_GEN.get(filepath, 0):
+                _LAST_PUBLISHED_GEN[filepath] = gen
     if not os.path.exists(filepath):
         # the converter's commit may have unlinked the source between the
         # hold's pop and this check — the fresh jxl sibling replaced it
@@ -1006,7 +1100,8 @@ def _publish_spec(spec):
         # a keep-larger kill landed while these cards were being created —
         # the killer's own event fired too early to match them, so retract
         # every view here
-        gid = _retract_published(rel_path, filename)
+        gid = _retract_published(rel_path, filename, gen=gen,
+                                 filepath=filepath)
         socketio_emit("image_deleted",
                       {"id": gid, "filename": filename, "filepath": rel_path})
 
@@ -1083,11 +1178,23 @@ dedup_replaced_hook = None
 # filepath for the deferred-publish retraction below.
 history_delete_hook = None
 
-def _retract_published(rel_path, filename):
+def _retract_published(rel_path, filename, gen=None, filepath=None):
     """Remove the gallery row just created for a file that was killed before
     its deferred UI publish finished (keep-larger landed inside the grace
     window, so the killer's own event raced ahead of the cards). Returns the
     row id for the retraction socket, or None when no row existed."""
+    if gen is not None and filepath is not None:
+        with _PUBLISH_HOLD_LOCK:
+            newer = _LAST_PUBLISHED_GEN.get(filepath, 0) > gen
+            queued = _PENDING_PUBLISH.get(filepath)
+            newer = newer or (queued is not None
+                              and queued.get("_gen", 0) > gen)
+            newer = newer or any(s.get("_gen", 0) > gen
+                                 for s in _PENDING_OVERFLOW.get(filepath, ()))
+        if newer:
+            # the path was recreated and a newer spec owns its rows now;
+            # retracting by path would delete the new file's cards
+            return None
     gid = None
     with _GALLERY_LOCK:
         gallery = _gallery_cached_locked()
@@ -1424,8 +1531,6 @@ def relocate_gallery_file(old_abs, new_abs):
         raise ValueError("Refusing to relocate a symbolic link")
     if os.path.realpath(os.path.dirname(old)) != os.path.realpath(os.path.dirname(new)):
         raise ValueError("Relocation must stay in the same directory")
-    if os.path.exists(new):
-        raise FileExistsError(new)
     root = os.path.realpath(MASTER_FOLDER)
     old_r, new_r = os.path.realpath(old), os.path.realpath(new)
     indexed = old_r.startswith(root + os.sep)
@@ -1433,9 +1538,16 @@ def relocate_gallery_file(old_abs, new_abs):
     new_rel = os.path.relpath(new_r, root) if indexed else new
     old_key = gallery_path_key(old_rel, master_root=MASTER_FOLDER)
 
-    os.rename(old, new)
-    try:
-        with _GALLERY_LOCK:
+    # The exists-check, the rename and the store updates are one
+    # critical section: renaming outside the lock let a concurrent
+    # relocate/download create the destination between check and
+    # rename, and os.rename silently overwrote it. publish_no_clobber
+    # (hard-link + unlink) makes the move itself refuse an existing
+    # destination even against writers outside this lock.
+    with _GALLERY_LOCK:
+        if os.path.exists(new) or not publish_no_clobber(old, new):
+            raise FileExistsError(new)
+        try:
             store = _store()
             store.relocate_filepath(old_rel, new_rel, old, new)
             try:
@@ -1453,9 +1565,10 @@ def relocate_gallery_file(old_abs, new_abs):
                     entry["filepath"] = new_rel
                     entry["filename"] = os.path.basename(new)
                     _reindex_gallery_locked(cache)
-    except BaseException:
-        os.rename(new, old)
-        raise
+        except BaseException:
+            # move back without clobbering anything recreated at `old`
+            publish_no_clobber(new, old)
+            raise
     return new
 
 # entries whose tags are read per pass (heal, filtering) — keeps a whole
@@ -1956,6 +2069,21 @@ def _ebml_find_rems(data):
 EMBEDDABLE = (".jxl", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".webm", ".mov", ".avi", ".mkv")
 
 
+_META_TMP_COUNTER = itertools.count(1)
+# striped locks: concurrent metadata writes to the SAME file serialize
+# (read-modify-replace would otherwise lose one writer's tags), without
+# an unbounded per-path lock dict
+_META_LOCKS = [threading.Lock() for _ in range(64)]
+
+
+def _unique_meta_tmp(filepath):
+    """Per-writer metadata temp name. The fixed `filepath + ".meta"`
+    let concurrent writers truncate/replace each other's temp file,
+    publishing a torn mix of two payloads."""
+    return (f"{filepath}.meta.{os.getpid()}.{threading.get_ident()}."
+            f"{next(_META_TMP_COUNTER)}")
+
+
 def _write_mp4_metadata_streaming(filepath, payload):
     """Copy an MP4/MOV dropping any existing `rems` box and appending ours
     at EOF, streaming box payloads in chunks (videos can be gigabytes —
@@ -1964,7 +2092,7 @@ def _write_mp4_metadata_streaming(filepath, payload):
     Appending at the END matters: inserting before mdat shifts every
     absolute stco/co64 chunk offset and makes the video undecodable
     (readers walk all top-level boxes, so trailing works)."""
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open(filepath, "rb") as src, open_no_follow(tmp) as out:
         def copy_n(n):
             while n > 0:
@@ -2096,13 +2224,13 @@ def _embed_jpeg(filepath, data, meta_text):
         body = body[2 + seglen:]
     stripped = data[:2] + bytes(out) + body
     if len(payload) > 65531:
-        tmp = filepath + ".meta"
+        tmp = _unique_meta_tmp(filepath)
         with open_no_follow(tmp) as f:
             f.write(stripped)
         os.replace(tmp, filepath)
         raise ValueError('JPEG tag metadata exceeds the COM segment limit')
     seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open_no_follow(tmp) as f:
         f.write(stripped[:2] + seg + stripped[2:])
     os.replace(tmp, filepath)
@@ -2138,7 +2266,7 @@ def _embed_png(filepath, data, meta_text):
             out += chunk
             inserted = True
         i += 12 + ln
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
@@ -2164,7 +2292,7 @@ def _embed_riff(filepath, data, meta_text, ext):
     if len(payload) & 1:
         out.append(0)
     out[4:8] = (len(out) - 8).to_bytes(4, "little")
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
@@ -2183,7 +2311,7 @@ def _embed_gif(filepath, data, meta_text):
             continue  # drop a stale comment from a previous write
         rest += data[s:e]
     out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
@@ -2230,13 +2358,25 @@ def _embed_mkv(filepath, data, meta_text):
             out = bytearray(data[:seg + 4] +
                             (new_size | (1 << (7 * w))).to_bytes(w, "big") +
                             data[pstart:seg_end] + tags + data[seg_end:])
-    tmp = filepath + ".meta"
+    tmp = _unique_meta_tmp(filepath)
     with open_no_follow(tmp) as f:
         f.write(out)
     os.replace(tmp, filepath)
 
 
 def write_image_metadata(filepath, tags_list, artists, site, characters=None,
+                         copyrights=None, metadata_tags=None, outfits=None,
+                         groups=None, hair=None, eyes=None, *,
+                         extra_sites=None, raw_metadata=None):
+    lock = _META_LOCKS[hash(os.path.abspath(str(filepath))) % len(_META_LOCKS)]
+    with lock:
+        _write_image_metadata_locked(
+            filepath, tags_list, artists, site, characters, copyrights,
+            metadata_tags, outfits, groups, hair, eyes,
+            extra_sites=extra_sites, raw_metadata=raw_metadata)
+
+
+def _write_image_metadata_locked(filepath, tags_list, artists, site, characters=None,
                          copyrights=None, metadata_tags=None, outfits=None,
                          groups=None, hair=None, eyes=None, *,
                          extra_sites=None, raw_metadata=None):
@@ -2275,13 +2415,9 @@ def write_image_metadata(filepath, tags_list, artists, site, characters=None,
             _embed_mkv(filepath, data, meta_text)
         # bmp/tiff: no container mechanism to hang metadata on — stay skipped
     except Exception as e:
+        # unique per-writer tmp names: never unlink a fixed ".meta"
+        # here — that could be another writer's in-flight temp
         print_redacted(f"Metadata write error on {filepath}: {e}")
-        # a failure mid-write leaves the .meta tmp behind — clean it so the
-        # next write starts fresh
-        try:
-            os.remove(filepath + ".meta")
-        except OSError:
-            pass
 
 def read_image_metadata(filepath):
     """Read back what write_image_metadata embedded: JPEG COM, PNG tEXt|iTXt,
@@ -2501,14 +2637,32 @@ def load_history(site_root):
 def save_history(site_root, history_set):
     safe_ensure_dir(site_root)
     hist_path = os.path.join(site_root, "download_history.json")
-    # set.copy() is one atomic C-level clone — list() directly on the set can
-    # crash with "set changed size during iteration" while a worker mutates it
-    payload = list(history_set.copy())
     with HISTORY_LOCK:
         try:
-            tmp = hist_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f: json.dump(payload, f)
-            os.replace(tmp, hist_path)
+            # Snapshot INSIDE the lock: snapshotting before it let an
+            # older payload win the lock after a newer save and
+            # overwrite it. History is append-only, so union with what
+            # is on disk too — two worker instances each hold their own
+            # set, and the staler one's save must not erase entries the
+            # other already persisted.
+            payload = history_set.copy()  # atomic C-level clone
+            try:
+                with open(hist_path, "r", encoding="utf-8") as f:
+                    payload.update(json.load(f))
+            except Exception:
+                pass
+            # unique tmp: a fixed name let concurrent savers truncate
+            # each other's payload mid-write
+            tmp = f"{hist_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(sorted(payload), f)
+                os.replace(tmp, hist_path)
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
         except Exception as e: print_redacted(f"Error saving history: {e}")
 
 
@@ -2602,17 +2756,28 @@ async def _pace_on_request_start(_session, _ctx, _params):
 
 def pace_session(session):
     """Wrap session.request once so sync callers (requests / curl_cffi) join
-    the global ISP pace — every verb funnels through request()."""
+    the global ISP pace — every verb funnels through request().
+
+    The wrapper also serializes request initiation per session: sync
+    sessions are shared across the 4 download threads plus the scraper
+    (anime/zerochan/pixiv/e-shuushuu), and requests/curl_cffi sessions
+    are not thread-safe — concurrent calls race the cookie jar and
+    header state, and a login POST mutating cookies mid-flight could
+    corrupt both. Streaming bodies still read concurrently (each
+    response owns its connection); only initiation is serialized."""
     if getattr(session, "_isp_paced", False):
         return session
     raw_request = session.request
+    lock = threading.RLock()  # login paths may hold it across post()
 
     def request(*args, **kwargs):
         pace_wait()
-        return raw_request(*args, **kwargs)
+        with lock:
+            return raw_request(*args, **kwargs)
 
     session.request = request
     session._isp_paced = True
+    session._rems_request_lock = lock
     return session
 
 
@@ -2622,6 +2787,58 @@ def _write_prefetched(path, data):
         raise RuntimeError(f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
     with open_no_follow(path) as f:
         f.write(data)
+
+
+def _part_sidecar(part_path):
+    return part_path + ".src"
+
+
+def _part_identity(url):
+    # hash, never the raw URL: signed URLs carry tokens that must not
+    # be parked on disk next to the download
+    return hashlib.sha256(str(url).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _write_part_sidecar(part_path, url, etag=None, last_modified=None):
+    """Record which source a .part belongs to, atomically."""
+    payload = {"u": _part_identity(url)}
+    if etag:
+        payload["etag"] = str(etag)
+    if last_modified:
+        payload["lm"] = str(last_modified)
+    tmp = (f"{_part_sidecar(part_path)}.{os.getpid()}."
+           f"{threading.get_ident()}.tmp")
+    try:
+        with open_no_follow(tmp) as f:
+            f.write(json.dumps(payload).encode("utf-8"))
+        os.replace(tmp, _part_sidecar(part_path))
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def _read_part_sidecar(part_path, url):
+    """Sidecar dict when the held .part provably belongs to `url`,
+    else None — foreign/stale/legacy bytes are never resumed by size
+    alone (a different file at the same path spliced silently)."""
+    try:
+        with open(_part_sidecar(part_path), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return None
+    if not isinstance(data, dict) or data.get("u") != _part_identity(url):
+        return None
+    return data
+
+
+def _discard_part(part_path):
+    for path in (part_path, _part_sidecar(part_path)):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _seed_hash_state(path, digests):
@@ -2683,6 +2900,19 @@ def _download_expectation(base, status, headers, file_size=0):
     return True, total or file_size or (end + 1)
 
 
+_INSTANCE_LOCK_INIT = threading.Lock()
+
+
+def _instance_lock(obj, name):
+    """Per-instance lock, created lazily under a global guard — some
+    callers/tests build BaseDownloader via __new__ without __init__."""
+    lock = obj.__dict__.get(name)
+    if lock is None:
+        with _INSTANCE_LOCK_INIT:
+            lock = obj.__dict__.setdefault(name, threading.Lock())
+    return lock
+
+
 class BaseDownloader:
     def __init__(self, name, site_folder, amount, net_config):
         self.name = name
@@ -2716,6 +2946,12 @@ class BaseDownloader:
         self.enqueued_count = 0
         self.queued_items = set()
         self._history_dirty = 0
+        # _remember_filename runs on up to 4 download threads plus the
+        # event loop (pixiv ugoira): the add/increment/flush/reset
+        # sequence must be one critical section or increments are lost
+        # and a reset wipes a concurrent increment
+        self._history_lock = threading.Lock()
+        self._claims_lock = threading.Lock()
         # live progress: filepath -> fraction of the current file downloaded
         self._inflight = {}
         self._last_progress_emit = 0.0
@@ -2835,11 +3071,23 @@ class BaseDownloader:
         # it — phash kills used to leave no trace, so the same file was fetched
         # again just to be hash-killed again. batched like successes (rewriting
         # the whole history file per hit is O(history) each time)
-        self.dl_history.add(filename)
-        self._history_dirty += 1
-        if self._history_dirty >= 10:
+        with _instance_lock(self, '_history_lock'):
+            self.dl_history.add(filename)
+            self._history_dirty += 1
+            flush = self._history_dirty >= 10
+            if flush:
+                # reset BEFORE saving, under the lock: increments that
+                # land during the save count toward the next batch
+                # instead of being wiped by a post-save reset
+                self._history_dirty = 0
+        if flush:
             save_history(self.site_root, self.dl_history)
-            self._history_dirty = 0
+
+    def _flush_history(self):
+        with _instance_lock(self, '_history_lock'):
+            dirty, self._history_dirty = self._history_dirty, 0
+        if dirty:
+            save_history(self.site_root, self.dl_history)
 
     def _claim_source_md5(self, filepath, source_md5, tags_list=None, artists=None,
                           characters=None, copyrights=None, metadata_tags=None,
@@ -2888,13 +3136,15 @@ class BaseDownloader:
                 except Exception:
                     pass
             return False
-        self._src_claims.add(filepath)
+        with _instance_lock(self, '_claims_lock'):
+            self._src_claims.add(filepath)
         return True
 
     def _release_source_claims(self, filepaths=None):
         """Drop in-flight source-md5 claims (after a download's outcome is known,
         and for orphaned queue items at run end). Idempotent per filepath."""
-        fps = list(self._src_claims if filepaths is None else filepaths)
+        with _instance_lock(self, '_claims_lock'):
+            fps = list(self._src_claims if filepaths is None else filepaths)
         try:
             from core.dedup_store import get_store
             store = get_store()
@@ -2903,7 +3153,8 @@ class BaseDownloader:
             # requested paths, or a later release-all retries stale
             # claims this run no longer owns.
             for fp in fps:
-                self._src_claims.discard(fp)
+                with _instance_lock(self, '_claims_lock'):
+                    self._src_claims.discard(fp)
             return
         for fp in fps:
             try:
@@ -2912,7 +3163,8 @@ class BaseDownloader:
                 # One failing release must not abort releasing the rest.
                 print_redacted(f"[DEDUP] claim release failed for {fp}: {e}")
             finally:
-                self._src_claims.discard(fp)
+                with _instance_lock(self, '_claims_lock'):
+                    self._src_claims.discard(fp)
 
     async def enqueue_download(self, url, filepath, filename, tags_list, artists=None,
                                characters=None, copyrights=None, metadata_tags=None,
@@ -2940,7 +3192,7 @@ class BaseDownloader:
         # is dropped before any transfer (invalid/missing hash -> fall through).
         # to_thread: the claim does SQLite DML under a lock hashing threads
         # also hold — keep that off the event loop
-        if not await asyncio.to_thread(
+        if not await await_thread(
                 self._claim_source_md5, filepath, source_md5, tags_list, artists,
                 characters, copyrights, metadata_tags,
                 outfits, groups, hair, eyes):
@@ -2958,7 +3210,7 @@ class BaseDownloader:
             self.queued_items.discard(filename)
             # Abort after claiming: release, or the source-md5 stays
             # reserved until run end and blocks other workers/sites.
-            self._release_source_claims((filepath,))
+            await await_thread(self._release_source_claims, (filepath,))
             return False
         # Apply backpressure to API producers instead of retaining thousands
         # of tag-heavy jobs. A full queue must remain responsive to Stop.
@@ -2971,10 +3223,12 @@ class BaseDownloader:
                 continue
             except BaseException:
                 self.queued_items.discard(filename)
-                self._release_source_claims((filepath,))
+                # shielded: the claim thread already finished (await_thread),
+                # so this release cannot be orphaned past a cancellation
+                await await_thread(self._release_source_claims, (filepath,))
                 raise
         self.queued_items.discard(filename)
-        self._release_source_claims((filepath,))
+        await await_thread(self._release_source_claims, (filepath,))
         return False
 
     async def _finish_download(self, filepath, filename, url, source_md5,
@@ -2998,7 +3252,7 @@ class BaseDownloader:
         # isolated from this successful download.
         replaced = getattr(dup, "replaced_path", None) if dup is not None else None
         if replaced and not os.path.exists(replaced):
-            await asyncio.to_thread(cleanup_replaced, replaced,
+            await await_thread(cleanup_replaced, replaced,
                                      getattr(dup, "replaced_stat", None))
 
         self.downloaded_count += 1
@@ -3007,14 +3261,14 @@ class BaseDownloader:
         # hash or the post id, so no post_id plumbing is needed)
         try:
             from core import notifications as _notif
-            await asyncio.to_thread(_notif.drop_downloaded,
+            await await_thread(_notif.drop_downloaded,
                                     _notif.source_for_worker(self.name),
                                     url, filename, source_md5 or "")
         except Exception as e:
             print_redacted(f"[NOTIF] prune skipped for {filename}: {e}")
         # batched history: rewriting the whole file per download is
         # O(history) each time — _remember_filename flushes every 10
-        await asyncio.to_thread(self._remember_filename, filename)
+        await await_thread(self._remember_filename, filename)
 
         if self.is_scanning and self.amount > 0:
             target_total = max(self.amount, self.enqueued_count)
@@ -3032,7 +3286,7 @@ class BaseDownloader:
         # bake the image's own metadata into the bytes BEFORE the
         # auto-conversion pipeline can transform the file — the JXL
         # commit reads and carries this chunk into the .jxl
-        await asyncio.to_thread(_embed_metadata_isolated, filepath, tags_list,
+        await await_thread(_embed_metadata_isolated, filepath, tags_list,
                                 artists, self.name, characters, copyrights,
                                 metadata_tags, outfits, groups, hair, eyes,
                                 extra_sites=extract_site_tags(tags_list, metadata_tags, self.name))
@@ -3053,7 +3307,12 @@ class BaseDownloader:
         # image's completion can pull this one into view early
         with _PUBLISH_HOLD_LOCK:
             spec["grace_at"] = time.time()
-            _PENDING_PUBLISH[filepath] = spec
+            spec["_gen"] = next(_PUBLISH_GEN)
+            if filepath in _PENDING_PUBLISH:
+                # never overwrite a held/graced spec for the same path
+                _PENDING_OVERFLOW.setdefault(filepath, []).append(spec)
+            else:
+                _PENDING_PUBLISH[filepath] = spec
             _PUBLISH_WAKE.set()
         _start_publish_reaper()
         if post_download_callback is not None:
@@ -3145,7 +3404,7 @@ class BaseDownloader:
                     # worker already fetched these bytes (X strips stitched into one image)
                     h_md5.update(prefetched); h_sha1.update(prefetched); h_sha256.update(prefetched)
                     downloaded = total_expected = len(prefetched)
-                    await asyncio.to_thread(_write_prefetched, part_path, prefetched)
+                    await await_thread(_write_prefetched, part_path, prefetched)
                 else:
                     referer = session.headers.get("Referer") or url
                     # a truncated attempt keeps its .part — the retry resumes it
@@ -3154,12 +3413,26 @@ class BaseDownloader:
                     if os.path.islink(part_path):
                         os.unlink(part_path)  # never resume through a link
                     base = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+                    sidecar = _read_part_sidecar(part_path, url) if base else None
+                    if base and sidecar is None:
+                        # bytes we cannot prove are this URL's (foreign
+                        # file, another worker's leftovers, pre-sidecar
+                        # legacy): discard, never splice by size alone
+                        _discard_part(part_path)
+                        base = 0
                     if base > MAX_DOWNLOAD_BYTES:
-                        os.remove(part_path)
+                        _discard_part(part_path)
                         raise RuntimeError(
                             f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                     if base:
                         headers["Range"] = f"bytes={base}-"
+                        # If-Range: if the source changed since the held
+                        # bytes were fetched, the server answers 200
+                        # (whole file) instead of a spliceable 206
+                        validator = (sidecar or {}).get("etag") or \
+                            (sidecar or {}).get("lm")
+                        if validator:
+                            headers["If-Range"] = validator
                     # ponytail: downloads need way more than the API's 30s total timeout
                     # sock_read kills stalled/trickling connections fast; a bare
                     # total timeout lets a dead stream hang for minutes looking
@@ -3174,12 +3447,15 @@ class BaseDownloader:
                             session, url, headers=headers,
                             timeout=aiohttp.ClientTimeout(total=300, connect=10, sock_read=30),
                             resolve=not getattr(self, "proxy", None)) as resp:
+                        _write_part_sidecar(
+                            part_path, url, resp.headers.get("ETag"),
+                            resp.headers.get("Last-Modified"))
                         if getattr(resp, "status", None) in (403, 429):
                             # CDN challenge-blocks aiohttp's fingerprint on
                             # some egress nodes: retry this attempt through
                             # browser impersonation (same hashes/size checks
                             # below apply to the substituted download).
-                            downloaded, total_expected = await asyncio.to_thread(
+                            downloaded, total_expected = await await_thread(
                                 self._curl_download_segment, url, part_path, headers,
                                 h_md5, h_sha1, h_sha256, file_size)
                             if total_expected and downloaded != total_expected:
@@ -3199,9 +3475,9 @@ class BaseDownloader:
 
                             if resumed and base:
                                 # seed the incremental hashes with the bytes already on disk
-                                await asyncio.to_thread(
+                                await await_thread(
                                     _seed_hash_state, part_path, (h_md5, h_sha1, h_sha256))
-                            f = await asyncio.to_thread(open_no_follow, part_path, 'ab' if resumed else 'wb')
+                            f = await await_thread(open_no_follow, part_path, 'ab' if resumed else 'wb')
                             # buffered writes: blocking f.write per 64KB chunk on the
                             # event loop stalls every other worker — flush ~1MB at a
                             # time in a thread instead
@@ -3219,7 +3495,7 @@ class BaseDownloader:
                                             data = b"".join(write_buf)
                                             write_buf = []
                                             write_len = 0
-                                            await asyncio.to_thread(f.write, data)
+                                            await await_thread(f.write, data)
                                         h_md5.update(chunk)
                                         h_sha1.update(chunk)
                                         h_sha256.update(chunk)
@@ -3234,13 +3510,13 @@ class BaseDownloader:
                                     # chunks already yielded belong in the file — flush
                                     # so a truncated stream resumes where it broke
                                     if write_buf:
-                                        await asyncio.to_thread(f.write, b"".join(write_buf))
+                                        await await_thread(f.write, b"".join(write_buf))
                                         write_buf = []
                                     raise
                                 if write_buf:
-                                    await asyncio.to_thread(f.write, b"".join(write_buf))
+                                    await await_thread(f.write, b"".join(write_buf))
                             finally:
-                                await asyncio.to_thread(f.close)
+                                await await_thread(f.close)
 
                             # ponytail: proxies can drop the tail silently; verify against
                             # Content-Length, or against the enqueue-time HEAD size when the
@@ -3250,7 +3526,7 @@ class BaseDownloader:
                                     raise RuntimeError(f"Incomplete download: got {downloaded} of {total_expected} bytes")
 
                 if self.stop_event.is_set():
-                    if os.path.exists(part_path): os.remove(part_path)
+                    _discard_part(part_path)
                     self.enqueued_count -= 1
                     return False
 
@@ -3258,7 +3534,7 @@ class BaseDownloader:
                 # stale recompressed variant passes size checks, so verify the
                 # incrementally computed hash — no second read of the file
                 if want_md5 and h_md5.hexdigest() != want_md5:
-                    os.remove(part_path)
+                    _discard_part(part_path)
                     raise RuntimeError("md5 mismatch: server sent a different/degraded file")
 
                 # publish under the real name only after full verification — a
@@ -3266,11 +3542,15 @@ class BaseDownloader:
                 # No-clobber: a file that appeared since enqueue wins; our
                 # .part is dropped, theirs is never overwritten/deleted.
                 if not publish_no_clobber(part_path, filepath):
-                    if os.path.exists(part_path): os.remove(part_path)
+                    _discard_part(part_path)
                     self.enqueued_count -= 1
                     self.skipped_count += 1
                     return False
                 published = True
+                try:
+                    os.remove(_part_sidecar(part_path))
+                except OSError:
+                    pass
 
                 # persistent perceptual-hash dedup: skip re-uploads/re-encodes
                 # already seen (any site, any session) before counting success.
@@ -3281,7 +3561,7 @@ class BaseDownloader:
                 # its API supplied none at enqueue
                 served = {"md5": h_md5.hexdigest(), "sha1": h_sha1.hexdigest(),
                           "sha256": h_sha256.hexdigest()}
-                dup = await asyncio.to_thread(check_duplicate, filepath, self.name,
+                dup = await await_thread(check_duplicate, filepath, self.name,
                                               source_md5=served["md5"],
                                               generated_hashes=served)
                 if dup is not None and dup.is_duplicate:
@@ -3291,8 +3571,8 @@ class BaseDownloader:
                         pass
                     self.enqueued_count -= 1
                     self.duplicate_count += 1
-                    await asyncio.to_thread(self._remember_filename, filename)
-                    await asyncio.to_thread(absorb_duplicate, dup, self.name, tags_list,
+                    await await_thread(self._remember_filename, filename)
+                    await await_thread(absorb_duplicate, dup, self.name, tags_list,
                                             artists, characters, copyrights, metadata_tags,
                                             outfits, groups, hair, eyes)
                     return False
@@ -3312,7 +3592,7 @@ class BaseDownloader:
                     self.failed_count += 1
                     return False
                 if self.stop_event.is_set():
-                    if os.path.exists(part_path): os.remove(part_path)
+                    _discard_part(part_path)
                     self.enqueued_count -= 1
                     break
                 # truncated streams keep the .part so the next attempt resumes;
@@ -3322,11 +3602,11 @@ class BaseDownloader:
                 over_cap = "download exceeds" in str(e)
                 if (isinstance(e, (aiohttp.ClientResponseError, _ResumeMismatch))
                         or "md5 mismatch" in str(e) or over_cap):
-                    if os.path.exists(part_path): os.remove(part_path)
+                    _discard_part(part_path)
                 if attempt < self.dl_retries - 1 and not over_cap:
                     await asyncio.sleep(2)
                 else:
-                    if os.path.exists(part_path): os.remove(part_path)
+                    _discard_part(part_path)
                     self.enqueued_count -= 1
                     err_msg = str(e).strip()
                     if not err_msg: err_msg = "HTTP 404 / File Deleted from Server"
@@ -3356,8 +3636,10 @@ class BaseDownloader:
                 self.log(f"[FAILED] download worker: {e}")
             finally:
                 self._inflight.pop(item[1], None)
-                await asyncio.to_thread(self._release_source_claims, (item[1],))
-                queue.task_done()
+                try:
+                    await await_thread(self._release_source_claims, (item[1],))
+                finally:
+                    queue.task_done()
 
     async def scraper_task(self):
         raise NotImplementedError
@@ -3428,18 +3710,16 @@ class BaseDownloader:
             # claims for items a STOP orphaned before a worker dequeued them
             # must not block the next run's re-enqueue
             try:
-                await asyncio.to_thread(self._release_source_claims)
+                await await_thread(self._release_source_claims)
             except Exception:
                 pass
             try:
-                if getattr(self, "_history_dirty", 0):
-                    await asyncio.to_thread(save_history, self.site_root, self.dl_history)
-                    self._history_dirty = 0
+                await await_thread(self._flush_history)
             except Exception:
                 pass
             try:
                 from core.database import DatabaseManager
-                await asyncio.to_thread(DatabaseManager.flush_image_history)
+                await await_thread(DatabaseManager.flush_image_history)
             except Exception:
                 pass
             if self.session and hasattr(self.session, 'closed') and not self.session.closed:
@@ -3449,7 +3729,7 @@ class BaseDownloader:
             curl_s = getattr(self, "curl_session", None)
             if curl_s is not None and getattr(curl_s, "closed", True) is not True:
                 try:
-                    await asyncio.to_thread(curl_s.close)
+                    await await_thread(curl_s.close)
                 except Exception:
                     pass
 

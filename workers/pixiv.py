@@ -21,6 +21,7 @@ import hashlib
 import io
 import os
 import tempfile
+import threading
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -31,12 +32,14 @@ from PIL import Image
 
 from core.pixiv_notify import _log_token_hint  # token steps, logged once per app run
 from core.shared import (
+    await_thread,
     get_following_validated_redirects,
     absorb_duplicate,
     check_duplicate,
     folder_component,
     media_subdir,
     pace_session,
+    publish_no_clobber,
     safe_ensure_dir,
     sanitize_filename,
 )
@@ -97,6 +100,9 @@ class PixivAppAPI:
         self.user = None
         self._token = None
         self._token_expires = 0
+        # login() mutates session.headers["Authorization"] while other
+        # threads may be mid-_call/ugoira on the same session
+        self._login_lock = threading.Lock()
         self.session.headers.update({
             "App-OS": "ios",
             "App-OS-Version": "16.7.2",
@@ -106,6 +112,10 @@ class PixivAppAPI:
         })
 
     def login(self):
+        with self._login_lock:
+            self._login_locked()
+
+    def _login_locked(self):
         now = time.time()
         if self._token and now < self._token_expires:
             return
@@ -188,9 +198,10 @@ class PixivAppAPI:
                 # access token expired/revoked mid-run: clear it and
                 # re-login once instead of failing the whole scan
                 retried_auth = True
-                self._token = None
-                self._token_expires = 0
-                self.session.headers.pop("Authorization", None)
+                with self._login_lock:
+                    self._token = None
+                    self._token_expires = 0
+                    self.session.headers.pop("Authorization", None)
                 continue
             resp.raise_for_status()
             data = response_json(resp)
@@ -378,7 +389,7 @@ class PixivWorker(BaseWorker):
                 # a whole 50-item run; auth ValueError stays fatal
                 for attempt in range(3):
                     try:
-                        data = await asyncio.to_thread(api._call, endpoint, params)
+                        data = await await_thread(api._call, endpoint, params)
                         break
                     except ValueError as e:
                         self.log(f"Auth error: {e}")
@@ -602,7 +613,7 @@ class PixivWorker(BaseWorker):
         tmp_gif = None
         try:
             api = self._api_instance()
-            meta = await asyncio.to_thread(api.ugoira_meta, work_id)
+            meta = await await_thread(api.ugoira_meta, work_id)
             if not isinstance(meta, dict):
                 meta = {}
             frames = meta.get("frames")
@@ -629,7 +640,7 @@ class PixivWorker(BaseWorker):
             proxies = getattr(self.api_session, "proxies", None)
             has_proxy = (any(proxies.values()) if isinstance(proxies, dict)
                          else bool(proxies))
-            resp = await asyncio.to_thread(
+            resp = await await_thread(
                 get_following_validated_redirects, self.api_session.get,
                 zip_src, resolve=not has_proxy,
                 stream=True, timeout=120,
@@ -646,24 +657,24 @@ class PixivWorker(BaseWorker):
                     dir=rating_dir, prefix=f".{work_id}.", suffix=".tmp.gif")
                 os.close(fd)
 
-                if not await asyncio.to_thread(
+                if not await await_thread(
                         _encode_ugoira, resp, frames, tmp_gif, self.stop_event):
                     self.log(f"No frames extracted from ugoira {work_id}")
                     return False
 
                 # persistent perceptual-hash dedup (see core/shared.py)
-                dup = await asyncio.to_thread(check_duplicate, tmp_gif, self.name, work_id)
+                dup = await await_thread(check_duplicate, tmp_gif, self.name, work_id)
                 if dup is not None and dup.is_duplicate:
                     self.duplicate_count += 1
-                    self._remember_filename(gif_name)
-                    await asyncio.to_thread(absorb_duplicate, dup, self.name, tags, artists)
+                    await await_thread(self._remember_filename, gif_name)
+                    await await_thread(absorb_duplicate, dup, self.name, tags, artists)
                     return False
 
-                if os.path.exists(gif_path):
-                    # appeared while encoding: keep the existing file
+                # atomic no-clobber publish: an exists()-then-replace
+                # pair clobbered a GIF that landed between the two
+                if not publish_no_clobber(tmp_gif, gif_path):
                     self.skipped_count += 1
                     return False
-                os.replace(tmp_gif, gif_path)
                 tmp_gif = None
 
                 return await self._finish_download(

@@ -10,6 +10,7 @@ from curl_cffi import requests as curl_requests
 
 from core.dedup_store import hash_file
 from core.shared import (
+    await_thread,
     MAX_DOWNLOAD_BYTES,
     get_following_validated_redirects,
     open_no_follow,
@@ -110,13 +111,20 @@ _SITE_RATE = _RateLimiter(4)
 
 
 def _rate_limit_session(session, rate=_SITE_RATE):
-    """Wrap session.get so every request this worker makes passes the limiter."""
+    """Wrap session.get so every request this worker makes passes the limiter.
+
+    Also serializes request initiation: the curl session is shared by
+    the 4 download threads and the scraper, and curl_cffi sessions are
+    not thread-safe (cookie jar / header state). Streaming bodies
+    still read concurrently."""
     raw_get = session.get
+    lock = threading.RLock()
 
     def get(*args, **kwargs):
         rate.wait()
         pace_wait()
-        return raw_get(*args, **kwargs)
+        with lock:
+            return raw_get(*args, **kwargs)
 
     session.get = get
     return session
@@ -195,7 +203,7 @@ class AnimeDlWorker(BaseWorker):
                 # chunks + a joined copy. curl re-raises mid-stream failures
                 # from iter_content, so a truncated body can't pass silently
                 loop = asyncio.get_running_loop()
-                resp = await asyncio.to_thread(
+                resp = await await_thread(
                     get_following_validated_redirects,
                     self.curl_session.get,
                     url,
@@ -244,7 +252,7 @@ class AnimeDlWorker(BaseWorker):
                         resp.close()
                     return got
 
-                got = await asyncio.to_thread(_stream_body)
+                got = await await_thread(_stream_body)
                 if got <= 1000:
                     raise RuntimeError(f"file too small ({got} bytes)")
                 if total and not encoded and got != total:
@@ -258,7 +266,7 @@ class AnimeDlWorker(BaseWorker):
 
                 # persistent perceptual-hash dedup (see core/shared.py); all
                 # formats of the bytes just served are the site's own hashes
-                generated = await asyncio.to_thread(hash_file, part_path)
+                generated = await await_thread(hash_file, part_path)
                 if expected_md5 and generated["md5"] != expected_md5.lower():
                     # wrong bytes for this post — fail (and retry) rather
                     # than filing them under this post's name/tags
@@ -269,7 +277,7 @@ class AnimeDlWorker(BaseWorker):
                     self.skipped_count += 1
                     return False
                 published = True
-                dup = await asyncio.to_thread(check_duplicate, filepath, self.name,
+                dup = await await_thread(check_duplicate, filepath, self.name,
                                               source_md5=generated["md5"],
                                               generated_hashes=generated)
                 if dup is not None and dup.is_duplicate:
@@ -279,8 +287,8 @@ class AnimeDlWorker(BaseWorker):
                         pass
                     self.enqueued_count -= 1
                     self.duplicate_count += 1
-                    await asyncio.to_thread(self._remember_filename, filename)
-                    await asyncio.to_thread(absorb_duplicate, dup, self.name, tags_list,
+                    await await_thread(self._remember_filename, filename)
+                    await await_thread(absorb_duplicate, dup, self.name, tags_list,
                                             artists, characters, copyrights,
                                             metadata_tags, outfits, groups, hair, eyes)
                     return False
@@ -369,7 +377,7 @@ class AnimeDlWorker(BaseWorker):
         # ponytail: list child sub-tags once so the user can search them
         # standalone — same pattern as the zerochan worker
         try:
-            kids = await asyncio.to_thread(self._fetch_child_tags)
+            kids = await await_thread(self._fetch_child_tags)
             for k in kids:
                 self.log(f"🔖 Sub-tag: '{k['name']}' — {k['count']} entries "
                          f"(search '{k['name']}' to download)")
@@ -389,7 +397,7 @@ class AnimeDlWorker(BaseWorker):
             # instead of killing a long run on one 429/5xx blip
             for attempt in range(4):
                 try:
-                    r = await asyncio.to_thread(self.curl_session.get, f"{API}/posts", params=params, timeout=30)
+                    r = await await_thread(self.curl_session.get, f"{API}/posts", params=params, timeout=30)
                     if r.status_code == 200:
                         data = r.json()
                         break
@@ -435,7 +443,7 @@ class AnimeDlWorker(BaseWorker):
                     if self.stop_event.is_set():
                         return None
                     try:
-                        resp = await asyncio.to_thread(
+                        resp = await await_thread(
                             self.curl_session.get, f"{API}/posts/{pid}",
                             params={"lang": "en"}, timeout=30)
                         if resp.status_code != 200:

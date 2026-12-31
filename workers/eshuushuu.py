@@ -7,6 +7,7 @@ from urllib.parse import quote
 import requests
 
 from core.shared import (
+    await_thread,
     folder_component,
     pace_session,
     safe_ensure_dir,
@@ -238,7 +239,7 @@ class EShuushuuWorker(BaseWorker):
                 if self.user_id: params["user_id"] = self.user_id
                 params["page"] = page
 
-                resp = await asyncio.to_thread(
+                resp = await await_thread(
                     req_session.get, "https://e-shuushuu.net/search",
                     params=params, timeout=15)
                 if resp.status_code in (403, 429):
@@ -299,7 +300,7 @@ class EShuushuuWorker(BaseWorker):
                     if self.stop_event.is_set():
                         return None
                     try:
-                        resp = await asyncio.to_thread(
+                        resp = await await_thread(
                             req_session.get,
                             f"https://e-shuushuu.net/images/{img_id}", timeout=15)
                         resp.raise_for_status()

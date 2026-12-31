@@ -12,6 +12,7 @@ from workers import (
     str_field,
 )
 from core.fastjson import aio_json
+from core.shared import await_thread
 
 API_BASE = "https://sankakuapi.com"
 
@@ -112,9 +113,13 @@ class SankakuWorker(BaseWorker):
         if filename in self.dl_history or filename in self.queued_items or os.path.exists(filepath):
             self.skipped_count += 1
             return False
-        if not self._claim_source_md5(filepath, source_md5, tags_list, artists,
-                                      characters, copyrights, metadata_tags,
-                                      outfits, groups, hair, eyes):
+        # claim does SQLite DML under a lock — off the event loop, and
+        # shielded so cancellation cannot orphan the claim (base
+        # enqueue_download does the same; this override bypassed it)
+        if not await await_thread(
+                self._claim_source_md5, filepath, source_md5, tags_list,
+                artists, characters, copyrights, metadata_tags,
+                outfits, groups, hair, eyes):
             self.skipped_count += 1
             return False
         self.queued_items.add(filename)
@@ -127,7 +132,7 @@ class SankakuWorker(BaseWorker):
                 hair, eyes, rating, prefetched=prefetched)
         finally:
             # no worker loop owns this item — the outcome is known right here
-            self._release_source_claims((filepath,))
+            await await_thread(self._release_source_claims, (filepath,))
 
     def _tags_param(self):
         # live-verified: sankaku's API honors '-tag' exclusion

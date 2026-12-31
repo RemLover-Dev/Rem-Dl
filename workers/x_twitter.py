@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 
 from core.database import DATABASE_DIR
 from core.shared import (
+    await_thread,
     folder_component,
     media_subdir,
     validated_session_get,
@@ -450,7 +451,9 @@ class XWorker(BaseWorker):
             blobs = await self._fetch_all([u for _e, u in pieces])
             if sum(len(b) for b in blobs if b) > _STITCH_MAX_BYTES:
                 blobs = None  # shortcut: huge posts stream normally
-        stitched = stitch_strips(blobs) if blobs and all(blobs) else None
+        # PIL decode/stitch/encode is CPU-heavy — off the event loop
+        stitched = await await_thread(stitch_strips, blobs) \
+            if blobs and all(blobs) else None
         if stitched is not None:
             filename = f"{tweet.id}_1.png"
             filepath = os.path.join(self.profile_dir, media_subdir("png"), filename)
