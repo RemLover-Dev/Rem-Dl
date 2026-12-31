@@ -1,3 +1,11 @@
+# Save staging/promotion adapted/ported from ImageGlass
+# (commit 14efc11), source/ImageGlass.Lib/Common/Photoing/Codecs/
+# Registry/SaveStaging.cs. https://github.com/d2phap/ImageGlass
+# Copyright (C) 2010-2027 DUONG DIEU PHAP
+# Copyright (C) 2026 Hanekawa and Lord AM (RemLover-Dev) (modifications)
+# GPL-3.0-only. SPDX-License-Identifier: GPL-3.0-only
+# Modifications: ported from C# to Python, 2026-12-31; added the
+# no-clobber promote mode batch copy/move needs.
 """Atomic local state writes; preserve the previous file on serialization failure."""
 import errno
 from core import fastjson as json
@@ -6,6 +14,7 @@ import secrets
 import shutil
 import stat
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -208,3 +217,139 @@ def _backup(path):
         _write(path + '.bak', lambda stream: stream.write(data.decode('utf-8')))
     except (OSError, UnicodeDecodeError):
         pass  # backup is best-effort; the main write already succeeded
+
+
+# --- Save staging (ImageGlass SaveStaging) -------------------------------
+# Every image save lands in a sibling staging file first (same folder, so
+# the rename is cheap and atomic; the real extension stays last because
+# encoders read it to pick a container) and is promoted only when complete:
+# a cancelled/failed/killed write leaves the original intact, never 0 KB.
+STAGING_PREFIX = ".rems-save-"
+STAGING_STALE_AGE = 600  # seconds; a live save is never this old
+_PROMOTE_RETRIES = 4
+_PROMOTE_RETRY_DELAY = 0.06
+
+
+def stage_path(dest):
+    """Sibling staging path for `dest` (not created)."""
+    dest = os.fspath(dest)
+    parent = os.path.dirname(os.path.abspath(dest))
+    ext = os.path.splitext(dest)[1]
+    return os.path.join(parent, f"{STAGING_PREFIX}{secrets.token_hex(8)}{ext}")
+
+
+def is_staging_file(path):
+    return os.path.basename(os.fspath(path)).startswith(STAGING_PREFIX)
+
+
+def _has_content(path):
+    try:
+        return os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
+def _try_delete(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass  # still locked: left for sweep_stale_staging
+
+
+def sweep_stale_staging(dest_or_dir, max_age=STAGING_STALE_AGE):
+    """Remove staging files a previous save could not clean up (killed
+    process, locked handle). Never deletes one a concurrent save may
+    still be writing: only files older than `max_age` go."""
+    path = os.fspath(dest_or_dir)
+    directory = path if os.path.isdir(path) else os.path.dirname(
+        os.path.abspath(path))
+    cutoff = time.time() - max_age
+    removed = 0
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return 0
+    for name in names:
+        if not name.startswith(STAGING_PREFIX):
+            continue
+        candidate = os.path.join(directory, name)
+        try:
+            if os.path.getmtime(candidate) < cutoff:
+                os.unlink(candidate)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def promote_staged(staged, dest, overwrite=True, _sleep=time.sleep):
+    """Put a staged file in place; returns (ok, error) instead of raising,
+    so the caller can keep the original. Three strategies, because no
+    single one works against every holder of the destination (ImageGlass
+    SaveStaging.PromoteAsync): retried atomic replace (an on-access
+    scanner/indexer holds a brand-new file for a few ms), unlink+rename
+    (a memory-mapped destination refuses replace and truncating opens
+    yet allows the unlink), overwrite in place (a handle sharing write
+    but not delete). overwrite=False is the batch no-clobber mode: the
+    exact name is claimed with link/O_EXCL and an existing destination
+    is a failure, never a replacement. On total failure the staged file
+    is kept and named in the error — it holds the finished image."""
+    staged, dest = os.fspath(staged), os.fspath(dest)
+    if not _has_content(staged):
+        _try_delete(staged)
+        return False, "No image data was written."
+    if not overwrite:
+        try:
+            os.link(staged, dest)
+        except FileExistsError:
+            return False, f"destination exists (no-clobber): {dest}"
+        except OSError as e:
+            if e.errno not in _NO_HARDLINK:
+                return False, f"link: {type(e).__name__}: {e}"
+            try:
+                fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                return False, f"destination exists (no-clobber): {dest}"
+            except OSError as e2:
+                return False, f"create: {type(e2).__name__}: {e2}"
+            try:
+                with os.fdopen(fd, "wb") as out, open(staged, "rb") as src:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                    out.flush()
+                    os.fsync(out.fileno())
+            except BaseException as e2:
+                _try_delete(dest)
+                return False, f"copy: {type(e2).__name__}: {e2}"
+        _try_delete(staged)
+        _fsync_dir(os.path.dirname(os.path.abspath(dest)))
+        return True, ""
+    errors = []
+    for attempt in range(_PROMOTE_RETRIES + 1):
+        try:
+            os.replace(staged, dest)
+            _fsync_dir(os.path.dirname(os.path.abspath(dest)))
+            return True, ""
+        except OSError as e:
+            if attempt == _PROMOTE_RETRIES:
+                errors.append(f"replace: {type(e).__name__}: {e}")
+            else:
+                _sleep(_PROMOTE_RETRY_DELAY)
+    # The staged file may have disappeared during the retries; never
+    # unlink the original in that case.
+    if not _has_content(staged):
+        return False, "The staged image is missing or empty."
+    try:
+        os.unlink(dest)
+        os.replace(staged, dest)
+        return True, ""
+    except OSError as e:
+        errors.append(f"unlink+rename: {type(e).__name__}: {e}")
+    if _has_content(staged):
+        try:
+            shutil.copyfile(staged, dest)
+            _try_delete(staged)
+            return True, ""
+        except OSError as e:
+            errors.append(f"overwrite: {type(e).__name__}: {e}")
+    errors.append(f"the finished image is at '{staged}'")
+    return False, "; ".join(errors)

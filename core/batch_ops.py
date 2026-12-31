@@ -225,21 +225,23 @@ def _convert(src, dst, fmt, quality, opener, adjust=None):
         rgba = image.convert("RGBA")
         bg.paste(rgba, mask=rgba.split()[3])
         image = bg
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dst) or ".",
-                               prefix=".batch-", suffix=_ext)
+    # ImageGlass SaveStaging: encode to a sibling staging file, then
+    # promote no-clobber — a destination that appeared during the
+    # conversion is kept, and a scanner-held name is retried.
+    from core import atomic_io
+    tmp = atomic_io.stage_path(dst)
     try:
-        with os.fdopen(fd, "wb") as fh:
+        with open(tmp, "wb") as fh:
             image.save(fh, pil_format,
                        quality=quality if pil_format in ("JPEG", "WEBP")
                        else None)
-        if os.path.exists(dst):  # appeared during conversion: no-clobber
-            raise FileExistsError("destination exists")
-        os.replace(tmp, dst)
+        ok, error = atomic_io.promote_staged(tmp, dst, overwrite=False)
+        if not ok:
+            if os.path.exists(dst):
+                raise FileExistsError("destination exists")
+            raise OSError(error)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        atomic_io._try_delete(tmp)  # no-clobber: staged copy has no keeper
         raise
 
 
@@ -277,10 +279,27 @@ def execute(entries, dry_run=True, opener=None, *, roots):
             if entry["action"] == "convert":
                 _convert(src, dst, entry["format"],
                          entry["quality"], opener, entry.get("adjust"))
-            elif entry["action"] == "copy":
-                shutil.copy2(src, dst)
-            else:  # move
-                shutil.move(src, dst)
+            elif entry["action"] in ("copy", "move"):
+                # Staged copy + no-clobber promote (ImageGlass
+                # SaveStaging): the destination never exists partial,
+                # a crash mid-copy leaves only a sweepable staging
+                # file, and move unlinks the source only after the
+                # destination is complete. src/dst are the contained
+                # paths validated above, never raw entry text.
+                from core import atomic_io
+                atomic_io.sweep_stale_staging(dst)
+                staged = atomic_io.stage_path(dst)
+                try:
+                    shutil.copy2(src, staged)
+                    ok, error = atomic_io.promote_staged(
+                        staged, dst, overwrite=False)
+                    if not ok:
+                        raise OSError(error)
+                except BaseException:
+                    atomic_io._try_delete(staged)
+                    raise
+                if entry["action"] == "move":
+                    os.unlink(src)
             done += 1
             log.append(f"OK {entry['action'].upper()} {label}{suffix}")
         except Exception as e:  # one bad file must not kill the batch

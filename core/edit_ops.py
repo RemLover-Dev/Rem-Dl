@@ -275,18 +275,22 @@ def export_edit(src, dst, crop=None, ops=(), aspect=None, adjust=None,
         bg.paste(flat, mask=flat.split()[3])
         flat = bg
     os.makedirs(os.path.dirname(dst_real) or ".", exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dst_real) or ".",
-                               prefix=".edit-", suffix=ext)
+    # ImageGlass SaveStaging promote: retried replace, unlink+rename,
+    # overwrite-in-place — overwriting the original (the one destructive
+    # path here) must survive a scanner/indexer holding the file, and a
+    # failed promote keeps the finished image named in the error.
+    from core import atomic_io
+    atomic_io.sweep_stale_staging(dst_real)
+    tmp = atomic_io.stage_path(dst_real)
     try:
-        with os.fdopen(fd, "wb") as fh:
+        with open(tmp, "wb") as fh:
             flat.save(fh, _EXPORT_FORMATS[ext],
                       quality=92 if _EXPORT_FORMATS[ext] in ("JPEG", "WEBP")
                       else None)
-        os.replace(tmp, dst_real)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        atomic_io._try_delete(tmp)
         raise
+    ok, error = atomic_io.promote_staged(tmp, dst_real, overwrite=True)
+    if not ok:
+        raise OSError(error)
     return dst_real

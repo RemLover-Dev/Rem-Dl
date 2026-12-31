@@ -464,6 +464,7 @@ def _make_display_copy(full):
         return None  # HDR: serve original (gain map/PQ/HLG intact)
     cache_path = _display_cache_path(full)
     if os.path.exists(cache_path):
+        _touch_cache(cache_path)
         return cache_path
     contained = _contained_path(full)
     if contained is None:
@@ -674,8 +675,23 @@ _cache_writes_since_prune = 0
 _cache_prune_lock = threading.Lock()
 
 
+def _touch_cache(path):
+    """Stamp last access for LRU eviction (ImageGlass
+    ThumbnailDiskCache.TryGetAsync touches on every hit; ours pruned by
+    creation mtime, so a thumb viewed daily was evicted before one
+    generated yesterday and never opened)."""
+    try:
+        os.utime(path)
+    except OSError:
+        pass
+
+
 def _prune_cache_dir(cache_dir, max_bytes):
-    """Delete the oldest cache files until the directory fits max_bytes."""
+    """Delete the least-recently-accessed cache files until the
+    directory fits max_bytes (ImageGlass ThumbnailDiskCache.TryEvict:
+    byte budget, oldest-access first). Last access is max(mtime,
+    atime): serving stamps mtime via _touch_cache, and where utime
+    cannot write it the read still bumps atime."""
     try:
         names = os.listdir(cache_dir)
     except OSError:
@@ -692,7 +708,7 @@ def _prune_cache_dir(cache_dir, max_bytes):
             st = os.stat(path)
         except OSError:
             continue
-        entries.append((st.st_mtime, st.st_size, path))
+        entries.append((max(st.st_mtime, st.st_atime), st.st_size, path))
         total += st.st_size
     if total <= max_bytes:
         return 0
@@ -1327,6 +1343,7 @@ def warm_page_thumbs(images):
 def _send_thumb(cache_path, mimetype: str | None = "image/jpeg"):
     """Serve the disk-cached THUMB_PX thumb. no-cache: the browser keeps the copy
     but revalidates, so a deleted source 404s instead of showing a ghost."""
+    _touch_cache(cache_path)
     resp = send_file(cache_path, mimetype=mimetype, conditional=True)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
