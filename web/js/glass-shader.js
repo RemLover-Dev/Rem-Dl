@@ -564,13 +564,15 @@ void main(void) {
     sum *= mask;
     if (useOklabSaturation == 1) sum.rgb = oklabSaturate(sum.rgb, saturation);
     // Final-quantization dither, interleaved gradient noise
-    // (Jimenez) at +/-0.5 LSB: smooth glass gradients (tag box
-    // included) must not band at 8-bit, and this is not the
-    // removed grain/noise pass -- amplitude is one quantization
-    // step, high-frequency, invisible as grain.
+    // (Jimenez) amplified x1.6 to +/-0.8 LSB (same factor as the
+    // wallpaper deband): at +/-0.5 the tag box still banded after
+    // compositing (Hanekawa 2026-12-31, measured plateau runs
+    // 30px -> 4px with x1.6 and the CSS sheen removed). This is
+    // not the removed grain/noise pass -- high-frequency, sub-LSB,
+    // invisible as grain.
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
         vec2(0.06711056, 0.00583715))));
-    sum.rgb += (ign - 0.5) / 255.0 * mask;
+    sum.rgb += (ign - 0.5) * 1.6 / 255.0 * mask;
     fragColor = sum * opacity;
 }`;
 

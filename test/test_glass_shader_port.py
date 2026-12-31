@@ -92,7 +92,7 @@ def test_surfaces_and_fallback_contract():
     on = SHELL.split('[data-glass-shader="on"]', 1)[1]
     assert "border-color:transparent" in on
     assert "backdrop-filter:none" in on
-    assert ".gallery-viewer-meta::before" not in SHELL  # no tag-box grain
+    assert "feTurbulence" not in SHELL  # no tag-box grain pseudo
     assert ".glass-shader-canvas" in SHELL
     # script wired after viewer.js, before script.js
     assert INDEX.index("js/viewer.js") < INDEX.index("js/glass-shader.js")
@@ -127,7 +127,9 @@ def test_beauty_tuning_values():
     on = SHELL.split('[data-glass-shader="on"]', 1)[1]
     assert "rgb(15 15 20/.08)" in on
     assert "rgb(8 8 12/.14)" in on
-    assert "rgb(10 10 12/.18)" in on
+    # sheen gradient over shader meta removed: it requantized the
+    # dithered canvas and tag-box banding returned (2026-12-31)
+    assert "rgb(10 10 12/.18)" not in SHELL
     assert ".g-tag-pill{border-color:transparent}" in SHELL
     assert "background:var(--glass-fill),rgb(18 18 20/.66);" in SHELL
 
@@ -172,14 +174,15 @@ def test_no_button_ring_no_tagbox_grain():
     # the banding/grain on the tag box entirely. Buttons get no
     # rim glow/specular/edge lighting and weak refraction; the tag
     # box/pills skip the shader noise pass, the CSS noise pseudo is
-    # gone, and the dashed separator above the tags is removed.
+    # gone. The dashed separator above the tags stays: it separates
+    # the top of the tag box from the tags (Hanekawa 2026-12-31).
     style = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
     assert "s.edge ? CONFIG.edgeLighting : 0" in JS
     assert "s.edge ? CONFIG.rimGlow : 0" in JS
     assert "s.edge ? CONFIG.rimSpecular : 0" in JS
     assert "if (!s.noise) continue;" in JS
     assert "feTurbulence" not in SHELL
-    assert "1px dashed rgba(255,255,255,0.15)" not in style
+    assert "border-top: 1px dashed rgba(255,255,255,0.15)" in style
     assert ".gallery-viewer-top-btn { position: absolute; top: 30px; " \
         "background: rgba(15, 15, 20, 0.8); border: none;" in style
     assert ".gallery-viewer-nav { position: absolute; top: 50%; " \
@@ -205,4 +208,25 @@ def test_panel_banding_stack_baked_no_grain():
     assert ':root[data-wp-deband="on"] .wp-bg{opacity:1!important}' in SHELL
     assert ':root[data-wp-deband="on"] .glass-panel-content' \
         '{background:transparent!important}' in SHELL
-    assert "52.9829189" in JS and "(ign - 0.5) / 255.0" in JS
+    assert "52.9829189" in JS and "(ign - 0.5) * 1.6 / 255.0" in JS
+
+
+def test_tagbox_banding_separator_restored():
+    # Hanekawa 2026-12-31: tag box still banded and the dashed
+    # separator above the tags must come back (only grain removed).
+    # Causes: CSS sheen gradient over the dithered shader canvas
+    # requantized it, +/-0.5 LSB dither did not survive compositing,
+    # and frost/CSS-glass had no dither at all. Measured headless:
+    # glass plateau run 30px -> 4px, frost 110px -> 2px.
+    style = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    assert "border-top: 1px dashed rgba(255,255,255,0.15)" in style
+    assert '[data-theme="light"]:root[data-surface="frost"] .g-meta-tags' in SHELL
+    # no sheen gradient over shader meta; flat glass fill fallback
+    on = SHELL.split(':root[data-glass-shader="on"] .gallery-viewer-meta,', 1)[1]
+    assert "background:transparent" in on.split("}", 1)[0]
+    assert "--glass-fill:rgb(255 255 255/.05)" in SHELL
+    assert "linear-gradient(160deg,rgb(255 255 255/.10)" not in SHELL
+    # frost + CSS-glass fallback: 1px checker ordered dither 1/255
+    assert 'repeating-conic-gradient(#fff 0 25%,#000 0 50%) 0 0/2px 2px' in SHELL
+    assert "opacity:.0039" in SHELL
+    assert "feTurbulence" not in SHELL  # grain does not return

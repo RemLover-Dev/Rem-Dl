@@ -1033,7 +1033,7 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
  --glass-chip:blur(15px) saturate(1.3);
  --glass-dock:blur(15px) saturate(1.3);
  --glass-panel:blur(15px) saturate(1.3);
- --glass-fill:linear-gradient(160deg,rgb(255 255 255/.09),rgb(255 255 255/.04) 40%,rgb(10 10 12/.35));
+ --glass-fill:rgb(255 255 255/.05);
  /* rim: kwin RimWidth 19 -> 1.9px band, specular corners top-right +
     bottom-left by default, white; inset offsets put the bright edge on
     those two corners, the 12px inset blur is the band falloff */
@@ -1137,10 +1137,10 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
 :root[data-glass-shader="on"] .gallery-viewer-meta:hover,
 :root[data-glass-shader="on"] .gallery-viewer-meta.menu-pin,
 :root[data-glass-shader="on"] .gallery-viewer-meta.band-pin{
- /* thinned sheen over the shader: the shader tint is auto-scaled
-    by backdrop brightness now, a second .35-alpha dark gradient on
-    top was flattening it back to mud */
- background:linear-gradient(160deg,rgb(255 255 255/.10),rgb(255 255 255/.05) 40%,rgb(10 10 12/.18));
+ /* no CSS sheen over the shader: an 8-bit gradient composited over
+    the dithered canvas requantized it and tag-box banding returned
+    (Hanekawa 2026-12-31); the shader tint/rim is the whole surface */
+ background:transparent;
  border-color:transparent;
  box-shadow:0 8px 32px rgb(0 0 0/.45);
  backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -1209,6 +1209,21 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
  border-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
 [data-theme="light"]:root[data-surface="frost"] .g-tag-pill,
 [data-theme="light"]:root[data-surface="solid"] .g-tag-pill{color:var(--text-color)}
+[data-theme="light"]:root[data-surface="frost"] .g-meta-tags,
+[data-theme="light"]:root[data-surface="solid"] .g-meta-tags{
+ border-top-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
+/* Tag-box banding, frost + CSS-glass fallback (Hanekawa 2026-12-31):
+   backdrop blur + translucent tint compress the image gradient into
+   8-bit plateaus (measured 110px identical runs). A 1px checker at
+   1/255 opacity is ordered dither at ~+/-0.5 LSB -- it breaks the
+   plateaus (110px -> 2px measured) and is not visible grain; the
+   removed grain was 3% fractal noise, ~8x stronger and blotchy.
+   Shader glass dithers in glass-shader.js instead. */
+:root[data-surface="frost"] .gallery-viewer-meta::before,
+:root[data-surface="glass"]:not([data-glass-shader="on"]) .gallery-viewer-meta::before{
+ content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ pointer-events:none;opacity:.0039;
+ background:repeating-conic-gradient(#fff 0 25%,#000 0 50%) 0 0/2px 2px}
 
 /* Performance/Keybinds/Library: use the width, not the height. One
    full-width card, three compact columns (Performance+Library |
