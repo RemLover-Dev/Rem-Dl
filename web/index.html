@@ -783,68 +783,77 @@
                             </div>
                         </div>
 
-                        <div class="settings-card">
-                            <h3>Performance</h3>
-                            <div class="field-row"><label for="performanceMode">Visual effects:</label><select id="performanceMode" data-action="call" data-arg="savePerformanceMode"><option value="lite">Lightweight (recommended)</option><option value="full">Full effects</option></select></div>
-                            <p style="font-size:12px;opacity:0.8;margin:8px 0 18px;">Lightweight reduces decorative effects and background image memory. Image quality, rating blur and download features stay enabled.</p>
-                            <h3>Keybinds</h3>
-                            <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly autocomplete="off" value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
-                            <div class="field-row"><label for="viewerZoomStep">Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
-                            <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
+                        <div class="settings-card pk-card">
+                            <div class="pk-columns">
+                            <div class="pk-col">
+                                <h3>Performance</h3>
+                                <div class="field-row"><label for="performanceMode">Visual effects:</label><select id="performanceMode" data-action="call" data-arg="savePerformanceMode"><option value="lite">Lightweight (recommended)</option><option value="full">Full effects</option></select></div>
+                                <p style="font-size:12px;opacity:0.8;margin:2px 0 0;">Lightweight reduces decorative effects and background image memory. Image quality, rating blur and download features stay enabled.</p>
+                                <h3>Library</h3>
+                                <div class="field-row"><label for="filenameTemplate">Filename template:</label><input type="text" id="filenameTemplate" placeholder="%artist% - %character% %md5%.%ext%" data-action="call" data-arg="saveFilenameTemplate" class="u-w320"></div>
+                                <p class="u-note12">Tokens: %artist% %copyright% %character% %md5% %ext% %site% %id% %rating% %filename%. Empty keeps current naming.</p>
+                                <div class="field-row u-row-center8-mt10">
+                                <label for="tagBlacklistMode">Blacklisted tags</label>
+                                <select id="tagBlacklistMode" data-action="call" data-arg="saveTagBlacklistMode">
+                                <option value="hide">Hide</option>
+                                <option value="mark">Mark only</option>
+                                </select>
+                                </div>
+                                <div class="field-row u-row-center8-mt10">
+                                <button class="action-btn" type="button" data-action="call" data-arg="downloadLibraryBackup">Backup settings/favourites</button>
+                                </div>
+                            </div>
+                            <div class="pk-col">
+                                <h3>Keybinds</h3>
+                                <div class="field-row"><label for="fullscreenKey">Fullscreen:</label><input type="text" id="fullscreenKey" readonly autocomplete="off" value="F11" placeholder="Click, then press a key" data-action="fullscreen-key" style="width: 140px; text-align: center; cursor: pointer;"></div>
+                                <div class="field-row"><label for="viewerZoomStep">Viewer zoom speed:</label><input type="number" id="viewerZoomStep" min="1" max="100" step="1" value="15" data-action="call" data-arg="saveViewerZoomStep" style="width: 100px; text-align: center;"> <span style="font-size: 11px; opacity: 0.7;">% per step (mouse wheel / +− keys)</span></div>
+                                <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
                                 <input class="u-check18" type="checkbox" id="viewerPostSharpen" data-action="call" data-arg="saveViewerPostSharpen">
                                 <label for="viewerPostSharpen" style="font-size: 13px; cursor: pointer;">Viewer post-sharpening</label>
-                            </div>
-                            <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Mild unsharp mask after downscaling in the image viewer. Off by default; never applied at 1:1 or pixel-peeping zoom.</p>
-                            <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
+                                </div>
+                                <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Mild unsharp mask after downscaling in the image viewer. Off by default; never applied at 1:1 or pixel-peeping zoom.</p>
+                                <div class="field-row" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 10px;">
                                 <input class="u-check18" type="checkbox" id="viewerHdr" checked data-action="call" data-arg="saveViewerHdr">
                                 <label for="viewerHdr" style="font-size: 13px; cursor: pointer;">HDR display (auto)</label>
+                                </div>
+                                <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Wide-gamut / HDR images render in Display-P3 float where the browser and monitor support it; HDR highlights stay above SDR white on an HDR display and tone-map on SDR. Applies on next app load.</p>
+                                <p id="viewerHdrStatus" style="font-size:12px;opacity:0.8;margin:4px 0 0;"></p>
                             </div>
-                            <p style="font-size:12px;opacity:0.8;margin:4px 0 0;">Wide-gamut / HDR images render in Display-P3 float where the browser and monitor support it; HDR highlights stay above SDR white on an HDR display and tone-map on SDR. Applies on next app load.</p>
-                            <p id="viewerHdrStatus" style="font-size:12px;opacity:0.8;margin:4px 0 0;"></p>
-                            <div class="field-row u-row-center8-mt10">
+                            <div class="pk-col">
+                                <h3>Viewer</h3>
+                                <div class="field-row u-row-center8-mt10">
                                 <label for="viewerIntent">Rendering intent</label>
                                 <select id="viewerIntent" data-action="call" data-arg="saveViewerIntent">
-                                    <option value="relative">Relative colorimetric</option>
-                                    <option value="perceptual">Perceptual</option>
+                                <option value="relative">Relative colorimetric</option>
+                                <option value="perceptual">Perceptual</option>
                                 </select>
-                            </div>
-                            <div class="field-row u-row-center8-mt10">
+                                </div>
+                                <div class="field-row u-row-center8-mt10">
                                 <input class="u-check18" type="checkbox" id="filmstripOn" checked data-action="call" data-arg="saveFilmstripSettings">
                                 <label for="filmstripOn">Viewer filmstrip (hover edge or G)</label>
-                            </div>
-                            <div class="field-row u-row-center8-mt10">
+                                </div>
+                                <div class="field-row u-row-center8-mt10">
                                 <label for="filmstripSide">Filmstrip side</label>
                                 <select id="filmstripSide" data-action="call" data-arg="saveFilmstripSettings">
-                                    <option value="bottom">Bottom</option>
-                                    <option value="top">Top</option>
-                                    <option value="left">Left</option>
-                                    <option value="right">Right</option>
+                                <option value="bottom">Bottom</option>
+                                <option value="top">Top</option>
+                                <option value="left">Left</option>
+                                <option value="right">Right</option>
                                 </select>
                                 <label for="filmstripSize">Size</label>
                                 <input type="number" id="filmstripSize" min="56" max="160" step="4" value="84" data-action="call" data-arg="saveFilmstripSettings" class="u-w80">
                                 <label for="filmstripCols">Columns</label>
                                 <select id="filmstripCols" data-action="call" data-arg="saveFilmstripSettings">
-                                    <option value="1">1</option>
-                                    <option value="2">2</option>
-                                    <option value="3">3</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
                                 </select>
-                            </div>
-                            <div class="field-row u-row-center8-mt10">
+                                </div>
+                                <div class="field-row u-row-center8-mt10">
                                 <input class="u-check18" type="checkbox" id="filmstripLabels" data-action="call" data-arg="saveFilmstripSettings">
                                 <label for="filmstripLabels">Filmstrip filename labels</label>
+                                </div>
                             </div>
-                            <h3 class="u-mt18">Library</h3>
-                            <div class="field-row"><label for="filenameTemplate">Filename template:</label><input type="text" id="filenameTemplate" placeholder="%artist% - %character% %md5%.%ext%" data-action="call" data-arg="saveFilenameTemplate" class="u-w320"></div>
-                            <p class="u-note12">Tokens: %artist% %copyright% %character% %md5% %ext% %site% %id% %rating% %filename%. Empty keeps current naming.</p>
-                            <div class="field-row u-row-center8-mt10">
-                                <label for="tagBlacklistMode">Blacklisted tags</label>
-                                <select id="tagBlacklistMode" data-action="call" data-arg="saveTagBlacklistMode">
-                                    <option value="hide">Hide</option>
-                                    <option value="mark">Mark only</option>
-                                </select>
-                            </div>
-                            <div class="field-row u-row-center8-mt10">
-                                <button class="action-btn" type="button" data-action="call" data-arg="downloadLibraryBackup">Backup settings/favourites</button>
                             </div>
                         </div>
 

@@ -121,11 +121,26 @@ def test_beauty_tuning_values():
     # scrollable tags box, capped per frame.
     assert "meta.matches(':hover, .menu-pin, .band-pin')" in JS
     assert "pills >= 64" in JS
-    # CSS fills over the shader thinned to match (fallback untouched:
-    # the .66 solid + --glass-fill recipe above still render as-is).
+    # CSS fills over the shader thinned to match; fallback fill is
+    # neutral dark (no fixed plum cast — Hanekawa 2026-12-31).
     on = SHELL.split('[data-glass-shader="on"]', 1)[1]
     assert "rgb(15 15 20/.08)" in on
     assert "rgb(8 8 12/.14)" in on
-    assert "rgb(16 6 12/.18)" in on
+    assert "rgb(10 10 12/.18)" in on
     assert ".g-tag-pill{border-color:transparent}" in SHELL
-    assert "background:var(--glass-fill),rgb(26 13 22/.66);" in SHELL
+    assert "background:var(--glass-fill),rgb(18 18 20/.66);" in SHELL
+
+
+def test_adaptive_tint_from_backdrop():
+    # Tint hue comes from the backdrop pixel (OKLab a/b damped +
+    # capped at dark lightness), never a fixed colour: blue image
+    # -> dark-blue glass, neutral -> neutral, no default red cast.
+    assert "vec3 adaptiveTintColor(vec3 backdrop)" in JS
+    assert "lab.gb * 0.55" in JS
+    assert "if (c > 0.055) chroma *= 0.055 / c;" in JS
+    assert "vec3(0.21, chroma)" in JS
+    assert "mix(rgb, adaptiveTintColor(rgb)," in JS
+    assert "tintColor" not in JS
+    # CSS fallback/sheens carry no plum/pink fill either
+    assert "26 13 22" not in SHELL
+    assert "255 182 213" not in SHELL

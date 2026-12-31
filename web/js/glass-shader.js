@@ -80,15 +80,22 @@
         // survives the tint instead of going muddy.
         useOklabSaturation: 1,
         saturation: 1.30,
-        // Tint colour: the existing CSS glass fill rgb(26 13 22).
+        // Tint colour adapts to the backdrop per pixel
+        // (adaptiveTintColor in the shader): the backdrop's own hue
+        // at a fixed dark OKLab lightness, chroma damped and capped,
+        // so a blue image gives dark-blue glass, green gives
+        // dark-green, and a neutral image gives neutral dark glass
+        // with no colour cast. (The old fixed rgb(26 13 22) plum
+        // tinted every surface reddish regardless of the image —
+        // Hanekawa 2026-12-31.) tintGray is the neutral tint's
+        // luma, used for the strength scaling below.
         // Upstream tint defaults to fully transparent; the per-surface
         // strengths in surfaces() are base values that auto-tint
         // scales by |backdropGray - tintGray| mapped through
         // [0.35, 1.0] (glass.glsl adjustedTintStrength): a bright
         // backdrop keeps most of the dark tint (white text stays
         // readable), a dark one drops to ~35% of it (near-clear).
-        tintColor: [26 / 255, 13 / 255, 22 / 255],
-        tintGray: 0.299 * 26 / 255 + 0.587 * 13 / 255 + 0.114 * 22 / 255,
+        tintGray: 18 / 255,
         autoTintAlpha: 1,
         autoTintAlphaRange: [0.35, 1.0],
         // Refraction (upstream defaults off; enabled here, scaled the
@@ -259,7 +266,6 @@ vec3 oklabSaturate(vec3 srgb, float saturation) {
 }
 
 // ---- glass.glsl uniforms + SDF ----
-uniform vec3 tintColor;
 uniform float tintGray;
 uniform float tintStrength;
 uniform vec2 autoTintAlphaRange;
@@ -469,6 +475,20 @@ GlassFragment glassRefraction(vec2 position, vec2 halfBlurSize, vec4 cornerRadiu
                       texture(texUnit, coordB).b, texture(texUnit, coordG).a);
     return GlassFragment(color, dist, concaveFactor);
 }
+// Backdrop-adaptive tint: keep the image's hue, drop it to a dark
+// glass lightness. OKLab a/b from the (blurred, refracted) backdrop
+// pixel, damped to 55% and capped at 0.055 chroma so saturated
+// images tint the glass their colour without going neon, and a
+// neutral backdrop (a/b ~ 0) yields neutral dark glass — no fixed
+// red/plum cast. L 0.21 matches the old tint's darkness so white
+// text contrast is unchanged.
+vec3 adaptiveTintColor(vec3 backdrop) {
+    vec3 lab = linearToOklab(srgbToLinear(clamp(backdrop, 0.0, 1.0)));
+    vec2 chroma = lab.gb * 0.55;
+    float c = length(chroma);
+    if (c > 0.055) chroma *= 0.055 / c;
+    return linearToSrgb(clamp(oklabToLinear(vec3(0.21, chroma)), 0.0, 1.0));
+}
 float adjustedTintStrength(float baseTintStrength, vec3 backgroundColor) {
     float strength = clamp(baseTintStrength, 0.0, 1.0);
     const vec3 grayscaleWeights = vec3(0.299, 0.587, 0.114);
@@ -502,7 +522,8 @@ vec4 glass(vec4 sum, vec4 cornerRadius, vec2 localPx) {
     }
     vec3 rgb = s.concaveFactor < 1.0 ? glassGlow(position, s) : s.color.rgb;
     vec3 untinted = rgb;
-    s.color.rgb = mix(rgb, tintColor, adjustedTintStrength(tintStrength, rgb));
+    s.color.rgb = mix(rgb, adaptiveTintColor(rgb),
+                      adjustedTintStrength(tintStrength, rgb));
     vec3 final = glassOutline(position, s, untinted);
     return roundedRectangle(localPx, final, cornerRadius);
 }
@@ -746,8 +767,12 @@ void main(void) {
         // are the bright-backdrop values, dark backdrops go clearer.
         document.querySelectorAll(
             '.gallery-viewer-top-btn, .gallery-viewer-nav').forEach((el) => add(el, 0.36, 0.42));
-        // Tags/meta panel (collapsed bar and expanded panel alike).
-        const meta = document.getElementById('galleryViewerMeta');
+        // Tags/meta panel (collapsed bar and expanded panel alike)
+        // only under the Customize "glass" material: frost/solid
+        // tag boxes are pure CSS recipes in shell.css and must not
+        // get the shader lens painted under them.
+        const meta = document.documentElement.dataset.surface === 'glass'
+            ? document.getElementById('galleryViewerMeta') : null;
         add(meta, 0.52, 0.50);
         // Tag pills: chip glass inside the expanded panel, drawn
         // after the panel so each chip replaces the panel glass with
@@ -830,7 +855,10 @@ void main(void) {
         const sig = key + '#' + surf.map((s) => [
             s.rect.left, s.rect.top, s.rect.width, s.rect.height,
             s.radii.join(','), s.tint, s.glow, s.rim].join(':')).join(';')
-            + '#' + viewer.className;
+            + '#' + viewer.className
+            + '#' + document.documentElement.dataset.surface
+            + '#' + document.documentElement.dataset.theme
+            + '#' + document.documentElement.dataset.effects;
         if (!animated && sig === state.signature && state.active) return true;
         state.signature = sig;
         state.surfaces = surf.length;
@@ -911,7 +939,6 @@ void main(void) {
         gl.uniform1f(u.opacity, 1.0);
         gl.uniform1i(u.useOklabSaturation, CONFIG.useOklabSaturation);
         gl.uniform1f(u.saturation, CONFIG.saturation);
-        gl.uniform3fv(u.tintColor, CONFIG.tintColor);
         gl.uniform1f(u.tintGray, CONFIG.tintGray);
         gl.uniform2fv(u.autoTintAlphaRange, CONFIG.autoTintAlphaRange);
         gl.uniform1i(u.autoTintAlpha, CONFIG.autoTintAlpha);

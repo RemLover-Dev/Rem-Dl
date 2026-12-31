@@ -164,3 +164,64 @@ def test_focus_eye_slides_right_in_focus_mode():
     assert ("@media (prefers-reduced-motion:reduce){\n"
             " .gallery-viewer-top-btn.focus-mode{transition:none!important}}"
             in shell)
+
+
+def test_filmstrip_thumbs_zorder_and_ctrl_wheel_zoom():
+    """Hanekawa 2026-12-31: broken filmstrip thumbs, strip under the
+    side nav button, plain wheel zooming."""
+    js = (ROOT / "web/js/filmstrip.js").read_text(encoding="utf-8")
+    script = (ROOT / "web/js/script.js").read_text(encoding="utf-8")
+    css = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    server = (ROOT / "Rems_Dl.py").read_text(encoding="utf-8")
+    # thumbs: strip=1 exempts filmstrip cells from the viewer mute
+    # (their bucket is never warmed, so muting broke every cell);
+    # client hides + retries instead of painting the ? glyph
+    assert "&strip=1" in js
+    assert 'request.args.get("strip") != "1"' in server
+    assert "im.dataset.retry" in js
+    assert "im.style.visibility = 'hidden'" in js
+    # strip above side nav/top/meta (z 10010), below menus
+    assert ".viewer-filmstrip { position: absolute; z-index: 10011;" in css
+    # wheel: zoom only with Ctrl (pinch reports ctrlKey), plain
+    # wheel steps prev/next; strip wheel never reaches the viewer
+    assert "if (e.ctrlKey || e.metaKey)" in script
+    assert "viewerNav((e.deltaY || e.deltaX) > 0 ? 1 : -1)" in script
+    assert "closest('.viewer-filmstrip')" in script
+    assert "e.stopPropagation(); // never reaches the viewer's wheel" in js
+
+
+def test_tag_box_follows_customize_material():
+    """Tag box follows Customize glass/frost/solid + lite + theme."""
+    shell = (ROOT / "web/css/shell.css").read_text(encoding="utf-8")
+    shader = (ROOT / "web/js/glass-shader.js").read_text(encoding="utf-8")
+    # frost = frost popover recipe, solid = flat surface, lite frost
+    # goes opaque without blur, light theme text follows tokens
+    assert ':root[data-surface="frost"] .gallery-viewer-meta,' in shell
+    assert "background:var(--frost);color:var(--text-color);" in shell
+    assert "backdrop-filter:blur(14px) saturate(120%);" in shell
+    assert ':root[data-surface="solid"] .gallery-viewer-meta,' in shell
+    assert "background:var(--surface);color:var(--text-color);" in shell
+    assert ('[data-theme="light"]:root[data-surface="frost"] .g-tag-pill'
+            in shell)
+    # shader paints meta/pills only under glass material, and a
+    # material flip invalidates the render signature
+    assert "dataset.surface === 'glass'" in shader
+    assert "dataset.surface\n" in shader or "dataset.surface" in shader
+    # no plum fills left in lite/reduced meta rules
+    assert "20 10 18" not in shell
+
+
+def test_settings_perf_card_uses_width_not_height():
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    css = (ROOT / "web" / "css" / "shell.css").read_text(encoding="utf-8")
+    assert 'class="settings-card pk-card"' in html
+    assert html.count('class="pk-col"') == 3
+    assert ".pk-card{grid-column:1/-1}" in css
+    assert "grid-template-columns:repeat(3,minmax(0,1fr))" in css
+    # every control of the old tall stack survives the regrouping
+    for cid in ("performanceMode", "fullscreenKey", "viewerZoomStep",
+                "viewerPostSharpen", "viewerHdr", "viewerHdrStatus",
+                "viewerIntent", "filmstripOn", "filmstripSide",
+                "filmstripSize", "filmstripCols", "filmstripLabels",
+                "filenameTemplate", "tagBlacklistMode"):
+        assert html.count(f'id="{cid}"') == 1, cid

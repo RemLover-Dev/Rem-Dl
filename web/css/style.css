@@ -1255,7 +1255,7 @@ body { transition: color 0.3s ease; }
 .gallery-viewer-meta { position: absolute; bottom: 30px; left: 0; right: 0; width: fit-content; max-width: min(560px, 92vw); margin: 0 auto; transform: none; background: rgba(15, 18, 25, 0.92); /* no backdrop-filter: WebKitGTK re-rasterizes the blur surface on the hover height change and everything painted into it blinks */ border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; padding: 10px 20px; display: flex; flex-direction: column; z-index: 10010; color: white; box-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow: hidden; height: auto; max-height: 44px; }
 /* expanded panel is only as tall as its tags (capped, tags scroll): a fixed
    300-520px slab covered a third of the image with empty space */
-.gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(80%, 1180px); max-height: min(46vh, 520px); border-radius: 16px; background: var(--glass-fill), rgb(26 13 22 / 0.66); border-color: color-mix(in srgb, var(--title-color) 45%, transparent); box-shadow: var(--glass-edge), 0 10px 40px rgba(0, 210, 211, 0.2); transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+.gallery-viewer-meta:hover, .gallery-viewer-meta.menu-pin, .gallery-viewer-meta.band-pin { max-width: min(80%, 1180px); max-height: min(46vh, 520px); border-radius: 16px; background: var(--glass-fill), rgb(18 18 20 / 0.66); border-color: color-mix(in srgb, var(--title-color) 45%, transparent); box-shadow: var(--glass-edge), 0 10px 40px rgba(0, 210, 211, 0.2); transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
 .g-meta-header { display: flex; justify-content: space-between; align-items: center; gap: 20px; height: 24px; flex-shrink: 0; line-height: 1; }
 .g-meta-title { font-weight: 600; font-size: 13px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; max-width: 480px; display: flex; align-items: center; }
 .g-meta-badges { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
@@ -1659,8 +1659,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px s
    Hidden off its docked edge (left default) when an image opens;
    hovering that edge (or G) slides it in, leaving slides it out.
    No toggle button. Scrollbar stays hidden — wheel/drag scroll —
-   and only a thin thumb shows while actively scrolling. */
-.viewer-filmstrip { position: absolute; z-index: 10009; background: rgba(8, 8, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.1); scrollbar-width: none; visibility: hidden; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s; cursor: grab; }
+   and only a thin thumb shows while actively scrolling. The strip
+   sits ABOVE the side nav/top buttons/meta (z 10010) so a revealed
+   strip is never cut by the prev/next button (Hanekawa 2026-12-31). */
+.viewer-filmstrip { position: absolute; z-index: 10011; background: rgba(8, 8, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.1); scrollbar-width: none; visibility: hidden; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s; cursor: grab; }
 .viewer-filmstrip.revealed { visibility: visible; transform: none; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s; }
 .viewer-filmstrip.dragging { cursor: grabbing; }
 .viewer-filmstrip::-webkit-scrollbar { width: 0; height: 0; }

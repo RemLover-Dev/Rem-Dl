@@ -32,6 +32,18 @@ ships with the next release.
 - **Marathon regression-proofing:** CI runs the suite on Ubuntu/Windows x Python 3.10/3.12 for `tests` pushes and PRs, plus Pylint, CodeQL and Build gates; coverage checklist completeness and root-docs consistency are pinned in CI. First open of a JXL no longer decodes it twice server-side.
 
 ### Fixed
+- **Glass tint follows the image (2026-12-31):** viewer glass (tags bar, top buttons, filmstrip, pills) no longer carries a fixed reddish-plum tint over every image. The shader derives the tint colour per pixel from the backdrop itself — the image's own hue at dark OKLab lightness, chroma damped/capped — so blue images get dark-blue glass, green gets dark-green, and neutral images get neutral dark glass with no colour cast. The CSS fallback fill/sheens are neutral dark to match.
+- Filmstrip thumbnails no longer show broken icons while the viewer is
+  open: strip requests are exempt from the viewer thumbnail mute (with a
+  client retry ladder as backstop), the filmstrip now layers above the
+  side navigation buttons, plain mouse wheel steps to the previous/next
+  image and only Ctrl+wheel (or pinch) zooms.
+- The viewer tag box follows the Customize material: frost and solid
+  surfaces now render it with the same frost/solid tokens as other
+  surfaces (glass keeps the adaptive shader), in both themes.
+- Settings: the Performance/Keybinds/Library card is now one full-width
+  card with three compact columns instead of a tall half-width stack
+  (rendered 767x978 -> 1552x408 at 1600px wide, same 14 controls).
 - **Rem queue cycles 73r-77 (Lord AM / Rem, landed by Muse side with co-author credit while Lord AM is absent):** grayscale EXR/HEIF decodes (2-D/1-channel/gray+alpha) expand to RGBA instead of crashing or declining, uint32 samples scale correctly, unsupported shapes decline cleanly; library relations no longer bleed across configure() calls through shared mutable defaults, malformed relations JSON is sanitized instead of iterating strings per-character, empty relation tags are refused; preview-cache eviction stamps are never dropped (a dropped stamp could resurrect a deleted source's remux), prune ages symlinks by the link, remux/probe input is seekable fd (moov-at-end MP4s no longer cache an empty husk), cache validation requires ftyp+moov+mdat, and delete/lossless/folder-watch evictions capture pre-unlink identity; tag sibling/parent expansion follows Hydrus semantics (searching a parent finds child-tagged images, negatives expand, exact terms don't), system:filesize resolves master-relative paths, and unknown predicate values fail both polarities.
 - **Windows thumbnails:** werkzeug's `safe_join` joins with `/` even on Windows, so contained thumbnail paths arrived as `C:\root/photo.png` and the `startswith(root + os.sep)` barrier rejected every generation (Windows CI + Build Windows red). Contained paths are now rebuilt component-wise and normalized to native separators.
 - **Windows symlink staging:** X-cookie import (and generated-token persistence) relied on `O_NOFOLLOW`, which Windows lacks — a planted symlink could redirect session cookies. Staged paths that are symlinks are now refused explicitly on every platform.

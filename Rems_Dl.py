@@ -4468,8 +4468,14 @@ def gallery_thumb(filepath):
     # in-flight image load) answers 503 at once, freeing the browser's few
     # connections — including the ones the display request itself needs.
     # _viewer_mute_active sweeps expired leases first: an abandoned close
-    # beacon must mute thumbs for at most the lease TTL, not forever
-    if _viewer_mute_active() and full not in _open_priority_files:
+    # beacon must mute thumbs for at most the lease TTL, not forever.
+    # Filmstrip cells (?strip=1) are exempt: the user explicitly
+    # revealed the strip inside the viewer, its bucket is never
+    # warmed, and muting it left every cell a broken-image glyph
+    # (Hanekawa 2026-12-31). Generation still coalesces per
+    # (path, bucket), so the strip cannot flood decodes.
+    if (_viewer_mute_active() and full not in _open_priority_files
+            and request.args.get("strip") != "1"):
         resp = make_response("", 503)
         resp.headers["Retry-After"] = "2"
         return resp

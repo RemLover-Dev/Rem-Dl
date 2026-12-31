@@ -135,7 +135,7 @@ function jumpScroll(el, top) {
     document.addEventListener("wheel", function (e) {
         if (lightweightUI() || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-        if (e.target.closest && e.target.closest("#galleryViewer")) return; // viewer owns wheel = zoom
+        if (e.target.closest && e.target.closest("#galleryViewer")) return; // viewer owns wheel (Ctrl zoom / plain nav)
         const el = scrollableAncestor(e.target);
         if (!el) return;
         let dy = e.deltaY;
@@ -8925,27 +8925,29 @@ function toggleViewerFav() {
     let zoomThrottle = 0;
 
 
+    let wheelNavThrottle = 0;
     document.getElementById("galleryViewer").addEventListener('wheel', function(e) {
         if (e.target.closest('.gallery-viewer-meta')) return;
+        if (e.target.closest('.viewer-filmstrip')) return; // strip scrolls itself
         e.preventDefault();
-
-
         const now = performance.now();
-
-
-        // Ignore duplicate/high-frequency wheel events.
-        if (now - zoomThrottle < 40) return;
-        zoomThrottle = now;
-
-
-        const delta = e.deltaY < 0 ? getViewerZoomStep() : -getViewerZoomStep();
-
-
-        zoomViewer(
-            delta,
-            e.clientX,
-            e.clientY
-        );
+        // Zoom ONLY with Ctrl held (trackpad pinch reports ctrlKey
+        // too) — plain scroll steps prev/next instead of zooming
+        // (Hanekawa 2026-12-31).
+        if (e.ctrlKey || e.metaKey) {
+            // Ignore duplicate/high-frequency wheel events.
+            if (now - zoomThrottle < 40) return;
+            zoomThrottle = now;
+            const delta = e.deltaY < 0 ? getViewerZoomStep() : -getViewerZoomStep();
+            zoomViewer(delta, e.clientX, e.clientY);
+            return;
+        }
+        // Plain wheel: one image per gesture tick, gated so a
+        // trackpad burst does not skip a dozen images.
+        if (now - wheelNavThrottle < 220) return;
+        if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+        wheelNavThrottle = now;
+        viewerNav((e.deltaY || e.deltaX) > 0 ? 1 : -1);
     }, { passive: false });
     function stopViewerDrag() { viewerDrag.active = false; const canvas = document.getElementById("galleryViewerCanvas"); if (canvas) canvas.classList.remove('dragging'); }
     document.getElementById("galleryViewerCanvas").addEventListener('mousedown', function(e) { if (viewerZoom <= 1.001 || e.button !== 0) return; e.preventDefault(); viewerDrag.active = true; viewerDrag.startX = e.clientX; viewerDrag.startY = e.clientY; const t = getViewerTransform(); viewerDrag.imgX = t[0]; viewerDrag.imgY = t[1]; this.classList.add('dragging'); });

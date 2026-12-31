@@ -1026,7 +1026,7 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
  --glass-chip:blur(15px) saturate(1.3);
  --glass-dock:blur(15px) saturate(1.3);
  --glass-panel:blur(15px) saturate(1.3);
- --glass-fill:linear-gradient(160deg,rgb(255 255 255/.09),rgb(255 182 213/.04) 40%,rgb(16 6 12/.35));
+ --glass-fill:linear-gradient(160deg,rgb(255 255 255/.09),rgb(255 255 255/.04) 40%,rgb(10 10 12/.35));
  /* rim: kwin RimWidth 19 -> 1.9px band, specular corners top-right +
     bottom-left by default, white; inset offsets put the bright edge on
     those two corners, the 12px inset blur is the band falloff */
@@ -1064,7 +1064,7 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
    2026-12-31) — its hover/pin rule in style.css used to repaint it solid. */
 .gallery-viewer-top,.gallery-viewer-meta,
 .gallery-viewer-meta:hover,.gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{
- background:var(--glass-fill),rgb(26 13 22/.66);
+ background:var(--glass-fill),rgb(18 18 20/.66);
  -webkit-backdrop-filter:var(--glass-dock);backdrop-filter:var(--glass-dock);
  border:1px solid rgb(255 255 255/.13);box-shadow:var(--glass-edge),0 8px 32px rgb(0 0 0/.45);
  border-radius:var(--radius-xl)}
@@ -1081,16 +1081,16 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
  .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
  .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin,
  .modal,.dialog,[role="dialog"]{
-  backdrop-filter:none;-webkit-backdrop-filter:none;background:rgb(20 10 18/.96)}}
+  backdrop-filter:none;-webkit-backdrop-filter:none;background:rgb(16 16 18/.96)}}
 @supports not (backdrop-filter:blur(1px)){
  .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
- .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{background:rgb(20 10 18/.92)}}
+ .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{background:rgb(16 16 18/.92)}}
 /* lite effects kill backdrop-filter globally: glass tint alone over a
    bright image is unreadable, so the meta bar/panel go near-solid */
 :root:not([data-effects="full"]) .gallery-viewer-meta,
 :root:not([data-effects="full"]) .gallery-viewer-meta:hover,
 :root:not([data-effects="full"]) .gallery-viewer-meta.menu-pin,
-:root:not([data-effects="full"]) .gallery-viewer-meta.band-pin{background:rgb(20 10 18/.94)}
+:root:not([data-effects="full"]) .gallery-viewer-meta.band-pin{background:rgb(16 16 18/.94)}
 @media (forced-colors:active){
  .action-btn,.gallery-dropdown-btn{box-shadow:none}
  :focus-visible{outline:2px solid Highlight;box-shadow:none}}
@@ -1139,7 +1139,7 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
  /* thinned sheen over the shader: the shader tint is auto-scaled
     by backdrop brightness now, a second .35-alpha dark gradient on
     top was flattening it back to mud */
- background:linear-gradient(160deg,rgb(255 255 255/.10),rgb(255 182 213/.05) 40%,rgb(16 6 12/.18));
+ background:linear-gradient(160deg,rgb(255 255 255/.10),rgb(255 255 255/.05) 40%,rgb(10 10 12/.18));
  border-color:transparent;
  box-shadow:0 8px 32px rgb(0 0 0/.45);
  backdrop-filter:none;-webkit-backdrop-filter:none}
@@ -1170,3 +1170,61 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
    solid CSS glass so it never floats transparent over the image */
 :root[data-glass-shader="on"] .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{
  background:rgb(15 15 20/.8);border-color:rgb(255 255 255/.15)}
+
+/* Tag box follows Customize material (Hanekawa 2026-12-31): the
+   meta/tags panel uses the same frost/glass/solid choice, theme
+   tokens and lite-effects rules as every other surface. Glass
+   keeps the kwin shader + adaptive tint above; frost is the frost
+   popover recipe; solid is flat var(--surface), no blur. The
+   shader only paints the meta/pills under glass (glass-shader.js
+   surfaces()), so these rules are the whole material otherwise. */
+:root[data-surface="frost"] .gallery-viewer-meta,
+:root[data-surface="frost"] .gallery-viewer-meta:hover,
+:root[data-surface="frost"] .gallery-viewer-meta.menu-pin,
+:root[data-surface="frost"] .gallery-viewer-meta.band-pin{
+ background:var(--frost);color:var(--text-color);
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);
+ backdrop-filter:blur(14px) saturate(120%);
+ -webkit-backdrop-filter:blur(14px) saturate(120%)}
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta:hover,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta.menu-pin,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta.band-pin{
+ background:color-mix(in srgb,var(--surface) 88%,transparent);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-surface="solid"] .gallery-viewer-meta,
+:root[data-surface="solid"] .gallery-viewer-meta:hover,
+:root[data-surface="solid"] .gallery-viewer-meta.menu-pin,
+:root[data-surface="solid"] .gallery-viewer-meta.band-pin{
+ background:var(--surface);color:var(--text-color);
+ border:1px solid var(--line);box-shadow:var(--frost-shadow);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-surface="frost"] .g-meta-title,
+:root[data-surface="solid"] .g-meta-title{color:var(--title-color);text-shadow:none}
+:root[data-surface="frost"] .g-meta-badges,
+:root[data-surface="solid"] .g-meta-badges{text-shadow:none}
+:root[data-surface="frost"] .g-tag-pill,
+:root[data-surface="solid"] .g-tag-pill{
+ border-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
+[data-theme="light"]:root[data-surface="frost"] .g-tag-pill,
+[data-theme="light"]:root[data-surface="solid"] .g-tag-pill{color:var(--text-color)}
+[data-theme="light"]:root[data-surface="frost"] .g-meta-tags,
+[data-theme="light"]:root[data-surface="solid"] .g-meta-tags{
+ border-top-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
+
+/* Performance/Keybinds/Library: use the width, not the height. One
+   full-width card, three compact columns (Performance+Library |
+   Keybinds+HDR | Viewer/filmstrip) instead of a tall half-width stack. */
+.pk-card{grid-column:1/-1}
+.pk-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 28px;align-items:start}
+.pk-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pk-col h3{margin:6px 0 0}
+.pk-col h3:first-child{margin-top:0}
+.pk-col .field-row{flex-wrap:wrap;min-width:0}
+.pk-col label{min-width:0}
+.pk-col input[type="text"],.pk-col input[type="number"]{min-width:0}
+.pk-col #filenameTemplate{flex:1 1 180px;width:auto}
+@media (max-width:1180px){.pk-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.pk-columns{grid-template-columns:minmax(0,1fr)}}
+.pk-col #filmstripSize{flex:0 0 72px;width:72px}

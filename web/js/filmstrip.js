@@ -149,6 +149,25 @@ function _filmstripEl() {
         const cell = e.target.closest('.filmstrip-cell');
         if (cell) _filmstripJump(Number(cell.dataset.index));
     });
+    // Thumb failures must never paint the broken-image glyph:
+    // hide and retry on a short ladder (503 races, generation
+    // hiccups). strip=1 already exempts these from the viewer
+    // mute server-side; this covers everything else.
+    el.addEventListener('error', e => {
+        const im = e.target;
+        if (!im || im.tagName !== 'IMG') return;
+        const n = (+im.dataset.retry || 0) + 1;
+        im.style.visibility = 'hidden';
+        if (n > 5) return;
+        im.dataset.retry = n;
+        const src = im.getAttribute('src');
+        setTimeout(() => {
+            if (!im.isConnected) return;
+            im.removeAttribute('src');
+            im.style.visibility = '';
+            im.src = src + '&r=' + n;
+        }, 500 * n);
+    }, true);
     el.addEventListener('pointerenter', () => {
         clearTimeout(_filmstrip.hideTimer);
     });
@@ -160,6 +179,7 @@ function _filmstripEl() {
     // wheel scrolls the strip along its axis, never zooms the image
     el.addEventListener('wheel', e => {
         e.preventDefault();
+        e.stopPropagation(); // never reaches the viewer's wheel nav/zoom
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
             ? e.deltaY : e.deltaX;
         if (_filmstripVertical()) el.scrollTop += delta;
@@ -393,7 +413,7 @@ function _filmstripRenderWindow() {
             'px;height:' + (cellH - 8) + 'px">' +
             '<img src="' + galleryThumbUrl(item.filepath) +
             '?px=' + Math.round(_filmstrip.size * (window.devicePixelRatio || 1)) +
-            '" alt="" loading="lazy" decoding="async" draggable="true">' +
+            '&strip=1" alt="" loading="lazy" decoding="async" draggable="true">' +
             (_filmstrip.labels ? '<span class="filmstrip-label">' +
                 escapeHtml(item.filename) + '</span>' : '') +
             '</div>';

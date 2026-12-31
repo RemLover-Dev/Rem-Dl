@@ -57,7 +57,9 @@ def test_glass_tokens_match_kwin_default_recipe():
     for tier in ("chip", "dock", "panel"):
         assert f"--glass-{tier}:blur(15px) saturate(1.3);" in SHELL
     assert "brightness(" not in SHELL.split("--glass-chip", 1)[1].split(";", 3)[0]
-    assert "rgb(26 13 22/.66)" in SHELL  # tint fill carries readability
+    # neutral dark tint fill carries readability (adaptive shader
+    # tint follows the image; CSS fallback has no plum cast)
+    assert "rgb(18 18 20/.66)" in SHELL
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "kwin-effects-glass" in notice
 
