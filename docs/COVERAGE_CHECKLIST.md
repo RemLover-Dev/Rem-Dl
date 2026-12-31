@@ -404,3 +404,6 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `docs/theme-plugin-protocol.md` — authored + read whole (2026-12-31)
 - [x] `test/test_theme_packs_plugins.py` — authored + read whole (2026-12-31)
 - [x] `test/app/test_theme_plugin_routes.py` — authored + read whole (2026-12-31)
+- [x] `core/edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `web/js/edit-tools.js` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `test/test_edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)

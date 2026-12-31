@@ -2624,6 +2624,7 @@ def manage_favorites():
 
 
 EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif','.avif','.heic','.heif','.exr'}
+_PSD_RAW_EXTS = frozenset()  # Lane C T5 fills PSD/RAW extensions
 EXTENSIONS_VIDEO = {'.mp4','.webm','.mov','.avi','.mkv'}
 
 def _walk_filepaths():
@@ -3933,6 +3934,48 @@ def gallery_preview(filepath):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
+
+@app.route("/api/gallery/edit_export", methods=["POST"])
+def gallery_edit_export():
+    """Crop/annotation flattened export (Lane C T3): save-as copy beside
+    the original by default; overwriting the original needs the
+    explicit overwrite_original flag from the confirm dialog."""
+    data = _json_dict() or {}
+    filepath = str(data.get("filepath") or "")
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
+    root = None if full is None else _allowed_image_base(full)
+    if err == 403 or root is None or not full.startswith(root + os.sep):
+        return jsonify(error="Forbidden"), 403
+    if err == 404:
+        return jsonify(error="Image was deleted"), 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+        return jsonify(error="not an image"), 400
+    from core import edit_ops
+    overwrite = data.get("overwrite_original") is True
+    if overwrite:
+        dst = full
+    else:
+        stem = os.path.splitext(full)[0]
+        dst = edit_ops.unique_path(stem + "_edited.png")
+    opener = None
+    if os.path.splitext(full)[1].lower() in (".psd", ".psb") or \
+            os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        from core import psd_raw
+        opener = lambda path: psd_raw.decode(path)[0]  # noqa: E731
+    try:
+        saved = edit_ops.export_edit(
+            full, dst, crop=data.get("crop"), ops=data.get("ops") or [],
+            aspect=data.get("aspect"), overwrite_original=overwrite,
+            opener=opener)
+    except PermissionError as e:
+        return jsonify(error=str(e)), 409
+    except (ValueError, FileExistsError) as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:
+        print_redacted("Edit export error:", e)
+        return jsonify(error="export failed (details in server logs)"), 500
+    return jsonify(success=True, saved=os.path.basename(saved),
+                   filepath=os.path.relpath(saved, root))
 
 @app.route("/api/gallery/viewing", methods=["POST"])
 def gallery_viewing():
