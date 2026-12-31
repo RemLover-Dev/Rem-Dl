@@ -503,6 +503,7 @@ async function loadUIConfig() {
             _performanceSaved = uiConfig.performance_mode === 'full' ? 'full' : 'lite';
         applyPerformanceMode();
         applySurfaceStyle(uiConfig.surface_style);
+        applyConsoleOpacity(uiConfig.console_opacity);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");

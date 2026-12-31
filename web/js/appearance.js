@@ -600,6 +600,33 @@ function changeSurfaceStyle(style) {
         v => applySurfaceStyle(v), "surface style");
 }
 
+// Worker panel opacity (Hanekawa 2026-12-31): user-set, live on
+// slider input (not after saving settings), persisted debounced.
+function applyConsoleOpacity(value) {
+    const pct = Math.min(100, Math.max(10,
+        Math.round(Number(value)) || 62));
+    document.documentElement.style.setProperty(
+        "--console-opacity", pct + "%");
+    const slider = document.getElementById("consoleOpacity");
+    if (slider && Number(slider.value) !== pct) slider.value = pct;
+    const label = document.getElementById("consoleOpacityValue");
+    if (label) label.textContent = pct + "%";
+    return pct;
+}
+let _consoleOpacityTimer = null;
+function changeConsoleOpacity(value) {
+    uiConfig.console_opacity = applyConsoleOpacity(value);
+    clearTimeout(_consoleOpacityTimer);
+    _consoleOpacityTimer = setTimeout(() => {
+        fetch("/api/ui_config", { method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(
+                {console_opacity: uiConfig.console_opacity}) })
+            .catch(() => { if (typeof showToast === "function")
+                showToast("Could not save panel opacity"); });
+    }, 300);
+}
+
 function _applyThemeMode(mode) {
     mode = _normalizeAppearance("theme_mode", mode);
     let resolvedTheme = mode === 'system' ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light') : mode;

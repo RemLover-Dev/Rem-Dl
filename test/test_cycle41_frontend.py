@@ -98,6 +98,15 @@ def test_glass_lite_readability_and_frost_lite_blend():
     assert "backgroundSize" in APPEAR
     assert ':root[data-surface="glass"] .console-wrapper {\n' \
         '    backdrop-filter: none;' in SHELL
+    # no backdrop blur => stronger flat tint, wallpaper not too clear
+    assert "background: color-mix(in srgb, var(--surface) var(--console-opacity, 62%), transparent);" in SHELL
+    # user-set opacity, live on slider input, persisted
+    assert 'id="consoleOpacity"' in INDEX
+    assert "'console-opacity': ['input'" in UX
+    assert "function changeConsoleOpacity" in APPEAR
+    assert "applyConsoleOpacity(uiConfig.console_opacity)" in SCRIPT
+    # STOP colour stable on hover (no brightness filter)
+    assert ".action-btn.stop-btn:hover{filter:none}" in SHELL
     glass_blur = SHELL.split(
         ':root[data-surface="glass"][data-effects="full"] '
         '.tab-buttons,', 1)[1].split("}", 1)[0]

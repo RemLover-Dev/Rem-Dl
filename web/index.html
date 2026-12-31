@@ -246,6 +246,12 @@
                                 </div>
                             </div>
                             <p style="font-size: 12px; opacity: 0.75; margin-top: 8px;">Frost is a soft blurred backdrop, Glass is clearer and more transparent, Solid is flat with no blur. Switch anytime; it applies instantly.</p>
+                            <div class="field-row">
+                                <label for="consoleOpacity">Worker panel opacity:</label>
+                                <input type="range" id="consoleOpacity" min="10" max="100" step="1" value="62" data-action="console-opacity">
+                                <span id="consoleOpacityValue">62%</span>
+                            </div>
+                            <p style="font-size: 12px; opacity: 0.75; margin-top: 8px;">How solid the worker log panel is over the wallpaper. Updates live as you drag.</p>
                         </div>
 
                         <div class="settings-card" style="grid-column: 1 / -1;">
@@ -695,7 +701,9 @@
                             <div id="extensionsList" class="extension-list"></div>
                         </section>
 
-                        <section class="settings-card" aria-labelledby="pluginsTitle">
+                        <!-- Plugins panel hidden in frontend (Hanekawa 2026-12-31: "i told
+                             you to hide this box"); backend/routes/code stay. -->
+                        <section class="settings-card" id="pluginsPanel" aria-labelledby="pluginsTitle" hidden>
                             <h3 id="pluginsTitle">Plugins</h3>
                             <p>Plugins live in the plugins/ folder and are disabled by default. Approving one pins the SHA-256 of its files; if any file changes it disables itself until you re-approve. Codec and command plugins run out-of-process, never inside Rems Dl. External tools get a localhost-only token (shown once) to read the current photo/list/selection and queue allowlisted navigation commands.</p>
                             <div class="field-row">

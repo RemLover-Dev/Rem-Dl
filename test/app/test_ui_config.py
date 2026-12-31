@@ -10,6 +10,15 @@ def test_surface_style_accepts_frost_glass_solid():
         assert validate_ui_config_changes({"surface_style": style}) is None
 
 
+def test_console_opacity_range():
+    assert validate_ui_config_changes({"console_opacity": 62}) is None
+    assert validate_ui_config_changes({"console_opacity": 10}) is None
+    assert validate_ui_config_changes({"console_opacity": 100}) is None
+    assert validate_ui_config_changes({"console_opacity": 9}) is not None
+    assert validate_ui_config_changes({"console_opacity": 101}) is not None
+    assert validate_ui_config_changes({"console_opacity": True}) is not None
+
+
 def test_surface_style_rejects_unknown():
     assert validate_ui_config_changes({"surface_style": "neon"}) == "Invalid surface style"
 

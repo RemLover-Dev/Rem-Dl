@@ -96,6 +96,10 @@ _CHECKS = (
     ("performance_mode", lambda v: v in PERFORMANCE_MODES,
      "Invalid visual effects mode"),
     ("surface_style", lambda v: v in SURFACE_STYLES, "Invalid surface style"),
+    ("console_opacity",
+     lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+     and 10 <= v <= 100,
+     "Invalid console_opacity"),
     ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
     ("mute_auth_warnings", lambda v: isinstance(v, bool),
      "Invalid mute_auth_warnings"),

@@ -378,6 +378,11 @@ select {
 :root[data-surface="glass"] .console-wrapper {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    /* stronger flat tint than other glass cards (38%): without its
+       own backdrop blur the wallpaper character read too clear
+       through the log panel (Hanekawa 2026-12-31). Flat, not a
+       gradient, so no 8-bit requantize banding returns. */
+    background: color-mix(in srgb, var(--surface) var(--console-opacity, 62%), transparent);
 }
 
 /* glass wallpaper softening (frost's lives in the tranche below) */
@@ -569,7 +574,7 @@ input,select,textarea{max-width:100%}
 
 /* cycle29: extensions panel (quarantine surfacing) */
 .extensions-tools{grid-column:1/-1}
-.extensions-tools[hidden]{display:none}
+.extensions-tools[hidden],#pluginsPanel[hidden]{display:none}
 .extensions-tools p{font-size:13px;opacity:.85;margin-bottom:12px}
 .extensions-status{font-size:12px;color:var(--muted);margin-top:8px;min-height:1em}
 .extension-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
@@ -1271,3 +1276,12 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
 @media (max-width:1180px){.pk-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:720px){.pk-columns{grid-template-columns:minmax(0,1fr)}}
 .pk-col #filmstripSize{flex:0 0 72px;width:72px}
+
+/* Worker panel opacity is user-set (Customize slider, live):
+   --console-opacity drives the flat tint on every surface. */
+:root[data-surface="frost"] .console-wrapper,
+:root[data-surface="solid"] .console-wrapper{
+ background:color-mix(in srgb,var(--surface) var(--console-opacity,62%),transparent)!important}
+/* STOP keeps its colour on hover (Hanekawa 2026-12-31): the generic
+   action-btn hover brightness filter recoloured it. Glow stays. */
+.action-btn.stop-btn:hover{filter:none}

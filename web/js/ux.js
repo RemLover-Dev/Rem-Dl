@@ -135,6 +135,7 @@
         'open-history-picker': ['click', el => openHistoryPicker(el)],
         'theme-mode': ['change', el => changeThemeMode(el.value)],
         'surface-style': ['change', el => changeSurfaceStyle(el.value)],
+        'console-opacity': ['input', el => changeConsoleOpacity(el.value)],
         'render-planning': ['input change', () => renderPlanning()],
         'history-search': ['input', el => historySearchInput(el.value)],
         'call': ['click change', (el, event) => {

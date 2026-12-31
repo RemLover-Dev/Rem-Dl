@@ -38,7 +38,15 @@ def test_panel_markup_hidden_by_default():
     panel_tag = INDEX.split('id="extensionsPanel"', 1)[1].split(">", 1)[0]
     assert "hidden" in panel_tag
     # a display rule must not resurrect the hidden panel
-    assert ".extensions-tools[hidden]{display:none}" in SHELL
+    assert ".extensions-tools[hidden],#pluginsPanel[hidden]{display:none}" in SHELL
+
+
+def test_plugins_panel_hidden():
+    # Hanekawa 2026-12-31: hide the Plugins box too; code/routes stay
+    assert 'id="pluginsPanel"' in INDEX
+    assert 'id="pluginsTitle"' in INDEX
+    panel_tag = INDEX.split('id="pluginsPanel"', 1)[1].split(">", 1)[0]
+    assert "hidden" in panel_tag
 
 
 def test_frontend_reveals_only_with_server_meta():
