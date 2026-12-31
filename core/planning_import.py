@@ -17,23 +17,23 @@ from collections import Counter
 # canonical -> aliases (lowercase). Canonicals themselves always count
 # as exact names, so "anime_dl" typed as an id resolves directly.
 SITE_ALIASES = {
-    "dan": ["danbooru", "dan"],
-    "gelbooru": ["gelbooru", "gel"],
-    "gsbooru": ["gsbooru", "gs"],
-    "kona": ["konachan", "kona"],
-    "yande": ["yande.re", "yandere", "yande"],
-    "safe": ["safebooru", "safe"],
-    "sankaku": ["sankaku", "sanka"],
-    "rule34": ["rule34", "r34"],
-    "zero": ["zerochan", "zero"],
-    "anime_dl": ["anime-pictures", "animepictures", "anime", "anime_dl"],
-    "pixiv": ["pixiv", "pix"],
-    "eshuushuu": ["e-shuushuu", "eshuushuu", "shuushuu", "esh"],
-    "nekosapi": ["nekosapi"],
-    "nekosia": ["nekosia"],
-    "neko": ["nekos.best", "nekobest", "neko"],
+    "dan": ["danbooru"],
+    "gelbooru": ["gel"],
+    "gsbooru": ["gs"],
+    "kona": ["konachan"],
+    "yande": ["yande.re", "yandere"],
+    "safe": ["safebooru"],
+    "sankaku": ["sanka"],
+    "rule34": ["r34"],
+    "zero": ["zerochan"],
+    "anime_dl": ["anime-pictures", "animepictures", "anime"],
+    "pixiv": ["pix"],
+    "eshuushuu": ["e-shuushuu", "shuushuu", "esh"],
+    "nekosapi": [],
+    "nekosia": [],
+    "neko": ["nekos.best", "nekobest"],
     "nekos_life": ["nekos.life", "nekoslife"],
-    "x": ["twitter", "x"],
+    "x": ["twitter"],
 }
 
 SITE_ORDER = sorted(SITE_ALIASES)  # alphabetical — dropdowns list it as-is
@@ -47,7 +47,6 @@ ALLOWED_RATINGS = {
     "gsbooru": set("gsq"),
     "kona": set("sqe"), "yande": set("sqe"), "sankaku": set("sqe"),
 }
-RATING_SITES = set(ALLOWED_RATINGS)
 
 _TOKEN_TRIM = ";:.,!?*\"'`()[]{}"
 _TIME_LEAD = re.compile(
@@ -122,10 +121,8 @@ def _clean_line(raw):
             # a site kicker ("Dan: rem blue_hair") stays for the site-first
             # rule; only a chat sender name is real noise
             if site is None and not cand and kick.group(1)[0].isupper():
-                remainder = kick.group(2).strip()
-                if remainder:
-                    return remainder
-                return ""  # '[10:34] Hanekawa: ' — sender line with no message
+                # group(2) starts with \S (see _KICKER), never empty
+                return kick.group(2).strip()
     return line
 
 
@@ -181,7 +178,7 @@ def _classify(tokens, ctx_site):
             warns.append(f"token '{st}' looks like a site name but the site placement is unclear")
         rt = _RATING_TOKEN.match(st.lower())
         host = sites[-1] if sites else ctx_site  # row lands on the last label
-        if rt and host in RATING_SITES:
+        if rt and host in ALLOWED_RATINGS:
             had_rating = True
             code = rt.group(1).lower()
             if code not in ALLOWED_RATINGS[host]:
@@ -202,6 +199,15 @@ def _classify(tokens, ctx_site):
             warns.append(f"bare number '{st.lstrip('#')}' is only auto-detected for Pixiv feeds")
         tags.append(st)
     return sites, tags, rating, note, warns, had_rating
+
+
+def _kept_rating_only(tag_list, site):
+    # every tag is a rating token the site does not support, so
+    # _classify kept it as a tag ('rating:g' on kona)
+    return bool(tag_list) and site in ALLOWED_RATINGS and all(
+        (m := _RATING_TOKEN.match(t.lower())) is not None
+        and m.group(1).lower() not in ALLOWED_RATINGS[site]
+        for t in tag_list)
 
 
 def _row(source, site, tags, rating, note, warnings, existing_keys, seen):
@@ -274,7 +280,7 @@ def normalize_bulk_text(text, existing=None):
         site = pending["site"] or DEFAULT_SITE
         # the site arrived after the tags: rating/pixiv tokens that were
         # plain tags under no context get their site meaning now
-        if site in RATING_SITES:
+        if site in ALLOWED_RATINGS:
             kept = []
             for t in pending["tags"]:
                 rt = _RATING_TOKEN.match(t.lower())
@@ -339,14 +345,6 @@ def normalize_bulk_text(text, existing=None):
             code = current_rating.split(":", 1)[-1]
             if host in ALLOWED_RATINGS and code in ALLOWED_RATINGS[host]:
                 rating = current_rating
-
-        def _kept_rating_only(tag_list, site):
-            # every tag is a rating token the site does not support, so
-            # _classify kept it as a tag ('rating:g' on kona)
-            return bool(tag_list) and site in RATING_SITES and all(
-                (m := _RATING_TOKEN.match(t.lower())) is not None
-                and m.group(1).lower() not in ALLOWED_RATINGS[site]
-                for t in tag_list)
 
         if sites and _kept_rating_only(tags, sites[-1]):
             # a label line carrying only kept rating tokens behaves as a

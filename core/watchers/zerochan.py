@@ -10,6 +10,8 @@ for exactly that reason. Credentials are never logged."""
 import json
 import urllib.parse
 
+from core.watchers.net import api_settings
+
 LIMIT = 200
 BASE = "https://www.zerochan.net"
 NAME = "Zerochan"
@@ -23,14 +25,20 @@ def query(tags, _ratings):
     return urllib.parse.quote_plus(tag.strip())
 
 
+def _credentials(settings):
+    return (str(settings.get("zerochan_login") or "").strip(),
+            str(settings.get("zerochan_password") or "").strip())
+
+
 def _login(session, settings):
-    """Best-effort account login; anonymous listing on any failure.
+    """Account login; True only when the account session is live.
 
     POST without following redirects so credentials never ride a
     redirect to another host; the session jar keeps the Set-Cookie
-    account cookies (z_id/z_hash) for the listing request."""
-    user = str(settings.get("zerochan_login") or "").strip()
-    password = str(settings.get("zerochan_password") or "").strip()
+    account cookies (z_id/z_hash) for the listing request. False with
+    no credentials configured means "anonymous by choice"; False with
+    credentials set is a failure the caller must not paper over."""
+    user, password = _credentials(settings)
     if not (user and password):
         return False
     try:
@@ -58,33 +66,49 @@ def fetch(encoded_tag, pid):
 
     from core.database import get_settings
     st = get_settings()
+    # credentials live in the API settings (.env), not SettingsManager
+    # .config — passing `st` itself meant _login never saw them and
+    # every listing silently ran anonymous
+    cfg = dict(api_settings())
+    cfg["verify_tls"] = st.get("verify_tls", True)
     s = curl_requests.Session(impersonate="chrome131")
-    if st.get("use_proxy") and st.get("proxy_url"):
-        setattr(s, "proxies", {"http": st.get("proxy_url"), "https": st.get("proxy_url")})
-    _login(s, st)
-    url = f"{BASE}/{encoded_tag}?json=1&l={LIMIT}&p={pid + 1}"
-    resp = s.get(url, timeout=30, allow_redirects=True,
-                 headers={"Referer": "https://www.zerochan.net/",
-                          "Accept": "application/json",
-                          # a browser UA gets the "Checking browser..."
-                          # interstitial; zerochan allows gallery-dl clients
-                          "User-Agent": "gallery-dl"},
-                 verify=bool(st.get("verify_tls", True)))
-    text = resp.text or ""
-    if not text or (resp.status_code != 200 and '"items"' not in text):
-        raise RuntimeError(f"HTTP {resp.status_code}")
     try:
-        data = json.loads(text)
-    except ValueError:
-        # the template sometimes answers 500 with the real object wrapped in
-        # junk ("{\r\n{...items...}\r\n</ul>"); re-anchor and stop at its end
-        pos = text.find('"items"')
-        if pos < 0:
-            raise
-        data = json.JSONDecoder().raw_decode("{" + text[pos:])[0]
-    items = data.get("items") if isinstance(data, dict) else None
-    return [p for p in items if isinstance(p, dict)] \
-        if isinstance(items, list) else []
+        if st.get("use_proxy") and st.get("proxy_url"):
+            setattr(s, "proxies", {"http": st.get("proxy_url"), "https": st.get("proxy_url")})
+        if all(_credentials(cfg)) and not _login(s, cfg):
+            # credentials are set but the account session is not live:
+            # an anonymous listing would miss account-only posts while
+            # the checkpoint advances past them, losing them for good
+            raise RuntimeError(
+                "Zerochan login failed — check credentials in Settings")
+        url = f"{BASE}/{encoded_tag}?json=1&l={LIMIT}&p={pid + 1}"
+        resp = s.get(url, timeout=30, allow_redirects=True,
+                     headers={"Referer": "https://www.zerochan.net/",
+                              "Accept": "application/json",
+                              # a browser UA gets the "Checking browser..."
+                              # interstitial; zerochan allows gallery-dl clients
+                              "User-Agent": "gallery-dl"},
+                     verify=bool(cfg["verify_tls"]))
+        text = resp.text or ""
+        if not text or (resp.status_code != 200 and '"items"' not in text):
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            # the template sometimes answers 500 with the real object wrapped in
+            # junk ("{\r\n{...items...}\r\n</ul>"); re-anchor and stop at its end
+            pos = text.find('"items"')
+            if pos < 0:
+                raise
+            data = json.JSONDecoder().raw_decode("{" + text[pos:])[0]
+        items = data.get("items") if isinstance(data, dict) else None
+        return [p for p in items if isinstance(p, dict)] \
+            if isinstance(items, list) else []
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
 
 
 def fields(p):

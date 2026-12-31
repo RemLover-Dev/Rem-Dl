@@ -87,5 +87,10 @@ def fields(p):
         r = ""
     elif isinstance(r, int) or (isinstance(r, str) and r.isdigit()):
         r = RATING_BY_INT.get(int(r), "")
+    else:
+        # word ratings ("explicit") must surface as the same letter
+        # keep() filters on, or notification rating checks misread them
+        word = str(r or "").strip().lower()
+        r = _WORD_TO_LETTER.get(word, word)
     # the API exposes no preview — the full file doubles as the thumb
     return (p.get("file_url") or "", r or "", p.get("file_url") or "")

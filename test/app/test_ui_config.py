@@ -83,3 +83,14 @@ def test_viewer_post_sharpen_bool_only():
         "Invalid viewer_post_sharpen"
     assert filter_ui_config_changes({"viewer_post_sharpen": True}) == \
         {"viewer_post_sharpen": True}
+
+
+
+def test_ui_config_keys_derived_from_checks():
+    # allowlist and validators are one table: every allowlisted key
+    # validates, and filtering keeps exactly the allowlisted keys
+    from core.ui_config import _CHECKS, UI_CONFIG_KEYS
+
+    assert UI_CONFIG_KEYS == {key for key, _ok, _msg in _CHECKS}
+    assert len(UI_CONFIG_KEYS) == len(_CHECKS)  # no duplicated key rows
+    assert "gallery_roots" not in UI_CONFIG_KEYS

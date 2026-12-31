@@ -42,8 +42,15 @@ def _headers(kw):
 
 
 def _origin(url):
-    u = urlsplit(str(url))
-    port = u.port or (443 if u.scheme == "https" else 80)
+    """(scheme, host, port), or None when the URL is unparseable — a
+    redirect Location with a bad port ('example.com:99999', ':abc') or
+    broken IPv6 literal makes urlsplit/.port raise ValueError, which
+    used to crash the watcher instead of just not following the hop."""
+    try:
+        u = urlsplit(str(url))
+        port = u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        return None
     return (u.scheme.lower(), (u.hostname or "").lower(), port)
 
 
@@ -76,10 +83,17 @@ def _request(method, url, kw):
             if resp.status_code in _REDIRECT_STATUSES else None
         if not location:
             return resp
-        target = urljoin(current, location)
-        if urlsplit(target).scheme not in ("http", "https"):
+        try:
+            target = urljoin(current, location)
+            scheme = urlsplit(target).scheme
+        except ValueError:
+            return resp  # unparseable Location (bad IPv6): not followable
+        if scheme not in ("http", "https"):
             return resp
-        cross_origin = _origin(current) != _origin(target)
+        target_origin = _origin(target)
+        if target_origin is None:
+            return resp  # bad port etc.: not followable
+        cross_origin = _origin(current) != target_origin
         has_body = any(kw.get(k) is not None
                        for k in ("data", "json", "files"))
         if cross_origin and has_body and method.upper() not in ("GET", "HEAD"):

@@ -146,3 +146,35 @@ def test_selection_edge_tick_disconnect():
     js = _js("selection.js")
     assert "!_band.box.isConnected" in js
     assert "b.box.isConnected) _bandApply()" in js
+
+
+def test_env_variants_are_secret_files(tmp_path):
+    # .env.* carry secrets too: 0o600 and no .bak second copy
+    for name in (".env", ".env.local", ".env.production", ".ENV.local"):
+        path = tmp_path / name
+        atomic_io.write_json(str(path), {"k": "v"})
+        assert not (tmp_path / (name + ".bak")).exists(), name
+        if os.name != "nt":
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600, name
+    # .envrc is a different file: normal backup behaviour stays
+    atomic_io.write_json(str(tmp_path / ".envrc"), {"k": "v"})
+    assert (tmp_path / ".envrc.bak").exists()
+
+
+def test_install_no_clobber_fsyncs_directory(tmp_path, monkeypatch):
+    staged = tmp_path / "staged.jxl"
+    staged.write_bytes(b"NEW")
+    out = tmp_path / "out"
+    synced = []
+    real_fsync = os.fsync
+
+    def spy(fd):
+        synced.append(os.fstat(fd).st_mode)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy)
+    target = atomic_io.install_no_clobber(staged, out, "pic.jxl")
+    assert target.read_bytes() == b"NEW"
+    if os.name != "nt":
+        # the directory entry itself was fsynced, not just the file
+        assert any(stat.S_ISDIR(m) for m in synced)

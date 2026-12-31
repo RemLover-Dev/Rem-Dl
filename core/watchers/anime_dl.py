@@ -28,7 +28,15 @@ def _cf_get(url, **kw):
     s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
     kw.setdefault("timeout", 30)
     kw.setdefault("verify", bool(st.get("verify_tls", True)))
-    return s.get(url, **kw)
+    try:
+        return s.get(url, **kw)
+    finally:
+        # response body is already downloaded (no streaming here), so
+        # closing the session cannot truncate what fetch() reads
+        try:
+            s.close()
+        except Exception:
+            pass
 
 
 def query(tags, _ratings):

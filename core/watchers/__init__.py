@@ -327,7 +327,11 @@ def _ts_flex(v):
     if v is None:
         return 0.0
     if isinstance(v, (int, float)):
-        return float(v)
+        # inf would pin the baseline cutoff in the future forever and
+        # nan poisons every comparison; both are "unparseable" here,
+        # same as the numeric-string branch below already treats them
+        epoch = float(v)
+        return epoch if math.isfinite(epoch) else 0.0
     s = str(v).strip()
     try:
         epoch = float(s)  # numeric-string epoch

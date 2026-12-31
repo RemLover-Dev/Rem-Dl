@@ -461,8 +461,8 @@ def _retitle_paths(root, folder_component, moves=None):
                 parts = filepath.split("/")
                 if len(parts) < 2:
                     continue
-                *dirs, filename = parts
-                if dirs and _is_internal_dir(dirs[0]):
+                *dirs, filename = parts  # len(parts) >= 2: dirs non-empty
+                if _is_internal_dir(dirs[0]):
                     continue
                 new_parts = [_policy_component(d, folder_component) for d in dirs] + [filename]
                 new_path = "/".join(new_parts)

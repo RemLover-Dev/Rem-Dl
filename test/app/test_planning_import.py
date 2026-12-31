@@ -346,3 +346,13 @@ def test_pending_claimed_by_site_line_with_own_tags():
     assert rows[0]["site"] == "kona"
     assert "rating:g" in rows[0]["tags"].split()
     assert any("kept as a tag" in w for w in rows[0]["warnings"])
+
+
+
+def test_every_canonical_site_name_resolves_to_itself():
+    # canonicals are exact names on their own (no self-alias entries)
+    from core.planning_import import SITE_ALIASES
+
+    for site, aliases in SITE_ALIASES.items():
+        assert site not in aliases
+        assert resolve_site(site) == (site, None)

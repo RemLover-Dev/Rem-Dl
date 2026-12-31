@@ -72,6 +72,15 @@ def test_ts_flex_numeric_string_and_naive_utc():
     assert watchers._ts_flex("2023-11-14T22:13:20") == pytest.approx(1700000000, abs=1)
 
 
+def test_ts_flex_non_finite_numeric_is_unparseable():
+    # inf would pin the baseline cutoff in the future forever; nan
+    # poisons every comparison — both read as 0 like "inf"/"nan" strings
+    assert watchers._ts_flex(math.inf) == 0.0
+    assert watchers._ts_flex(-math.inf) == 0.0
+    assert watchers._ts_flex(math.nan) == 0.0
+    assert watchers._ts_flex(1700000000) == 1700000000.0
+
+
 def test_collect_drops_idless_and_keep_crashes():
     posts = [{"id": 3}, {"no": "id"}, {"id": 2}, {"id": 1}]
     fresh, reached = watchers._collect(

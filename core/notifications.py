@@ -34,9 +34,12 @@ _cache: dict[str, object] = {"key": None, "raw": None}
 def _stat_key():
     try:
         st = os.stat(NOTIF_FILE)
-        return (NOTIF_FILE, st.st_mtime_ns, st.st_size)
+        # st_ino too: an atomic replace can land a same-size file with
+        # the same mtime_ns (coarse timestamps), and (mtime, size)
+        # alone would keep serving the stale parsed store
+        return (NOTIF_FILE, st.st_ino, st.st_mtime_ns, st.st_size)
     except OSError:
-        return (NOTIF_FILE, None, None)
+        return (NOTIF_FILE, None, None, None)
 
 _HASH_RE = re.compile(r"[0-9a-f]{32}")
 

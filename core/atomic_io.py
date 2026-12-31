@@ -29,6 +29,7 @@ def install_no_clobber(staged, directory, name):
         target = directory / (name if index == 0 else f'{stem} ({index}){extension}')
         try:
             os.link(staged, target)
+            _fsync_dir(directory)
             return target
         except FileExistsError:
             continue
@@ -50,9 +51,27 @@ def install_no_clobber(staged, directory, name):
                 except OSError:
                     pass
                 raise
+            _fsync_dir(directory)
             return target
     raise ValueError('Too many files with this output name')
 
+
+def _fsync_dir(directory):
+    """Make a just-created directory entry survive a crash (the file
+    fsync alone can resurrect a directory without the new name).
+    Best-effort: Windows cannot open/fsync directories this way."""
+    if os.name == 'nt':
+        return
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _write(path, writer):
@@ -151,9 +170,12 @@ def _write_in(path, parent, dir_fd, writer):
 
 
 def _is_env(path):
-    # case-insensitive: on Windows '.ENV' IS '.env'; trailing dot/space
-    # are stripped by Win32 too
-    return os.path.basename(str(path)).rstrip('. ').lower() == ".env"
+    # '.env' and '.env.*' (.env.local, .env.production, ...) all carry
+    # secrets: 0o600 and no .bak copy. '.envrc' is a different file.
+    # Case-insensitive: on Windows '.ENV' IS '.env'; trailing dot/space
+    # are stripped by Win32 too.
+    name = os.path.basename(str(path)).rstrip('. ').lower()
+    return name == ".env" or name.startswith(".env.")
 
 
 def write_json(path, data, backup=True):

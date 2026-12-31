@@ -13,36 +13,27 @@ SURFACE_STYLES = ("frost", "glass", "solid")
 THEME_MODES = ("dark", "light", "system")
 DEFAULT_SURFACE_STYLE = "frost"
 
-UI_CONFIG_KEYS = {
-    "theme_mode", "performance_mode", "surface_style", "mute_auth_warnings",
-    "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
-    "viewer_zoom_pct", "fullscreen_key", "viewer_post_sharpen", "viewer_hdr",
-    "viewer_rendering_intent", "filename_template",
-    "tag_blacklist_mode", "dup_review_mode", "zoom_persistence",
-    "untagged_policy",
-}
 
+def _is_str_dict(value, leaf_ok):
+    """Two-level string-leaf dict: {outer: {inner: leaf}}.
 
-def _is_str_dict(value, depth=1, leaf_ok=None, nested=False):
-    """String-leaf dict; with nested=True every top-level value must
-    itself be a dict — wallpapers is {tab: {mode: filename}} and colors
-    is {theme: {key: value}}, so a flat {dark: "a.jpg"} shape passed the
-    old check, persisted, and silently broke the UI on every load
-    (wp[mode] / colors[theme][key] never resolved)."""
+    wallpapers is {tab: {mode: filename}} and colors is
+    {theme: {key: value}}, so a flat {dark: "a.jpg"} shape must fail —
+    it once passed, persisted, and silently broke the UI on every
+    load (wp[mode] / colors[theme][key] never resolved). Both levels
+    are size-capped; leaves must satisfy leaf_ok."""
     if not isinstance(value, dict) or len(value) > 64:
         return False
-    for k, v in value.items():
+    for k, inner in value.items():
         if not isinstance(k, str) or len(k) > 128:
             return False
-        if depth and isinstance(v, dict):
-            if not _is_str_dict(v, depth - 1, leaf_ok):
+        if not isinstance(inner, dict) or len(inner) > 64:
+            return False
+        for ik, v in inner.items():
+            if not isinstance(ik, str) or len(ik) > 128:
                 return False
-        elif nested:
-            return False
-        elif not isinstance(v, str) or len(v) > 512:
-            return False
-        elif leaf_ok is not None and not leaf_ok(v):
-            return False
+            if not isinstance(v, str) or len(v) > 512 or not leaf_ok(v):
+                return False
     return True
 
 
@@ -85,7 +76,7 @@ _BLUR_RATINGS = {"safe", "sensitive", "questionable", "explicit",
 def _blur_ratings_ok(v):
     if not isinstance(v, str) or len(v) > 128:
         return False
-    tokens = [tok for tok in v.replace(",", " ").split() if tok]
+    tokens = v.replace(",", " ").split()
     return all(tok.lower() in _BLUR_RATINGS for tok in tokens)
 
 
@@ -95,57 +86,65 @@ def _fullscreen_key_ok(v):
             and all(ord(c) >= 32 and ord(c) != 127 for c in v))
 
 
+# (key, validator, error) for every allowlisted UI config key.
+# UI_CONFIG_KEYS is derived from this table so the allowlist and the
+# validators can never drift apart (a key in one but not the other
+# would either persist unvalidated or be silently dropped).
+_CHECKS = (
+    ("performance_mode", lambda v: v in PERFORMANCE_MODES,
+     "Invalid visual effects mode"),
+    ("surface_style", lambda v: v in SURFACE_STYLES, "Invalid surface style"),
+    ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
+    ("mute_auth_warnings", lambda v: isinstance(v, bool),
+     "Invalid mute_auth_warnings"),
+    ("wallpapers",
+     lambda v: _is_str_dict(v, _wallpaper_filename),
+     "Invalid wallpapers"),
+    ("colors",
+     lambda v: _is_str_dict(v, _color_value),
+     "Invalid colors"),
+    ("blur_ratings", _blur_ratings_ok, "Invalid blur_ratings"),
+    ("gallery_blur_nsfw",
+     lambda v: v in ("true", "false") or isinstance(v, bool),
+     "Invalid gallery_blur_nsfw"),
+    ("viewer_zoom_pct",
+     lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+     and 0 < v <= 100,
+     "Invalid viewer_zoom_pct"),
+    ("fullscreen_key", _fullscreen_key_ok, "Invalid fullscreen_key"),
+    ("viewer_post_sharpen", lambda v: isinstance(v, bool),
+     "Invalid viewer_post_sharpen"),
+    ("viewer_hdr", lambda v: isinstance(v, bool),
+     "Invalid viewer_hdr"),
+    ("filename_template",
+     lambda v: isinstance(v, str) and len(v) <= 200
+     and "/" not in v and "\\" not in v,
+     "Invalid filename_template"),
+    ("zoom_persistence",
+     lambda v: v in ("autofit", "keep", "per-image"),
+     "Invalid zoom_persistence"),
+    ("untagged_policy",
+     lambda v: v in ("srgb", "p3", "adobergb"),
+     "Invalid untagged_policy"),
+    ("dup_review_mode",
+     lambda v: v in ("manual", "skip"),
+     "Invalid dup_review_mode"),
+    ("tag_blacklist_mode",
+     lambda v: v in ("hide", "mark"),
+     "Invalid tag_blacklist_mode"),
+    ("viewer_rendering_intent",
+     lambda v: v in ("relative", "perceptual"),
+     "Invalid viewer_rendering_intent"),
+)
+
+UI_CONFIG_KEYS = {key for key, _ok, _message in _CHECKS}
+
+
 def validate_ui_config_changes(changes):
     """Return an error message, or None when the changes are acceptable."""
     if not isinstance(changes, dict):
         return "UI settings must be an object"
-    checks = (
-        ("performance_mode", lambda v: v in PERFORMANCE_MODES,
-         "Invalid visual effects mode"),
-        ("surface_style", lambda v: v in SURFACE_STYLES, "Invalid surface style"),
-        ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
-        ("mute_auth_warnings", lambda v: isinstance(v, bool),
-         "Invalid mute_auth_warnings"),
-        ("wallpapers",
-         lambda v: _is_str_dict(v, leaf_ok=_wallpaper_filename, nested=True),
-         "Invalid wallpapers"),
-        ("colors",
-         lambda v: _is_str_dict(v, leaf_ok=_color_value, nested=True),
-         "Invalid colors"),
-        ("blur_ratings", _blur_ratings_ok, "Invalid blur_ratings"),
-        ("gallery_blur_nsfw",
-         lambda v: v in ("true", "false") or isinstance(v, bool),
-         "Invalid gallery_blur_nsfw"),
-        ("viewer_zoom_pct",
-         lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-         and 0 < v <= 100,
-         "Invalid viewer_zoom_pct"),
-        ("fullscreen_key", _fullscreen_key_ok, "Invalid fullscreen_key"),
-        ("viewer_post_sharpen", lambda v: isinstance(v, bool),
-         "Invalid viewer_post_sharpen"),
-        ("viewer_hdr", lambda v: isinstance(v, bool),
-         "Invalid viewer_hdr"),
-        ("filename_template",
-         lambda v: isinstance(v, str) and len(v) <= 200
-         and "/" not in v and "\\" not in v,
-         "Invalid filename_template"),
-        ("zoom_persistence",
-         lambda v: v in ("autofit", "keep", "per-image"),
-         "Invalid zoom_persistence"),
-        ("untagged_policy",
-         lambda v: v in ("srgb", "p3", "adobergb"),
-         "Invalid untagged_policy"),
-        ("dup_review_mode",
-         lambda v: v in ("manual", "skip"),
-         "Invalid dup_review_mode"),
-        ("tag_blacklist_mode",
-         lambda v: v in ("hide", "mark"),
-         "Invalid tag_blacklist_mode"),
-        ("viewer_rendering_intent",
-         lambda v: v in ("relative", "perceptual"),
-         "Invalid viewer_rendering_intent"),
-    )
-    for key, ok, message in checks:
+    for key, ok, message in _CHECKS:
         if key in changes and not ok(changes[key]):
             return message
     return None

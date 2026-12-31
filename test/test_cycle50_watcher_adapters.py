@@ -119,3 +119,136 @@ def test_x_since_and_fields_junk():
     assert x_twitter._since({"baseline_at": "junk"}) > 0
     assert x_twitter.fields({"thumb": "", "photos": "notalist"}) == \
         ("", "", "")
+
+
+def test_net_unparseable_redirect_location_not_followed(monkeypatch):
+    # a Location with a bad port / broken IPv6 used to raise ValueError
+    # out of _origin and crash the watcher; it is simply not followable
+    calls = []
+
+    class _Redirect:
+        status_code = 302
+
+        def __init__(self, location):
+            self.headers = {"Location": location}
+
+        def close(self):
+            pass
+
+    for location in ("https://example.com:99999/x",
+                     "https://example.com:abc/x",
+                     "http://[::1/x"):
+        resp = _Redirect(location)
+        monkeypatch.setattr(
+            net.requests, "get",
+            lambda url, **kw: calls.append(url) or resp)
+        monkeypatch.setattr(net, "get_settings",
+                            lambda: {"verify_tls": True})
+        assert net.get("https://example.com/start") is resp
+    assert calls == ["https://example.com/start"] * 3  # never followed
+    assert net._origin("https://example.com:99999/x") is None
+    assert net._origin("https://example.com/x") == (
+        "https", "example.com", 443)
+
+
+def test_gsbooru_fields_word_rating_matches_keep():
+    for word, letter in (("general", "g"), ("safe", "g"),
+                         ("sensitive", "s"), ("questionable", "q"),
+                         ("explicit", "e"), ("Explicit", "e")):
+        assert gsbooru.fields({"rating": word, "file_url": "u"})[1] == letter
+        assert gsbooru.keep({"ratings": [f"rating:{letter}"], "tags": []},
+                            {"rating": word})
+
+
+class _FakeCurlResp:
+    def __init__(self, status_code=200, text="", headers=None):
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers or {}
+
+
+def _fake_curl(monkeypatch, session):
+    import sys
+    import types
+
+    fake = types.ModuleType("curl_cffi")
+    fake.requests = types.SimpleNamespace(
+        Session=lambda **kw: session)
+    monkeypatch.setitem(sys.modules, "curl_cffi", fake)
+    monkeypatch.setattr("core.database.get_settings",
+                        lambda: {"verify_tls": True})
+
+
+def test_zerochan_failed_login_with_credentials_raises(monkeypatch):
+    # credentials set + login rejected: raising keeps the checkpoint
+    # from advancing past account-only posts an anonymous listing hides
+    class _Sess:
+        closed = False
+        got = False
+
+        def post(self, url, **kw):
+            return _FakeCurlResp(200)  # bounced back to the login form
+
+        def get(self, url, **kw):
+            type(self).got = True
+            return _FakeCurlResp(200, '{"items": []}')
+
+        def close(self):
+            type(self).closed = True
+
+    sess = _Sess()
+    _fake_curl(monkeypatch, sess)
+    monkeypatch.setattr(zerochan, "api_settings", lambda: {
+        "zerochan_login": "u", "zerochan_password": "p"})
+    try:
+        zerochan.fetch("rem", 0)
+    except RuntimeError as exc:
+        assert "login failed" in str(exc)
+        assert "p" not in str(exc).split("—")[0]  # no credential echo
+    else:
+        raise AssertionError("failed login must raise")
+    assert not _Sess.got  # never fell back to the anonymous listing
+    assert _Sess.closed
+
+
+def test_zerochan_anonymous_without_credentials(monkeypatch):
+    class _Sess:
+        closed = False
+        posted = False
+
+        def post(self, url, **kw):
+            type(self).posted = True
+            return _FakeCurlResp(302, headers={"Location": "/"})
+
+        def get(self, url, **kw):
+            return _FakeCurlResp(200, '{"items": [{"id": 1}, "junk"]}')
+
+        def close(self):
+            type(self).closed = True
+
+    _fake_curl(monkeypatch, _Sess())
+    monkeypatch.setattr(zerochan, "api_settings", lambda: {})
+    assert zerochan.fetch("rem", 0) == [{"id": 1}]
+    assert not _Sess.posted
+    assert _Sess.closed
+
+
+def test_anime_dl_cf_get_closes_session(monkeypatch):
+    class _Cookies:
+        def set(self, *a, **kw):
+            pass
+
+    class _Sess:
+        closed = False
+        cookies = _Cookies()
+
+        def get(self, url, **kw):
+            return _FakeCurlResp(200, "{}")
+
+        def close(self):
+            type(self).closed = True
+
+    _fake_curl(monkeypatch, _Sess())
+    resp = anime_dl._cf_get("https://api.example/posts")
+    assert resp.status_code == 200
+    assert _Sess.closed
