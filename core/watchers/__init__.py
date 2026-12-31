@@ -457,6 +457,14 @@ def _check_watcher(w):
         pid = int(w.get("scan_pid") or 0)
         checkpoint = w.get("last_seen_post_id")
         cycle_newest = w.get("scan_newest_id")
+        if pid > 0 and not cycle_newest:
+            # legacy resumed state (scan_pid persisted before
+            # scan_newest_id existed, or hand-edited): the top of
+            # the feed was never recorded, so finishing this scan
+            # would fall back to the old checkpoint and force a
+            # full rescan every cycle. Restart from page 0 so
+            # cycle_newest is captured; dedup prevents re-notify.
+            pid = 0
         fresh = []
         reached = exhausted = False
         pages_done = 0

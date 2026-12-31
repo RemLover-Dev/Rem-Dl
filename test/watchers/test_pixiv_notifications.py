@@ -398,3 +398,23 @@ def test_notify_keeps_pending_toast_when_no_clients(store, monkeypatch):
     monkeypatch.setattr(pn, "_emit_fn", lambda payload: True)
     pn._notify(2)
     assert pn.STATE["pending_toast"] == 0
+
+
+def test_notify_reports_whole_pending_total(store, monkeypatch):
+    # earlier batch (3) never reached a client; this batch adds 2.
+    # The toast must report all 5, not just the latest 2, and the
+    # pending count must not silently drop the earlier 3.
+    pn.STATE["pending_toast"] = 5
+    seen = []
+    monkeypatch.setattr(pn, "_emit_fn",
+                        lambda payload: seen.append(payload) or True)
+    pn._notify(2)
+    assert seen[0]["new"] == 5
+    assert pn.STATE["pending_toast"] == 0
+
+
+def test_notify_undelivered_keeps_pending(store, monkeypatch):
+    pn.STATE["pending_toast"] = 5
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: False)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 5

@@ -30,8 +30,11 @@ def _login_token(login, pw, force=False):
     key = (login, pw)
     with _token_lock:
         if (not force and _token_cache["key"] == key
-                and _token_cache["token"]
                 and time.time() < _token_cache["until"]):
+            # a cached "" is a recent login failure (negative cache
+            # below): bad credentials must not re-POST both auth
+            # endpoints on every page of a check. force=True (the
+            # 401/403 re-auth path) always bypasses.
             return _token_cache["token"]
         token, ttl = "", 1800.0
         for url in (f"{API}/auth/token",
@@ -51,7 +54,7 @@ def _login_token(login, pw, force=False):
             except Exception:
                 pass
         _token_cache.update(key=key, token=token,
-                            until=time.time() + ttl if token else 0.0)
+                            until=time.time() + (ttl if token else 60.0))
         return token
 
 

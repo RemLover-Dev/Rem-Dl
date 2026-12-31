@@ -36,8 +36,20 @@ OVERLAP = 120  # seconds of slack on since_time; dedup drops the repeats
 SNOWFLAKE_EPOCH_MS = 1288834974657
 
 
+def _single_tag(tags):
+    """The one account handle an X watcher watches. Extra tags used
+    to be silently ignored, so a watcher configured with two handles
+    only ever checked the first — fail loudly instead."""
+    cleaned = [t for t in (tags or [])
+               if isinstance(t, str) and t.strip()]
+    if len(cleaned) > 1:
+        raise RuntimeError(
+            "X watcher takes one account handle — remove the extra tags")
+    return cleaned[0] if cleaned else ""
+
+
 def query(tags, _ratings):
-    handle = XWorker.normalize_handle((tags or [""])[0])
+    handle = XWorker.normalize_handle(_single_tag(tags))
     if not handle:
         raise RuntimeError("enter an account handle (e.g. @artist)")
     return f"from:{handle} filter:media -filter:retweets"
@@ -103,7 +115,7 @@ async def _walk(q, handle, since, cap=MAX_WINDOW + 1):
 
 
 def fetch_pages(api_tag, w):
-    handle = XWorker.normalize_handle((w.get("tags") or [""])[0])
+    handle = XWorker.normalize_handle(_single_tag(w.get("tags")))
     initialized = bool(w.get("initialized"))
     # one extra post is the overflow sentinel for an initialized
     # watcher; a baseline (first) check only needs the newest window,

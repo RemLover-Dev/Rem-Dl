@@ -248,6 +248,13 @@ def _notify(new_count):
     """Toast path: socket emit is authoritative; pending_toast only survives
     as the page-load fallback when the emit had no one to talk to."""
     delivered = False
+    # pending_toast already includes this batch (run_check adds before
+    # _notify) plus any earlier batch whose emit reached nobody:
+    # report the whole pending total, or the earlier count would be
+    # cleared below without ever being toasted. max() covers a
+    # page-load take_pending_toast() racing in between.
+    with _state_lock:
+        amount = max(STATE["pending_toast"], new_count)
     if new_count and _emit_fn:
         try:
             # socket emit never raises with zero clients, so "no
@@ -256,7 +263,7 @@ def _notify(new_count):
             # anyone was actually connected to receive it
             delivered = bool(_emit_fn({
                 "source": "pixiv",
-                "new": new_count,
+                "new": amount,
                 "unread": notifications.unread(),
                 "unread_by_source": notifications.unread_by_source(),
             }))
@@ -264,7 +271,10 @@ def _notify(new_count):
             pass
     if delivered:
         with _state_lock:
-            STATE["pending_toast"] = 0
+            # subtract only what was emitted: a batch landing during
+            # the emit stays pending for its own toast
+            STATE["pending_toast"] = max(
+                0, STATE["pending_toast"] - amount)
 
 
 def _watch_loop():

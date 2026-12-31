@@ -252,3 +252,30 @@ def test_anime_dl_cf_get_closes_session(monkeypatch):
     resp = anime_dl._cf_get("https://api.example/posts")
     assert resp.status_code == 200
     assert _Sess.closed
+
+
+def test_sankaku_failed_login_is_negative_cached(monkeypatch):
+    calls = []
+
+    class Denied:
+        ok = False
+
+    def fake_post(url, json=None):
+        calls.append(url)
+        return Denied()
+
+    monkeypatch.setattr(sankaku, "post", fake_post)
+    monkeypatch.setitem(sankaku._token_cache, "key", None)
+    monkeypatch.setitem(sankaku._token_cache, "token", "")
+    monkeypatch.setitem(sankaku._token_cache, "until", 0.0)
+    assert sankaku._login_token("user", "wrong") == ""
+    assert len(calls) == 2  # both auth endpoints tried once
+    # next page of the same check: no re-POST with bad credentials
+    assert sankaku._login_token("user", "wrong") == ""
+    assert len(calls) == 2
+    # force (401/403 re-auth path) bypasses the negative cache
+    assert sankaku._login_token("user", "wrong", force=True) == ""
+    assert len(calls) == 4
+    # different credentials are not blocked by the cached failure
+    assert sankaku._login_token("other", "wrong") == ""
+    assert len(calls) == 6

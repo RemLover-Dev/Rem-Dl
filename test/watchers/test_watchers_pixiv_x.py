@@ -313,3 +313,16 @@ def test_pixiv_api_cache_key_covers_proxy_and_tls(monkeypatch):
     cfg["verify_tls"] = False
     pixiv._get_api()
     assert len(built) == 3
+
+
+def test_x_extra_tags_fail_loudly():
+    # extra tags used to be silently ignored: only the first handle
+    # was ever checked
+    with pytest.raises(RuntimeError, match="one account handle"):
+        x_twitter.query(["@Artist", "@Other"], [])
+    with pytest.raises(RuntimeError, match="one account handle"):
+        x_twitter.fetch_pages("from:Artist filter:media -filter:retweets",
+                              {"tags": ["@Artist", "extra"]})
+    # blank tags don't count as extra handles
+    assert (x_twitter.query(["@Artist", "  "], [])
+            == "from:Artist filter:media -filter:retweets")
