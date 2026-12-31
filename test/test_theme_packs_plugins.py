@@ -479,3 +479,34 @@ def test_theme_pack_byte_cap_in_ui_config_gate():
     assert validate_ui_config_changes({"theme_packs": [big]}) is not None
     from core.theme_packs import validate_theme_config
     assert "too large" in validate_theme_config({"theme_packs": [big]})
+
+
+def test_version_and_id_validation_bounds():
+    # Long digit runs are rejected by the length cap, not by
+    # backtracking through a nested-quantifier regex.
+    for version in ("9" * 5000, "1." + "9" * 5000, "1.2.3.4.5",
+                    "1..2", "v1.2", "1.2-", "1.2-rc_1"):
+        bad = json.loads(json.dumps(GOOD))
+        bad["version"] = version
+        theme, errors, _ = validate_theme(bad)
+        assert theme is None and any("version" in e for e in errors), version
+    for version in ("1", "1.2", "1.2.3.4", "1.2.3-rc.1", "1.2+build-3"):
+        ok = json.loads(json.dumps(GOOD))
+        ok["version"] = version
+        theme, errors, _ = validate_theme(ok)
+        assert errors == [] and theme["version"] == version
+    # Explicit id must end in the pack's own variant (precompiled
+    # per-variant suffix patterns, never built from user input).
+    bad = json.loads(json.dumps(GOOD))
+    bad["id"] = "mine-light"
+    theme, errors, _ = validate_theme(bad)
+    assert theme is None and any("id must be" in e for e in errors)
+    ok = json.loads(json.dumps(GOOD))
+    ok["id"] = "mine-dark-2"
+    theme, errors, _ = validate_theme(ok)
+    assert errors == [] and theme["id"] == "mine-dark-2"
+    # Plugin manifests share the same bounded version grammar.
+    manifest, errors = validate_manifest(
+        {"id": "tool", "name": "Tool", "version": "9" * 5000,
+         "type": "external-tool"}, "tool")
+    assert manifest is None and any("version" in e for e in errors)

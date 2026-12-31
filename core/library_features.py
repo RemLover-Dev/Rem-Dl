@@ -127,11 +127,28 @@ _SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$", re.I)
 
 
 def _parse_size(text):
-    m = _SIZE_RE.match(str(text).strip())
+    text = str(text).strip()
+    if len(text) > 32:  # a size literal is short; cap before the regex
+        return None
+    m = _SIZE_RE.match(text)
     if not m:
         return None
     mult = {"b": 1, "kb": 1024, "mb": 1024 ** 2, "gb": 1024 ** 3}
     return float(m.group(1)) * mult[(m.group(2) or "b").lower()]
+
+
+def _parse_comparison(expr):
+    """(key, op, raw_value) for filesize/width/height comparisons."""
+    for key in ("filesize", "width", "height"):
+        if not expr.startswith(key):
+            continue
+        tail = expr[len(key):].strip()
+        for op in (">=", "<=", ">", "<", "="):
+            if tail.startswith(op):
+                raw = tail[len(op):].strip()
+                return (key, op, raw) if raw else None
+        return None
+    return None
 
 
 def parse_system_terms(search):
@@ -151,17 +168,26 @@ def parse_system_terms(search):
                 rest.append(p)
             continue
         expr = body[7:].strip().lower()
-        m = re.match(r"^(filesize|width|height)\s*(>=|<=|>|<|=)\s*(.+)$", expr)
-        if m:
-            val = _parse_size(m.group(3)) if m.group(1) == "filesize" \
-                else float(m.group(3)) if m.group(3).isdigit() else None
+        # Hand-parsed, no regex: the old ^(filesize|width|height)\s*
+        # (op)\s*(.+)$ backtracked polynomially on "width>" followed
+        # by a long run of spaces (the \s* and .+ overlap).
+        parsed = _parse_comparison(expr)
+        if parsed is not None:
+            key, op, raw = parsed
+            val = _parse_size(raw) if key == "filesize" \
+                else float(raw) if raw.isdigit() and len(raw) <= 18 \
+                else None
             if val is not None:
-                preds.append((m.group(1), m.group(2), val, neg))
+                preds.append((key, op, val, neg))
                 continue
-        m = re.match(r"^rating\s*=\s*(\w+)$", expr)
-        if m:
-            preds.append(("rating", "=", m.group(1), neg))
-            continue
+        if expr.startswith("rating"):
+            tail = expr[len("rating"):].strip()
+            if tail.startswith("="):
+                rating = tail[1:].strip()
+                if rating and all(c.isalnum() or c == "_"
+                                  for c in rating):
+                    preds.append(("rating", "=", rating, neg))
+                    continue
         if expr in ("duplicate", "favourite", "favorite"):
             preds.append((expr, "=", True, neg))
             continue

@@ -51,3 +51,22 @@ def test_optional_engines_graceful():
     assert set(avail) == {"pyvips", "imagecodecs", "psd_tools", "rawpy"}
     assert optional_engines.codecs_pixel_buffer("/nonexistent.exr") is None
     assert optional_engines.vips_thumbnail("/nonexistent.png", "/tmp/x.jpg", 64) is None
+
+
+def test_system_terms_spaces_and_malformed():
+    # Long space runs after the operator must parse (and must not
+    # backtrack): value present -> predicate, value absent -> rest.
+    preds, rest = lf.parse_system_terms(
+        "system:width>" + " " * 5000 + "1920, cat")
+    assert preds == [("width", ">", 1920.0, False)] and rest == "cat"
+    preds, rest = lf.parse_system_terms("system:width>" + " " * 5000)
+    assert preds == [] and "system:width>" in rest
+    preds, _ = lf.parse_system_terms(
+        "system:filesize >= 2 mb, -system:height<800, "
+        "system:rating = explicit")
+    assert ("filesize", ">=", 2 * 1024 ** 2, False) in preds
+    assert ("height", "<", 800.0, True) in preds
+    assert ("rating", "=", "explicit", False) in preds
+    # Malformed comparisons stay in the remainder, never predicate.
+    preds, rest = lf.parse_system_terms("system:widthx>5, system:width>")
+    assert preds == [] and "system:widthx>5" in rest

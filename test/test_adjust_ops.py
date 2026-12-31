@@ -157,26 +157,30 @@ def test_batch_profile_chain(tmp_path):
     _img((200, 100, 50)).save(src)
     dest = tmp_path / "out"
     entries = batch_ops.plan([str(src)], str(dest),
-                             profile="png-grayscale")
-    dry = batch_ops.execute(entries, dry_run=True)
+                             profile="png-grayscale",
+                             roots=[str(tmp_path)])
+    dry = batch_ops.execute(entries, dry_run=True, roots=[str(tmp_path)])
     assert "[grayscale]" in dry["log"][0] and not dest.exists()
-    done = batch_ops.execute(entries, dry_run=False)
+    done = batch_ops.execute(entries, dry_run=False, roots=[str(tmp_path)])
     assert "[grayscale]" in done["log"][0]
     px = Image.open(dest / "a.png").getpixel((0, 0))
     assert px[0] == px[1] == px[2]
     # explicit adjust overrides the profile chain
     entries = batch_ops.plan([str(src)], str(tmp_path / "out2"),
                              profile="jpeg-web",
-                             adjust={"invert": True})
+                             adjust={"invert": True},
+                             roots=[str(tmp_path)])
     assert entries[0]["adjust"]["invert"] is True
     # copy/move refuse adjustments instead of ignoring them
     with pytest.raises(ValueError):
         batch_ops.plan([str(src)], str(dest), action="copy",
-                       adjust={"invert": True})
+                       adjust={"invert": True}, roots=[str(tmp_path)])
     with pytest.raises(ValueError):
-        batch_ops.plan([str(src)], str(dest), adjust={"bogus": 1})
+        batch_ops.plan([str(src)], str(dest), adjust={"bogus": 1},
+                       roots=[str(tmp_path)])
     # every shipped profile is valid and rename/resize-free
     for name, spec in batch_ops.PROFILES.items():
         assert "rename" not in spec and "resize" not in spec, name
-        batch_ops.plan([str(src)], str(tmp_path / "probe"), profile=name)
+        batch_ops.plan([str(src)], str(tmp_path / "probe"), profile=name,
+                       roots=[str(tmp_path)])
     assert os.path.exists(src)

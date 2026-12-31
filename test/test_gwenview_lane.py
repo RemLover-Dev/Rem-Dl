@@ -202,3 +202,25 @@ def test_thumb_generation_coalesces_and_buckets(tmp_path, monkeypatch):
     path256, _ = display_thumb._cached_thumb(str(src))
     assert "t256" in os.path.basename(path256)
     assert calls == [128, 256]
+
+
+def test_contained_path_native_separators(tmp_path, monkeypatch):
+    """safe_join joins with "/" even on Windows; the contained path
+    must come back with native separators or the
+    startswith(root + os.sep) barrier rejects every thumbnail
+    (the Windows CI failure this regresses)."""
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
+    src = tmp_path / "photo.png"
+    src.write_bytes(b"x")
+    contained = display_thumb._contained_path(str(src))
+    assert contained is not None
+    assert contained.startswith(str(tmp_path) + os.sep)
+    assert display_thumb._allowed_base(contained) is not None
+    # Simulate werkzeug's mixed-separator join directly.
+    monkeypatch.setattr(
+        display_thumb, "safe_join",
+        lambda base, *parts: base + "/" + "/".join(parts))
+    contained = display_thumb._contained_path(str(src))
+    assert contained == os.path.normpath(str(src))
+    assert display_thumb._allowed_base(
+        str(tmp_path) + "/photo.png") is not None

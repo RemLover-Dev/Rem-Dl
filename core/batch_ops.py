@@ -28,12 +28,18 @@ A profile (or an explicit ``adjust`` spec) adds a manipulator chain
 dry-run log names the chain per file so preview == executed work.
 Copy/move never adjust (bytes stay identical) — an adjust spec with
 copy/move is rejected instead of silently ignored.
+
+Containment is enforced here, not trusted to the caller: plan() and
+execute() both take the library ``roots`` and refuse any source or
+destination outside them (execute re-checks at write time, so a
+symlink swapped in after the preview cannot redirect a write).
 """
 import os
 import shutil
 import tempfile
 
 from PIL import Image
+from werkzeug.security import safe_join
 
 from core import adjust_ops
 
@@ -62,6 +68,29 @@ PROFILES = {
 MAX_SOURCES = 2000
 
 
+def _contained(path, roots):
+    """`path` rebuilt inside one of `roots`, or None.
+
+    The resolved path must sit under a root (bare startswith, the
+    containment barrier), and the returned path is constructed by
+    safe_join from that root + the relative components — never the
+    caller's raw string — then normpath'd to native separators
+    (safe_join joins with "/" even on Windows). Symlink escapes fail
+    the resolved-path equality re-check."""
+    real = os.path.realpath(str(path))
+    for root in roots:
+        root_real = os.path.realpath(str(root))
+        if real == root_real:
+            return root_real
+        if real.startswith(root_real + os.sep):
+            rel = os.path.relpath(real, root_real)
+            joined = safe_join(root_real, *rel.split(os.sep))
+            if joined is not None \
+                    and os.path.realpath(joined) == real:
+                return os.path.normpath(joined)
+    return None
+
+
 def _filtered(src, filters):
     """Reason string when filters exclude src, else None."""
     if not filters:
@@ -88,11 +117,14 @@ def _filtered(src, filters):
 
 
 def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
-         filters=None, profile=None, adjust=None):
+         filters=None, profile=None, adjust=None, *, roots):
     """Dry-run entries: {src, dst, action, status, reason}.
 
     status: ok | skip-exists | skip-duplicate | skip-filter | error.
     Never touches the filesystem except stat/exists probes.
+    Sources and the destination must sit inside `roots` (the library
+    roots); anything outside is an error entry / ValueError, never
+    planned as writable.
     """
     if profile:
         if profile not in PROFILES:
@@ -114,15 +146,37 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
     sources = list(sources or [])
     if len(sources) > MAX_SOURCES:
         raise ValueError(f"at most {MAX_SOURCES} sources per batch")
-    dest_dir = os.path.realpath(dest_dir)
+    dest_dir = _contained(dest_dir, roots)
+    if dest_dir is None:
+        raise ValueError("destination must be inside the library")
     entries, claimed = [], set()
-    for src in sources:
-        src = os.path.realpath(str(src))
+    for raw_src in sources:
+        src = _contained(raw_src, roots)
+        if src is None:
+            entries.append({
+                "src": os.path.realpath(str(raw_src)), "dst": "",
+                "action": action,
+                "format": str(fmt).lower() if action == "convert" else None,
+                "quality": quality, "adjust": adjust,
+                "status": "error",
+                "reason": "source outside the library roots"})
+            continue
         stem = os.path.splitext(os.path.basename(src))[0]
         if action == "convert":
-            dst = os.path.join(dest_dir, stem + _FORMATS[str(fmt).lower()][1])
+            dst_name = stem + _FORMATS[str(fmt).lower()][1]
         else:
-            dst = os.path.join(dest_dir, os.path.basename(src))
+            dst_name = os.path.basename(src)
+        # dst is constructed from the contained dest_dir + a bare
+        # filename (stem/basename of a contained source, no separators).
+        joined = safe_join(dest_dir, dst_name)
+        if joined is None:
+            entries.append({
+                "src": src, "dst": "", "action": action,
+                "format": str(fmt).lower() if action == "convert" else None,
+                "quality": quality, "adjust": adjust,
+                "status": "error", "reason": "invalid destination name"})
+            continue
+        dst = os.path.normpath(joined)
         entry = {"src": src, "dst": dst, "action": action,
                  "format": str(fmt).lower() if action == "convert" else None,
                  "quality": quality, "adjust": adjust,
@@ -148,6 +202,13 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
 
 
 def _convert(src, dst, fmt, quality, opener, adjust=None):
+    # Rebuild both paths from parent + bare name at the sink: the
+    # values used below are constructed here, never raw caller text.
+    src = safe_join(os.path.dirname(src), os.path.basename(src))
+    dst = safe_join(os.path.dirname(dst), os.path.basename(dst))
+    if src is None or dst is None:
+        raise ValueError("invalid batch path")
+    src, dst = os.path.normpath(src), os.path.normpath(dst)
     pil_format, _ext = _FORMATS[fmt]
     if opener is not None:
         image = opener(src)
@@ -172,7 +233,7 @@ def _convert(src, dst, fmt, quality, opener, adjust=None):
                        quality=quality if pil_format in ("JPEG", "WEBP")
                        else None)
         if os.path.exists(dst):  # appeared during conversion: no-clobber
-            raise FileExistsError(dst)
+            raise FileExistsError("destination exists")
         os.replace(tmp, dst)
     except BaseException:
         try:
@@ -182,16 +243,24 @@ def _convert(src, dst, fmt, quality, opener, adjust=None):
         raise
 
 
-def execute(entries, dry_run=True, opener=None):
+def execute(entries, dry_run=True, opener=None, *, roots):
     """Run a plan (or just log it when dry_run). Returns
     {dry_run, done, skipped, failed, log:[str]}. Per-file failures are
-    logged and counted, never abort the batch."""
+    logged and counted, never abort the batch. Every entry is
+    re-validated against `roots` here, at write time — a plan entry
+    is never trusted as-is."""
     log, done, skipped, failed = [], 0, 0, 0
     for entry in entries:
         label = f"{os.path.basename(entry['src'])} -> {entry['dst']}"
         if entry["status"] != "ok":
             skipped += 1
             log.append(f"SKIP {label} ({entry['reason']})")
+            continue
+        src = _contained(entry["src"], roots)
+        dst = _contained(entry["dst"], roots)
+        if src is None or dst is None:
+            failed += 1
+            log.append(f"FAIL {label} (outside the library roots)")
             continue
         chain = adjust_ops.describe(entry.get("adjust"))
         suffix = f" [{chain}]" if chain != "no adjustment" else ""
@@ -200,22 +269,24 @@ def execute(entries, dry_run=True, opener=None):
             log.append(f"WOULD {entry['action'].upper()} {label}{suffix}")
             continue
         try:
-            os.makedirs(os.path.dirname(entry["dst"]) or ".", exist_ok=True)
-            if os.path.exists(entry["dst"]):
+            os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+            if os.path.exists(dst):
                 skipped += 1
                 log.append(f"SKIP {label} (destination appeared, no-clobber)")
                 continue
             if entry["action"] == "convert":
-                _convert(entry["src"], entry["dst"], entry["format"],
+                _convert(src, dst, entry["format"],
                          entry["quality"], opener, entry.get("adjust"))
             elif entry["action"] == "copy":
-                shutil.copy2(entry["src"], entry["dst"])
+                shutil.copy2(src, dst)
             else:  # move
-                shutil.move(entry["src"], entry["dst"])
+                shutil.move(src, dst)
             done += 1
             log.append(f"OK {entry['action'].upper()} {label}{suffix}")
         except Exception as e:  # one bad file must not kill the batch
             failed += 1
-            log.append(f"FAIL {label} ({type(e).__name__}: {e})")
+            # Exception type only: str(e) can carry paths/upstream
+            # detail and this log is returned to the client.
+            log.append(f"FAIL {label} ({type(e).__name__})")
     return {"dry_run": bool(dry_run), "done": done, "skipped": skipped,
             "failed": failed, "log": log}

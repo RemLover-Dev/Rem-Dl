@@ -30,8 +30,37 @@ _HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\Z")
 _RGB_RE = re.compile(
     r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*"
     r"(?:,\s*(0|1|0?\.\d+)\s*)?\)\Z")
-_VERSION_RE = re.compile(r"\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?\Z")
 _ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
+# Precompiled per variant: the pattern must never be built from the
+# (user-supplied) variant string.
+_ID_SUFFIX_RE = {
+    "dark": re.compile(r"-dark(-\d+)?\Z"),
+    "light": re.compile(r"-light(-\d+)?\Z"),
+}
+_VERSION_SUFFIX_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+
+
+def _valid_version(version):
+    """1-4 dot-separated numeric parts, optional -/+ suffix.
+
+    Parsed by hand with a hard length cap instead of a regex: the
+    nested-quantifier pattern this replaces backtracked polynomially
+    on long digit strings (version had no length bound)."""
+    if not isinstance(version, str) or not version or len(version) > 32:
+        return False
+    core = version
+    cut = min((i for i in (version.find("-"), version.find("+"))
+               if i >= 0), default=-1)
+    if cut >= 0:
+        core, suffix = version[:cut], version[cut + 1:]
+        if not suffix or any(c not in _VERSION_SUFFIX_CHARS
+                              for c in suffix):
+            return False
+    parts = core.split(".")
+    return 1 <= len(parts) <= 4 and all(
+        part.isascii() and part.isdigit() and len(part) <= 9
+        for part in parts)
 
 
 def parse_color(value):
@@ -148,7 +177,7 @@ def validate_theme(obj):
         errors.append("description must be a string (max 240 chars)")
         description = ""
     version = obj.get("version", "1.0.0")
-    if not isinstance(version, str) or not _VERSION_RE.match(version):
+    if not _valid_version(version):
         errors.append("version must look like 1.0.0")
         version = "1.0.0"
     variant = obj.get("variant")
@@ -161,7 +190,7 @@ def validate_theme(obj):
     if explicit_id is not None and (
             not isinstance(explicit_id, str)
             or not _ID_RE.match(explicit_id)
-            or not re.search(rf"-{variant}(-\d+)?\Z", explicit_id)):
+            or not _ID_SUFFIX_RE[variant].search(explicit_id)):
         errors.append("id must be a slug ending in the variant")
         explicit_id = None
     colors_in = obj.get("colors")

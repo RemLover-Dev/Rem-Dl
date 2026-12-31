@@ -52,7 +52,30 @@ MANIFEST_KEYS = {"id", "name", "version", "author", "description", "type",
                  "entry", "formats", "capabilities", "priority"}
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 _FORMAT_RE = re.compile(r"\.?[a-z0-9][a-z0-9_-]{0,15}\Z")
-_VERSION_RE = re.compile(r"\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?\Z")
+_VERSION_SUFFIX_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+
+
+def _valid_version(version):
+    """1-4 dot-separated numeric parts, optional -/+ suffix.
+
+    Hand-parsed with a hard length cap (mirrors theme_packs): the
+    nested-quantifier regex this replaces backtracked polynomially
+    on long digit strings."""
+    if not isinstance(version, str) or not version or len(version) > 32:
+        return False
+    cut = min((i for i in (version.find("-"), version.find("+"))
+               if i >= 0), default=-1)
+    core = version
+    if cut >= 0:
+        core, suffix = version[:cut], version[cut + 1:]
+        if not suffix or any(c not in _VERSION_SUFFIX_CHARS
+                              for c in suffix):
+            return False
+    parts = core.split(".")
+    return 1 <= len(parts) <= 4 and all(
+        part.isascii() and part.isdigit() and len(part) <= 9
+        for part in parts)
 
 # Host commands an external tool may ask the UI to run. Fixed allowlist,
 # no arguments: a token holder can navigate, never inject arbitrary UI
@@ -155,7 +178,7 @@ def validate_manifest(obj, folder_id):
     if not isinstance(name, str) or not name.strip() or len(name) > 80:
         errors.append("name must be a non-empty string (max 80 chars)")
     version = obj.get("version", "1.0.0")
-    if not isinstance(version, str) or not _VERSION_RE.match(version):
+    if not _valid_version(version):
         errors.append("version must look like 1.0.0")
     ptype = obj.get("type")
     if ptype not in PLUGIN_TYPES:
@@ -573,9 +596,10 @@ class PluginManager:
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                         shell=False, env=env, cwd=plugin["folder"],
                         **popen_kw)
-                except OSError as exc:
-                    return None, \
-                        f"plugin failed to start: {exc.strerror or exc}"
+                except OSError:
+                    # Fixed message only: exception text carries the
+                    # entry path and this error reaches the client.
+                    return None, "plugin failed to start"
                 self._running.setdefault(plugin["id"], set()).add(proc)
             try:
                 return _communicate_capped(

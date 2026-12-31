@@ -102,6 +102,10 @@ def _allowed_base(full):
     test is a bare startswith because CodeQL's path-injection query only
     recognises that shape as a barrier (a delegated helper call is not) —
     keep the loop inline here rather than delegating to Rems_Dl."""
+    # normpath first: safe_join joins with "/" even on Windows, so a
+    # contained path can arrive as "C:\\root/photo.png" and a bare
+    # startswith(root + "\\") would wrongly reject it.
+    full = os.path.normpath(full)
     for b in [os.path.realpath(_master_folder())] + [os.path.realpath(r) for r in _cfg["gallery_roots"]()]:
         if full.startswith(b + os.sep):
             return b
@@ -124,9 +128,12 @@ def _contained_path(full):
             rel = os.path.relpath(real, str(base))
         except ValueError:
             continue  # different drive (Windows): cannot be contained
-        joined = safe_join(str(base), rel)
+        # Split rel into components (safe_join joins with "/" even on
+        # Windows) and normpath the result back to native separators,
+        # so callers' startswith(root + os.sep) barriers hold.
+        joined = safe_join(str(base), *rel.split(os.sep))
         if joined is not None and os.path.realpath(joined) == real:
-            return joined
+            return os.path.normpath(joined)
     return None
 
 

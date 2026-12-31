@@ -3863,6 +3863,55 @@ def gallery_preview(filepath):
     resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
 
+# Curated validation messages from edit_ops/adjust_ops/batch_ops that
+# are safe to show the client. Route error responses map exception
+# text through this allowlist (same pattern as extension_downloader's
+# _SAFE_SECURITY_MESSAGES): anything else — a path, upstream detail,
+# a decoder message — collapses to the route's generic fallback and
+# never reaches the response.
+_SAFE_VALIDATION_MESSAGES = {
+    "coordinate must be a number": "coordinate must be a number",
+    "coordinate must be finite": "coordinate must be finite",
+    "crop must be an object": "crop must be an object",
+    "color must be #rrggbb": "color must be #rrggbb",
+    "each op must be an object": "each op must be an object",
+    "freehand needs 2..2000 points": "freehand needs 2..2000 points",
+    "freehand point must be [x, y]": "freehand point must be [x, y]",
+    "text op needs 1..200 characters": "text op needs 1..200 characters",
+    "source could not be decoded": "source could not be decoded",
+    "refusing to overwrite the original without explicit confirm":
+        "refusing to overwrite the original without explicit confirm",
+    "adjust must be an object": "adjust must be an object",
+    "adjust.threshold must be a number or null":
+        "adjust.threshold must be a number or null",
+    "adjustments need a convert action; copy/move keep bytes identical":
+        "adjustments need a convert action; copy/move keep bytes identical",
+    "destination must be inside the library":
+        "destination must be inside the library",
+}
+_SAFE_VALIDATION_PREFIXES = (
+    ("ops must be a list of at most", "too many annotation ops"),
+    ("unknown op type:", "unknown annotation op type"),
+    ("export format must be one of", "unsupported export format"),
+    ("unknown adjust keys:", "unknown adjust keys"),
+    ("adjust.", "invalid adjust value"),
+    ("unknown profile:", "unknown batch profile"),
+    ("action must be one of", "unknown batch action"),
+    ("format must be one of", "unknown batch format"),
+    ("at most ", "too many sources in one batch"),
+)
+
+
+def _safe_validation_message(exc, fallback):
+    text = str(exc)
+    if text in _SAFE_VALIDATION_MESSAGES:
+        return _SAFE_VALIDATION_MESSAGES[text]
+    for prefix, message in _SAFE_VALIDATION_PREFIXES:
+        if text.startswith(prefix):
+            return message
+    return fallback
+
+
 @app.route("/api/gallery/edit_export", methods=["POST"])
 def gallery_edit_export():
     """Crop/annotation flattened export (Lane C T3): save-as copy beside
@@ -3896,9 +3945,13 @@ def gallery_edit_export():
             aspect=data.get("aspect"), adjust=data.get("adjust"),
             overwrite_original=overwrite, opener=opener)
     except PermissionError as e:
-        return jsonify(error=str(e)), 409
-    except (ValueError, FileExistsError) as e:
-        return jsonify(error=str(e)), 400
+        return jsonify(error=_safe_validation_message(
+            e, "export refused")), 409
+    except FileExistsError:
+        return jsonify(error="destination already exists"), 400
+    except ValueError as e:
+        return jsonify(error=_safe_validation_message(
+            e, "invalid edit request")), 400
     except Exception as e:
         print_redacted("Edit export error:", e)
         return jsonify(error="export failed (details in server logs)"), 500
@@ -3934,15 +3987,18 @@ def gallery_batch():
         return jsonify(error="destination must be inside the library"), 403
     from core import batch_ops
     filters = data.get("filters") if isinstance(data.get("filters"), dict) else None
+    # batch_ops enforces containment itself; hand it the library roots.
+    roots = [os.path.realpath(MASTER_FOLDER)] + _gallery_roots()
     try:
         entries = batch_ops.plan(
             sources, dest, action=str(data.get("action") or "convert"),
             fmt=str(data.get("format") or "jpg"),
             quality=int(data.get("quality") or 90), filters=filters,
             profile=data.get("profile") or None,
-            adjust=data.get("adjust"))
+            adjust=data.get("adjust"), roots=roots)
     except (ValueError, TypeError) as e:
-        return jsonify(error=str(e)), 400
+        return jsonify(error=_safe_validation_message(
+            e, "invalid batch request")), 400
     opener = None
     if any(os.path.splitext(src)[1].lower() in _PSD_RAW_EXTS
            for src in sources):
@@ -3956,7 +4012,7 @@ def gallery_batch():
                 opened.load()
                 return opened.copy()
     result = batch_ops.execute(entries, dry_run=data.get("dry_run") is not False,
-                               opener=opener)
+                               opener=opener, roots=roots)
     result["entries"] = [{k: e[k] for k in ("src", "dst", "action", "status", "reason")}
                          for e in entries]
     return jsonify(success=True, **result)
