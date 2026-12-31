@@ -1655,10 +1655,24 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 1px s
 /* ===== Viewer filmstrip =====
    Overlay chrome on true black: the strip never resizes the image,
    it floats over the letterbox. Pink accent ring = current item,
-   matching the fav/pink language, so the viewer keeps one accent. */
-.gallery-viewer-top-btn.filmstrip-btn { left: 40px; color: var(--accent-color); }
-.gallery-viewer-top-btn.filmstrip-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-color) 26%, rgba(15, 15, 20, 0.8)); border-color: color-mix(in srgb, var(--accent-color) 55%, transparent); }
-.viewer-filmstrip { position: absolute; z-index: 10009; background: rgba(8, 8, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.1); scrollbar-width: thin; }
+   matching the fav/pink language, so the viewer keeps one accent.
+   Hidden off its docked edge (left default) when an image opens;
+   hovering that edge (or G) slides it in, leaving slides it out.
+   No toggle button. Scrollbar stays hidden — wheel/drag scroll —
+   and only a thin thumb shows while actively scrolling. */
+.viewer-filmstrip { position: absolute; z-index: 10009; background: rgba(8, 8, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.1); scrollbar-width: none; visibility: hidden; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s; cursor: grab; }
+.viewer-filmstrip.revealed { visibility: visible; transform: none; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s; }
+.viewer-filmstrip.dragging { cursor: grabbing; }
+.viewer-filmstrip::-webkit-scrollbar { width: 0; height: 0; }
+.viewer-filmstrip.scrolling { scrollbar-width: thin; }
+.viewer-filmstrip.scrolling::-webkit-scrollbar { width: 6px; height: 6px; }
+.viewer-filmstrip.scrolling::-webkit-scrollbar-track { background: transparent; }
+.viewer-filmstrip.scrolling::-webkit-scrollbar-thumb { background: rgba(255, 159, 243, 0.45); border-radius: 3px; }
+.viewer-filmstrip-edge { position: absolute; z-index: 10008; background: transparent; }
+.viewer-filmstrip-edge.side-left { left: 0; top: 0; bottom: 0; width: 14px; }
+.viewer-filmstrip-edge.side-right { right: 0; top: 0; bottom: 0; width: 14px; }
+.viewer-filmstrip-edge.side-bottom { left: 0; right: 0; bottom: 0; height: 14px; }
+.viewer-filmstrip-edge.side-top { left: 0; right: 0; top: 0; height: 14px; }
 .viewer-filmstrip.side-bottom { left: 0; right: 0; bottom: 0; overflow-x: auto; overflow-y: hidden; border-left: 0; border-right: 0; border-bottom: 0; }
 .viewer-filmstrip.side-top { left: 0; right: 0; top: 0; overflow-x: auto; overflow-y: hidden; border-left: 0; border-right: 0; border-top: 0; }
 .viewer-filmstrip.side-left { left: 0; top: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; border-left: 0; border-top: 0; border-bottom: 0; }
@@ -1679,11 +1693,13 @@ body.blur-nsfw .gallery-viewer:not(.viewer-unblurred) .filmstrip-cell.is-nsfw im
 /* meta capsule steps aside for a bottom/top strip */
 .gallery-viewer.strip-bottom .gallery-viewer-meta { bottom: calc(var(--strip-size, 84px) + 40px); }
 .gallery-viewer.strip-top .gallery-viewer-meta { bottom: 30px; }
-.gallery-viewer.chrome-idle .viewer-filmstrip { opacity: 0.12; transition: opacity .6s ease; }
-.gallery-viewer.focus .viewer-filmstrip { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
-@media (max-width: 768px) {
-    .gallery-viewer-top-btn.filmstrip-btn { left: 20px; }
-}
+.viewer-filmstrip.side-left { transform: translateX(-105%); }
+.viewer-filmstrip.side-right { transform: translateX(105%); }
+.viewer-filmstrip.side-bottom { transform: translateY(105%); }
+.viewer-filmstrip.side-top { transform: translateY(-105%); }
+.viewer-filmstrip.revealed { transform: none; }
+.gallery-viewer.chrome-idle .viewer-filmstrip.revealed:not(:hover) { opacity: 0.12; }
+.gallery-viewer.focus .viewer-filmstrip, .gallery-viewer.focus .viewer-filmstrip-edge { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
 @media (prefers-reduced-motion: reduce) {
-    .viewer-filmstrip { transition: none; }
+    .viewer-filmstrip, .viewer-filmstrip.revealed { transition: none; }
 }

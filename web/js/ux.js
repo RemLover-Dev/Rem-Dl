@@ -93,7 +93,6 @@
         planToggleMenu: el => planToggleMenu(el.dataset.arg2),
         toggleGifExclusion: el => toggleGifExclusion(el.dataset.arg2, el.dataset.arg3),
         viewerNav: el => viewerNav(Number(el.dataset.arg2)),
-        toggleFilmstrip: () => toggleFilmstrip(),
         saveFilmstripSettings: () => saveFilmstripSettings(),
     };
     const CHIP_REMOVERS = {

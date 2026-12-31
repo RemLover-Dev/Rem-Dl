@@ -22,9 +22,10 @@ def test_filmstrip_frontend_wiring():
     ux = (ROOT / "web/js/ux.js").read_text(encoding="utf-8")
     css = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
     assert 'src="js/filmstrip.js"' in html
-    assert 'id="galleryViewerFilmstrip"' in html
-    for token in ("toggleFilmstrip", "saveFilmstripSettings"):
-        assert token in ux, token
+    # no toggle button: hover edge / G reveal the strip instead
+    assert 'id="galleryViewerFilmstrip"' not in html
+    assert "toggleFilmstrip" not in ux
+    assert "saveFilmstripSettings" in ux
     # windowed rendering + drag-out + G key
     for token in ("overscan", "DownloadURL", "filmstripSync",
                   "e.key === 'g'"):
@@ -33,6 +34,57 @@ def test_filmstrip_frontend_wiring():
     assert ".viewer-filmstrip.side-left" in css
     assert ".filmstrip-cell.current" in css
     assert "onclick=" not in js
+
+
+def test_filmstrip_hidden_on_open_hover_edge_reveals():
+    """No button; hidden on image open, edge hover/G reveals.
+
+    Hanekawa, 2026-12-31: filmstrip off by default when opening an
+    image, then superseded — it does not need its button, it should
+    work like the tag box (hover that side of the screen, left by
+    default), be scrollable/draggable, and its scrollbar must be
+    hidden when the app opens.
+    """
+    html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+    js = (ROOT / "web/js/filmstrip.js").read_text(encoding="utf-8")
+    css = (ROOT / "web/css/style.css").read_text(encoding="utf-8")
+    # feature enabled by default, strip itself hidden until reveal;
+    # only a persisted 'false' (Settings checkbox) disables it
+    assert "on: storeGet('filmstrip_on') !== 'false'," in js
+    assert "? storeGet('filmstrip_side') : 'left'," in js
+    checkbox = next(line for line in html.splitlines()
+                    if 'id="filmstripOn"' in line)
+    assert " checked" in checkbox
+    assert "hover edge or G" in html
+    # no toggle button anywhere in the viewer chrome
+    assert 'id="galleryViewerFilmstrip"' not in html
+    assert "filmstrip-btn" not in css
+    # hover hot zone on the docked side + slide-in + delayed hide
+    for token in ("viewerFilmstripEdge", "_filmstripReveal",
+                  "_filmstripScheduleHide", "pointerenter",
+                  "pointerleave", "350"):
+        assert token in js, token
+    for token in (".viewer-filmstrip-edge.side-left",
+                  ".viewer-filmstrip-edge.side-bottom",
+                  "translateX(-105%)", "translateY(105%)",
+                  ".viewer-filmstrip.revealed",
+                  "visibility: hidden"):
+        assert token in css, token
+    # wheel + drag scroll; scrollbar hidden unless actively scrolling
+    for token in ("'wheel'", "el.scrollTop += delta",
+                  "el.scrollLeft += delta", "_filmstrip.drag",
+                  "suppressClick", "_filmstripMarkScrolling"):
+        assert token in js, token
+    assert "scrollbar-width: none" in css
+    assert ".viewer-filmstrip::-webkit-scrollbar { width: 0; height: 0; }" in css
+    assert ".viewer-filmstrip.scrolling::-webkit-scrollbar" in css
+    # keyboard preserved: G pins/unpins, cells focusable + Enter jumps
+    assert "e.key === 'g'" in js
+    assert "_filmstrip.pinned" in js
+    assert 'tabindex="-1"' in js
+    # sync never reveals on its own: render/scroll only when revealed
+    assert "if (available && _filmstrip.revealed)" in js
+    assert "if (!available) _filmstripHide();" in js
 
 
 def test_user_star_rating_removed_everywhere():

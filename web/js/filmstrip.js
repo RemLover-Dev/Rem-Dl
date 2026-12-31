@@ -1,7 +1,10 @@
 'use strict';
 /* Viewer filmstrip.
  *
- * Filmstrip: thumbnail strip on any side (bottom default), windowed
+ * Filmstrip: thumbnail strip on any side (left default), hidden when
+ * an image opens — hovering that screen edge slides it in (like the
+ * tag box), leaving hides it after a short delay, G pins/unpins it
+ * for keyboard use. There is no toggle button. Windowed
  * rendering (only the visible cells + overscan exist in the DOM,
  * the spacer carries the full scroll extent — the TanStack Virtual
  * technique, hand-rolled for this dependency-free frontend),
@@ -14,15 +17,24 @@
  * script.js calls filmstripSync() when the viewer image changes.
  */
 const _filmstrip = {
+    // `on` = feature enabled (Settings checkbox; only a persisted
+    // 'false' disables it). The strip itself is always hidden when
+    // an image opens and only reveals on edge hover or G.
     on: storeGet('filmstrip_on') !== 'false',
     side: ['bottom', 'top', 'left', 'right'].includes(storeGet('filmstrip_side'))
-        ? storeGet('filmstrip_side') : 'bottom',
+        ? storeGet('filmstrip_side') : 'left',
     size: Math.min(160, Math.max(56, Number(storeGet('filmstrip_size')) || 84)),
     labels: storeGet('filmstrip_labels') === 'true',
     cols: Math.min(3, Math.max(1, Number(storeGet('filmstrip_cols')) || 1)),
     items: [],
     current: -1,
     raf: 0,
+    revealed: false,
+    pinned: false,
+    hideTimer: 0,
+    scrollTimer: 0,
+    drag: null,
+    suppressClick: false,
 };
 
 function _filmstripSave() {
@@ -31,6 +43,81 @@ function _filmstripSave() {
     storeSet('filmstrip_size', String(_filmstrip.size));
     storeSet('filmstrip_labels', String(_filmstrip.labels));
     storeSet('filmstrip_cols', String(_filmstrip.cols));
+}
+
+function _filmstripApplyReveal() {
+    const el = document.getElementById('viewerFilmstrip');
+    const viewer = document.getElementById('galleryViewer');
+    if (el) {
+        el.classList.toggle('revealed', _filmstrip.revealed);
+        el.setAttribute('aria-hidden', String(!_filmstrip.revealed));
+    }
+    if (viewer) {
+        viewer.classList.toggle('strip-revealed', _filmstrip.revealed);
+        // meta capsule steps aside only while a bottom strip is out
+        viewer.classList.toggle('strip-bottom',
+            _filmstrip.revealed && _filmstrip.side === 'bottom');
+        viewer.classList.toggle('strip-top',
+            _filmstrip.revealed && _filmstrip.side === 'top');
+    }
+}
+
+function _filmstripReveal(pin) {
+    if (!_filmstrip.on) return;
+    clearTimeout(_filmstrip.hideTimer);
+    if (pin) _filmstrip.pinned = true;
+    const was = _filmstrip.revealed;
+    _filmstrip.revealed = true;
+    _filmstripApplyReveal();
+    if (!was) {
+        _filmstripScrollToCurrent();
+        _filmstripRenderWindow();
+    }
+}
+
+function _filmstripHide() {
+    clearTimeout(_filmstrip.hideTimer);
+    _filmstrip.revealed = false;
+    _filmstrip.pinned = false;
+    _filmstripApplyReveal();
+    const el = document.getElementById('viewerFilmstrip');
+    const viewer = document.getElementById('galleryViewer');
+    if (el && viewer && el.contains(document.activeElement))
+        viewer.focus({ preventScroll: true });
+}
+
+function _filmstripScheduleHide() {
+    if (_filmstrip.pinned || _filmstrip.drag) return;
+    clearTimeout(_filmstrip.hideTimer);
+    _filmstrip.hideTimer = setTimeout(() => {
+        if (!_filmstrip.pinned && !_filmstrip.drag) _filmstripHide();
+    }, 350);
+}
+
+/* Thin hot zone on the docked edge: hovering it slides the strip in.
+ * Sits under the viewer buttons/nav (z 10010) so they stay clickable. */
+function _filmstripEdgeEl() {
+    let edge = document.getElementById('viewerFilmstripEdge');
+    if (edge) return edge;
+    const viewer = document.getElementById('galleryViewer');
+    if (!viewer) return null;
+    edge = document.createElement('div');
+    edge.id = 'viewerFilmstripEdge';
+    edge.className = 'viewer-filmstrip-edge';
+    edge.setAttribute('aria-hidden', 'true');
+    viewer.appendChild(edge);
+    edge.addEventListener('pointerenter', () => _filmstripReveal(false));
+    edge.addEventListener('pointerleave', _filmstripScheduleHide);
+    // touch: tap the edge to reveal (no hover there)
+    edge.addEventListener('click', () => _filmstripReveal(false));
+    return edge;
+}
+
+function _filmstripMarkScrolling(el) {
+    el.classList.add('scrolling');
+    clearTimeout(_filmstrip.scrollTimer);
+    _filmstrip.scrollTimer = setTimeout(
+        () => el.classList.remove('scrolling'), 700);
 }
 
 function _filmstripEl() {
@@ -47,6 +134,7 @@ function _filmstripEl() {
         '<div class="filmstrip-resize" title="Drag to resize the filmstrip"></div>';
     viewer.appendChild(el);
     el.addEventListener('scroll', () => {
+        _filmstripMarkScrolling(el);
         if (_filmstrip.raf) return;
         _filmstrip.raf = requestAnimationFrame(() => {
             _filmstrip.raf = 0;
@@ -54,10 +142,81 @@ function _filmstripEl() {
         });
     }, { passive: true });
     el.addEventListener('click', e => {
+        if (_filmstrip.suppressClick) {
+            _filmstrip.suppressClick = false;
+            return;
+        }
         const cell = e.target.closest('.filmstrip-cell');
         if (cell) _filmstripJump(Number(cell.dataset.index));
     });
+    el.addEventListener('pointerenter', () => {
+        clearTimeout(_filmstrip.hideTimer);
+    });
+    el.addEventListener('pointerleave', _filmstripScheduleHide);
+    el.addEventListener('focusin', () => _filmstripReveal(false));
+    el.addEventListener('focusout', e => {
+        if (!el.contains(e.relatedTarget)) _filmstripScheduleHide();
+    });
+    // wheel scrolls the strip along its axis, never zooms the image
+    el.addEventListener('wheel', e => {
+        e.preventDefault();
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX)
+            ? e.deltaY : e.deltaX;
+        if (_filmstripVertical()) el.scrollTop += delta;
+        else el.scrollLeft += delta;
+    }, { passive: false });
+    // drag to scroll (mouse/pen; touch keeps native overflow scroll).
+    // A plain click still jumps; drag-out to desktop still works when
+    // the drag starts as an HTML5 drag before the scroll threshold.
+    el.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'touch' || e.button !== 0) return;
+        if (e.target.closest('.filmstrip-resize')) return;
+        _filmstrip.drag = {
+            id: e.pointerId, x: e.clientX, y: e.clientY,
+            left: el.scrollLeft, top: el.scrollTop, moved: false,
+        };
+    });
+    el.addEventListener('pointermove', e => {
+        const drag = _filmstrip.drag;
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+        if (!drag.moved) {
+            drag.moved = true;
+            el.classList.add('dragging');
+            try { el.setPointerCapture(e.pointerId); } catch (err) { /* gone */ }
+        }
+        el.scrollLeft = drag.left - dx;
+        el.scrollTop = drag.top - dy;
+    });
+    const endDrag = e => {
+        const drag = _filmstrip.drag;
+        if (!drag || e.pointerId !== drag.id) return;
+        _filmstrip.drag = null;
+        el.classList.remove('dragging');
+        if (drag.moved) {
+            _filmstrip.suppressClick = true;
+            setTimeout(() => { _filmstrip.suppressClick = false; }, 80);
+        }
+        _filmstripScheduleHide();
+    };
+    el.addEventListener('pointerup', endDrag);
+    el.addEventListener('pointercancel', endDrag);
+    // keyboard: Enter/Space on a focused cell jumps to it
+    el.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const cell = e.target.closest('.filmstrip-cell');
+        if (!cell) return;
+        e.preventDefault();
+        e.stopPropagation();
+        _filmstripJump(Number(cell.dataset.index));
+    });
     el.addEventListener('dragstart', e => {
+        // a drag-scroll in progress wins over drag-out
+        if (_filmstrip.drag && _filmstrip.drag.moved) {
+            e.preventDefault();
+            return;
+        }
         const cell = e.target.closest('.filmstrip-cell');
         if (!cell || !e.dataTransfer) return;
         const item = _filmstrip.items[Number(cell.dataset.index)];
@@ -145,14 +304,16 @@ function _filmstripLayout() {
     if (!el || !viewer) return;
     const vertical = _filmstripVertical();
     el.className = 'viewer-filmstrip side-' + _filmstrip.side +
-        (_filmstrip.labels ? ' show-labels' : '');
+        (_filmstrip.labels ? ' show-labels' : '') +
+        (_filmstrip.revealed ? ' revealed' : '') +
+        (el.classList.contains('scrolling') ? ' scrolling' : '') +
+        (el.classList.contains('dragging') ? ' dragging' : '');
+    const edge = _filmstripEdgeEl();
+    if (edge) edge.className = 'viewer-filmstrip-edge side-' + _filmstrip.side;
     el.style.setProperty('--strip-size', _filmstrip.size + 'px');
     viewer.style.setProperty('--strip-size', _filmstrip.size + 'px');
     viewer.classList.toggle('strip-on', _filmstrip.on);
-    viewer.classList.toggle('strip-bottom',
-        _filmstrip.on && _filmstrip.side === 'bottom');
-    viewer.classList.toggle('strip-top',
-        _filmstrip.on && _filmstrip.side === 'top');
+    _filmstripApplyReveal();
     if (vertical) {
         el.style.width = (_filmstrip.cols * _filmstripCellW() + 8) + 'px';
         el.style.height = '';
@@ -210,6 +371,8 @@ function _filmstripRenderWindow() {
         _filmstrip.size + ':' + _filmstrip.labels + ':' + _filmstrip.side;
     if (spacer.dataset.window === key) return;
     spacer.dataset.window = key;
+    const focusedCell = spacer.contains(document.activeElement)
+        ? document.activeElement.dataset.index : null;
     let html = '';
     for (let i = start; i < end; i++) {
         const item = _filmstrip.items[i];
@@ -221,7 +384,7 @@ function _filmstripRenderWindow() {
         html += '<div class="filmstrip-cell' +
             (i === _filmstrip.current ? ' current' : '') +
             (nsfw ? ' is-nsfw' : '') +
-            '" role="option" aria-selected="' +
+            '" role="option" tabindex="-1" aria-selected="' +
             (i === _filmstrip.current) + '" data-index="' + i +
             '" draggable="true" title="' +
             escapeHtml(_filmstripTooltip(item)) +
@@ -236,6 +399,11 @@ function _filmstripRenderWindow() {
             '</div>';
     }
     spacer.innerHTML = html;
+    if (focusedCell !== null && focusedCell !== undefined) {
+        const cell = spacer.querySelector(
+            '.filmstrip-cell[data-index="' + focusedCell + '"]');
+        if (cell) cell.focus({ preventScroll: true });
+    }
 }
 
 function _filmstripScrollToCurrent() {
@@ -268,11 +436,20 @@ function _filmstripJump(index) {
     showViewerImage(); // capture/apply zoom persistence inside
 }
 
+/* G key: pin the strip open (and focus the current cell) or hide it.
+ * Hover reveal is the mouse path; this is the keyboard one. */
 function toggleFilmstrip() {
-    _filmstrip.on = !_filmstrip.on;
-    _filmstripSave();
-    _filmstripSyncSettings();
-    filmstripSync();
+    if (!_filmstrip.on || _filmstrip.items.length < 2) return;
+    if (_filmstrip.revealed && _filmstrip.pinned) {
+        _filmstripHide();
+        const viewer = document.getElementById('galleryViewer');
+        if (viewer) viewer.focus({ preventScroll: true });
+        return;
+    }
+    _filmstripReveal(true);
+    const cell = document.querySelector(
+        '#viewerFilmstrip .filmstrip-cell.current');
+    if (cell) cell.focus({ preventScroll: true });
 }
 
 /* Called by script.js whenever the viewer image changes (and on
@@ -285,16 +462,19 @@ function filmstripSync() {
     const { items, current } = _filmstripItems();
     _filmstrip.items = items;
     _filmstrip.current = current;
-    el.style.display = open && _filmstrip.on && items.length > 1 ? '' : 'none';
+    const available = open && _filmstrip.on && items.length > 1;
+    if (!available) _filmstripHide();
+    // available but translated off-edge until hover/G reveals it
+    el.style.display = available ? '' : 'none';
+    const edge = _filmstripEdgeEl();
+    if (edge) edge.style.display = available ? '' : 'none';
     _filmstripLayout();
     const spacer = el.querySelector('.filmstrip-spacer');
     if (spacer) spacer.dataset.window = '';
-    if (open && _filmstrip.on) {
+    if (available && _filmstrip.revealed) {
         _filmstripScrollToCurrent();
         _filmstripRenderWindow();
     }
-    const btn = document.getElementById('galleryViewerFilmstrip');
-    if (btn) btn.setAttribute('aria-pressed', String(_filmstrip.on));
 }
 
 function saveFilmstripSettings() {
@@ -311,6 +491,7 @@ function saveFilmstripSettings() {
     if (cols) _filmstrip.cols = Math.min(3, Math.max(1,
         Number(cols.value) || 1));
     if (on) _filmstrip.on = !!on.checked;
+    if (!_filmstrip.on) _filmstripHide();
     _filmstripSave();
     filmstripSync();
 }
