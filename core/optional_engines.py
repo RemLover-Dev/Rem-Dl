@@ -1,3 +1,12 @@
+# Codec registry/decline semantics adapted/ported from ImageGlass
+# (commit 14efc11), source/ImageGlass.Lib/Common/Photoing/Codecs/
+# Registry/CodecRegistry.cs + CodecDeclinedException.cs +
+# CodecEncodePipeline.cs. https://github.com/d2phap/ImageGlass
+# Copyright (C) 2010-2027 DUONG DIEU PHAP
+# Copyright (C) 2026 Hanekawa and Lord AM (RemLover-Dev) (modifications)
+# GPL-3.0-only. SPDX-License-Identifier: GPL-3.0-only
+# Modifications: ported from C# to Python, 2026-12-31; registry covers
+# the optional-engine decode chain (plugin/native ABI not ported).
 """Optional native engines: pyvips (libvips), imagecodecs, psd-tools
 and rawpy (PSD/RAW, core/psd_raw.py).
 
@@ -11,10 +20,84 @@ dynamic-linked, imagecodecs BSD-3 with bundled codec notices).
 """
 import os
 
+class CodecDeclined(Exception):
+    """A codec refusing a file, so the registry tries the next one;
+    never a corrupt file or I/O error (ImageGlass
+    CodecDeclinedException). Declining is how "not my format" stays
+    distinct from "my format, but broken" — the old chain returned
+    None for both, so a corrupt EXR and a plain JPEG looked alike."""
+
+
+class CodecRegistry:
+    """Deterministic codec selection (ImageGlass CodecRegistry):
+    descending priority, ties to earlier registration (built-ins
+    register first, so a later codec must outrank to override).
+    decode() tries each claiming codec in order; CodecDeclined moves
+    to the next, a genuine failure propagates, and when every codec
+    declines the last decline is re-raised. A fallback codec (the
+    content-sniffing last resort) is tried after all claimants."""
+
+    def __init__(self):
+        self._codecs = []  # (codec_id, priority, seq, extensions, fn)
+        self._seq = 0
+        self._fallback = None
+
+    def register(self, codec_id, extensions, fn, priority=0,
+                 fallback=False):
+        entry = (codec_id, priority, self._seq,
+                 tuple(e.lower() for e in extensions), fn)
+        self._seq += 1
+        if fallback:
+            self._fallback = entry
+        else:
+            self._codecs.append(entry)
+        return codec_id
+
+    def unregister(self, codec_id):
+        before = len(self._codecs)
+        self._codecs = [c for c in self._codecs if c[0] != codec_id]
+        if self._fallback and self._fallback[0] == codec_id:
+            self._fallback = None
+            return True
+        return len(self._codecs) != before
+
+    def _ordered(self, ext):
+        claiming = [c for c in self._codecs if ext in c[3]]
+        claiming.sort(key=lambda c: (-c[1], c[2]))
+        if self._fallback is not None:
+            claiming.append(self._fallback)
+        return claiming
+
+    def select(self, ext):
+        """Codec ids that would be tried for `ext`, in order."""
+        return [c[0] for c in self._ordered(ext.lower())]
+
+    def info(self):
+        """Diagnostics snapshot (ImageGlass CodecInfo)."""
+        entries = sorted(self._codecs, key=lambda c: (-c[1], c[2]))
+        if self._fallback is not None:
+            entries.append(self._fallback)
+        return [{"id": c[0], "priority": c[1],
+                 "extensions": list(c[3]),
+                 "fallback": c is self._fallback} for c in entries]
+
+    def decode(self, ext, *args, **kwargs):
+        last_decline = None
+        for codec_id, _prio, _seq, _exts, fn in self._ordered(ext.lower()):
+            try:
+                return fn(*args, **kwargs)
+            except CodecDeclined as e:
+                last_decline = e
+        if last_decline is not None:
+            raise last_decline
+        raise CodecDeclined(f"no codec claims {ext!r}")
+
+
 _vips = None
 _vips_tried = False
 _codecs = None
 _codecs_tried = False
+last_decode_error = None  # genuine failure vs decline (registry)
 
 
 def vips():
@@ -165,21 +248,34 @@ def codecs_pixel_buffer(src, long_edge=0):
     except OSError:
         return None
     ext = os.path.splitext(src)[1].lower()
-    arr = None
-    hdr = False
+    # Registry chain (ImageGlass CodecRegistry): each engine declines
+    # what is not its format; a genuine decode failure is recorded in
+    # last_decode_error instead of looking like a plain decline, then
+    # the caller still falls back to ffmpeg/Pillow as before.
+    def _ultrahdr(data):
+        if not c.ultrahdr_check(data):
+            raise CodecDeclined("not an Ultra HDR gain-map JPEG")
+        # float16 linear RGBA, SDR white = 1, highlights above.
+        return c.ultrahdr_decode(data), True
+
+    def _exr(data):
+        return c.exr_decode(data), True
+
+    def _heif(data):
+        return c.heif_decode(data), False
+
+    registry = CodecRegistry()
+    registry.register("ultrahdr", (".jpg", ".jpeg"), _ultrahdr, priority=10)
+    registry.register("exr", (".exr",), _exr, priority=10)
+    registry.register("heif", (".heic", ".heif"), _heif, priority=10)
+    global last_decode_error
     try:
-        if ext in (".jpg", ".jpeg") and c.ultrahdr_check(data):
-            # float16 linear RGBA, SDR white = 1, highlights above.
-            arr = c.ultrahdr_decode(data)
-            hdr = True
-        elif ext == ".exr":
-            arr = c.exr_decode(data)
-            hdr = True
-        elif ext in (".heic", ".heif"):
-            arr = c.heif_decode(data)
-        else:
-            return None
-    except Exception:
+        arr, hdr = registry.decode(ext, data)
+        last_decode_error = None
+    except CodecDeclined:
+        return None
+    except Exception as e:
+        last_decode_error = f"{type(e).__name__}: {e}"
         return None
     if arr is None:
         return None
