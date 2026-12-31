@@ -100,6 +100,10 @@ _CHECKS = (
      lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
      and 10 <= v <= 100,
      "Invalid console_opacity"),
+    ("console_blur",
+     lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+     and 0 <= v <= 30,
+     "Invalid console_blur"),
     ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
     ("mute_auth_warnings", lambda v: isinstance(v, bool),
      "Invalid mute_auth_warnings"),

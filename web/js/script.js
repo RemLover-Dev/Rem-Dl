@@ -504,6 +504,7 @@ async function loadUIConfig() {
         applyPerformanceMode();
         applySurfaceStyle(uiConfig.surface_style);
         applyConsoleOpacity(uiConfig.console_opacity);
+        applyConsoleBlur(uiConfig.console_blur);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");

@@ -368,16 +368,16 @@ select {
     backdrop-filter: blur(12px) saturate(140%);
     -webkit-backdrop-filter: blur(12px) saturate(140%);
 }
-/* worker-logs panel: no backdrop blur of its own (Hanekawa
-   2026-12-31, Konachan tab banding only there). It is the largest
-   glass surface and sits over the already-blurred, debanded
-   wallpaper; a second 8-bit backdrop blur + saturate(140%)
-   requantized that smooth gradient into contour bands the final
-   dither could not fully break. Flat tint only, like frost's
-   large surfaces. */
+/* worker-logs panel: backdrop blur is user-set (Hanekawa
+   2026-12-31, Customize slider like opacity), default 0px.
+   It is the largest glass surface and sits over the
+   already-blurred, debanded wallpaper; a second 8-bit backdrop
+   blur requantized that smooth gradient into contour bands
+   (Konachan tab), so the shipped default stays flat and
+   raising the slider is the user's choice. */
 :root[data-surface="glass"] .console-wrapper {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    backdrop-filter: blur(var(--console-blur, 0px));
+    -webkit-backdrop-filter: blur(var(--console-blur, 0px));
     /* stronger flat tint than other glass cards (38%): without its
        own backdrop blur the wallpaper character read too clear
        through the log panel (Hanekawa 2026-12-31). Flat, not a
@@ -697,7 +697,6 @@ input,select,textarea{max-width:100%}
 :root[data-surface="frost"] .tab-buttons,
 :root[data-surface="frost"] .settings-card,
 :root[data-surface="frost"] .dual-progress-container,
-:root[data-surface="frost"] .console-wrapper,
 :root[data-surface="frost"] .image-card-log,
 :root[data-surface="frost"] .gallery-toolbar{
  background:var(--frost)!important;
@@ -706,6 +705,15 @@ input,select,textarea{max-width:100%}
  backdrop-filter:none!important;
  -webkit-backdrop-filter:none!important;
 }
+/* worker panel: same frost frame, but backdrop blur is the
+   user slider (default 0px flat; background is the opacity
+   rule at the end of this file) */
+:root[data-surface="frost"] .console-wrapper{
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow)}
+:root[data-effects="full"][data-surface="frost"] .console-wrapper{
+ backdrop-filter:blur(var(--console-blur,0px));
+ -webkit-backdrop-filter:blur(var(--console-blur,0px))}
 /* popovers float over content (not just wallpaper): they keep a
    backdrop blur, gentler saturation so colours do not band */
 :root[data-surface="frost"] .autosuggest-dropdown,
@@ -743,6 +751,8 @@ input,select,textarea{max-width:100%}
 :root:not([data-effects="full"])[data-surface="glass"] .image-card-log{
  background:color-mix(in srgb,var(--surface) 84%,transparent);
 }
+:root:not([data-effects="full"])[data-surface="glass"] .console-wrapper{
+ backdrop-filter:none;-webkit-backdrop-filter:none}
 :root:not([data-effects="full"])[data-surface="glass"] .wp-bg{opacity:0.78}
 :root:not([data-effects="full"])[data-surface="glass"] .glass-panel-content{
  background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 72%,transparent),color-mix(in srgb,var(--bg) 84%,transparent));
@@ -1282,6 +1292,8 @@ input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:
 :root[data-surface="frost"] .console-wrapper,
 :root[data-surface="solid"] .console-wrapper{
  background:color-mix(in srgb,var(--surface) var(--console-opacity,62%),transparent)!important}
+/* Worker panel blur intensity (--console-blur, Customize slider)
+   lives with the frost/glass console rules above. */
 /* STOP keeps its colour on hover (Hanekawa 2026-12-31): the generic
    action-btn hover brightness filter recoloured it. Glow stays. */
 .action-btn.stop-btn:hover{filter:none}

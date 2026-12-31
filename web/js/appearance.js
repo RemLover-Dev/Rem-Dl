@@ -627,6 +627,35 @@ function changeConsoleOpacity(value) {
     }, 300);
 }
 
+// Worker panel blur intensity (Hanekawa 2026-12-31): same deal as
+// opacity — user-set, live on slider input, persisted debounced.
+// 0px is the shipped flat look (no second backdrop blur, so no
+// banding); raising it is the user's choice.
+function applyConsoleBlur(value) {
+    const px = Math.min(30, Math.max(0,
+        Math.round(Number(value)) || 0));
+    document.documentElement.style.setProperty(
+        "--console-blur", px + "px");
+    const slider = document.getElementById("consoleBlur");
+    if (slider && Number(slider.value) !== px) slider.value = px;
+    const label = document.getElementById("consoleBlurValue");
+    if (label) label.textContent = px + "px";
+    return px;
+}
+let _consoleBlurTimer = null;
+function changeConsoleBlur(value) {
+    uiConfig.console_blur = applyConsoleBlur(value);
+    clearTimeout(_consoleBlurTimer);
+    _consoleBlurTimer = setTimeout(() => {
+        fetch("/api/ui_config", { method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(
+                {console_blur: uiConfig.console_blur}) })
+            .catch(() => { if (typeof showToast === "function")
+                showToast("Could not save panel blur"); });
+    }, 300);
+}
+
 function _applyThemeMode(mode) {
     mode = _normalizeAppearance("theme_mode", mode);
     let resolvedTheme = mode === 'system' ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light') : mode;

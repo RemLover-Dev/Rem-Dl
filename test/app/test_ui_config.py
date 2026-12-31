@@ -19,6 +19,15 @@ def test_console_opacity_range():
     assert validate_ui_config_changes({"console_opacity": True}) is not None
 
 
+def test_console_blur_range():
+    assert validate_ui_config_changes({"console_blur": 0}) is None
+    assert validate_ui_config_changes({"console_blur": 12}) is None
+    assert validate_ui_config_changes({"console_blur": 30}) is None
+    assert validate_ui_config_changes({"console_blur": -1}) is not None
+    assert validate_ui_config_changes({"console_blur": 31}) is not None
+    assert validate_ui_config_changes({"console_blur": True}) is not None
+
+
 def test_surface_style_rejects_unknown():
     assert validate_ui_config_changes({"surface_style": "neon"}) == "Invalid surface style"
 
