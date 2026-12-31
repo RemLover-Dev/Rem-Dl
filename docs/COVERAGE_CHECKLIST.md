@@ -422,3 +422,4 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `core/print_pdf.py` — authored + read whole (2026-12-31, ImageGlass lane)
 - [x] `core/lossless.py` — authored + read whole (2026-12-31, ImageGlass lane)
 - [x] `test/test_imageglass_lane.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `test/test_thumb_races.py` — authored + read whole (2026-12-31, thumb race lane)

@@ -135,16 +135,24 @@ class FolderWatcher:
         self._stop = threading.Event()
         self._thread = None
         self._snap = None
+        # _lifecycle serializes start/stop decisions; _poll_lock
+        # serializes snapshot/diff/baseline updates so a manual
+        # poll_once cannot interleave with the watcher thread and
+        # double-deliver (or swallow) a batch. Callbacks always run
+        # outside _poll_lock.
+        self._lifecycle = threading.Lock()
+        self._poll_lock = threading.Lock()
 
     def poll_once(self):
         """One poll; returns the delivered events or None. Split out
         so tests (and a manual "check now") need no thread/timing."""
-        snap = snapshot(self.root, self.extensions, self.excluded)
-        if self._snap is None:
+        with self._poll_lock:
+            snap = snapshot(self.root, self.extensions, self.excluded)
+            if self._snap is None:
+                self._snap = snap
+                return None
+            events = diff(self._snap, snap)
             self._snap = snap
-            return None
-        events = diff(self._snap, snap)
-        self._snap = snap
         if not has_events(events):
             return None
         try:
@@ -153,40 +161,74 @@ class FolderWatcher:
             pass
         return events
 
-    def _run(self):
+    def _run(self, stop):
         self.poll_once()  # baseline
         pending_since = None
-        while not self._stop.wait(self.interval):
-            snap = snapshot(self.root, self.extensions, self.excluded)
-            if snap == self._snap:
-                if pending_since is not None and \
-                        time.monotonic() - pending_since >= self.debounce:
-                    self.poll_once()
-                    pending_since = None
+        while not stop.wait(self.interval):
+            with self._poll_lock:
+                snap = snapshot(self.root, self.extensions, self.excluded)
+                if self._snap is None:
+                    self._snap = snap
+                    continue
+                if snap == self._snap:
+                    deliver = pending_since is not None and \
+                        time.monotonic() - pending_since >= self.debounce
+                    events = None
+                else:
+                    if pending_since is None:
+                        pending_since = time.monotonic()
+                    deliver = time.monotonic() - pending_since >= self.debounce
+                    events = diff(self._snap, snap) if deliver else None
+                    if deliver:
+                        self._snap = snap
+            if not deliver:
                 continue
-            if pending_since is None:
-                pending_since = time.monotonic()
-            if time.monotonic() - pending_since >= self.debounce:
-                # Quiet long enough at this granularity: deliver the
-                # whole burst as one batch against the old baseline.
-                events = diff(self._snap, snap)
-                self._snap = snap
-                pending_since = None
-                if has_events(events):
-                    try:
-                        self.on_events(events, self.root)
-                    except Exception:
-                        pass
+            pending_since = None
+            if events is None:
+                # Quiet again with a pending burst: the snapshot
+                # settled back to baseline, nothing to deliver.
+                continue
+            if has_events(events):
+                try:
+                    self.on_events(events, self.root)
+                except Exception:
+                    pass
 
     def start(self):
-        if self._thread is None:
-            self._thread = threading.Thread(
-                target=self._run, name="folder-watch", daemon=True)
-            self._thread.start()
-        return self
+        """Start (or restart) polling. Idempotent while running; a
+        restart first joins the stopping thread — _stop was never
+        cleared, so a restarted watcher exited immediately, and
+        clearing it under a still-live old thread would double-poll."""
+        while True:
+            with self._lifecycle:
+                thread = self._thread
+                if thread is not None and thread.is_alive():
+                    if not self._stop.is_set():
+                        return self  # already running
+                    stopping = thread
+                else:
+                    stopping = None
+                    self._stop = threading.Event()
+                    with self._poll_lock:
+                        self._snap = None  # fresh baseline on (re)start
+                    self._thread = threading.Thread(
+                        target=self._run, args=(self._stop,),
+                        name="folder-watch", daemon=True)
+                    self._thread.start()
+                    return self
+            # A stop is in flight but its thread has not exited (slow
+            # snapshot/callback): wait it out rather than polling
+            # twice. Join outside the lock so stop() can proceed.
+            stopping.join()
 
     def stop(self):
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=self.interval + 1)
-            self._thread = None
+        with self._lifecycle:
+            self._stop.set()
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=self.interval + 1)
+        with self._lifecycle:
+            if self._thread is thread and \
+                    (thread is None or not thread.is_alive()):
+                self._thread = None
+        return self

@@ -2,7 +2,6 @@ import hashlib
 import json
 import os
 import subprocess
-import tempfile
 import threading
 import time
 import weakref
@@ -37,11 +36,27 @@ _FALLBACK_TTL = 3600
 # Without this, evicting during a remux was silently undone by the
 # generator's later os.replace — a resurrected cache for a deleted
 # source. A counter (not the per-dst lock) so evict never blocks for
-# the length of a remux. Bounded like the other memo dicts; if an entry
-# is dropped while a generator is in flight, that generator's stamp no
-# longer matches and it discards its output once — the safe direction.
+# the length of a remux. Bounded like the other memo dicts, but an
+# entry whose generator is still in flight is never dropped: dropping
+# it let a generator that captured stamp 0 publish after eviction.
+# Dropping a stamp with no generator in flight is safe — a later
+# generator captures the then-current stamp either way.
 _evict_seq = 0
 _evicted_at: dict[str, int] = {}
+_inflight: dict[str, int] = {}  # dst -> generators holding a stamp
+_EVICTED_MAX = 4096
+
+
+def _prune_evicted_locked():
+    """Bound _evicted_at; caller holds _guard. In-flight dsts keep
+    their stamp however old it is."""
+    while len(_evicted_at) > _EVICTED_MAX:
+        for key in list(_evicted_at):
+            if key not in _inflight:
+                del _evicted_at[key]
+                break
+        else:
+            return  # everything left is in flight; keep it all
 
 
 def _contained_file(path):
@@ -225,16 +240,24 @@ def prune_older_than(cache_dir: str, days: int = 30) -> int:
         return 0
     removed = 0
     for name in names:
-        # .mp4.part: orphaned remux tmp from a crash mid-generation;
-        # aged by the same window so a live remux is never swept.
-        if not (name.endswith(".mp4") or name.endswith(".mp4.part")):
+        # "<dst>.mp4.<pid>.<ident>.part": in-flight/orphaned remux tmp,
+        # aged by the same window. Legacy ".preview-*.mp4.part" orphans
+        # from older builds are swept too.
+        if not (name.endswith(".mp4") or name.endswith(".part")):
             continue
         path = os.path.join(cache_dir, name)
         # Never delete under an in-flight generation for this path, and
         # re-stat inside the lock so a just-served (touched) file is not
         # removed on a stale timestamp. Non-blocking: prune is house-
-        # keeping, it can catch the file on the next pass.
-        lock = _lock(path)
+        # keeping, it can catch the file on the next pass. The tmp's
+        # lock key must be its dst: locking the .part name itself never
+        # contended with the generator's dst lock, so a zero-day prune
+        # (or clock skew) deleted the remux mid-write.
+        lock_key = path
+        if ".mp4." in name and name.endswith(".part"):
+            lock_key = os.path.join(
+                cache_dir, name.split(".mp4.", 1)[0] + ".mp4")
+        lock = _lock(lock_key)
         if not lock.acquire(blocking=False):
             continue
         try:
@@ -266,10 +289,9 @@ def evict(src: str, cache_dir: str, stat_info=None) -> bool:
         # publish after the eviction, however the remove below goes.
         with _guard:
             _evict_seq += 1
-            # Never evict stamps: dropping one whose generator captured
-            # stamp 0 let it publish after eviction (resurrected cache
-            # for a deleted source). One small entry per cache path.
+            _evicted_at.pop(dst, None)  # refresh eviction order
             _evicted_at[dst] = _evict_seq
+            _prune_evicted_locked()
         try:
             os.remove(dst)
             removed = True
@@ -323,58 +345,75 @@ def preview_path(src: str, cache_dir: str) -> str:
         if _drop_invalid_locked(dst):
             _touch(dst)
             return dst
+        # Register in-flight before capturing the stamp so the bounded
+        # stamp table can never drop this dst's entry mid-remux.
         with _guard:
+            _inflight[dst] = _inflight.get(dst, 0) + 1
             evict_stamp = _evicted_at.get(dst, 0)
         try:
-            key = _key(src)
-        except OSError:
-            return src
-        with _guard:
-            if _fallback_active(key):
-                return src
-        if not _has_audio(src):
-            return src
-        os.makedirs(cache_dir, exist_ok=True)
-        contained = _contained_file(src)
-        if contained is None:
-            return src
-        # Not ".mp4": prune_older_than only deletes *.mp4, and an
-        # in-progress remux must never be prunable (clock skew / a
-        # zero-day window). "-f mp4" because ffmpeg can no longer
-        # infer the muxer from the extension.
-        fd, tmp = tempfile.mkstemp(dir=cache_dir, prefix=".preview-",
-                                   suffix=".mp4.part")
-        os.close(fd)
-        try:
-            with open(contained, "rb") as fh:
-                media_sandbox.run_media(
-                    ["ffmpeg", "-y", "-v", "error", "-threads", "1"]  # no -nostdin: fd input is stdin
-                    + _fd_input_args() + [
-                     "-map", "0:v:0", "-an", "-c:v", "copy",
-                     "-movflags", "+faststart", "-f", "mp4", tmp],
-                    stdin=fh, check=True, timeout=120, creationflags=_NO_WINDOW)
-            if not _valid_cache(tmp):
-                raise OSError("ffmpeg produced an invalid preview")
-            # Hold _guard across check+replace: evict stamps under
-            # _guard and removes after, so either the stamp is seen
-            # here (discard) or the evict removes the published file.
-            with _guard:
-                if _evicted_at.get(dst, 0) != evict_stamp:
-                    # Evicted while remuxing (source deleted / cache
-                    # cleared): publishing would resurrect the entry.
-                    return src
-                os.replace(tmp, dst)
-        except Exception:
-            with _guard:
-                # An eviction during the remux also cleared the memo
-                # state; a failure from before it must not re-pin the
-                # original (with audio) after the caller asked to retry.
-                if _evicted_at.get(dst, 0) == evict_stamp:
-                    if len(_original_fallback) >= 4096 and key not in _original_fallback:
-                        _original_fallback.pop(next(iter(_original_fallback)))
-                    _original_fallback[key] = time.time()
-            return src  # make the route's ready_for() fallback effective too
+            return _preview_generate_locked(src, cache_dir, dst, evict_stamp)
         finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            with _guard:
+                left = _inflight.get(dst, 0) - 1
+                if left > 0:
+                    _inflight[dst] = left
+                else:
+                    _inflight.pop(dst, None)
+                _prune_evicted_locked()
+
+
+def _preview_generate_locked(src, cache_dir, dst, evict_stamp):
+    """Remux body; caller holds _lock(dst) and the in-flight slot."""
+    try:
+        key = _key(src)
+    except OSError:
+        return src
+    with _guard:
+        if _fallback_active(key):
+            return src
+    if not _has_audio(src):
+        return src
+    os.makedirs(cache_dir, exist_ok=True)
+    contained = _contained_file(src)
+    if contained is None:
+        return src
+    # Tmp name derives from dst ("<dst>.<pid>.<ident>.part") so prune
+    # can lock the same key the generator holds; the old random
+    # ".preview-*.mp4.part" name locked a key nobody else used, and a
+    # zero-day prune deleted the remux mid-write. Not ".mp4" itself:
+    # prune only ages *.mp4/*.part, and "-f mp4" because ffmpeg can
+    # no longer infer the muxer from the extension.
+    tmp = f"{dst}.{os.getpid()}.{threading.get_ident()}.part"
+    try:
+        with open(contained, "rb") as fh:
+            media_sandbox.run_media(
+                ["ffmpeg", "-y", "-v", "error", "-threads", "1"]  # no -nostdin: fd input is stdin
+                + _fd_input_args() + [
+                 "-map", "0:v:0", "-an", "-c:v", "copy",
+                 "-movflags", "+faststart", "-f", "mp4", tmp],
+                stdin=fh, check=True, timeout=120, creationflags=_NO_WINDOW)
+        if not _valid_cache(tmp):
+            raise OSError("ffmpeg produced an invalid preview")
+        # Hold _guard across check+replace: evict stamps under
+        # _guard and removes after, so either the stamp is seen
+        # here (discard) or the evict removes the published file.
+        with _guard:
+            if _evicted_at.get(dst, 0) != evict_stamp:
+                # Evicted while remuxing (source deleted / cache
+                # cleared): publishing would resurrect the entry.
+                return src
+            os.replace(tmp, dst)
+    except Exception:
+        with _guard:
+            # An eviction during the remux also cleared the memo
+            # state; a failure from before it must not re-pin the
+            # original (with audio) after the caller asked to retry.
+            if _evicted_at.get(dst, 0) == evict_stamp:
+                if len(_original_fallback) >= 4096 and key not in _original_fallback:
+                    _original_fallback.pop(next(iter(_original_fallback)))
+                _original_fallback[key] = time.time()
+        return src  # make the route's ready_for() fallback effective too
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     return dst

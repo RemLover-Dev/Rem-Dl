@@ -33,6 +33,7 @@ ships with the next release.
 - **Marathon regression-proofing:** CI runs the suite on Ubuntu/Windows x Python 3.10/3.12 for `tests` pushes and PRs, plus Pylint, CodeQL and Build gates; coverage checklist completeness and root-docs consistency are pinned in CI. First open of a JXL no longer decodes it twice server-side.
 
 ### Fixed
+- **Thumbnail/preview race fixes (2026-12-31):** thumbnail and pixel-buffer publishes carry a generation stamp, so a stale render can no longer overwrite (or delete) the fresh thumbnail after its source image was replaced; prune skips in-flight temp files and entries regenerated since the stale list was taken; FolderWatcher restarts cleanly after stop (no double polling); preview/thumb caches are bounded.
 - **Glass tint follows the image (2026-12-31):** viewer glass (tags bar, top buttons, filmstrip, pills) no longer carries a fixed reddish-plum tint over every image. The shader derives the tint colour per pixel from the backdrop itself — the image's own hue at dark OKLab lightness, chroma damped/capped — so blue images get dark-blue glass, green gets dark-green, and neutral images get neutral dark glass with no colour cast. The CSS fallback fill/sheens are neutral dark to match.
 - Filmstrip thumbnails no longer show broken icons while the viewer is
   open: strip requests are exempt from the viewer thumbnail mute (with a

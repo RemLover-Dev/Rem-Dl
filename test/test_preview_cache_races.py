@@ -116,9 +116,52 @@ def test_prune_sweeps_aged_part_orphans(tmp_path):
     assert fresh.exists()
 
 
-def test_evict_stamps_never_dropped(tmp_path):
+def test_prune_part_tmp_locks_dst_key(tmp_path):
+    """The .part tmp must contend with the generator's dst lock, not
+    lock its own name (which nobody else holds)."""
+    from core import preview_cache as pc
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    dst = cache / "abc.mp4"
+    part = cache / "abc.mp4.123.456.part"
+    part.write_bytes(FTYP)
+    old = time.time() - 40 * 86400
+    os.utime(str(part), (old, old))
+    lock = pc._lock(str(dst))
+    lock.acquire()
+    try:
+        assert pc.prune_older_than(str(cache), days=30) == 0
+        assert part.exists()
+    finally:
+        lock.release()
+    assert pc.prune_older_than(str(cache), days=30) == 1
+    assert not part.exists()
+
+
+def test_evict_stamps_bounded(tmp_path):
     from core import preview_cache as pc
     for i in range(4200):
         pc.evict(str(tmp_path / f"v{i}.mp4"), str(tmp_path),
                  stat_info=(1, 2))
-    assert len(pc._evicted_at) >= 4200
+    assert len(pc._evicted_at) <= pc._EVICTED_MAX
+
+
+def test_evict_stamp_kept_while_generator_in_flight(tmp_path, monkeypatch):
+    """Bounding must never drop an in-flight generator's stamp: evict
+    during the remux, then flood the table past its bound — publish
+    must still be discarded, not resurrect the deleted source."""
+    from core import preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    cache = tmp_path / "cache"
+
+    def on_ffmpeg(cmd):
+        pc.evict(str(src), str(cache))
+        for i in range(pc._EVICTED_MAX + 100):
+            pc.evict(str(tmp_path / f"flood{i}.mp4"), str(cache),
+                     stat_info=(1, 2))
+        assert pc._cache_path(str(src), str(cache)) in pc._evicted_at
+
+    _stub_media(monkeypatch, on_ffmpeg)
+    assert pc.preview_path(str(src), str(cache)) == str(src)
+    assert not os.path.exists(pc._cache_path(str(src), str(cache)))

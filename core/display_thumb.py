@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -253,11 +254,14 @@ def _probe_stream(contained):
                     hdr_meta[_name] = round(_num / _den)
             except (ValueError, IndexError):
                 pass
+        if len(_hdr_meta_cache) >= _ALPHA_HINT_MAX:
+            _hdr_meta_cache.clear()
         _hdr_meta_cache[key] = hdr_meta
     except Exception:
         pass
     if len(_probe_cache) >= _ALPHA_HINT_MAX:
         _probe_cache.clear()
+        _hdr_meta_cache.clear()  # same keys: never outlive the probe memo
     _probe_cache[key] = (dims, fmt, transfer, primaries, space, color_range)
     return dims, fmt, transfer, primaries, space, color_range
 
@@ -668,6 +672,88 @@ def _thumb_cache_path(full, thumb_ext=".jpg", bucket=THUMB_PX):
     return os.path.join(_thumb_cache_dir(), hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{bucket}" + thumb_ext)
 
 
+class _GenerationStamps:
+    """Publish-vs-evict generations (the preview_cache pattern).
+
+    The thumb cache key is path-only, so a generator that decoded the
+    old source must not publish over a replacement, and an eviction
+    during generation must not be undone by the generator's later
+    os.replace. A generator captures the stamp via begin(); evict /
+    stale-invalidate stamps a fresh sequence number; publish re-checks
+    under `guard` across check+replace so either the stamp is seen
+    (discard) or the eviction deletes the published file. Stamps are
+    bounded, but an entry whose generator is still in flight is never
+    dropped — dropping it would let that generator publish after an
+    eviction. Dropping a stamp with no generator in flight is safe: a
+    later generator captures the then-current stamp either way."""
+
+    _MAX = 4096
+
+    def __init__(self):
+        self.guard = threading.Lock()
+        self._seq = 0
+        self._stamps = {}
+        self._inflight = {}
+
+    def _prune_locked(self):
+        while len(self._stamps) > self._MAX:
+            for key in list(self._stamps):
+                if key not in self._inflight:
+                    del self._stamps[key]
+                    break
+            else:
+                return  # everything left is in flight; keep it all
+
+    def begin(self, key):
+        """Register an in-flight generator; returns its stamp."""
+        with self.guard:
+            self._inflight[key] = self._inflight.get(key, 0) + 1
+            return self._stamps.get(key, 0)
+
+    def end(self, key):
+        with self.guard:
+            left = self._inflight.get(key, 0) - 1
+            if left > 0:
+                self._inflight[key] = left
+            else:
+                self._inflight.pop(key, None)
+            self._prune_locked()
+
+    def invalidate(self, key):
+        with self.guard:
+            self._seq += 1
+            self._stamps.pop(key, None)  # refresh eviction order
+            self._stamps[key] = self._seq
+            self._prune_locked()
+
+    def current_locked(self, key):
+        """Stamp for `key`; caller must hold `guard` (publish check)."""
+        return self._stamps.get(key, 0)
+
+
+# Thumb stamps keyed by realpath (all buckets + the hint share one
+# identity, and evict/route spellings of the same file must agree);
+# pixel stamps keyed by cache base (already source-versioned).
+_thumb_stamps = _GenerationStamps()
+_pixel_stamps = _GenerationStamps()
+# Per-source lock serializing want/evict/publish decisions for one
+# file: _thumb_want's destructive stale branch used to run unlocked,
+# so a reader that had read a stale hint could delete a fresh thumb
+# + hint another thread had just published. Weak values: no growth.
+_thumb_path_locks = weakref.WeakValueDictionary()
+_thumb_path_guard = threading.Lock()
+
+
+def _thumb_key(full):
+    return os.path.realpath(full)
+
+
+def _thumb_path_lock(full):
+    key = _thumb_key(full)
+    with _thumb_path_guard:
+        return _thumb_path_locks.setdefault(key, threading.RLock())
+
+
 DISPLAY_CACHE_MAX_BYTES = 512 * 1024 * 1024
 THUMB_CACHE_MAX_BYTES = 256 * 1024 * 1024
 _CACHE_PRUNE_EVERY = 100
@@ -699,7 +785,12 @@ def _prune_cache_dir(cache_dir, max_bytes):
     entries = []
     total = 0
     for name in names:
-        if name.endswith(".tmp"):
+        # In-flight generation tmps: "<cache>.<ident>.tmp" plus the
+        # ffmpeg/display variants ".tmp.png"/".tmp.jpg" and pixel
+        # ".json.tmp" — only the bare ".tmp" suffix was skipped, so a
+        # prune mid-generation deleted the file being written and the
+        # publish replace then failed (or served a missing thumb).
+        if ".tmp" in name or name.endswith(".part"):
             continue
         path = os.path.join(cache_dir, name)
         if not os.path.isfile(path):
@@ -708,14 +799,25 @@ def _prune_cache_dir(cache_dir, max_bytes):
             st = os.stat(path)
         except OSError:
             continue
-        entries.append((max(st.st_mtime, st.st_atime), st.st_size, path))
+        entries.append((max(st.st_mtime, st.st_atime), st.st_size, path,
+                        st.st_ino, st.st_mtime_ns))
         total += st.st_size
     if total <= max_bytes:
         return 0
     removed = 0
-    for _mtime, size, path in sorted(entries):
+    for _access, size, path, ino, mtime_ns in sorted(entries):
         if total <= max_bytes:
             break
+        # The list is stale by construction: a file touched (served)
+        # or regenerated since the scan is no longer the LRU entry
+        # that was measured — deleting it on the old timestamp threw
+        # away a live cache entry. Re-stat and skip anything changed.
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        if (st.st_ino, st.st_mtime_ns, st.st_size) != (ino, mtime_ns, size):
+            continue
         try:
             os.remove(path)
             total -= size
@@ -756,12 +858,18 @@ def _evict_caches(full, stat_info=None):
             pass
     except Exception:
         pass
-    for bucket in THUMB_BUCKETS:
-        for thumb_ext in (".png", ".jpg", ".json"):
-            try:
-                os.remove(_bucket_path(full, thumb_ext, bucket))
-            except OSError:
-                pass
+    # Stamp first: a thumb generator already decoding this path must
+    # not publish after the eviction, however the removes below go.
+    # Deletes run under the per-path lock so they cannot interleave
+    # with a publish's replace+hint pair.
+    _thumb_stamps.invalidate(_thumb_key(full))
+    with _thumb_path_lock(full):
+        for bucket in THUMB_BUCKETS:
+            for thumb_ext in (".png", ".jpg", ".json"):
+                try:
+                    os.remove(_bucket_path(full, thumb_ext, bucket))
+                except OSError:
+                    pass
     for ver in ("display-v4", "display-v3", "display-v2"):
         for suf in (".png", ".jpg"):
             try:
@@ -769,9 +877,14 @@ def _evict_caches(full, stat_info=None):
             except OSError:
                 pass
     for long_edge in (0, VIEWER_DISPLAY_LONG_EDGE):
+        try:
+            base = _pixel_cache_path(full, long_edge, stat_info)
+        except OSError:
+            continue  # source already gone and no pre-unlink identity
+        _pixel_stamps.invalidate(base)
         for suf in (".f16", ".json"):
             try:
-                os.remove(_pixel_cache_path(full, long_edge, stat_info) + suf)
+                os.remove(base + suf)
             except OSError:
                 pass
 
@@ -900,13 +1013,30 @@ def _thumb_source_version(full):
     return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def _remember_thumb_kind(full, suffix):
+def _write_thumb_hint(full, suffix, version):
+    """Raw hint write; caller holds the path lock (and, on publish,
+    the stamp guard) so hint and thumb land as one unit."""
     from core.atomic_io import write_json
     try:
         write_json(_thumb_cache_path(full, ".json"), {
-            "version": _thumb_source_version(full), "suffix": suffix}, backup=False)
+            "version": version, "suffix": suffix}, backup=False)
     except OSError:
         pass  # A missing hint may cost a header probe, never a thumbnail.
+
+
+def _remember_thumb_kind(full, suffix, version=None):
+    # `version` is the source identity the thumb was generated from,
+    # captured before generation. Re-statting here blessed old pixels
+    # with a replaced source's version — stale forever, because the
+    # hint then matched the new source. Callers that did not generate
+    # (suffix guesses in _thumb_want) leave it None and stamp current.
+    with _thumb_path_lock(full):
+        if version is None:
+            try:
+                version = _thumb_source_version(full)
+            except OSError:
+                return
+        _write_thumb_hint(full, suffix, version)
 
 
 def _thumb_want_fast(full, bucket=THUMB_PX):
@@ -937,12 +1067,21 @@ def _thumb_want_fast(full, bucket=THUMB_PX):
 
 
 def _thumb_want(full, bucket=THUMB_PX):
+    # Serialized per source: the stale branch below deletes files, and
+    # unlocked it raced publish — a reader holding a stale-hint verdict
+    # deleted the fresh thumb+hint another thread had just written.
+    with _thumb_path_lock(full):
+        return _thumb_want_locked(full, bucket)
+
+
+def _thumb_want_locked(full, bucket=THUMB_PX):
     """Restore the cached format without opening the source on every launch.
 
     Old JPEG thumbnails still get a one-time alpha check, so legacy flattened
     transparent sources regenerate as PNG. Hints expire if the source changes:
     a mismatch (edited source) or a missing hint (legacy entry, renames never
-    got one) drops the on-disk files so nobody serves stale pixels."""
+    got one) drops the on-disk files so nobody serves stale pixels.
+    Caller holds the per-path lock (see _thumb_want)."""
     import json
     try:
         with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
@@ -980,8 +1119,6 @@ def _thumb_want(full, bucket=THUMB_PX):
 
 def _preserve_converted_thumb(before, after):
     """Carry a ready thumbnail to the converted path without decoding pixels."""
-    import shutil
-    temporary = None
     try:
         # Do not open an uncached source just to decide that there is no cache.
         if not any(os.path.isfile(_thumb_cache_path(before, ext)) for ext in (".png", ".jpg")):
@@ -990,19 +1127,21 @@ def _preserve_converted_thumb(before, after):
         if not cached or not os.path.isfile(cached):
             return
         suffix = os.path.splitext(cached)[1]
-        target = _thumb_cache_path(after, suffix)
-        temporary = target + "." + str(threading.get_ident()) + ".tmp"
-        shutil.copyfile(cached, temporary)
-        os.replace(temporary, target)
-        _remember_thumb_kind(after, suffix)
+        # Publish through the same stamp+version gate as generation:
+        # an eviction of `after` (or its replacement) during the copy
+        # must not be undone by this carry-over, and the hint must
+        # carry the version captured now, not a later re-stat.
+        stamp = _thumb_stamps.begin(_thumb_key(after))
+        try:
+            version = _thumb_source_version(after)
+            with open(cached, "rb") as fh:
+                data = fh.read()
+            _thumb_cache_write(data, suffix, after,
+                               stamp=stamp, version=version)
+        finally:
+            _thumb_stamps.end(_thumb_key(after))
     except OSError:
         pass  # Cache failure must not break a verified image conversion.
-    finally:
-        if temporary and os.path.exists(temporary):
-            try:
-                os.remove(temporary)
-            except OSError:
-                pass
 
 
 def _generate_thumb_bytes(full, px=THUMB_PX):
@@ -1207,20 +1346,46 @@ def _cap_malloc_arenas():
         pass
 
 
-def _thumb_cache_write(data, thumb_ext, full, bucket=THUMB_PX):
-    """Atomic disk write + versioned hint for a freshly generated thumb."""
+def _thumb_cache_write(data, thumb_ext, full, bucket=THUMB_PX,
+                       stamp=None, version=None):
+    """Atomic disk write + versioned hint for a freshly generated thumb.
+
+    With `stamp`/`version` (captured before generation) the publish is
+    gated: an eviction/stale-invalidate during generation, or a source
+    replaced under the generator, discards the bytes instead of
+    publishing old pixels under the new source's hint. Returns the
+    cache path, or None when discarded. The stamp guard is held across
+    check+replace+hint so eviction either is seen here or deletes the
+    published pair afterwards — never interleaves between them."""
     cache_path = _bucket_path(full, thumb_ext, bucket)
     tmp = f"{cache_path}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, cache_path)
+        with _thumb_path_lock(full), _thumb_stamps.guard:
+            if stamp is not None and \
+                    _thumb_stamps.current_locked(_thumb_key(full)) != stamp:
+                return None
+            if version is not None:
+                try:
+                    current = _thumb_source_version(full)
+                except OSError:
+                    return None  # source vanished mid-generation
+                if current != version:
+                    return None
+            else:
+                try:
+                    version = _thumb_source_version(full)
+                except OSError:
+                    version = None
+            os.replace(tmp, cache_path)
+            if version is not None:
+                _write_thumb_hint(full, thumb_ext, version)
     finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-    _remember_thumb_kind(full, thumb_ext)
     _prune_generated_caches()
     return _bucket_path(full, thumb_ext, bucket)
 
@@ -1228,15 +1393,14 @@ def _thumb_cache_write(data, thumb_ext, full, bucket=THUMB_PX):
 def _dedup_shared_decode_thumb(path, _source):
     """Rescan hook: the dedup job just decoded `path` — persist a thumbnail for
     it if none exists. Generation is one ffmpeg pass (no second in-process
-    decode), so the caller's decode is not reused."""
-    try:
-        for ext in (".png", ".jpg"):
-            if os.path.isfile(_thumb_cache_path(path, ext)):
-                return
-    except OSError:
-        pass
-    data, thumb_ext, _mime = _generate_thumb_bytes(path)
-    _thumb_cache_write(data, thumb_ext, path)
+    decode), so the caller's decode is not reused. Goes through
+    _cached_thumb: the old existence-only check treated a stale thumb
+    as done forever, and generating outside the per-bucket lock
+    stampeded against route requests for the same file."""
+    want, _mime = _thumb_want(path)
+    if want and os.path.isfile(want):
+        return
+    _cached_thumb(path)
 
 
 # Generation coalescing (Gwenview ThumbnailGenerator cancel/coalesce
@@ -1245,8 +1409,7 @@ def _dedup_shared_decode_thumb(path, _source):
 # directly — two concurrent misses decoded the same source twice.
 # One per-(path,bucket) lock; waiters re-check the cache and serve
 # the winner's file. Weak values so the registry cannot grow.
-import weakref as _weakref
-_thumb_gen_locks = _weakref.WeakValueDictionary()
+_thumb_gen_locks = weakref.WeakValueDictionary()
 _thumb_gen_guard = threading.Lock()
 
 
@@ -1265,25 +1428,46 @@ def _cached_thumb(full, bucket=THUMB_PX):
     if cache_path and os.path.isfile(cache_path):
         return cache_path, mime
     with _thumb_gen_lock(full, bucket):
-        cache_path, mime = _thumb_want(full, bucket)
-        if cache_path and os.path.isfile(cache_path):
-            return cache_path, mime
-        data, thumb_ext, mime = _generate_thumb_bytes(full, bucket)
-        cache_path = _thumb_cache_write(data, thumb_ext, full, bucket)
-        return cache_path, "image/jpeg" if thumb_ext == ".jpg" else "image/png"
+        # A publish can be discarded when the source was replaced (or
+        # the cache evicted) mid-generation; regenerate against the
+        # current source instead of serving the old pixels. Bounded:
+        # a source being rewritten continuously fails this request
+        # (exceptions aren't cached, the next request retries).
+        for _attempt in range(3):
+            cache_path, mime = _thumb_want(full, bucket)
+            if cache_path and os.path.isfile(cache_path):
+                return cache_path, mime
+            stamp = _thumb_stamps.begin(_thumb_key(full))
+            try:
+                version = _thumb_source_version(full)
+                data, thumb_ext, mime = _generate_thumb_bytes(full, bucket)
+                cache_path = _thumb_cache_write(
+                    data, thumb_ext, full, bucket,
+                    stamp=stamp, version=version)
+            finally:
+                _thumb_stamps.end(_thumb_key(full))
+            if cache_path is not None:
+                return cache_path, \
+                    "image/jpeg" if thumb_ext == ".jpg" else "image/png"
+        raise RuntimeError("thumbnail source kept changing during generation")
 
 
 def _remove_stale_thumb(full):
     """Invalidate unusable thumb entries for `full` — only when a hint exists
-    but disagrees with the source, or a legacy file sits with no hint."""
-    for bucket in THUMB_BUCKETS:
-        for thumb_ext in (".json", ".png", ".jpg"):
-            try:
-                p = _bucket_path(full, thumb_ext, bucket)
-                if os.path.isfile(p):
-                    os.remove(p)
-            except OSError:
-                pass
+    but disagrees with the source, or a legacy file sits with no hint.
+    Stamps the generation first so an in-flight generator for the old
+    source cannot publish over the invalidation; deletes under the
+    per-path lock (re-entrant: _thumb_want already holds it)."""
+    _thumb_stamps.invalidate(_thumb_key(full))
+    with _thumb_path_lock(full):
+        for bucket in THUMB_BUCKETS:
+            for thumb_ext in (".json", ".png", ".jpg"):
+                try:
+                    p = _bucket_path(full, thumb_ext, bucket)
+                    if os.path.isfile(p):
+                        os.remove(p)
+                except OSError:
+                    pass
 
 
 # gallery page returns, then the browser starts asking for its thumbs —
@@ -1554,12 +1738,15 @@ def _pixel_target_dims(natural, long_edge):
     return max(1, round(w * scale)), max(1, round(h * scale))
 
 
-def _write_pixel_meta(cache_base, meta):
+def _write_pixel_meta_tmp(cache_base, meta):
+    """Meta staged to a tmp path; make_pixel_buffer replaces it together
+    with the .f16 under the stamp guard, so the pair never lands
+    half-and-half from two interleaved generations."""
     import json
     tmp = f"{cache_base}.{threading.get_ident()}.json.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(meta, fh)
-    os.replace(tmp, cache_base + ".json")
+    return tmp
 
 
 def _read_pixel_meta(cache_base):
@@ -1618,7 +1805,6 @@ def _pixel_via_ffmpeg(info, cache_base, long_edge):
             return None
         with open(tmp, "wb") as fh:
             fh.write(payload)
-        os.replace(tmp, cache_base + ".f16")
     except Exception:
         try:
             os.remove(tmp)
@@ -1632,8 +1818,7 @@ def _pixel_via_ffmpeg(info, cache_base, long_edge):
             "hdr": bool(info["hdr"]), "wide": bool(info["wide"]),
             "deep": bool(info["deep"]),
             **(info.get("hdr_meta") or {})}
-    _write_pixel_meta(cache_base, meta)
-    return meta
+    return tmp, meta  # staged; caller publishes the pair atomically
 
 
 def _pixel_via_worker(info, cache_base, long_edge, kind):
@@ -1652,7 +1837,6 @@ def _pixel_via_worker(info, cache_base, long_edge, kind):
         if os.path.getsize(tmp) != res["width"] * res["height"] * 8:
             os.remove(tmp)
             return None
-        os.replace(tmp, cache_base + ".f16")
     except OSError:
         return None
     meta = {"width": res["width"], "height": res["height"],
@@ -1662,8 +1846,19 @@ def _pixel_via_worker(info, cache_base, long_edge, kind):
             "hdr": bool(info["hdr"]), "wide": bool(info["wide"]),
             "deep": bool(info["deep"]),
             **(info.get("hdr_meta") or {})}
-    _write_pixel_meta(cache_base, meta)
-    return meta
+    return tmp, meta  # staged; caller publishes the pair atomically
+
+
+# One generation per cache base: concurrent viewer opens used to
+# stampede the same decode and interleave f16/meta replaces, landing
+# one generation's pixels under another's meta. Weak values, no growth.
+_pixel_gen_locks = weakref.WeakValueDictionary()
+_pixel_gen_guard = threading.Lock()
+
+
+def _pixel_gen_lock(cache_base):
+    with _pixel_gen_guard:
+        return _pixel_gen_locks.setdefault(cache_base, threading.Lock())
 
 
 def make_pixel_buffer(full, long_edge=0):
@@ -1679,27 +1874,52 @@ def make_pixel_buffer(full, long_edge=0):
         if w * h > PIXEL_MAX_PIXELS or max(w, h) > PIXEL_MAX_DIM:
             return None
     cache_base = _pixel_cache_path(info["path"], long_edge)
-    if os.path.exists(cache_base + ".f16"):
-        meta = _read_pixel_meta(cache_base)
-        if meta is not None:
-            return cache_base + ".f16", meta
-    os.makedirs(_display_cache_dir(), exist_ok=True)
-    if info["ext"] in (".heic", ".heif", ".exr"):
-        meta = _pixel_via_worker(info, cache_base, long_edge, "codecs")
-    elif info["gainmap"]:
-        # imagecodecs bundles libultrahdr; worker tries it first and
-        # falls back to our gain-map reconstruction when unavailable
-        meta = _pixel_via_worker(info, cache_base, long_edge, "codecs")
-        if meta is None:
-            meta = _pixel_via_worker(info, cache_base, long_edge, "gainmap")
-    elif info["profile"] and _icc_zscale_route(info["profile"]) is None \
-            and not info["hdr"]:
-        meta = _pixel_via_worker(info, cache_base, long_edge, "icc")
-    else:
-        meta = _pixel_via_ffmpeg(info, cache_base, long_edge)
-        if meta is None and not info["hdr"]:
-            meta = _pixel_via_worker(info, cache_base, long_edge, "icc")
-    if meta is None:
-        return None
+    with _pixel_gen_lock(cache_base):
+        if os.path.exists(cache_base + ".f16"):
+            meta = _read_pixel_meta(cache_base)
+            if meta is not None:
+                return cache_base + ".f16", meta
+        os.makedirs(_display_cache_dir(), exist_ok=True)
+        stamp = _pixel_stamps.begin(cache_base)
+        staged = None
+        meta_tmp = None
+        try:
+            if info["ext"] in (".heic", ".heif", ".exr"):
+                staged = _pixel_via_worker(info, cache_base, long_edge, "codecs")
+            elif info["gainmap"]:
+                # imagecodecs bundles libultrahdr; worker tries it first and
+                # falls back to our gain-map reconstruction when unavailable
+                staged = _pixel_via_worker(info, cache_base, long_edge, "codecs")
+                if staged is None:
+                    staged = _pixel_via_worker(info, cache_base, long_edge, "gainmap")
+            elif info["profile"] and _icc_zscale_route(info["profile"]) is None \
+                    and not info["hdr"]:
+                staged = _pixel_via_worker(info, cache_base, long_edge, "icc")
+            else:
+                staged = _pixel_via_ffmpeg(info, cache_base, long_edge)
+                if staged is None and not info["hdr"]:
+                    staged = _pixel_via_worker(info, cache_base, long_edge, "icc")
+            if staged is None:
+                return None
+            tmp, meta = staged
+            meta_tmp = _write_pixel_meta_tmp(cache_base, meta)
+            # Publish the pair under the stamp guard: an eviction
+            # during the decode either is seen here (discard both) or
+            # deletes both after; f16 and meta never split across
+            # generations or across an eviction.
+            with _pixel_stamps.guard:
+                if _pixel_stamps.current_locked(cache_base) != stamp:
+                    return None
+                os.replace(tmp, cache_base + ".f16")
+                os.replace(meta_tmp, cache_base + ".json")
+                meta_tmp = None
+        finally:
+            _pixel_stamps.end(cache_base)
+            for leftover in (staged[0] if staged else None, meta_tmp):
+                if leftover:
+                    try:
+                        os.remove(leftover)
+                    except OSError:
+                        pass
     _prune_generated_caches()
     return cache_base + ".f16", meta
