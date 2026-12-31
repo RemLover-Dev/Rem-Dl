@@ -224,6 +224,7 @@ Total: 366 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_favorites_convert_window.py`
 - [x] `test/test_fastjson.py` — JSON speed lane (2026-12-30)
 - [x] `test/test_frost_tranche.py` — frost tranche pinning
+- [x] `test/test_glow_corners_glass_panel.py` — glow corner + glass panel pins (read line-by-line on creation, 2026-12-31)
 - [x] `test/test_gallery_display_guards.py`
 - [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
 - [x] `test/test_hunt_batch_a_security.py` — hunt batch A (2026-12-30)

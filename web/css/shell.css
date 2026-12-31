@@ -74,7 +74,7 @@ input[type="radio"]:focus:not(:focus-visible) { outline: none !important; }
     background: var(--surface-2); border: 1px solid var(--line); color: var(--text-color); font-size: 13px; outline: none;
 }
 .nav-filter input::placeholder { color: var(--muted); }
-.nav-filter input:focus { border-color: color-mix(in srgb, var(--title-color) 55%, transparent); box-shadow: 0 0 14px 2px color-mix(in srgb, var(--title-color) 24%, transparent); }
+.nav-filter input:focus { border-color: color-mix(in srgb, var(--title-color) 55%, transparent); box-shadow: 0 0 16px -4px color-mix(in srgb, var(--title-color) 35%, transparent); }
 .tab-group-title {
     font-size: 11px; font-weight: 650; letter-spacing: 0.09em;
     color: var(--muted); margin: 16px 8px 6px; padding-right: 0;
@@ -114,7 +114,7 @@ input[type="password"], input[type="search"], select, textarea { padding: 8px 12
    both stair-step at the corners (Hanekawa 2026-12-30) */
 input:focus, select:focus, textarea:focus {
     border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
-    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--title-color) 24%, transparent) !important;
+    box-shadow: 0 0 16px -4px color-mix(in srgb, var(--title-color) 35%, transparent) !important;
 }
 input[type="checkbox"] { accent-color: var(--title-color); }
 .action-btn { box-shadow: var(--shadow);
@@ -767,7 +767,7 @@ textarea{border-radius:var(--ctl-r)}
  box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent);
  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
-:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),0 0 22px 2px color-mix(in srgb,var(--title-color) 45%,transparent)}
+:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-start-bg) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--title-color) 55%,transparent)}
 .action-btn[aria-busy="true"]{cursor:progress;filter:saturate(.75) brightness(.92)}
 :root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft);border:1px solid var(--frost-line);backdrop-filter:none}
 /* sidebar nav: same pill language as controls */
@@ -927,7 +927,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 :root[data-surface="frost"] input:focus,:root[data-surface="frost"] select:focus,:root[data-surface="frost"] textarea:focus,
 [data-theme="light"] input:focus,[data-theme="light"] select:focus,[data-theme="light"] textarea:focus{
  border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important;
- box-shadow:0 0 14px 2px color-mix(in srgb,var(--title-color) 24%,transparent)!important}
+ box-shadow:0 0 16px -4px color-mix(in srgb,var(--title-color) 35%,transparent)!important}
 @media (max-width:640px){
  button,.action-btn,.gallery-dropdown-btn{min-height:44px}
  .clear-log-btn{min-height:44px}
@@ -944,7 +944,7 @@ button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
 .field-row input[type="checkbox"],.field-row input[type="radio"]{flex:none!important;width:18px!important;height:18px!important;min-height:18px}
 .u-col-start4 input{flex:none!important;height:var(--ctl-h)!important;min-height:var(--ctl-h)!important}
 .dl-params-grid input{height:var(--ctl-h)!important}
-input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 8px 1px color-mix(in srgb,#ff9ff3 30%,transparent)}
+input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 8px -2px color-mix(in srgb,#ff9ff3 45%,transparent)}
 [data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
 /* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
    no crop/zoom from negative inset or scale); waves/banding are killed
@@ -962,7 +962,7 @@ input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#
    pink like Reset): original --btn-stop-bg #ff9ff3 from main, pink
    border/glow family, custom Stop BG setting still applies. */
 :root[data-surface="frost"] .action-btn.stop-btn,:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));color:var(--btn-stop-text);border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent)}
-:root[data-surface="frost"] .action-btn.stop-btn:hover,:root[data-surface="frost"] .action-btn.reset-btn:hover{box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 0 22px 2px color-mix(in srgb,var(--btn-stop-bg) 50%,transparent)}
+:root[data-surface="frost"] .action-btn.stop-btn:hover,:root[data-surface="frost"] .action-btn.reset-btn:hover{box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--btn-stop-bg) 60%,transparent)}
 .color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
 .color-pop{position:fixed;z-index:10000;width:232px;padding:14px;border-radius:16px;background:var(--surface-2,#171c26);color:var(--text-color,#fff);border:1px solid var(--line,#333);box-shadow:0 18px 50px rgba(0,0,0,.5)}
 [data-theme="light"] .color-pop{background:#fff;color:#17202e}
@@ -1013,12 +1013,25 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
  --ease-enter:cubic-bezier(.2,0,0,1);--ease-exit:cubic-bezier(.4,0,1,1);
  --accent-soft:color-mix(in srgb,var(--title-color) 16%,transparent);
  --accent-hover:color-mix(in srgb,var(--title-color) 82%,#fff);
- --glass-chip:blur(12px) saturate(1.35) brightness(.95);
- --glass-dock:blur(18px) saturate(1.3) brightness(.92);
- --glass-panel:blur(26px) saturate(1.3) brightness(.9) contrast(1.03);
+ /* Glass recipe translated from kwin-effects-glass defaults
+    (github.com/4v3ngR/kwin-effects-glass, GPL-3.0; see NOTICE.md):
+    BlurStrength 6/15 in every region + BlurFinetune 3 (upsample offset
+    0.5+3*0.13=0.89) is a dual-Kawase chain (3 iterations, offset 3.2)
+    whose kernel sigma works out to ~15px, so CSS blur(15px) on all
+    tiers. Saturation compensation is on by default there:
+    1.18+0.13*0.89 = 1.30 (luma-gated in the shader; CSS saturate()
+    cannot gate, so dark areas get the same boost). Brightness and
+    contrast default to 1.0 — readability comes from the tint fill
+    alpha below, not from dimming the backdrop. */
+ --glass-chip:blur(15px) saturate(1.3);
+ --glass-dock:blur(15px) saturate(1.3);
+ --glass-panel:blur(15px) saturate(1.3);
  --glass-fill:linear-gradient(160deg,rgb(255 255 255/.09),rgb(255 182 213/.04) 40%,rgb(16 6 12/.35));
- --glass-edge:inset 0 1px 0 rgb(255 255 255/.22),inset 1px 0 0 rgb(255 255 255/.07),
-  inset -1px 0 0 rgb(255 255 255/.10),inset 0 -1px 0 rgb(0 0 0/.35),
+ /* rim: kwin RimWidth 19 -> 1.9px band, specular corners top-right +
+    bottom-left by default, white; inset offsets put the bright edge on
+    those two corners, the 12px inset blur is the band falloff */
+ --glass-edge:inset -1px 1px 0 rgb(255 255 255/.22),inset 1px -1px 0 rgb(255 255 255/.12),
+  inset 0 -1px 0 rgb(0 0 0/.30),inset 0 0 12px rgb(255 255 255/.05),
   inset 0 0 24px rgb(255 105 180/.06);
  scrollbar-width:thin;scrollbar-color:rgb(255 95 162/.55) transparent;
 }
@@ -1039,7 +1052,7 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
 .action-btn:active{transform:translateY(1px)}
 .gallery-card{position:relative}
 .gallery-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
- box-shadow:inset 0 0 0 2px var(--title-color),0 0 16px -5px color-mix(in srgb,var(--title-color) 50%,transparent);
+ box-shadow:inset 0 0 0 2px var(--title-color);
  opacity:0;transition:opacity 180ms var(--ease-enter)}
 .gallery-card:hover::after,.gallery-card.selected::after{opacity:1}
 /* Dual focus ring: white inner + pink outer, keyboard only */
@@ -1047,20 +1060,38 @@ input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0
  box-shadow:0 0 0 4px color-mix(in srgb,var(--title-color) 75%,transparent)}
 input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:not(:focus-visible){
  outline:none}
-/* Glass tiers: viewer chrome dock, dialogs panel; letterbox/gallery solid */
-.gallery-viewer-top,.gallery-viewer-meta{
- background:var(--glass-fill),rgb(26 13 22/.62);
+/* Glass tiers: viewer chrome dock, dialogs panel; letterbox/gallery solid.
+   Expanded tags panel is the same glass as the collapsed bar (Hanekawa
+   2026-12-31) — its hover/pin rule in style.css used to repaint it solid. */
+.gallery-viewer-top,.gallery-viewer-meta,
+.gallery-viewer-meta:hover,.gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{
+ background:var(--glass-fill),rgb(26 13 22/.66);
  -webkit-backdrop-filter:var(--glass-dock);backdrop-filter:var(--glass-dock);
  border:1px solid rgb(255 255 255/.13);box-shadow:var(--glass-edge),0 8px 32px rgb(0 0 0/.45);
  border-radius:var(--radius-xl)}
 .modal,.dialog,[role="dialog"]{
  -webkit-backdrop-filter:var(--glass-panel);backdrop-filter:var(--glass-panel)}
+/* deband noise on the viewer glass: kwin NoiseStrength ~5 is additive
+   uniform [0,5)/255 (mean +0.8%); a static 3% gray dither is the CSS
+   approximation. Under the pills (first child), never animated. */
+.gallery-viewer-meta::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ pointer-events:none;opacity:.03;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 #galleryGrid,.gallery-viewer{background:#000}
 @media (prefers-reduced-transparency:reduce){
- .gallery-viewer-top,.gallery-viewer-meta,.modal,.dialog,[role="dialog"]{
+ .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
+ .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin,
+ .modal,.dialog,[role="dialog"]{
   backdrop-filter:none;-webkit-backdrop-filter:none;background:rgb(20 10 18/.96)}}
 @supports not (backdrop-filter:blur(1px)){
- .gallery-viewer-top,.gallery-viewer-meta{background:rgb(20 10 18/.92)}}
+ .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
+ .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{background:rgb(20 10 18/.92)}}
+/* lite effects kill backdrop-filter globally: glass tint alone over a
+   bright image is unreadable, so the meta bar/panel go near-solid */
+:root:not([data-effects="full"]) .gallery-viewer-meta,
+:root:not([data-effects="full"]) .gallery-viewer-meta:hover,
+:root:not([data-effects="full"]) .gallery-viewer-meta.menu-pin,
+:root:not([data-effects="full"]) .gallery-viewer-meta.band-pin{background:rgb(20 10 18/.94)}
 @media (forced-colors:active){
  .action-btn,.gallery-dropdown-btn{box-shadow:none}
  :focus-visible{outline:2px solid Highlight;box-shadow:none}}

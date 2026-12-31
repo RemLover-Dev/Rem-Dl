@@ -171,10 +171,12 @@ def test_glow_hover_only_symmetric_gallery_and_pills():
     style = (root / "web/css/style.css").read_text(encoding="utf-8")
     assert "0 8px 30px" not in CSS and "0 4px 14px" not in style
     assert ".action-btn:hover{filter:brightness(1.07);box-shadow:" in CSS
-    assert "0 0 22px 2px" in CSS  # symmetric: zero offsets
-    assert ".gallery-card:hover {\n    box-shadow: 0 0 18px 2px" in style
-    assert ".gallery-card.selected {\n    /* symmetric" in style
+    # Hanekawa 2026-12-31: positive spread drew a square second arc
+    # outside rounded corners; every glow is blur + negative spread now
+    assert "0 0 18px -4px" in CSS
+    assert ".gallery-card:hover {\n    box-shadow: 0 0 18px -4px" in style
+    assert ".gallery-card.selected {" in style
     assert "contain: layout paint;\n    cursor: pointer;\n    background: #0a0e17" not in style
     assert "padding: 14px;" in style  # grid room so glow not cropped
     assert "border: 1px solid rgba(0, 210, 211, 0.28);" in style  # queue pill
-    assert ".queue-chip:hover { background: rgba(0, 210, 211, 0.22); box-shadow: 0 0 14px 1px" in style
+    assert ".queue-chip:hover { background: rgba(0, 210, 211, 0.22); box-shadow: 0 0 14px -3px" in style

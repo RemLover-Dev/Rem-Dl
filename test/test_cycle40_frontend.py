@@ -48,7 +48,7 @@ def test_shadowed_frost_blocks_deleted():
     # preserved: black gallery, frost material, pink stop glow
     assert ".gallery-tab{background:#000}" in SHELL
     assert "background:var(--frost)!important" in SHELL
-    assert "0 0 22px 2px color-mix(in srgb,var(--btn-stop-bg) 50%,transparent)" in SHELL  # hover-only symmetric pink glow
+    assert "0 0 18px -4px color-mix(in srgb,var(--btn-stop-bg) 60%,transparent)" in SHELL  # hover-only symmetric pink glow, negative spread (no square corner arc)
     assert "#e05252" not in SHELL and "#c0392b" not in SHELL
 
 

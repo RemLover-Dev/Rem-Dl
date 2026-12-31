@@ -13,3 +13,15 @@ Rem-Dl is MIT-licensed. Optional components, when installed by the user:
   virtualizer in `web/js/virtual-grid.js` (own implementation).
 - Hydrus/Grabber/desktop viewers were design references only; no code
   copied (GPL/AGPL projects are ideas-only for this MIT codebase).
+- **kwin-effects-glass** (GPL-3.0, https://github.com/4v3ngR/kwin-effects-glass):
+  the viewer glass recipe in `web/css/shell.css` is a translation of its
+  default parameters into CSS — blur strength 6/15 with finetune 3
+  (dual-Kawase kernel sigma ≈ 15px → `blur(15px)`), saturation
+  compensation 1.18 + 0.13·0.89 ≈ 1.30, brightness/contrast 1.0, tint as
+  a separate fill layer, 1.9px rim with top-right/bottom-left specular
+  corners, and additive deband noise ≈ +0.8%. No shader or source code
+  was copied; values were re-derived for CSS `backdrop-filter` (which
+  cannot reproduce the shader's luma-gated saturation or refraction).
+  Adopted at the project owner's direction ahead of a planned
+  MIT → GPL-3.0 relicense; until that lands this entry is the
+  attribution record for the translated recipe.
