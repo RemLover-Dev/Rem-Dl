@@ -207,6 +207,37 @@ def test_folder_watch_diff_and_rename(tmp_path):
                             "renamed": [], "stats": {}}
 
 
+def test_folder_watch_diff_ambiguous_inode_no_crash():
+    """Cycle 85 (Lord AM/Rem): one removed file + two added hardlinks
+    sharing its inode must not pair (ambiguous) nor crash diff()."""
+    from core.folder_watch import diff
+    old = {"a.jpg": (4, 100, 7)}
+    new = {"b.jpg": (4, 100, 7), "c.jpg": (4, 100, 7)}
+    got = diff(old, new)
+    assert got["renamed"] == []
+    assert got["removed"] == ["a.jpg"]
+    assert got["added"] == ["b.jpg", "c.jpg"]
+    # Mirror image: two removed hardlinks, one added same inode.
+    got = diff(new, old)
+    assert got["renamed"] == []
+    assert got["added"] == ["a.jpg"]
+    assert got["removed"] == ["b.jpg", "c.jpg"]
+
+
+def test_folder_watcher_restart_after_stop(tmp_path):
+    """Cycle 85 test pin (Lord AM/Rem): a stopped watcher restarts."""
+    from core.folder_watch import FolderWatcher
+    watcher = FolderWatcher(tmp_path, lambda e, root: None, interval=0.05)
+    watcher.start()
+    watcher.stop()
+    watcher.start()
+    try:
+        assert watcher._thread is not None
+        assert watcher._thread.is_alive()
+    finally:
+        watcher.stop()
+
+
 # --- Print PDF -----------------------------------------------------------
 
 def test_print_layout_and_pdf(tmp_path):

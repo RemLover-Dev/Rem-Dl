@@ -75,10 +75,19 @@ def diff(old, new):
     for path in removed:
         if old[path][2]:
             by_inode.setdefault(old[path][2], []).append(path)
+    added_by_inode = {}
+    for path in added:
+        if new[path][2]:
+            added_by_inode.setdefault(new[path][2], []).append(path)
     still_added, still_removed = [], list(removed)
     for path in added:
         inode = new[path][2]
-        if inode and len(by_inode.get(inode, ())) == 1:
+        # Pair only when the inode is unique on BOTH sides: one
+        # removed file plus two added hardlinks sharing its inode is
+        # ambiguous (which link is the rename?) and pairing the
+        # first then re-pairing the second crashed on remove().
+        if inode and len(by_inode.get(inode, ())) == 1 \
+                and len(added_by_inode.get(inode, ())) == 1:
             old_path = by_inode[inode][0]
             renamed.append((old_path, path))
             still_removed.remove(old_path)
