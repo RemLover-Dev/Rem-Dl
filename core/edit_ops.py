@@ -74,7 +74,14 @@ def clamp_crop(crop, width, height, aspect=None):
     if ratio == "original":
         ratio = (width, height)
     if ratio:
-        aw, ah = ratio
+        try:
+            aw, ah = ratio
+            aw, ah = float(aw), float(ah)
+        except (TypeError, ValueError):
+            raise ValueError("aspect must be a preset or (w, h)") from None
+        if not (math.isfinite(aw) and math.isfinite(ah)) or aw <= 0 or ah <= 0:
+            raise ValueError("aspect must be positive")
+        aw, ah = max(1, round(aw * 1000)), max(1, round(ah * 1000))
         if w * ah > h * aw:      # too wide for the height: shrink width
             w = max(1, (h * aw) // ah)
         else:                     # too tall: shrink height
@@ -192,7 +199,7 @@ def render(image, crop=None, ops=(), aspect=None, adjust=None):
     """Flattened RGBA copy: adjustments, then ops, then crop. Input
     image is not mutated."""
     img = adjust_ops.apply_adjust(image, adjust)
-    ops = validate_ops(list(ops), img.width, img.height)
+    ops = validate_ops(list(ops or ()), img.width, img.height)
     # blur ops act on pixels, so they run before vector drawing
     for op in ops:
         if op["type"] == "blur":
@@ -251,6 +258,13 @@ def export_edit(src, dst, crop=None, ops=(), aspect=None, adjust=None,
     sources reuse their decoder. Returns dst.
     """
     src_real, dst_real = os.path.realpath(src), os.path.realpath(dst)
+    # hardlink alias: different path, same inode — overwriting it would
+    # destroy the original without overwrite_original
+    try:
+        if os.path.exists(dst_real) and os.path.samefile(src_real, dst_real):
+            dst_real = src_real
+    except OSError:
+        pass
     if src_real == dst_real and not overwrite_original:
         raise PermissionError(
             "refusing to overwrite the original without explicit confirm")

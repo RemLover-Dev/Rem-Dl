@@ -37,6 +37,10 @@ _SCAN_CAP = 128 * 1024 * 1024  # embedded previews live well inside this
 
 
 def _fit(image, max_edge):
+    try:
+        max_edge = max(0, min(16384, int(max_edge or 0)))
+    except (TypeError, ValueError):
+        max_edge = 0
     if max_edge and max(image.size) > max_edge:
         image = image.copy()
         image.thumbnail((max_edge, max_edge), Image.LANCZOS)
@@ -72,7 +76,8 @@ def embedded_preview(path):
         return None
     best = None
     start = 0
-    while True:
+    decoded = 0
+    while decoded < 64:  # candidate cap: scan stays bounded on junk
         soi = data.find(b"\xff\xd8\xff", start)
         if soi < 0:
             break
@@ -81,10 +86,13 @@ def embedded_preview(path):
             break
         blob = data[soi:eoi + 2]
         start = soi + 3
-        if best is not None and len(blob) <= best[0]:
-            continue
+        # rank by pixels only: a smaller-byte JPEG can be the larger
+        # preview (less noise), byte-size ranking skipped it
+        decoded += 1
         try:
             with Image.open(io.BytesIO(blob)) as probe:
+                if probe.width * probe.height > 160_000_000:
+                    continue
                 probe.verify()
             with Image.open(io.BytesIO(blob)) as opened:
                 opened.load()

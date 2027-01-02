@@ -25,6 +25,8 @@ def encode(image):
     for i in range(0, len(nibbles), 2):
         packed.append((nibbles[i] << 4) | nibbles[i + 1])
     w, h = image.size
+    if w <= 0 or h <= 0:
+        return None
     aspect = max(1, min(254, round(127 * w / max(1, h))))
     packed.append(aspect)
     return base64.urlsafe_b64encode(bytes(packed)).decode().rstrip("=")
@@ -34,6 +36,9 @@ def encode_file(path):
     try:
         from PIL import Image
         with Image.open(path) as im:
+            if im.width * im.height > 160_000_000:
+                return None  # placeholder never justifies a bomb decode
+            im.draft("RGB", (64, 64))  # JPEG shrink-on-load; no-op else
             im.load()
             return encode(im)
     except Exception:

@@ -517,9 +517,19 @@ def parse_gainmap_metadata(data):
                 if not values:
                     values = [float(m.group(1).strip())]
         if values:
+            import math as _math
+            if len(values) == 2 or not all(_math.isfinite(v) for v in values):
+                return None  # malformed channel list / nan / inf
             meta[field] = (values * 3)[:3] if len(values) == 1 else values[:3]
     if "GainMapMax" not in meta:
         return None
+    # clamp to the spec's sane envelope: 2**boost must stay finite and
+    # gamma a usable exponent, whatever the XMP claims
+    meta["GainMapMax"] = [max(-4.0, min(8.0, v)) for v in meta["GainMapMax"]]
+    for _f, _lo, _hi in (("GainMapMin", -4.0, 8.0), ("Gamma", 0.1, 10.0),
+                         ("OffsetSDR", 0.0, 1.0), ("OffsetHDR", 0.0, 1.0)):
+        if _f in meta:
+            meta[_f] = [max(_lo, min(_hi, v)) for v in meta[_f]]
     meta.setdefault("GainMapMin", [0.0] * 3)
     meta.setdefault("Gamma", [1.0] * 3)
     meta.setdefault("OffsetSDR", [1 / 64] * 3)

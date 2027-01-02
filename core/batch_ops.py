@@ -143,6 +143,10 @@ def plan(sources, dest_dir, action="convert", fmt="jpg", quality=90,
     if action != "convert" and not adjust_ops.is_identity(adjust):
         raise ValueError("adjustments need a convert action; "
                          "copy/move keep bytes identical")
+    try:
+        quality = max(1, min(100, int(quality)))
+    except (TypeError, ValueError):
+        quality = 90
     sources = list(sources or [])
     if len(sources) > MAX_SOURCES:
         raise ValueError(f"at most {MAX_SOURCES} sources per batch")
@@ -252,7 +256,38 @@ def execute(entries, dry_run=True, opener=None, *, roots):
     re-validated against `roots` here, at write time — a plan entry
     is never trusted as-is."""
     log, done, skipped, failed = [], 0, 0, 0
+    if not isinstance(entries, (list, tuple)) or len(entries) > MAX_SOURCES:
+        raise ValueError(f"at most {MAX_SOURCES} entries per batch")
     for entry in entries:
+        if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(k), str)
+                for k in ("src", "dst", "status", "action")):
+            failed += 1
+            log.append("FAIL malformed entry (re-validation)")
+            continue
+        # a forged/stale plan must not smuggle an unknown action (which
+        # fell through to OK), a junk format/quality, or an adjust spec
+        # describe() would raise on outside the per-file try
+        try:
+            entry = dict(entry)
+            entry["adjust"] = adjust_ops.validate_adjust(entry.get("adjust"))
+            q = entry.get("quality", 90)
+            entry["quality"] = max(1, min(100, int(q))) \
+                if not isinstance(q, bool) else 90
+        except (TypeError, ValueError):
+            failed += 1
+            log.append("FAIL malformed entry (re-validation)")
+            continue
+        if entry["action"] not in ACTIONS or (
+                entry["action"] == "convert"
+                and str(entry.get("format", "")).lower() not in _FORMATS) \
+                or (entry["action"] != "convert"
+                    and not adjust_ops.is_identity(entry["adjust"])):
+            failed += 1
+            log.append("FAIL malformed entry (re-validation)")
+            continue
+        if entry["action"] == "convert":
+            entry["format"] = str(entry["format"]).lower()
         label = f"{os.path.basename(entry['src'])} -> {entry['dst']}"
         if entry["status"] != "ok":
             skipped += 1

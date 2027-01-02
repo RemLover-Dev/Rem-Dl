@@ -52,6 +52,16 @@ def compress(path):
     staged = atomic_io.stage_path(path)
     try:
         with Image.open(path) as image:
+            want = "PNG" if os.path.splitext(path)[1].lower() == ".png" \
+                else "WEBP"
+            if image.format != want:
+                result["reason"] = \
+                    f"format/extension mismatch ({image.format} in " \
+                    f"{os.path.splitext(path)[1]}); declined"
+                return result
+            if image.width * image.height > 160_000_000:
+                result["reason"] = "image exceeds pixel cap; declined"
+                return result
             image.load()
             if getattr(image, "is_animated", False) or \
                     getattr(image, "n_frames", 1) > 1:
@@ -109,7 +119,7 @@ def compress(path):
 
 
 def compress_many(paths):
-    results = [compress(p) for p in paths]
+    results = [compress(p) for p in list(paths or [])[:2000]]
     return {"results": results,
             "changed": sum(1 for r in results if r["changed"]),
             "saved_bytes": sum(r["before"] - r["after"] for r in results

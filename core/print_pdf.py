@@ -17,6 +17,7 @@
 # PDF is the deliverable); grid/fixed/contact/full-page kept.
 """Print-to-PDF: paginate images onto paper, render with Pillow."""
 import io
+import math
 import os
 
 GUTTER_PT = 9          # 1/8 in between prints
@@ -101,20 +102,36 @@ def _cells(layout, content, aspect):
     if content[2] - content[0] <= 0 or content[3] - content[1] <= 0:
         return [], False
     if kind == "grid":
-        count = max(1, int(layout.get("count", 4)))
+        try:
+            count = int(layout.get("count", 4))
+        except (TypeError, ValueError):
+            count = 4
+        count = max(1, min(100, count))
         rows, cols = _pick_grid_shape(count, content, aspect)
         return _grid(content, cols, rows, GUTTER_PT, count), False
     if kind == "contact":
-        cols, rows = layout.get("grid", (4, 5))
-        cols, rows = int(cols), int(rows)
+        try:
+            cols, rows = layout.get("grid", (4, 5))
+            cols, rows = int(cols), int(rows)
+        except (TypeError, ValueError):
+            cols, rows = 4, 5
+        cols, rows = max(1, min(20, cols)), max(1, min(20, rows))
         if content[2] - content[0] > content[3] - content[1]:
             cols, rows = max(cols, rows), min(cols, rows)
         else:
             cols, rows = min(cols, rows), max(cols, rows)
         return _grid(content, cols, rows, CONTACT_GUTTER_PT), False
     if kind == "fixed":
-        w_in, h_in = layout.get("size_in", (4, 6))
-        return _fixed_cells((float(w_in) * 72, float(h_in) * 72),
+        try:
+            w_in, h_in = layout.get("size_in", (4, 6))
+            w_in, h_in = float(w_in), float(h_in)
+        except (TypeError, ValueError):
+            w_in, h_in = 4.0, 6.0
+        if not (math.isfinite(w_in) and math.isfinite(h_in)):
+            w_in, h_in = 4.0, 6.0
+        w_in = max(0.1, min(100.0, w_in))
+        h_in = max(0.1, min(100.0, h_in))
+        return _fixed_cells((w_in * 72, h_in * 72),
                              content, GUTTER_PT)
     return [content], False  # full page
 
@@ -128,7 +145,8 @@ def paginate(item_count, layout=None, paper="a4", orientation="auto",
     layout = layout or {"kind": "full"}
     page = PAPERS.get(str(paper).lower(), PAPERS["a4"])
     margin = MARGINS.get(str(margins).lower(), MARGINS["normal"])
-    aspect = first_aspect if first_aspect and first_aspect > 0 else 1.0
+    aspect = first_aspect if isinstance(first_aspect, (int, float)) \
+        and math.isfinite(first_aspect) and 0.01 < first_aspect < 100 else 1.0
 
     def rects(landscape):
         size = (max(page), min(page)) if landscape else (min(page), max(page))
@@ -162,7 +180,11 @@ def paginate(item_count, layout=None, paper="a4", orientation="auto",
     page_size, content = rects(landscape)
     cells, shrunk = _cells(layout, content, aspect)
     show_captions = captions or layout.get("kind") == "contact"
-    total = max(0, int(item_count)) * max(1, int(prints_per_item))
+    try:
+        total = max(0, int(item_count)) * max(1, min(100, int(prints_per_item)))
+    except (TypeError, ValueError):
+        total = 0
+    total = min(total, 10000)  # a print run, not an allocation attack
     pages = []
     if cells:
         for start in range(0, total, len(cells)):
@@ -216,7 +238,11 @@ def render_pdf(paths, layout=None, paper="a4", orientation="auto",
     Pages rasterize at `dpi`; captions are basenames. `opener(path)`
     may supply a PIL image (PSD/RAW); default Pillow open."""
     from PIL import Image, ImageDraw
-    paths = list(paths)
+    paths = list(paths)[:2000]
+    try:
+        dpi = max(36, min(600, int(dpi)))
+    except (TypeError, ValueError):
+        dpi = 200
     if not paths:
         return None
     images = []

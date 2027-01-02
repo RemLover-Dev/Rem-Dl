@@ -24,6 +24,7 @@ _TAIL = 65536
 _SCAN_CHUNK = 256 * 1024
 _HEIF_EXTS = (".heic", ".heif", ".hif")
 _SAMSUNG_MARKER = b"MotionPhoto_Data"
+_MAX_VIDEO_BYTES = 512 * 1024 * 1024  # extract reads into RAM; cap it
 
 
 def detect(path):
@@ -52,7 +53,8 @@ def extract_bytes(path, offset_from_end):
     """Embedded MP4 bytes, or None. Validates the ftyp box first and
     requires the exact declared length, so a truncated/planted offset
     never yields a partial video."""
-    if not path or offset_from_end <= 0:
+    if not path or not isinstance(offset_from_end, int) \
+            or offset_from_end <= 0 or offset_from_end > _MAX_VIDEO_BYTES:
         return None
     try:
         length = os.path.getsize(path)
@@ -94,7 +96,7 @@ def _from_xmp(path, length):
 
 def _parse_video_offset(text, length):
     for attr in ("MotionPhotoVideoOffset", "MicroVideoOffset"):
-        m = re.search(attr + r"=[\"'](\d+)[\"']", text)
+        m = re.search(attr + r"=[\"'](\d{1,12})[\"']", text)
         if m:
             offset = int(m.group(1))
             if 0 < offset < length:
@@ -114,7 +116,7 @@ def _parse_video_offset(text, length):
     if end < 0:
         end = text.find(">", idx)
     element = text[start:end + 2 if end >= 0 else idx + 500]
-    m = re.search(r"Item:Length=[\"'](\d+)[\"']", element)
+    m = re.search(r"Item:Length=[\"'](\d{1,12})[\"']", element)
     if m:
         offset = int(m.group(1))
         if 0 < offset < length:
@@ -188,7 +190,7 @@ def _parse_samsung(buf, marker_idx, buf_start, length):
     pos = window.find(b"ftyp")
     if pos >= 4:
         offset = length - (buf_start + after + pos - 4)
-        if offset > 0:
+        if 0 < offset < length:
             return True, offset
     # mpv2: "mpv2" + 4-byte BE video start + 4-byte BE video length.
     if buf[after:after + 4] == b"mpv2" and after + 12 <= len(buf):

@@ -19,6 +19,9 @@ _PATTERNS = (
     (r'([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/]*@', r'\1[redacted]@'),
     # query/fragment fields, incl. prefixed names like #rems-token=...
     (r'(?i)([?&#;][\w-]*?(?:' + _CRED + r')=)[^&\s#]+', r'\1[redacted]'),
+    # spaced equals: "password = hunter2" / "api_key= 'x'" leaked before
+    (r"(?i)\b((?:[\w-]*?(?:" + _CRED + r"))\s*=\s*)(?:\"[^\"]*\"|'[^']*'|\S+)",
+     r'\1[redacted]'),
     # bare form fields, quoted or not
     (r"(?i)\b((?:[\w-]*?(?:" + _CRED + r'))=)(?:"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s&"\']+)',
      r'\1[redacted]'),

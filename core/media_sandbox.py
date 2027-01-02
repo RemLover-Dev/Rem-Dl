@@ -43,7 +43,10 @@ def child_env(extra=None):
     env = {k: v for k, v in os.environ.items()
            if k.upper() in _CHILD_ENV_KEYS}
     if extra:
-        env.update(extra)
+        for k, v in dict(extra).items():
+            if isinstance(k, str) and isinstance(v, str) \
+                    and "\x00" not in k and "\x00" not in v and "=" not in k:
+                env[k] = v
     return env
 
 
@@ -149,6 +152,11 @@ def kill_media_tree(proc):
 
 def _spawn_kwargs(kwargs):
     kwargs.pop("shell", None)  # never: argv is list-form exec
+    # executable= would bypass the argv allowlist entirely;
+    # preexec_fn/pass_fds hand the child parent state/fds
+    for banned in ("executable", "preexec_fn", "pass_fds"):
+        kwargs.pop(banned, None)
+    kwargs["close_fds"] = True
     # scrubbed environment, always: a caller-passed env is treated as
     # an explicit overlay on the allowlist, never a full replacement
     # that could smuggle the parent's secrets back in
@@ -165,6 +173,20 @@ def _spawn_kwargs(kwargs):
     return kwargs
 
 
+def _clamp_limits(timeout, mem_mb, fsize_mb, cpu_s):
+    def _num(v, lo, hi, default):
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return default
+        return default if v != v else max(lo, min(hi, v))
+    timeout = _num(timeout, 1, 3600, 120)
+    mem_mb = int(_num(mem_mb, 64, 16384, 3072))
+    fsize_mb = int(_num(fsize_mb, 1, 8192, 700)) if fsize_mb else None
+    cpu_s = _num(cpu_s, 1, 3600, timeout) if cpu_s else None
+    return timeout, mem_mb, fsize_mb, cpu_s
+
+
 def run_media(argv, timeout=120, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwargs):
     """subprocess.run with sandbox limits. Same return type/params.
 
@@ -174,8 +196,8 @@ def run_media(argv, timeout=120, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwarg
     before TimeoutExpired propagates, so grandchildren are not
     orphaned."""
     argv = _validate_argv(argv)
-    if timeout is None:
-        timeout = 120
+    timeout, mem_mb, fsize_mb, cpu_s = _clamp_limits(
+        120 if timeout is None else timeout, mem_mb, fsize_mb, cpu_s)
     check = kwargs.pop("check", False)
     input_data = kwargs.pop("input", None)
     capture = kwargs.pop("capture_output", False)
@@ -220,8 +242,8 @@ def popen_media(argv, timeout=600, mem_mb=3072, fsize_mb=None, cpu_s=None, **kwa
     that time out must call kill_media_tree(proc), not proc.kill(),
     so descendants are not orphaned."""
     argv = _validate_argv(argv)
-    if timeout is None:
-        timeout = 600
+    timeout, mem_mb, fsize_mb, cpu_s = _clamp_limits(
+        600 if timeout is None else timeout, mem_mb, fsize_mb, cpu_s)
     return subprocess.Popen(
         _rlimit_wrap(argv, cpu_s or timeout, mem_mb << 20,
                      (fsize_mb << 20) if fsize_mb else None),

@@ -110,7 +110,8 @@ def validate_adjust(adjust):
 def is_identity(adjust):
     """True when a validated adjust spec changes nothing."""
     spec = validate_adjust(adjust)
-    return all(spec[k] == _RANGES[k][2] for k in _RANGES) \
+    return all(spec[k] == _RANGES[k][2] for k in _RANGES
+               if k != "unsharp_amount" or spec["unsharp"]) \
         and not any(spec[k] for k in _FLAGS if k != "threshold_color") \
         and spec["threshold"] is None
 
