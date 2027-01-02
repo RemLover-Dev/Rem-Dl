@@ -150,3 +150,69 @@ def test_tls_verification_is_on_by_default_and_opt_out(tmp_path, monkeypatch):
     # junk is not an opt-out: a typo must never silently disable TLS checks
     monkeypatch.setenv("VERIFY_TLS", "junk")
     assert SettingsManager(str(tmp_path)).get("verify_tls") is True
+
+
+# --- req_rate_limit: user pacing budget, fail-safe ---------------------------
+# Semantics: default 4 req/s; any finite positive value the user sets is
+# honored exactly (cap 10000). 0/negative/junk/non-finite are refused —
+# never stored — because the pacing gate reads <= 0 as "no pacing" and
+# a bad value must not silently disable it. There is no unlimited
+# setting; the UI shows the stored value faithfully.
+
+@pytest.mark.parametrize("value", [4, 2.5, 7, "2.5", 0.5])
+def test_rate_limit_user_value_round_trips(tmp_path, monkeypatch, value):
+    monkeypatch.setenv("REQ_RATE_LIMIT", "4")
+    manager = SettingsManager(str(tmp_path))
+    manager.update({"req_rate_limit": value})
+    assert manager.get("req_rate_limit") == float(value)
+    manager.save_config()
+    # live env (the pacing gate reads it) + .env for the next boot
+    assert float(os.environ["REQ_RATE_LIMIT"]) == float(value)
+    with open(manager._env_path(), encoding="utf-8") as f:
+        assert f"REQ_RATE_LIMIT='{manager.get('req_rate_limit')}'" in f.read()
+    # reload from the saved environment
+    assert SettingsManager(str(tmp_path)).get("req_rate_limit") == float(value)
+
+
+@pytest.mark.parametrize("bad", ["junk", "", "nan", "inf", "-inf", 0, "0",
+                                 -1, "-2.5", float("nan"), float("inf"),
+                                 True, None, [4]])
+def test_rate_limit_invalid_update_keeps_previous(tmp_path, monkeypatch, bad):
+    monkeypatch.setenv("REQ_RATE_LIMIT", "4")
+    manager = SettingsManager(str(tmp_path))
+    manager.update({"req_rate_limit": 2.5})
+    manager.update({"req_rate_limit": bad})
+    assert manager.get("req_rate_limit") == 2.5
+    manager.save_config()
+    assert os.environ["REQ_RATE_LIMIT"] == "2.5"
+
+
+@pytest.mark.parametrize("env", ["junk", "", "0", "-3", "nan", "inf", "-inf"])
+def test_rate_limit_invalid_env_defaults_to_four(tmp_path, monkeypatch, env):
+    monkeypatch.setenv("REQ_RATE_LIMIT", env)
+    assert SettingsManager(str(tmp_path)).get("req_rate_limit") == 4
+
+
+@pytest.mark.parametrize("env,expected", [("2.5", 2.5), ("7", 7),
+                                          ("0.5", 0.5), ("20000", 10000)])
+def test_rate_limit_env_value_honored_and_capped(tmp_path, monkeypatch,
+                                                 env, expected):
+    monkeypatch.setenv("REQ_RATE_LIMIT", env)
+    assert SettingsManager(str(tmp_path)).get("req_rate_limit") == expected
+
+
+def test_rate_limit_ui_wiring_shows_stored_value():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "web/index.html").read_text(encoding="utf-8")
+    script = (root / "web/js/script.js").read_text(encoding="utf-8")
+    # input aligned with the backend: positive, fractional allowed,
+    # same 10000 cap, default 4
+    assert 'id="reqRateLimit" value="4" min="0.1" max="10000" step="any"' in html
+    # load must not hide a stored value behind `|| 4`
+    assert "config.req_rate_limit || 4" not in script
+    assert "Number(config.req_rate_limit)" in script
+    # save validates instead of storing the raw input string
+    assert 'globalNetConfig.req_rate_limit = document.getElementById("reqRateLimit").value' not in script
+    assert "Number.isFinite(_rrl) && _rrl > 0" in script
+    assert "Math.min(_rrl, 10000)" in script

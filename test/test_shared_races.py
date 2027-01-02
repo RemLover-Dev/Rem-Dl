@@ -96,9 +96,9 @@ def test_remember_filename_concurrent_no_lost_increments(tmp_path, monkeypatch):
         t.join(10)
     assert len(dl.dl_history) == 200
     dl._flush_history()
-    saved = json.loads(open(os.path.join(
-        dl.site_root, "download_history.json")).read())
-    assert set(saved) == dl.dl_history
+    # history is an append journal now: names land in the .journal
+    # sidecar (base folds in on compaction), load unions both
+    assert shared.load_history(dl.site_root) == dl.dl_history
 
 
 def test_save_history_stale_instance_cannot_erase_newer(tmp_path):
