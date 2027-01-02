@@ -45,10 +45,12 @@ def normalize_tags(value):
     for t in items:
         if not isinstance(t, str):
             continue
-        t = t.strip()
+        t = t.strip()[:200]
         key = t.lower()
         if t and key not in seen:
             seen.add(key); out.append(t)
+        if len(out) >= 500:
+            break
     return out
 
 
@@ -65,7 +67,9 @@ def http_url(url):
         parts = urlsplit(url)
     except ValueError:
         return False
-    return parts.scheme.lower() in ("http", "https") and bool(parts.netloc)
+    return parts.scheme.lower() in ("http", "https") \
+        and bool(parts.hostname) and not parts.username \
+        and not parts.password  # no credential-bearing file URLs
 
 
 def str_field(post, key):

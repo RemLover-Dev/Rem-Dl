@@ -9,6 +9,8 @@ from workers import (
     parse_rating_codes,
     safe_ensure_dir,
     sanitize_filename,
+    http_url,
+    normalize_tags,
     str_field,
 )
 from core.fastjson import aio_json
@@ -245,7 +247,7 @@ class SankakuWorker(BaseWorker):
                     continue
 
                 url = str_field(post, "file_url")
-                if not url:
+                if not http_url(url):
                     continue
 
                 ext = str_field(post, "file_ext").lower()
@@ -297,7 +299,7 @@ class SankakuWorker(BaseWorker):
                     copyrights = []
                     metadata_tags = []
 
-                if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, rating=RATING_CANON.get(post_rating), source_md5=post.get("md5")):
+                if await self.enqueue_download(url, filepath, filename, normalize_tags(tags_list), normalize_tags(artists), normalize_tags(characters), normalize_tags(copyrights), normalize_tags(metadata_tags), rating=RATING_CANON.get(post_rating), source_md5=post.get("md5")):
                     collected_count += 1
 
             page += 1

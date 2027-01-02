@@ -16,7 +16,7 @@ from core.shared import (
     media_subdir,
     validated_session_get,
 )
-from workers import BaseWorker
+from workers import BaseWorker, http_url, normalize_tags
 
 # session store lives with the other per-install runtime state, not the cwd
 TWSCRAPE_DB = os.path.join(DATABASE_DIR, "x_accounts.db")
@@ -128,7 +128,7 @@ class XWorker(BaseWorker):
         """Force ?name=orig (original size). Returns (extension, url), or
         (None, None) when the URL names a non-photo extension — callers
         skip those pieces instead of saving an exe/svg/html as a photo."""
-        if not isinstance(url, str) or not url.strip():
+        if not http_url(url):
             return None, None
         # fragment first: ".../AbC.jpg#x" / "?format=exe#y" must not smuggle
         # an extension past the allowlist (or into the filename)
@@ -159,11 +159,13 @@ class XWorker(BaseWorker):
         for t in (getattr(tweet, "hashtags", None) or []):
             if not isinstance(t, str):
                 continue  # a malformed payload must not kill the tweet
-            t = t.strip().lstrip("#").lower()
+            t = t.strip().lstrip("#").lower()[:200]
             if t and t not in seen:
                 seen.add(t)
                 tags.append(t)
-        return tags
+            if len(tags) >= 100:
+                break
+        return normalize_tags(tags)
 
     def _loguru_sink(self, message):
         # forward twscrape's own logger (rate-limit waits, login failures,

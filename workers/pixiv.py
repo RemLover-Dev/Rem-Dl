@@ -43,7 +43,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker
+from workers import BaseWorker, http_url, normalize_tags
 from core.fastjson import response_json
 
 CLIENT_ID = "MOBrBDS8blbauoSck0ZfDbtuzpyT"
@@ -482,8 +482,8 @@ class PixivWorker(BaseWorker):
             return 0
 
         raw_tags = work.get("tags")
-        tags = [t["name"] for t in raw_tags
-                if isinstance(t, dict) and isinstance(t.get("name"), str)] \
+        tags = normalize_tags([t["name"] for t in raw_tags
+                if isinstance(t, dict) and isinstance(t.get("name"), str)]) \
             if isinstance(raw_tags, list) else []
         if self.exclude_tags and any(t.lower() in self.exclude_tags
                                      for t in tags):
@@ -576,7 +576,7 @@ class PixivWorker(BaseWorker):
                     continue
                 urls = img.get("image_urls")
                 url = urls.get("original") if isinstance(urls, dict) else None
-                if not isinstance(url, str) or not url:
+                if not http_url(url):
                     continue
                 ext = _url_ext(url)
                 if ext not in _IMAGE_EXTS:
@@ -585,10 +585,10 @@ class PixivWorker(BaseWorker):
             return result
 
         url = ms.get("original_image_url")
-        if not isinstance(url, str) or not url:
+        if not http_url(url):
             image_urls = work.get("image_urls")
             url = image_urls.get("original") if isinstance(image_urls, dict) else None
-            if not isinstance(url, str) or not url:
+            if not http_url(url):
                 return []
 
         if work.get("type") == "ugoira":

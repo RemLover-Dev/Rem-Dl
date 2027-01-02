@@ -12,7 +12,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker
+from workers import BaseWorker, normalize_tags
 from core import fastjson as json
 from core.fastjson import response_json
 
@@ -354,7 +354,7 @@ class EShuushuuWorker(BaseWorker):
                     safe_ensure_dir(download_dir)
                     filepath = os.path.join(download_dir, out_name)
 
-                    if await self.enqueue_download(cdn_url, filepath, out_name, general, artists, characters, copyrights, []):
+                    if await self.enqueue_download(cdn_url, filepath, out_name, normalize_tags(general), normalize_tags(artists), normalize_tags(characters), normalize_tags(copyrights), []):
                         collected += 1
 
                 except Exception as e:

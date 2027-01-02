@@ -23,7 +23,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker, str_field
+from workers import BaseWorker, normalize_tags, str_field
 
 API = "https://api.anime-pictures.net/api/v3"
 PER_PAGE = 80
@@ -76,6 +76,10 @@ def _detail_tags(detail):
         elif kind == 5: copyrights.append(name)
         elif kind == 7: metadata_tags.append(name)
         else: general.append(name)
+    artists, characters, copyrights, metadata_tags, general = (
+        normalize_tags(artists), normalize_tags(characters),
+        normalize_tags(copyrights), normalize_tags(metadata_tags),
+        normalize_tags(general))
     names = artists + characters + copyrights + metadata_tags + general
     return names, artists, characters, copyrights, metadata_tags, general
 
@@ -84,7 +88,11 @@ def _dl_url(file_url):
     # quote each path segment (keep '/') so spaces/# in a hostile or odd
     # file_url can't reshape the URL; a real query string rides along raw
     path, _, query = file_url.split("#", 1)[0].partition("?")
-    path = path.lstrip("/")
+    # drop any scheme/host and dot segments a hostile file_url carries:
+    # only a plain relative picture path may ride onto our fixed host
+    path = "/".join(seg for seg in path.lstrip("/").split("/")
+                    if seg not in ("", ".", ".."))[:512]
+    query = query[:512] if all(c not in query for c in " \t\r\n") else "" 
     url = f"https://api.anime-pictures.net/pictures/download_image/{quote(path, safe='/')}"
     return f"{url}?{query}" if query else url
 

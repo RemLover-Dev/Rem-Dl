@@ -1,7 +1,8 @@
 import os
 from urllib.parse import quote, urlsplit
 
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (BaseWorker, folder_component, http_url,
+                     normalize_tags, safe_ensure_dir, sanitize_filename)
 from core.fastjson import aio_json
 
 
@@ -11,8 +12,8 @@ class NekosBestWorker(BaseWorker):
         # the dropdown sends a space-joined list; single strings still work
         # dedupe: a duplicated category survived exhaustion removal and
         # kept polling a dead pool
-        self.categories = list(dict.fromkeys(
-            c for c in str(category or "").replace(",", " ").split() if c)) or ["neko"]
+        self.categories = normalize_tags(
+            str(category or "").replace(",", " "))[:20] or ["neko"]
         safe_cat = folder_component(self.categories[0], fallback="neko")
         self.cat_dir = os.path.join(self.site_root, safe_cat)
         safe_ensure_dir(self.cat_dir)
@@ -81,17 +82,17 @@ class NekosBestWorker(BaseWorker):
                 if not isinstance(item, dict):
                     continue
                 url = item.get("url")
-                if not isinstance(url, str) or not url:
+                if not http_url(url):
                     continue
                 raw_filename = urlsplit(url).path.rsplit('/', 1)[-1]
                 filename = sanitize_filename(raw_filename, fallback="neko.jpg")
                 filepath = os.path.join(cat_dir, filename)
                 # image categories carry artist_name; GIF categories only anime_name
                 artist_name = item.get("artist_name")
-                artists = [artist_name] if isinstance(artist_name, str) and artist_name else []
+                artists = normalize_tags([artist_name])
                 # anime_name is the series title — copyright bucket, GIFs only
                 anime_name = item.get("anime_name")
-                copyrights = [anime_name] if isinstance(anime_name, str) and anime_name else []
+                copyrights = normalize_tags([anime_name])
                 if await self.enqueue_download(url, filepath, filename, [cat],
                                                artists, copyrights=copyrights):
                     collected_count += 1

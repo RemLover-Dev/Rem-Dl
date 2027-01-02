@@ -5,11 +5,11 @@ from typing import cast
 import aiohttp
 
 try:
-    from workers import INVALID_RATING, BaseWorker, parse_rating_codes, str_field
+    from workers import INVALID_RATING, BaseWorker, http_url, normalize_tags, parse_rating_codes, str_field
 except ImportError:
     import sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from workers import INVALID_RATING, BaseWorker, parse_rating_codes, str_field
+    from workers import INVALID_RATING, BaseWorker, http_url, normalize_tags, parse_rating_codes, str_field
 
 from core.database import DATABASE_DIR, DatabaseManager
 from core.fastjson import aio_json
@@ -353,7 +353,7 @@ class GsbooruWorker(BaseWorker):
                     continue
 
                 file_url = str_field(post, "file_url")
-                if not file_url:
+                if not http_url(file_url):
                     continue
 
                 # strip fragment+query before parsing any extension, or
@@ -432,11 +432,7 @@ class GsbooruWorker(BaseWorker):
 
                 # ponytail: the API returns one flat tag_string —
                 # categories come from the cached /api/tags lookups
-                tag_names = [
-                    t
-                    for t in str_field(post, "tag_string").split()
-                    if t
-                ]
+                tag_names = normalize_tags(str_field(post, "tag_string"))
                 if self._excluded(tag_names):
                     continue
                 await self._fetch_tag_types(tag_names)

@@ -5,7 +5,8 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker, INVALID_RATING, parse_rating_codes
+from workers import (BaseWorker, INVALID_RATING, http_url,
+                     normalize_tags, parse_rating_codes)
 from core.fastjson import aio_json
 
 # API rating codes -> canonical gallery ratings (API words differ from the
@@ -16,7 +17,7 @@ NEKOSAPI_RATING_CANON = {"safe": "safe", "suggestive": "sensitive",
 class NekosApiWorker(BaseWorker):
     def __init__(self, tags, amount, rating, net_config):
         super().__init__("nekosapi", "NekosAPI", amount, net_config)
-        self.tags = [t.strip() for t in str(tags or "").split(",") if t.strip()]
+        self.tags = normalize_tags(str(tags or "").replace(",", " "))[:50]
         self.exclusions = []
         for t in self.tags[:]:
             if t.startswith("-"):
@@ -105,7 +106,7 @@ class NekosApiWorker(BaseWorker):
                 if self.rating_allowed and img_rating not in self.rating_allowed:
                     continue
                 url = img.get("url")
-                if not isinstance(url, str) or not url: continue
+                if not http_url(url): continue
                 img_id = img.get("id")
                 if not isinstance(img_id, (str, int)) or img_id == "":
                     continue
@@ -116,8 +117,8 @@ class NekosApiWorker(BaseWorker):
                 folder = self.rating_dirs.get(img_rating) or self.fallback_dir
                 filepath = os.path.join(self.tag_dir, folder, filename)
                 raw_t = img.get("tags")
-                tag_list = self.tags + ([t for t in raw_t if isinstance(t, str) and t]
-                                        if isinstance(raw_t, list) else [])
+                tag_list = normalize_tags(
+                    self.tags + (raw_t if isinstance(raw_t, list) else []))
                 artist_name = img.get("artist_name")
                 artists = [artist_name] if isinstance(artist_name, str) and artist_name else []
                 if await self.enqueue_download(url, filepath, filename, tag_list, artists,

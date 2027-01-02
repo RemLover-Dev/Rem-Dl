@@ -3,7 +3,8 @@ import os
 import random
 
 from core.shared import await_thread, pace_requests, pace_session
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (BaseWorker, folder_component, http_url,
+                     normalize_tags, safe_ensure_dir, sanitize_filename)
 
 # Safeguard importlib.metadata in frozen bundles (e.g. PyInstaller standalone / portable builds)
 try:
@@ -191,7 +192,7 @@ class Rule34Worker(BaseWorker):
                 # rule34Py puts mp4s in .video with .image empty — without
                 # the fallback every mp4 post was silently skipped
                 file_url = getattr(result, "image", "") or getattr(result, "video", "")
-                if not isinstance(file_url, str) or not file_url:
+                if not http_url(file_url):
                     continue
 
                 # strip query/fragment first: "file.jpg?client=1" must yield
@@ -260,6 +261,11 @@ class Rule34Worker(BaseWorker):
 
                 # rule34Py maps the API's JSON `hash` (the source md5) to the
                 # Post.hash property — `pHash` in the lib is a local variable
+                tags_list = normalize_tags(tags_list)
+                artists = normalize_tags(artists)
+                characters = normalize_tags(characters)
+                copyrights = normalize_tags(copyrights)
+                metadata_tags = normalize_tags(metadata_tags)
                 if await self.enqueue_download(file_url,
                     filepath,
                     filename,

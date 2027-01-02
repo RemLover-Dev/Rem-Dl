@@ -32,7 +32,7 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker
+from workers import BaseWorker, http_url
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -207,6 +207,8 @@ def _allowed_img_url(url):
     None. Query is ignored for the ext check (and kept: some CDNs sign it),
     so "x.exe?y=.jpg" and "x.jpg#y.exe" both resolve by the real path."""
     if not isinstance(url, str) or not url.strip():
+        return None
+    if not http_url(url):
         return None
     clean = url.strip().split("#", 1)[0]
     path = clean.split("?", 1)[0]

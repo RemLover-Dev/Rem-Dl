@@ -1,7 +1,8 @@
 import os
 from urllib.parse import quote, urlsplit
 
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (BaseWorker, folder_component, http_url,
+                     safe_ensure_dir, sanitize_filename)
 from core.fastjson import aio_json
 
 GIF_ONLY = {"ngif", "hug", "pat", "cuddle", "tickle", "feed", "slap", "kiss", "smug"}
@@ -12,7 +13,8 @@ MIXED = {"goose", "wallpaper", "lizard", "span"}
 class NekosLifeWorker(BaseWorker):
     def __init__(self, category, amount, net_config, fmt="both"):
         super().__init__("nekos_life", "Nekos.life", amount, net_config)
-        self.category = str(category or "").strip() or "neko"
+        self.category = str(category or "").strip().split()[0][:64] \
+            if str(category or "").strip() else "neko"
         self.safe_category = folder_component(self.category, fallback="neko")
         self.fmt = fmt if fmt in ("both", "gif", "image") else "both"
         # lewd/gasm are adult categories — stored rating beats the
@@ -51,7 +53,7 @@ class NekosLifeWorker(BaseWorker):
                     data = await aio_json(resp)
 
                 url = data.get("url") if isinstance(data, dict) else None
-                if not isinstance(url, str) or not url:
+                if not http_url(url):
                     self.log("No URL in response.")
                     break
                 consecutive_failures = 0

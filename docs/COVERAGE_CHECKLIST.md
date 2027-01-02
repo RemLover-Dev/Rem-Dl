@@ -242,6 +242,7 @@ Total: 424 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned
 - [x] `test/test_perf_tranche_lane_a.py` — authored + read whole (2027-01-02, perf lane A)
 - [x] `test/test_pixel_cap_settings_merge.py`
 - [x] `test/test_preview_cache_races.py` (deep-read, cycle 42 takeover 2026-12-30)
+- [x] `test/test_queue87_133_invented.py` — invented queue 87-133 equivalents (2027-01-02)
 - [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
 - [x] `test/test_shared_thread_claim_safety.py`
 - [x] `test/test_ssrf_redirect_auth.py`
