@@ -124,3 +124,21 @@ def test_general_view_reads_and_clears_every_source(store):
     # cleared keys are remembered: the next scan must not re-notify them
     assert notifications.ingest("gelbooru", [{"external_id": "111"}]) == []
     assert notifications.ingest("pixiv", [{"external_id": "222"}]) == []
+
+
+def test_stat_key_distinguishes_replaced_file(store, tmp_path):
+    # an atomic replace can land a same-size file with the same
+    # mtime_ns; the inode in the cache key is what notices the swap
+    import os
+
+    with open(store, "w", encoding="utf-8") as fh:
+        fh.write("{}")
+    before = notifications._stat_key()
+    replacement = tmp_path / "replacement.json"
+    replacement.write_text("{}", encoding="utf-8")
+    st = os.stat(store)
+    os.utime(replacement, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.replace(replacement, store)
+    after = notifications._stat_key()
+    assert before[2:] == after[2:]  # same mtime_ns + size...
+    assert before != after  # ...but a different inode

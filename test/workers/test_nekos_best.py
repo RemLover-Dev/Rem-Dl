@@ -1,4 +1,8 @@
-"""nekos.best image results carry artist_name — it must ride the queue as the artist bucket."""
+"""nekos.best image results carry artist_name — it must ride the queue as the artist bucket.
+
+The fake enqueue_download copies BaseDownloader.enqueue_download's exact
+signature (no **kw) so a call-site/signature drift breaks these tests
+instead of being silently absorbed."""
 import asyncio
 import os
 
@@ -39,7 +43,10 @@ def _worker(tmp_path, monkeypatch, payload, category="neko", amount=1):
     setattr(w, "session", _Session(payload))
     calls = []
 
-    async def fake_enqueue(url, filepath, filename, tags_list, artists=None, copyrights=None, **kw):
+    async def fake_enqueue(url, filepath, filename, tags_list, artists=None,
+                           characters=None, copyrights=None, metadata_tags=None,
+                           outfits=None, groups=None, hair=None, eyes=None,
+                           rating=None, source_md5=None, prefetched=None):
         calls.append((tags_list, artists, copyrights or []))
         return True
 
@@ -86,7 +93,10 @@ def test_multi_category_round_robin(tmp_path, monkeypatch):
     setattr(w, "session", _S())
     calls = []
 
-    async def fake_enqueue(url, filepath, filename, tags_list, artists=None, copyrights=None, **kw):
+    async def fake_enqueue(url, filepath, filename, tags_list, artists=None,
+                           characters=None, copyrights=None, metadata_tags=None,
+                           outfits=None, groups=None, hair=None, eyes=None,
+                           rating=None, source_md5=None, prefetched=None):
         calls.append((url, tags_list))
         return True
 
@@ -121,7 +131,10 @@ def test_exhausted_category_does_not_cascade(tmp_path, monkeypatch):
 
     setattr(w, "session", _S())
 
-    async def fake_enqueue(*args, **kw):
+    async def fake_enqueue(url, filepath, filename, tags_list, artists=None,
+                           characters=None, copyrights=None, metadata_tags=None,
+                           outfits=None, groups=None, hair=None, eyes=None,
+                           rating=None, source_md5=None, prefetched=None):
         return False
 
     setattr(w, "enqueue_download", fake_enqueue)

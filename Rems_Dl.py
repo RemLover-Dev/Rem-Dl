@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
+# pylint: disable=invalid-name  # entry-point module name is frozen by Rems_Dl.spec
 
 # Worker entry must precede GUI imports, migrations, workers and server startup.
 # The same branch supports source installs and rebuilt frozen applications.
 import sys
+
+# Media sandbox worker (core/media_worker.py): ONE PIL job in a
+# disposable child. This check MUST stay above the heavy imports —
+# it used to sit ~240 lines down, so every thumb/display job paid
+# ~0.9s importing Flask/requests/the whole app before decoding.
+if len(sys.argv) > 1 and sys.argv[1] == "--media-worker":
+    from core.media_worker import main as _media_worker_main
+    sys.exit(_media_worker_main(sys.argv))
 
 if len(sys.argv) == 4 and sys.argv[1] == '--rems-jxl-worker':
     from core.jxl.worker import run as _run_jxl_worker
@@ -27,12 +36,6 @@ except Exception:
     pass
 
 import ctypes
-import contextlib
-
-try:
-    _libc = ctypes.CDLL("libc.so.6")
-except OSError:
-    _libc = None  # Windows/macOS: no malloc_trim, arenas are not the issue there
 
 if sys.platform == "win32":
     try:
@@ -44,7 +47,7 @@ if sys.platform == "win32":
 import hashlib
 import html
 import io
-import json
+from core import fastjson as json
 import logging
 import os
 import queue
@@ -67,12 +70,12 @@ from flask import (
     make_response,
     request,
     send_file,
-    send_from_directory,
 )
 from flask_socketio import SocketIO
-from PIL import Image, ImageOps
+from PIL import Image
 
 try:
+    # pylint: disable-next=unused-import  # import itself registers the plugin
     import pillow_jxl  # Registers optional JXL decoding for gallery thumbnails.
 
     # ponytail: plugin defaults to one libjxl thread per CPU core per decode;
@@ -84,7 +87,8 @@ except (ImportError, OSError):
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from core.jobs import submit_shared
+from core.fastjson import flask_provider, response_json
+from core.jobs import submit_shared, submit_shared_info
 from core.runtime_paths import (
     app_base_dir,
     initial_window_size,
@@ -97,7 +101,6 @@ BASE_DIR = app_base_dir()
 os.makedirs(BASE_DIR, exist_ok=True)
 STATIC_FOLDER = web_directory()
 
-APP_NAME = "Rems Dl"
 DOWNLOAD_DIR_NAME = "Rems Dl"
 LEGACY_DOWNLOAD_DIR_NAME = "Rem God"
 MASTER_FOLDER = os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME)
@@ -105,22 +108,27 @@ MASTER_FOLDER = os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME)
 if os.path.isdir(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME)) and not os.path.isdir(MASTER_FOLDER):
     try:
         os.rename(os.path.join(BASE_DIR, LEGACY_DOWNLOAD_DIR_NAME), MASTER_FOLDER)
-        print(f"Migrated legacy '{LEGACY_DOWNLOAD_DIR_NAME}' folder to '{DOWNLOAD_DIR_NAME}'.")
+        print_redacted(f"Migrated legacy '{LEGACY_DOWNLOAD_DIR_NAME}' folder to '{DOWNLOAD_DIR_NAME}'.")
     except Exception as e:
-        print(f"Folder migration warning: {e}")
+        print_redacted(f"Folder migration warning: {e}")
 
 load_dotenv(os.path.join(BASE_DIR, ".env"), interpolate=False)
 
-from core import notifications, pixiv_notify, tag_excludes, watchers
+from core import library_features, notifications, pixiv_notify, tag_excludes, watchers
+from core.gallery_order import sort_gallery_images
+from core.privacy import print_redacted
 from core.database import DatabaseManager, SettingsManager
+from core.ui_config import (
+    filter_ui_config_changes,
+    resolve_surface_style,
+    validate_ui_config_changes,
+)
 from core.planning_import import (
     DEFAULT_SITE,
     SITE_ALIASES,
     SITE_ORDER,
     normalize_bulk_text,
 )
-from core.preview_cache import evict as evict_preview
-from core.preview_cache import preview_path
 from core.preview_cache import prune_older_than as prune_preview
 from core.preview_cache import ready_for as preview_ready_for
 from core.preview_cache import touch as touch_preview
@@ -176,7 +184,47 @@ try:
 except Exception:
     pass
 
+from core import display_thumb as _display_thumb
 from core import shared
+
+# Re-exported cluster names: routes/tests reference Rems_Dl.<name>.
+# Assignments (not imports) keep linters quiet and monkeypatching live.
+DISPLAY_CACHE_DIR = _display_thumb.DISPLAY_CACHE_DIR
+PREVIEW_CACHE_DIR = _display_thumb.PREVIEW_CACHE_DIR
+THUMB_CACHE = _display_thumb.THUMB_CACHE
+THUMB_PX = _display_thumb.THUMB_PX
+VIEWER_DISPLAY_LONG_EDGE = _display_thumb.VIEWER_DISPLAY_LONG_EDGE
+_JXL_DISPLAY_DECODE_THREADS = _display_thumb._JXL_DISPLAY_DECODE_THREADS
+_cached_thumb = _display_thumb._cached_thumb
+_cap_malloc_arenas = _display_thumb._cap_malloc_arenas
+_cleanup_legacy_thumbs = _display_thumb._cleanup_legacy_thumbs
+_decode_gate = _display_thumb._decode_gate
+_dedup_replaced_cleanup = _display_thumb._dedup_replaced_cleanup
+_dedup_shared_decode_thumb = _display_thumb._dedup_shared_decode_thumb
+_display_cache_path = _display_thumb._display_cache_path
+_display_cache_path_raw = _display_thumb._display_cache_path_raw
+_evict_caches = _display_thumb._evict_caches
+_generate_thumb_bytes = _display_thumb._generate_thumb_bytes
+_jxl_display_image = _display_thumb._jxl_display_image
+_make_display_copy = _display_thumb._make_display_copy
+make_pixel_buffer = _display_thumb.make_pixel_buffer
+_open_display_source = _display_thumb._open_display_source
+_preserve_converted_thumb = _display_thumb._preserve_converted_thumb
+_prune_cache_dir = _display_thumb._prune_cache_dir
+_prune_generated_caches = _display_thumb._prune_generated_caches
+_queue_preview_warm = _display_thumb._queue_preview_warm
+_queue_thumb_warm = _display_thumb._queue_thumb_warm
+_send_thumb = _display_thumb._send_thumb
+_serve_stale_thumb = _display_thumb._serve_stale_thumb
+_thumb_alpha_hint = _display_thumb._thumb_alpha_hint
+_thumb_bucket = _display_thumb._thumb_bucket
+_thumb_cache_path = _display_thumb._thumb_cache_path
+_thumb_cache_write = _display_thumb._thumb_cache_write
+_thumb_want = _display_thumb._thumb_want
+_thumb_want_fast = _display_thumb._thumb_want_fast
+_trim_decode_heap = _display_thumb._trim_decode_heap
+redirect_to_thumb = _display_thumb.redirect_to_thumb
+warm_page_thumbs = _display_thumb.warm_page_thumbs
 
 # One-time: retitle any pre-update download tree (and the paths stored for it)
 # to the current folder naming policy. Idempotent, and it never deletes data.
@@ -184,9 +232,10 @@ try:
     from core.folder_policy import migrate_folder_policy
     migrate_folder_policy(os.path.join(BASE_DIR, DOWNLOAD_DIR_NAME))
 except Exception as _folder_policy_exc:
-    print(f"Folder naming policy migration skipped: {_folder_policy_exc}")
+    print_redacted(f"Folder naming policy migration skipped: {_folder_policy_exc}")
 
 DATABASE_DIR = os.path.join(BASE_DIR, "database")
+library_features.configure(os.path.join(DATABASE_DIR, "library_features.json"))
 
 settings = SettingsManager(BASE_DIR)
 import core.database
@@ -205,7 +254,7 @@ else:
     os.environ["HTTPS_PROXY"] = ""
     os.environ["no_proxy"] = "*"
 
-app = Flask(__name__, static_folder=STATIC_FOLDER)
+app = flask_provider(Flask(__name__, static_folder=STATIC_FOLDER))
 # ponytail: pin threading mode — gevent (installed) buffers emits from our native worker threads
 socketio = SocketIO(app, async_mode="threading")
 
@@ -249,11 +298,19 @@ _HEADLESS = (
     or any(arg in sys.argv for arg in ("--headless", "--server", "--no-window"))
 )
 
-from core.web_security import AccessGuard
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import safe_join
 
-access_guard = AccessGuard(app.wsgi_app, headless=_HEADLESS)
+from core.web_security import AccessGuard
+
+def _external_plugin_auth(token, remote_addr):
+    from core.plugins import get_plugin_manager
+    return get_plugin_manager().authenticate_external(
+        token, remote_addr) is not None
+
+
+access_guard = AccessGuard(app.wsgi_app, headless=_HEADLESS,
+                           external_auth=_external_plugin_auth)
 # Honor X-Forwarded-For/Proto/Host/Prefix from the reverse proxy before the
 # access guard runs, so host checks, client IPs and the Secure cookie flag see
 # the real request. Without X-Forwarded-For every proxied client looks local.
@@ -273,7 +330,7 @@ extension_mgr = get_extension_manager(app, socketio)
 try:
     extension_mgr.load_all_enabled()
 except Exception as _ext_err:
-    print(f"[EXTENSIONS] Startup load error: {_ext_err}", flush=True)
+    print_redacted(f"[EXTENSIONS] Startup load error: {_ext_err}", flush=True)
 
 
 from werkzeug.serving import WSGIRequestHandler
@@ -290,9 +347,60 @@ class _KeepAliveHandler(WSGIRequestHandler):
         # Don't advertise the exact framework/runtime on every response.
         return "RemsDl"
 
+    def log_request(self, code="-", size="-"):
+        # cycle 45: werkzeug's default per-request access log (auto-INFO
+        # on stderr) floods stdout/Docker json-file unbounded — every
+        # thumbnail, poll and unauthenticated probe. Blocked/auth events
+        # log through AccessGuard's dedup helper; log_error stays.
+        pass
+
 _BROWSER_FALLBACK = False
 
 shutdown_timer = None
+
+
+def _bind_listen_socket(host, port):
+    """Bind+listen NOW and hold the socket until the server adopts it.
+
+    Picking a free port, releasing it, then loading the token launch
+    URL into whatever bound the port in between let a local process
+    squat the port and harvest the access token from the fragment
+    exchange. Holding the bound socket from pick to serve closes the
+    race: the window/browser can only ever reach our listener.
+    Raises OSError when the port is taken — startup must fail loudly
+    instead of opening the token URL at a stranger's server."""
+    import socket as _socket
+    family = _socket.AF_INET6 if ":" in str(host) else _socket.AF_INET
+    sock = _socket.socket(family, _socket.SOCK_STREAM)
+    try:
+        if os.name == "posix":
+            # restart over TIME_WAIT on a fixed PORT; POSIX reuse never
+            # allows a second active listener (Windows reuse does, so
+            # it stays off there)
+            sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sock.bind((host, int(port)))
+        sock.listen(128)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _make_held_server(host, port, sock, wsgi_app=None):
+    """Werkzeug server adopting an already-bound listening socket."""
+    from werkzeug.serving import make_server
+    return make_server(host, port, app if wsgi_app is None else wsgi_app,
+                       threaded=True, request_handler=_KeepAliveHandler,
+                       fd=sock.fileno())
+
+
+def _serve_held(host, port, sock):
+    server = _make_held_server(host, port, sock)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        sock.close()
 
 
 def log_msg(worker_name, msg):
@@ -300,27 +408,41 @@ def log_msg(worker_name, msg):
     msg = redact(msg)
     # control chars let a tag/error string forge log lines
     msg = msg.replace("\n", "\\n").replace("\r", "")
-    print(f"[{worker_name.upper()}] {msg}", flush=True)
+    print_redacted(f"[{worker_name.upper()}] {msg}", flush=True)
     try: socketio.emit("python_log", {"worker": worker_name, "msg": msg})
     except Exception: pass
 
 shared.log_callback = log_msg
 
-def socketio_tag_handler(worker_name, filename, tags_list, artist_list, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
+def socketio_tag_handler(worker_name, filename, tags_list, artist_list,
+                         filepath=None, characters=None, copyrights=None,
+                         metadata_tags=None, outfits=None, groups=None,
+                         hair=None, eyes=None):
     try:
-        DatabaseManager.add_image_history(worker_name, filename, tags_list, artist_list, filepath, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
+        DatabaseManager.add_image_history(
+            worker_name, filename, tags_list, artist_list, filepath,
+            characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
         # Learn top tags from successfully downloaded images into local smart cache
         DatabaseManager.add_learned_tags(worker_name, (tags_list or [])[:10])
         socketio.emit("update_history")
     except Exception as e:
-        print("Image Tag Save Error:", e)
+        print_redacted("Image Tag Save Error:", e)
 
 shared.tag_callback = socketio_tag_handler
 shared.MASTER_FOLDER = MASTER_FOLDER
 
 def socketio_emit(event, data):
     try: socketio.emit(event, data)
-    except Exception: print(f"[SOCKETIO] emit failed: {event}")
+    except Exception: print_redacted(f"[SOCKETIO] emit failed: {event}")
+
+
+def _emit_notifications(payload):
+    """Emit + report whether any tab was connected to receive it.
+    socketio.emit never raises with zero clients, so callers keeping
+    a page-load fallback (pixiv pending toast) need this signal."""
+    socketio.emit("notifications", payload)
+    with _CONNECTED_LOCK:
+        return bool(_CONNECTED_SIDS)
 
 shared.emit_callback = socketio_emit
 
@@ -360,42 +482,128 @@ def _merge_learned_and_online(site, query, online_tags, limit=50):
 
 
 
+def _suggest_query(data, key="query", lower=False, underscore=False):
+    """One normalization for every tag-suggest handler. Non-string input
+    (int/list from a malformed client) is an empty query, not a 500."""
+    raw = data.get(key, "")
+    q = raw.strip() if isinstance(raw, str) else ""
+    if lower:
+        q = q.lower()
+    if underscore:
+        q = re.sub(r"\s+", "_", q)
+    return q
+
+
+def _suggest_session(data, site):
+    net = data.get("net_config")
+    return get_session(site, net if isinstance(net, dict) else {})
+
+
+def _suggest_names(items, keys=("value", "name", "tag", "title", "label"),
+                   unescape=False):
+    """Names out of an autocomplete payload: dicts take the first present
+    key, bare strings pass through; deduped, order (popularity) kept."""
+    out = []
+    if isinstance(items, list):
+        for item in items:
+            val = None
+            if isinstance(item, str):
+                val = item
+            elif isinstance(item, dict):
+                for k in keys:
+                    if isinstance(item.get(k), str) and item[k].strip():
+                        val = item[k]
+                        break
+            if isinstance(val, str) and val.strip():
+                out.append(html.unescape(val.strip()) if unescape else val.strip())
+    return list(dict.fromkeys(out))
+
+
+_SUGGEST_MAX_BYTES = 1024 * 1024
+
+
+def _suggest_bytes(resp):
+    """Autocomplete body capped at 1 MiB, streamed; None when over cap.
+
+    Callers pass stream=True so an unbounded/hostile upstream body is
+    never fully buffered. The body is cached on the response so a
+    JSON-then-XML fallback can re-read it after the stream is spent."""
+    if hasattr(resp, "_rems_suggest_body"):
+        return resp._rems_suggest_body  # may be None (over cap)
+    body = None
+    iter_content = getattr(resp, "iter_content", None)
+    if callable(iter_content):
+        chunks, total = [], 0
+        try:
+            for chunk in iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > _SUGGEST_MAX_BYTES:
+                    chunks = None
+                    break
+                chunks.append(chunk)
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+        if chunks is not None:
+            body = b"".join(chunks)
+    elif isinstance(getattr(resp, "content", None), (bytes, bytearray)):
+        if len(resp.content) <= _SUGGEST_MAX_BYTES:
+            body = bytes(resp.content)
+    else:
+        raw = str(getattr(resp, "text", "") or "").encode("utf-8", "replace")
+        if len(raw) <= _SUGGEST_MAX_BYTES:
+            body = raw
+    try:
+        resp._rems_suggest_body = body
+    except Exception:
+        pass
+    return body
+
+
+def _suggest_json(resp):
+    body = _suggest_bytes(resp)
+    if body is None:
+        raise ValueError("autocomplete response exceeds 1 MiB")
+    return json.loads(body)
+
+
+def _suggest_text(resp):
+    body = _suggest_bytes(resp)
+    if body is None:
+        return None
+    return body.decode(getattr(resp, "encoding", None) or "utf-8", "replace")
+
+
 _SUGGEST_HOSTS = frozenset({"safebooru.org", "konachan.com", "capi-v2.sankakucomplex.com"})
 
 
-def _live_tag_suggest(session, url, params=None, timeout=5):
+def _live_tag_suggest(session, target_url, params=None, timeout=5):
     """GET a public autocomplete endpoint and coerce the response to list[str].
 
     The URL is validated against a literal host allowlist before any
     request: callers pass constants, and anything else is refused."""
-    parts = urllib.parse.urlsplit(url)
+    parts = urllib.parse.urlsplit(target_url)
     if parts.scheme != "https" or parts.hostname not in _SUGGEST_HOSTS:
         return []
     try:
-        resp = session.get(url, params=params, timeout=timeout)
+        resp = session.get(target_url, params=params, timeout=timeout, stream=True)
         if resp.status_code != 200:
             return []
         try:
-            data = resp.json()
+            data = _suggest_json(resp)
         except Exception:
             return []
-        out = []
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, str) and item.strip():
-                    out.append(html.unescape(item.strip()))
-                elif isinstance(item, dict):
-                    for key in ("value", "name", "tag", "title", "label"):
-                        val = item.get(key)
-                        if isinstance(val, str) and val.strip():
-                            out.append(html.unescape(val.strip()))
-                            break
-                if len(out) >= 50:
-                    break
         # ponytail: autocomplete endpoints serve database junk ("1girl,") —
         # no valid booru tag ends with a comma
-        out = [t for t in out if not t.endswith(",")]
-        return list(dict.fromkeys(out))[:50]
+        out = [t for t in _suggest_names(data, unescape=True)
+               if not t.endswith(",")]
+        return out[:50]
     except Exception:
         return []
 
@@ -408,7 +616,7 @@ def get_session(site, net_config):
     the connection instead."""
     use_proxy = bool(net_config.get("use_proxy"))
     p = net_config.get("proxy_url") if use_proxy else ""
-    key = (site, use_proxy, p, bool(net_config.get("verify_tls", False)))
+    key = (site, use_proxy, p, bool(net_config.get("verify_tls", True)))
     with _SESSIONS_LOCK:
         cached = _SESSIONS.get(key)
     if cached is not None:
@@ -418,9 +626,9 @@ def get_session(site, net_config):
         session.proxies = {"http": p, "https": p}
     else:
         session.proxies = {"http": "", "https": "", "no_proxy": "*"}
-    session.verify = net_config.get("verify_tls", False)
+    session.verify = net_config.get("verify_tls", True)
 
-    if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/5.0", "Accept": "application/json"})
+    if site == "safe": session.headers.update({"User-Agent": "Rems_Dl/6.0", "Accept": "application/json"})
     elif site == "zero":
         session.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "text/html,application/json,*/*"})
         adapter = HTTPAdapter(max_retries=Retry(total=3, backoff_factor=2.0, status_forcelist=[429, 500, 502, 503, 504], allowed_methods=["GET"]))
@@ -428,20 +636,30 @@ def get_session(site, net_config):
     elif site in ["neko"] or site == "yande": session.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     elif site == "kona":
         # same UA as the konachan worker itself — Mozilla gets 403 on tag.json
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)", "Accept": "application/json"})
     elif site == "dan":
         # help:api — identify with a unique UA, never impersonate a browser
-        session.headers.update({"User-Agent": "Rems_Dl/5.1", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0", "Accept": "application/json"})
     elif site == "gelbooru":
         # same UA as the gelbooru worker itself — bare python-requests gets 401
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)", "Accept": "application/json"})
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)", "Accept": "application/json"})
     else:
         # Generic JSON-friendly UA for all booru/autocomplete fallbacks
         session.headers.update({"User-Agent": "Mozilla/5.0 (RemGodCatcher/5.1)", "Accept": "application/json"})
     with _SESSIONS_LOCK:
+        winner = _SESSIONS.get(key)
+        if winner is not None:
+            session.close()  # lost the build race — don't leak its pool
+            return winner
         if len(_SESSIONS) > 64:
+            evicted = list(_SESSIONS.values())
             _SESSIONS.clear()  # a settings change rekeys; never let it grow
+        else:
+            evicted = []
         _SESSIONS[key] = session
+    for old in evicted:
+        try: old.close()
+        except Exception: pass
     return session
 
 
@@ -450,23 +668,33 @@ def index():
     # version-stamp css/js links so the webview cache can never serve stale
     # assets after an edit (this bit us once: fixed CSS invisible until purge)
     with open(os.path.join(STATIC_FOLDER, "index.html"), encoding="utf-8") as f:
-        html = f.read()
+        page_html = f.read()
     # Render the durable effects choice before JavaScript or unrelated startup work.
-    mode = DatabaseManager.load_ui_config().get("performance_mode", "lite")
+    _ui_cfg = DatabaseManager.load_ui_config()
+    mode = _ui_cfg.get("performance_mode", "lite")
     mode = "full" if mode == "full" else "lite"
-    html = html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
+    surface = resolve_surface_style(_ui_cfg)
+    page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-performance-mode" content="' + mode + '">', 1)
+    # Extensions panel is hidden in the frontend by default (Hanekawa,
+    # 2026-12-30): the backend stays fully functional, but the panel only
+    # appears for operators who opted into local extensions — the same
+    # REMS_ALLOW_LOCAL_EXT=1 that gates installing one.
+    if os.environ.get("REMS_ALLOW_LOCAL_EXT") == "1":
+        page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-extensions-ui" content="1">', 1)
     if access_guard.base_path:
         # nginx strips the subpath prefix before forwarding, so every URL the
         # browser uses must carry it — the frontend reads this global.
-        html = html.replace('<head>', '<head>\n    <script>window.REMS_BASE=' +
-                            json.dumps(access_guard.base_path) + ';</script>', 1)
-    html = html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '">', 1)
+        # meta, not inline script: CSP script-src has no 'unsafe-inline'
+        import html as _html
+        page_html = page_html.replace('<head>', '<head>\n    <meta name="rems-base" content="' +
+                            _html.escape(access_guard.base_path, quote=True) + '">', 1)
+    page_html = page_html.replace('<html lang="en">', '<html lang="en" data-effects="' + mode + '" data-surface="' + surface + '">', 1)
     label = "Full effects" if mode == "full" else "Lightweight (recommended)"
     option = '<option value="' + mode + '">'
-    html = html.replace(option + label, option[:-1] + ' selected>' + label, 1)
+    page_html = page_html.replace(option + label, option[:-1] + ' selected>' + label, 1)
     for name in (
-        "css/style.css", "css/jxl.css",
-        "js/script.js", "js/contextmenu.js", "js/selection.js",
+        "css/style.css", "css/shell.css", "css/jxl.css",
+        "js/appearance.js", "js/script.js", "js/gpu-lanczos.js", "js/viewer.js", "js/contextmenu.js", "js/selection.js",
         "js/planning.js", "js/ux.js", "js/jxl.js",
     ):
         asset_path = os.path.join(STATIC_FOLDER, *name.split("/"))
@@ -474,33 +702,68 @@ def index():
             continue
         st = os.stat(asset_path)
         v = f"{st.st_mtime_ns}-{st.st_size}"
-        html = html.replace(name + '"', f"{name}?v={v}\"")
-    return Response(html, mimetype="text/html")
+        page_html = page_html.replace(name + '"', f"{name}?v={v}\"")
+    return Response(page_html, mimetype="text/html")
+
+def _contained_file(base, joined):
+    """Real path of `joined` iff it is a file inside `base` (symlinks
+    resolved), else None. safe_join rejects traversal lexically; this
+    recheck stops a symlinked entry inside the tree from serving files
+    outside it."""
+    if joined is None:
+        return None
+    candidate = os.path.realpath(joined)
+    if candidate.startswith(os.path.realpath(base) + os.sep) \
+            and os.path.isfile(candidate):
+        return candidate
+    return None
+
 
 @app.route("/user_wallpapers/<path:filename>")
 def custom_wallpaper(filename):
     custom_dir = os.path.join(BASE_DIR, "user_wallpapers")
-    candidate = os.path.realpath(os.path.join(custom_dir, filename))
-    if not candidate.startswith(os.path.realpath(custom_dir) + os.sep):
-        return send_from_directory(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
-    if os.path.exists(candidate):
-        return send_from_directory(custom_dir, filename)
-    return send_from_directory(os.path.join(STATIC_FOLDER, "wallpaper"), filename)
+    # safe_join is the containment sanitizer CodeQL recognises; the bare
+    # startswith recheck in _contained_file keeps the resolved candidate
+    # inside the served dir (symlinks included) before any file sink.
+    candidate = _contained_file(custom_dir, safe_join(custom_dir, filename))
+    if candidate is not None:
+        return send_file(candidate, conditional=True)
+    wallpaper_dir = os.path.join(STATIC_FOLDER, "wallpaper")
+    fallback = _contained_file(wallpaper_dir,
+                               safe_join(wallpaper_dir, filename))
+    if fallback is None:
+        return "Not Found", 404
+    return send_file(fallback, conditional=True)
 
 # Paths the user actually returned from the native picker (KDE kdialog/zenity),
 # with an expiry. upload_wallpaper's path mode accepts only these — without this
 # gate a same-origin script could POST any absolute path and have the server read
 # and re-serve an arbitrary local image.
 _WP_PICK_TTL = 300
-_wp_recent_picks: dict[str, float] = {}
+# path -> (kind, timestamp); kind-scoped so an image pick can never be
+# replayed as a cookie-file pick (or vice versa), single-use so a picked
+# path cannot be re-read for the whole TTL window.
+_wp_recent_picks: dict[str, tuple] = {}
 
 
-def _remember_wp_pick(path: str) -> None:
+def _remember_wp_pick(path: str, kind: str = "images") -> None:
     now = time.time()
-    for p, ts in list(_wp_recent_picks.items()):
+    for p, entry in list(_wp_recent_picks.items()):
+        ts = entry[1] if isinstance(entry, tuple) else 0
         if now - ts > _WP_PICK_TTL:
             _wp_recent_picks.pop(p, None)
-    _wp_recent_picks[path] = now
+    _wp_recent_picks[path] = (kind, now)
+
+
+def _consume_wp_pick(picked, kind: str) -> bool:
+    """Validate + burn a recorded pick: right kind, fresh, exactly once."""
+    if not picked:
+        return False
+    entry = _wp_recent_picks.pop(picked, None)
+    if not isinstance(entry, tuple) or len(entry) != 2:
+        return False
+    pick_kind, ts = entry
+    return pick_kind == kind and time.time() - ts <= _WP_PICK_TTL
 
 
 @app.route("/api/upload_wallpaper", methods=["POST"])
@@ -514,11 +777,14 @@ def upload_wallpaper():
         if source is not None:
             content = source.stream.read(32 * 1024 * 1024 + 1)
         elif src_path:
-            picked_ts = _wp_recent_picks.get(src_path, 0)
-            if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
+            # Allowlist: only a path the native picker returned (recorded
+            # server-side) may be read. Use the recorded key itself, never
+            # the request string, so user input never reaches the file sink.
+            picked = next((k for k in _wp_recent_picks if k == src_path), None)
+            if not _consume_wp_pick(picked, "images"):
                 return jsonify({"success": False,
                                 "error": "Pick an image with the file dialog first"}), 403
-            src_path = os.path.realpath(src_path)
+            src_path = os.path.realpath(picked)
             if not os.path.isfile(src_path):
                 return jsonify({"success": False, "error": "Picked image is gone"}), 400
             with open(src_path, "rb") as stream:
@@ -540,7 +806,13 @@ def upload_wallpaper():
         return jsonify({"success": False, "error": "Invalid wallpaper image"}), 400
 
 @app.route("/<path:path>")
-def static_files(path): return send_from_directory(STATIC_FOLDER, path)
+def static_files(path):
+    # safe_join (CodeQL-recognised containment) instead of handing the raw
+    # user path to send_from_directory; missing/dir paths 404 as before.
+    joined = _contained_file(STATIC_FOLDER, safe_join(STATIC_FOLDER, path))
+    if joined is None:
+        return "Not Found", 404
+    return send_file(joined, conditional=True)
 
 @app.route("/api/config", methods=["GET", "POST"])
 def config_manager():
@@ -549,14 +821,14 @@ def config_manager():
         if data is None:
             return jsonify({"success": False, "error": "JSON object required"}), 400
         proxy_url = str(data.get("proxy_url") or "")
-        if data.get("use_proxy") and proxy_url and not re.match(r"^https?://", proxy_url):
+        if data.get("use_proxy") and proxy_url and not re.match(r"^(https?|socks5h?)://", proxy_url):
             return jsonify({"success": False,
-                            "error": "proxy_url must start with http:// or https://"}), 400
-        settings.update(data)
+                            "error": "proxy_url must start with http://, https:// or socks5://"}), 400
+        cfg = settings.update(data)
         settings.save_config()
-        if settings.get("use_proxy"):
-            os.environ["HTTP_PROXY"] = str(settings.get("proxy_url") or "")
-            os.environ["HTTPS_PROXY"] = str(settings.get("proxy_url") or "")
+        if cfg.get("use_proxy"):
+            os.environ["HTTP_PROXY"] = str(cfg.get("proxy_url") or "")
+            os.environ["HTTPS_PROXY"] = str(cfg.get("proxy_url") or "")
             # ponytail: broken proxy must never blackhole localhost UI — always bypass
             _np = {h.strip() for h in os.environ.get("no_proxy", "").split(",") if h.strip()}
             os.environ["no_proxy"] = ",".join(sorted(_np | {"127.0.0.1", "localhost"}))
@@ -566,7 +838,7 @@ def config_manager():
             os.environ["HTTPS_PROXY"] = ""
             os.environ["no_proxy"] = "*"
         return jsonify({"success": True})
-    return jsonify(settings.config)
+    return jsonify(settings.snapshot())
 
 _fp_cache = {"data": None, "at": 0.0}
 _FP_CACHE_TTL = 30.0
@@ -626,8 +898,10 @@ def _forget_fp_cache_path(full):
 def folder_manager():
     global MASTER_FOLDER
     if request.method == "POST":
-        folder = (request.json or {}).get("folder", "")
-        if not folder:
+        folder = (_json_dict() or {}).get("folder", "")
+        if isinstance(folder, str):
+            folder = folder.strip()
+        if not isinstance(folder, str) or not folder or "\x00" in folder:
             return jsonify({"error": "empty"}), 400
         # Validate and constrain user-controlled folder path: must be an
         # existing absolute directory and live under the user's home root
@@ -711,23 +985,25 @@ def _pick_folder_desktop(start: str):
             pass
 
     # 2. Platform-specific CLI dialogs
-    import subprocess
     if sys.platform == "win32":
         try:
-            ps_start = safe_start.replace("'", "''")
+            # Literal script; the start path travels via the environment,
+            # never interpolated into -Command (command-line injection sink).
             ps_script = (
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
                 "$ErrorActionPreference = 'Stop'; "
                 "Add-Type -AssemblyName System.Windows.Forms; "
                 "$owner = New-Object System.Windows.Forms.Form; "
                 "$owner.TopMost = $true; "
                 "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                f"$f.SelectedPath = '{ps_start}'; "
+                "$f.SelectedPath = $env:REMS_PICK_START; "
                 "$f.Description = 'Select folder'; "
                 "try { if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath } } "
                 "finally { $f.Dispose(); $owner.Dispose() }"
             )
             r = subprocess.run(["powershell", "-STA", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-                               capture_output=True, text=True, timeout=120, check=False,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+                               env={**os.environ, "REMS_PICK_START": safe_start},
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
@@ -736,8 +1012,12 @@ def _pick_folder_desktop(start: str):
             pass
     elif sys.platform == "darwin":
         try:
-            osa = f'POSIX path of (choose folder with prompt "Select download folder:" default location POSIX file "{safe_start}")'
-            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=120, check=False)
+            # Literal script; start path via env (system attribute), never
+            # interpolated into the AppleScript source.
+            osa = ('POSIX path of (choose folder with prompt "Select download folder:" '
+                   'default location POSIX file (system attribute "REMS_PICK_START"))')
+            r = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+                               env={**os.environ, "REMS_PICK_START": safe_start})
             if r.returncode == 0:
                 out = (r.stdout or "").strip()
                 return out or None
@@ -753,14 +1033,17 @@ def _pick_folder_desktop(start: str):
             ["zenity", "--file-selection", "--directory", f"--filename={dialog_home}/"],
         ):
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+                r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
                 if r.returncode == 0:
                     out = (r.stdout or "").strip().split("\n")[0].strip()
                     return out or None
-                if not (r.stdout or "").strip():
-                    return None
+                if r.returncode == 1:
+                    return None  # cancelled: never pop a second dialog
+                continue  # dialog itself failed; try the next one
             except FileNotFoundError:
                 continue
+            except subprocess.TimeoutExpired:
+                return None  # dialog hung; a second one would too
             except Exception:
                 continue
 
@@ -799,9 +1082,11 @@ def browse_folder():
             return jsonify({"cancelled": True, "folder": shared.MASTER_FOLDER})
         if picked is False:
             return jsonify({"error": "No folder picker available"}), 500
-        path = os.path.normpath(picked)
+        path = os.path.realpath(picked)
+        if not os.path.isdir(path):
+            return jsonify({"error": "picked folder does not exist"}), 400
     except Exception as e:
-        print("Folder browse error:", e)
+        print_redacted("Folder browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
     MASTER_FOLDER = path
     shared.MASTER_FOLDER = path
@@ -822,9 +1107,12 @@ def browse_gallery_root():
             return jsonify({"cancelled": True})
         if picked is False:
             return jsonify({"error": "No folder picker available"}), 500
-        return jsonify({"path": os.path.normpath(picked)})
+        path = os.path.realpath(picked)
+        if not os.path.isdir(path):
+            return jsonify({"error": "picked folder does not exist"}), 400
+        return jsonify({"path": path})
     except Exception as e:
-        print("Gallery root browse error:", e)
+        print_redacted("Gallery root browse error:", e)
         return jsonify({"error": "folder browse failed"}), 500
 
 
@@ -840,7 +1128,6 @@ def _pick_image_file_desktop(kind="images"):
     _pick_folder_desktop's Linux branch — argv elements are literals).
     kind selects the dialog's file filter. Returns path str if selected,
     None if cancelled, or False if no picker available."""
-    import subprocess
     kdialog_filter, zenity_filter = _PICK_FILTERS.get(kind, _PICK_FILTERS["images"])
     dialog_home = os.path.expanduser("~")
     for cmd in (
@@ -849,12 +1136,15 @@ def _pick_image_file_desktop(kind="images"):
          f"--filename={dialog_home}/"],
     ):
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
             if r.returncode == 0:
                 out = (r.stdout or "").strip().split("\n")[0].strip()
                 return out or None
-            if not (r.stdout or "").strip():
-                return None
+            if r.returncode == 1:
+                return None  # cancelled: never pop a second dialog
+            continue
+        except subprocess.TimeoutExpired:
+            return None
         except Exception:
             continue
     return False
@@ -867,8 +1157,8 @@ def browse_file():
     JSON body {"kind": "images"|"cookies"} selects the file filter."""
     if not _local_desktop_request():
         return jsonify({"error": "The file picker runs on the server machine — paste the path instead"}), 501
-    kind = (request.get_json(silent=True) or {}).get("kind", "images")
-    if kind not in _PICK_FILTERS:
+    kind = (_json_dict() or {}).get("kind", "images")
+    if not isinstance(kind, str) or kind not in _PICK_FILTERS:
         return jsonify({"error": "unknown kind"}), 400
     if not (sys.platform.startswith("linux") and
             "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()):
@@ -876,13 +1166,13 @@ def browse_file():
     try:
         picked = _pick_image_file_desktop(kind)
     except Exception as e:
-        print("File browse error:", e)
+        print_redacted("File browse error:", e)
         return jsonify({"error": "file browse failed"}), 500
     if picked is None:
         return jsonify({"cancelled": True})
     if picked is False:
         return jsonify({"error": "No file picker available"}), 500
-    _remember_wp_pick(picked)
+    _remember_wp_pick(picked, kind)
     return jsonify({"path": picked})
 
 
@@ -891,17 +1181,19 @@ def _pick_jxl_image():
     # order as /api/file/browse); the pywebview chooser surfaces a generic
     # toolkit file browser instead, which is what users reported seeing
     if sys.platform.startswith('linux'):
-        import subprocess
         for command in (['kdialog', '--getopenfilename', os.path.expanduser('~'), 'Images|*.png *.jpg *.jpeg *.webp *.jxl'],
                         ['zenity', '--file-selection', '--file-filter=Images | *.png *.jpg *.jpeg *.webp *.jxl']):
             try:
-                result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+                result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False)
                 if result.returncode == 0:
                     return result.stdout.strip() or None
-                if not (result.stdout or "").strip():
-                    return None  # user cancelled
+                if result.returncode == 1:
+                    return None  # user cancelled: no second dialog
+                continue
             except FileNotFoundError:
                 continue
+            except subprocess.TimeoutExpired:
+                return None
     try:
         import webview
         if webview.windows:
@@ -933,7 +1225,7 @@ def _jxl_replace_index(source, target):
     from core.dedup_store import get_store as get_dedup_store
     from core.gallery_store import get_store
     root = os.path.realpath(shared.MASTER_FOLDER)
-    old, new = str(source), str(target)
+    old, new = os.path.realpath(str(source)), os.path.realpath(str(target))
     indexed = old.startswith(root + os.sep)
     old_rel, new_rel = os.path.relpath(old, root), os.path.relpath(new, root)
     store, dedup = get_store(), get_dedup_store()
@@ -966,6 +1258,7 @@ def _jxl_replace_index(source, target):
                     cache['by_fn'][after_name] = entry
                     cache['filenames'].discard(before_name)
                     cache['filenames'].add(after_name)
+                    shared._reindex_gallery_locked(cache['data'])
         _jxl_outputs_changed()
 
     move(old, new, old_rel, new_rel)
@@ -999,13 +1292,13 @@ def _auto_jxl_hook(filepath):
     except (TypeError, ValueError):
         effort = 5
     target = os.path.abspath(filepath)
-    _auto_jxl_queue.put((target, max(1, min(9, effort))))
-    # its UI cards stay unpublished until this conversion commits
+    # hold BEFORE enqueue: the idle consumer can convert+release before a
+    # late mark lands, leaving the card held unpublished forever
     shared.mark_download_held(target)
+    _auto_jxl_queue.put((target, max(1, min(9, effort))))
 
 
 def _auto_jxl_spawn_worker(request_path, response_path):
-    import subprocess
     return subprocess.Popen(jxl_service.command(request_path, response_path),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=os.name != 'nt',
@@ -1013,8 +1306,6 @@ def _auto_jxl_spawn_worker(request_path, response_path):
 
 
 def _auto_jxl_convert_one(path, effort):
-    import json
-    import subprocess
     import tempfile
     from pathlib import Path
 
@@ -1028,7 +1319,7 @@ def _auto_jxl_convert_one(path, effort):
         if source.suffix.lower() not in ENCODE_EXTENSIONS or not source.is_file() or source.is_symlink():
             return
         if not jxl_service.available():
-            log_msg("jxl-auto", "JPEG XL codec missing (install requirements-jxl.txt); keeping original")
+            log_msg("jxl-auto", "JPEG XL codec missing (install pillow-jxl-plugin); keeping original")
             return
         try:
             _cost, pixels, kind = plan(source, 'auto')
@@ -1052,11 +1343,36 @@ def _auto_jxl_convert_one(path, effort):
                         shared.notify_convert_tick(os.path.abspath(path))
             finally:
                 if process.poll() is None:  # hung encoder — kill it, original kept
-                    process.terminate()
+                    # Kill the whole tree, not just the worker: its
+                    # encoder grandchild (ffmpeg/cjxl) survived a
+                    # plain terminate/kill and kept the staged output
+                    # and CPU. POSIX: the worker is a session leader,
+                    # so its pid is the process group.
+                    if os.name != 'nt':
+                        import signal as _signal
+                        try:
+                            os.killpg(process.pid, _signal.SIGTERM)
+                        except (ProcessLookupError, PermissionError):
+                            process.terminate()
+                    else:
+                        process.terminate()
                     try:
                         process.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        process.kill()
+                        if os.name != 'nt':
+                            import signal as _signal
+                            try:
+                                os.killpg(process.pid, _signal.SIGKILL)
+                            except (ProcessLookupError, PermissionError):
+                                process.kill()
+                        else:
+                            subprocess.run(
+                                ['taskkill', '/PID', str(process.pid),
+                                 '/T', '/F'],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, check=False)
+                            if process.poll() is None:
+                                process.kill()
                         process.wait()
             if process.returncode != 0 or not response_path.is_file():
                 raise ValueError('Codec worker stopped or timed out; original kept')
@@ -1108,8 +1424,11 @@ def set_clipboard():
     ?uri=1: body contains library-relative paths (single or newline-separated).
     Resolves each path to local file and sets clipboard so content survives app exit.
     """
+    if not _local_desktop_request():
+        # writes the SERVER's clipboard: a remote/headless client must not
+        # clobber (or probe) the host desktop clipboard
+        return jsonify({"error": "The clipboard runs on the server machine"}), 501
     import shutil
-    import subprocess
     from pathlib import Path
 
     data = request.get_data()
@@ -1161,14 +1480,16 @@ def set_clipboard():
                 if fallback_index is None:
                     # one tree walk per request, not one per unresolved path
                     fallback_index = {}
-                    for root, _, files in os.walk(base):
+                    for root, dirs, files in os.walk(base):
+                        dirs[:] = [d for d in dirs if d not in (".trash", ".dedup-trash")]
                         for f in files:
-                            fallback_index.setdefault(f, root)
+                            fallback_index.setdefault(f, []).append(root)
                 found = ""
                 for hit in (name, (stem + ".jxl") if stem else ""):
-                    root = fallback_index.get(hit) if hit else None
-                    if not root:
-                        continue
+                    roots = fallback_index.get(hit) if hit else None
+                    if not roots or len(roots) != 1:
+                        continue  # ambiguous basename: never copy a twin
+                    root = roots[0]
                     cand = os.path.realpath(os.path.join(root, hit))
                     if cand.startswith(base + os.sep) and os.path.isfile(cand):
                         found = cand
@@ -1186,14 +1507,18 @@ def set_clipboard():
     if sys.platform == "win32":
         if resolved_paths:
             try:
-                escaped = [p.replace("'", "''") for p in resolved_paths]
-                ps_cmd = "$paths = @(" + ", ".join(f"'{p}'" for p in escaped) + "); Set-Clipboard -LiteralPath $paths"
+                # Literal script; paths as JSON in the environment, never
+                # interpolated into -Command (command-line injection sink).
+                ps_cmd = ("$paths = @($env:REMS_CLIP_PATHS | ConvertFrom-Json); "
+                          "Set-Clipboard -LiteralPath $paths")
                 r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                                   capture_output=True, text=True, timeout=5, check=False)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
+                                   env={**os.environ,
+                                        "REMS_CLIP_PATHS": json.dumps(resolved_paths)})
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
-                print("Clipboard error:", e)
+                print_redacted("Clipboard error:", e)
                 return jsonify({"error": "internal clipboard error"}), 500
         return jsonify({"error": "no clipboard tool"}), 501
 
@@ -1201,14 +1526,25 @@ def set_clipboard():
     if sys.platform == "darwin":
         if resolved_paths:
             try:
-                escaped = [p.replace('\\', '\\\\').replace('"', '\\"') for p in resolved_paths]
-                osa_items = ", ".join(f'(POSIX file "{p}")' for p in escaped)
-                osa_cmd = f"set the clipboard to {{{osa_items}}}"
-                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, timeout=5, check=False)
+                # Literal script; one env var per path (any filename byte
+                # except NUL survives), never interpolated into AppleScript.
+                osa_cmd = (
+                    'set n to (system attribute "REMS_CLIP_COUNT") as integer\n'
+                    'set items to {}\n'
+                    'repeat with i from 0 to n - 1\n'
+                    'set end of items to POSIX file (system attribute ("REMS_CLIP_PATH_" & i))\n'
+                    'end repeat\n'
+                    'set the clipboard to items'
+                )
+                clip_env = {**os.environ, "REMS_CLIP_COUNT": str(len(resolved_paths))}
+                clip_env.update({f"REMS_CLIP_PATH_{i}": p
+                                 for i, p in enumerate(resolved_paths)})
+                r = subprocess.run(["osascript", "-e", osa_cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
+                                   env=clip_env)
                 if r.returncode == 0:
                     return jsonify({"ok": True})
             except Exception as e:
-                print("Clipboard error:", e)
+                print_redacted("Clipboard error:", e)
                 return jsonify({"error": "internal clipboard error"}), 500
         return jsonify({"error": "no clipboard tool"}), 501
 
@@ -1233,7 +1569,7 @@ def set_clipboard():
             pass
         return jsonify({"ok": True})
     except Exception as e:
-        print("Clipboard error:", e)
+        print_redacted("Clipboard error:", e)
         return jsonify({"error": "internal clipboard error"}), 500
 
 # Secrets GET /api/api-settings must not return in plaintext; logins and the
@@ -1244,6 +1580,7 @@ _SECRET_SETTING_KEYS = frozenset({
     "pixiv_refresh_token", "pixiv_cookie",
 })
 _SETTINGS_MASK = "\u2022\u2022\u2022\u2022"
+_API_SETTINGS_LOCK = threading.Lock()
 
 
 def _mask_api_settings(data):
@@ -1265,19 +1602,29 @@ def _mask_api_settings(data):
 @app.route("/api/api-settings", methods=["GET", "POST"])
 def api_settings_manager():
     if request.method == "POST":
-        data = request.json or {}
-        if not isinstance(data, dict):
+        data = _json_dict()
+        if data is None:  # malformed/non-dict JSON: never report false success
             return jsonify({"error": "invalid payload"}), 400
-        # mask round-trips through the settings inputs (GET populates them,
-        # save re-POSTs everything): a sentinel means "keep what is stored"
-        stored = settings.load_api_settings()
-        for k in _SECRET_SETTING_KEYS:
-            if isinstance(data.get(k), str) and data[k].startswith(_SETTINGS_MASK):
-                data[k] = stored.get(k, "")
-        xv = str(data.get("x_cookies") or "")
-        if xv.startswith(_SETTINGS_MASK):
-            data["x_cookies"] = stored.get("x_cookies", "")
-        settings.save_api_settings(data)
+        # Only fields actually posted are written. load_api_settings()
+        # merges runtime env over the .env file, so re-saving the merged
+        # dict would persist env-only secrets (shell/systemd-injected)
+        # into .env on disk. A field posted as the exact mask sentinel
+        # means "keep what is stored" and is dropped from the save
+        # entirely — wherever the stored value lives, it stays there.
+        # The load->save span is locked so two concurrent saves cannot
+        # interleave and resurrect a cleared credential.
+        with _API_SETTINGS_LOCK:
+            stored = settings.load_api_settings()
+            to_save = {}
+            for k, v in data.items():
+                if k not in stored or not isinstance(v, str):
+                    continue
+                if v == _SETTINGS_MASK and (k in _SECRET_SETTING_KEYS
+                                             or k == "x_cookies"):
+                    continue
+                to_save[k] = v
+            if to_save:
+                settings.save_api_settings(to_save)
         return jsonify({"success": True, "message": "All API keys saved successfully!"})
     return jsonify(_mask_api_settings(settings.load_api_settings()))
 
@@ -1301,11 +1648,13 @@ def import_x_cookies():
             if len(content) > 1024 * 1024:
                 return jsonify({"success": False, "error": "Cookie file exceeds 1 MiB"}), 413
         elif src_path:
-            picked_ts = _wp_recent_picks.get(src_path, 0)
-            if not picked_ts or time.time() - picked_ts > _WP_PICK_TTL:
+            # Allowlist: read the server-recorded picker key, never the
+            # request string (same gate as upload_wallpaper).
+            picked = next((k for k in _wp_recent_picks if k == src_path), None)
+            if not _consume_wp_pick(picked, "cookies"):
                 return jsonify({"success": False,
                                 "error": "Pick the file with the file dialog first"}), 403
-            src_path = os.path.realpath(src_path)
+            src_path = os.path.realpath(picked)
             if not os.path.isfile(src_path):
                 return jsonify({"success": False, "error": "Picked file is gone"}), 400
             with open(src_path, "rb") as stream:
@@ -1321,17 +1670,26 @@ def import_x_cookies():
                             "error": "File has no auth_token/ct0 cookies — export the x.com session cookies"}), 400
 
         staged = os.path.join(DATABASE_DIR, "x_cookies_import.txt")
+        # Windows has no O_NOFOLLOW: refuse a planted symlink explicitly
+        # or the open below would write the session cookies through it
+        # onto an arbitrary file.
+        if os.path.islink(staged):
+            return jsonify({"success": False,
+                            "error": "could not stage the cookie file"}), 400
         # live session cookies — owner-only read, like the staged access token
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                     | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
+            # stage only the two X cookies, never the whole export:
+            # other sites' sessions must not persist on disk
+            f.write(converted + "\n")
         os.chmod(staged, 0o600)  # pre-existing files keep their old mode
         return jsonify({"success": True, "path": staged})
     except OSError as e:
-        print("X cookie import error:", e)
+        print_redacted("X cookie import error:", e)
         return jsonify({"success": False, "error": "could not stage the cookie file"}), 400
 
-_PIXIV_OAUTH = {"verifier": ""}  # pending PKCE verifier, set by /api/pixiv/oauth/start
+_PIXIV_OAUTH = {"verifier": "", "at": 0.0}  # pending PKCE verifier, set by /api/pixiv/oauth/start
 
 
 @app.route("/api/pixiv/oauth/start", methods=["POST"])
@@ -1339,16 +1697,15 @@ def pixiv_oauth_start():
     """Start gallery-dl's `oauth:pixiv` flow: mint a PKCE challenge and hand
     the user the login URL to open in their browser."""
     import base64 as _base64
-    import hashlib as _hashlib
     import secrets as _secrets
 
     verifier = _base64.urlsafe_b64encode(_secrets.token_bytes(64)).rstrip(b"=").decode()
     challenge = _base64.urlsafe_b64encode(
-        _hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    _PIXIV_OAUTH["verifier"] = verifier
-    url = ("https://app-api.pixiv.net/web/v1/login?client=pixiv-android"
+        hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    _PIXIV_OAUTH.update(verifier=verifier, at=time.time())
+    oauth_url = ("https://app-api.pixiv.net/web/v1/login?client=pixiv-android"
            f"&code_challenge_method=S256&code_challenge={challenge}")
-    return jsonify({"success": True, "url": url})
+    return jsonify({"success": True, "url": oauth_url})
 
 
 def _pixiv_session(cookie=None):
@@ -1356,7 +1713,7 @@ def _pixiv_session(cookie=None):
     if settings.get("use_proxy"):
         p = settings.get("proxy_url") or "http://127.0.0.1:10808"
         session.proxies = {"http": p, "https": p}
-    session.verify = settings.get("verify_tls", False)
+    session.verify = settings.get("verify_tls", True)
     if cookie:
         session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -1365,9 +1722,47 @@ def _pixiv_session(cookie=None):
     return session
 
 
+def _pixiv_login_code(session, login_url, params):
+    """Follow the pixiv login redirect chain by hand, extracting the
+    auth code. The session carries a manually-set PHPSESSID Cookie
+    header, which requests would re-send to ANY redirect target —
+    so hops are only followed while they stay on pixiv.net hosts
+    (https), and the chain stops dead at a foreign host."""
+    current, hop_params = login_url, params
+    for _ in range(10):
+        resp = session.get(current, params=hop_params, timeout=30,
+                           allow_redirects=False)
+        location = resp.headers.get("Location", "") or ""
+        # a code is only trusted from a pixiv-host Location (or the
+        # pixiv URL we just fetched) — a foreign redirect must not be
+        # able to plant its own auth code into the exchange
+        _loc_host = (urllib.parse.urlsplit(
+            urllib.parse.urljoin(current, location)).hostname or "").lower() \
+            if location else ""
+        if location and (_loc_host == "pixiv.net"
+                         or _loc_host.endswith(".pixiv.net")):
+            cm = re.search(r"[?&]code=([^&#]+)", location)
+            if cm:
+                return urllib.parse.unquote(cm.group(1))
+        if resp.status_code not in (301, 302, 303, 307, 308) or not location:
+            cm = re.search(r"[?&]code=([^&#]+)", resp.text or "")
+            return urllib.parse.unquote(cm.group(1)) if cm else None
+        target = urllib.parse.urljoin(current, location)
+        parts = urllib.parse.urlsplit(target)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not (
+                host == "pixiv.net" or host.endswith(".pixiv.net")):
+            return None  # never carry PHPSESSID off pixiv hosts
+        current, hop_params = target, None
+    return None
+
+
 def _pixiv_token_post(session, code, verifier):
     resp = session.post(
         "https://oauth.secure.pixiv.net/auth/token",
+        # body holds client_secret + code_verifier and the session may
+        # carry the PHPSESSID cookie: a redirect must not re-post them
+        allow_redirects=False,
         headers={"User-Agent": "PixivAndroidApp/5.0.234 (Android 11; Pixel 5)"},
         data={
             "client_id": "MOBrBDS8blbauoSck0ZfDbtuzpyT",
@@ -1380,7 +1775,7 @@ def _pixiv_token_post(session, code, verifier):
         },
         timeout=30,
     )
-    body = resp.json()
+    body = response_json(resp)
     if "error" in body:
         return None, f"Token exchange failed: {body.get('error')}"
     return body.get("refresh_token", ""), None
@@ -1397,8 +1792,6 @@ def pixiv_exchange_cookie():
     Proxy is used only when use_proxy is on.
     """
     import base64 as _base64
-    import hashlib as _hashlib
-    import re as _re
     import secrets as _secrets
 
     body = _json_dict() or {}
@@ -1413,114 +1806,106 @@ def pixiv_exchange_cookie():
 
     try:
         if "PHPSESSID" in raw:
-            m = _re.search(r"PHPSESSID=([0-9a-fA-F_]+)", raw)
+            m = re.search(r"PHPSESSID=([0-9a-fA-F_]+)", raw)
             phpsessid = m.group(1) if m else raw.split(";")[0].strip()
             if not phpsessid or "=" in phpsessid:
                 return jsonify({"success": False, "error": "Could not find PHPSESSID in the provided cookie"}), 400
             session = _pixiv_session(phpsessid)
             verifier = _base64.urlsafe_b64encode(_secrets.token_bytes(64)).rstrip(b"=").decode()
             challenge = _base64.urlsafe_b64encode(
-                _hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+                hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
             state = _secrets.token_urlsafe(16)
 
             login_url = "https://app-api.pixiv.net/web/v1/login"
             params = {"client": "pixiv-android", "code_challenge": challenge,
                       "code_challenge_method": "S256", "state": state}
-            resp = session.get(login_url, params=params, timeout=30, allow_redirects=True)
-
-            code = None
-            for r in [resp, *resp.history]:
-                loc = r.headers.get("Location", "") or r.url
-                cm = _re.search(r"[?&]code=([^&#]+)", loc)
-                if cm:
-                    code = cm.group(1)
-                    break
+            code = _pixiv_login_code(session, login_url, params)
             if not code:
-                cm = _re.search(r"[?&]code=([^&#]+)", resp.text)
-                code = cm.group(1) if cm else None
-            if not code:
-                return jsonify({"success": False, "error": "Login with this cookie failed (no auth code returned). The cookie may be expired — log in to pixiv.net again and copy a fresh PHPSESSID."}), 400
+                return jsonify({"success": False, "error": "Login with this cookie failed (no auth code returned). The cookie may be expired — log "
+                    "in to pixiv.net again and copy a fresh PHPSESSID."}), 400
         else:
-            cm = _re.search(r"[?&]code=([^&#]+)", raw)
+            cm = re.search(r"[?&]code=([^&#]+)", raw)
             if cm:
                 code = urllib.parse.unquote(cm.group(1))
             elif " " in raw or raw.startswith("http"):
-                return jsonify({"success": False, "error": "No code= found — paste the 'code' value (or the full callback URL) of the last 'callback?state=...' Network entry."}), 400
+                return jsonify({"success": False, "error": "No code= found — paste the 'code' value (or the full callback URL) of the last "
+                    "'callback?state=...' Network entry."}), 400
             else:
                 code = raw
             verifier = _PIXIV_OAUTH["verifier"]
-            if not verifier:
-                return jsonify({"success": False, "error": "No login URL started — click 'Get login URL' in Settings → Pixiv first (your code must match its code_challenge)."}), 400
+            _verifier_at = _PIXIV_OAUTH.get("at", 0.0)
+            if not verifier or (_verifier_at and time.time() - _verifier_at > 600):
+                return jsonify({"success": False, "error": "No login URL started — click 'Get login URL' in Settings → Pixiv first (your code must "
+                    "match its code_challenge)."}), 400
             session = _pixiv_session()
 
         refresh_token, err = _pixiv_token_post(session, code, verifier)
+        if _PIXIV_OAUTH.get("verifier") == verifier:
+            _PIXIV_OAUTH.update(verifier="", at=0.0)  # one-time: consume after exchange
         if err:
             return jsonify({"success": False, "error": err}), 400
         if not refresh_token:
             return jsonify({"success": False, "error": "Token exchange returned no refresh token"}), 400
 
-        data = {**settings.load_api_settings(), "pixiv_refresh_token": refresh_token}
+        data = {"pixiv_refresh_token": refresh_token}
         if "PHPSESSID" in raw:
             data["pixiv_cookie"] = raw
-        settings.save_api_settings(data)
-        return jsonify({"success": True, "refresh_token": refresh_token})
+        # Same lock as the api-settings load->save span: an unlocked
+        # save here could interleave with a settings save that had
+        # already loaded the old token and resurrect it.
+        with _API_SETTINGS_LOCK:
+            settings.save_api_settings(data)
+        return jsonify({"success": True, "refresh_token": _SETTINGS_MASK})
     except Exception as e:
-        print("Pixiv auth error:", e)
+        print_redacted("Pixiv auth error:", e)
         return jsonify({"success": False, "error": "pixiv auth failed"}), 500
 
 @app.route("/api/tags/zerochan", methods=["POST"])
 def get_zerochan_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data)
     if len(query) < 2: return jsonify(_merge_learned_and_online("zero", query, []))
     cleaned = []
     try:
-        session = get_session("zero", data.get("net_config", {}))
+        session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
-        resp = session.get("https://www.zerochan.net/suggest", params={"q": query}, timeout=5)
+        resp = session.get("https://www.zerochan.net/suggest", params={"q": query}, timeout=5, stream=True)
         if resp.status_code == 200:
+            text = _suggest_text(resp) or ""
             try:
-                if "{" in resp.text or "[" in resp.text:
-                    sugs = resp.json()
+                if "{" in text or "[" in text:
+                    sugs = json.loads(text)
                 else:
-                    sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
+                    sugs = [s.strip() for s in text.splitlines() if s.strip()]
             except Exception:
-                sugs = [s.strip() for s in resp.text.splitlines() if s.strip()]
-            for s in sugs:
-                if isinstance(s, dict):
-                    for key in ("value", "name", "tag", "title", "label"):
-                        val = s.get(key)
-                        if isinstance(val, str) and val.strip():
-                            cleaned.append(val.split('|')[0].strip())
-                            break
-                elif isinstance(s, str) and s.strip():
-                    cleaned.append(s.split('|')[0].strip())
-            cleaned = [c for c in dict.fromkeys(cleaned) if c]
+                sugs = [s.strip() for s in text.splitlines() if s.strip()]
+            cleaned = [c for c in dict.fromkeys(
+                n.split('|')[0].strip() for n in _suggest_names(sugs)) if c]
     except Exception: pass
     return jsonify(_merge_learned_and_online("zero", query, cleaned))
 
 @app.route("/api/tags/safe", methods=["POST"])
 def get_safe_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("safe", query, []))
     names = []
     try:
-        session = get_session("safe", data.get("net_config", {}))
+        session = _suggest_session(data, "safe")
         live = _live_tag_suggest(
             session, "https://safebooru.org/autocomplete.php", params={"q": query})
         if live: return jsonify(_merge_learned_and_online("safe", query, live))
     except Exception: pass
     try:
-        session = get_session("safe", data.get("net_config", {}))
+        session = _suggest_session(data, "safe")
         resp = session.get("https://safebooru.org/index.php",
                            params={"page": "dapi", "s": "tag", "q": "index",
                                    "name_pattern": query + "%", "orderby": "count",
                                    "order": "DESC", "limit": 50, "json": 1},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
             try:
-                payload = resp.json()
+                payload = _suggest_json(resp)
                 items = payload.get("tag", payload) if isinstance(payload, dict) else payload
                 scored = []
                 for t in items:
@@ -1535,7 +1920,7 @@ def get_safe_suggestions():
             except Exception:
                 import xml.etree.ElementTree as _et
                 try:
-                    root = _et.fromstring(resp.text)
+                    root = _et.fromstring(_suggest_bytes(resp) or b"")
                     names = [(html.unescape(el.get("name", "")), int(el.get("count", 0) or 0))
                              for el in root.iter("tag") if el.get("name")]
                     names = [n for n, _ in sorted(names, key=lambda nc: -nc[1])]
@@ -1547,23 +1932,23 @@ def get_safe_suggestions():
 
 @app.route("/api/tags/rule34", methods=["POST"])
 def get_rule34_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data)
     if len(query) < 2: return jsonify(_merge_learned_and_online("rule34", query, []))
     try:
-        session = get_session("rule34", data.get("net_config", {}))
-        resp = session.get("https://api.rule34.xxx/autocomplete.php", params={"q": query}, timeout=3)
+        session = _suggest_session(data, "rule34")
+        resp = session.get("https://api.rule34.xxx/autocomplete.php", params={"q": query}, timeout=3, stream=True)
         if resp.status_code == 200:
-            live = [item.get("value") for item in resp.json() if isinstance(item, dict) and "value" in item]
+            live = _suggest_names(_suggest_json(resp), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     try:
-        session = get_session("rule34", data.get("net_config", {}))
+        session = _suggest_session(data, "rule34")
         resp = session.get("https://gelbooru.com/index.php",
                            params={"page": "autocomplete2", "term": query,
-                                   "type": "tag_query", "limit": 20}, timeout=5)
+                                   "type": "tag_query", "limit": 20}, timeout=5, stream=True)
         if resp.status_code == 200:
-            live = [item.get("value") for item in resp.json() if isinstance(item, dict) and "value" in item]
+            live = _suggest_names(_suggest_json(resp), keys=("value",))
             if live: return jsonify(_merge_learned_and_online("rule34", query, live))
     except Exception: pass
     return jsonify(_merge_learned_and_online("rule34", query, []))
@@ -1572,16 +1957,31 @@ def get_rule34_suggestions():
 def get_zerochan_subtags():
     """Sub-tag boxes (outfits etc.) from a Zerochan tag page carousel."""
     from workers.zerochan import parse_zerochan_subtags
-    data = request.json or {}
-    tag = (data.get("tag", "") or "").strip().lstrip("-")
+    data = _json_dict() or {}
+    tag = _suggest_query(data, key="tag").lstrip("-")
     if not tag:
         return jsonify([])
+    # The tag becomes a URL path segment on a fixed host. Reject anything
+    # that could change the path structure (separators, query/fragment,
+    # percent-escapes, dot segments), then verify the built URL still
+    # points at exactly that host before requesting it.
+    if any(c in tag for c in "/\\?#%") or tag in (".", "..") or ".." in tag.split():
+        return jsonify([])
+    url = "https://www.zerochan.net/" + urllib.parse.quote_plus(tag)
+    # Restriction guard on the final URL string: fixed scheme/host and a
+    # single encoded path segment (quote_plus output charset only).
+    if not re.fullmatch(
+            r"https://www\.zerochan\.net/[A-Za-z0-9+._~%-]+", url):
+        return jsonify([])
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "www.zerochan.net":
+        return jsonify([])
     try:
-        session = get_session("zero", data.get("net_config", {}))
+        session = _suggest_session(data, "zero")
         session.headers.update({"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.zerochan.net/"})
-        resp = session.get("https://www.zerochan.net/" + urllib.parse.quote_plus(tag), timeout=10)
+        resp = session.get(url, timeout=10, stream=True)
         if resp.status_code == 200:
-            return jsonify(parse_zerochan_subtags(resp.text)[:30])
+            return jsonify(parse_zerochan_subtags(_suggest_text(resp) or "")[:30])
     except Exception: pass
     return jsonify([])
 
@@ -1589,8 +1989,8 @@ def get_zerochan_subtags():
 def get_anime_dl_subtags():
     """Child tags via api.anime-pictures.net: resolve tag id, then /children."""
     from curl_cffi import requests as curl_requests
-    data = request.json or {}
-    tag = (data.get("tag", "") or "").strip().lower()
+    data = _json_dict() or {}
+    tag = _suggest_query(data, key="tag", lower=True)
     if not tag:
         return jsonify([])
     try:
@@ -1599,18 +1999,18 @@ def get_anime_dl_subtags():
         if net.get("use_proxy") and net.get("proxy_url"):
             s.proxies = {"http": net["proxy_url"], "https": net["proxy_url"]}
         s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
-        r = s.get("https://api.anime-pictures.net/api/v3/tags", params={"tag": tag, "lang": "en"}, timeout=20)
+        r = s.get("https://api.anime-pictures.net/api/v3/tags", params={"tag": tag, "lang": "en"}, timeout=20, stream=True)
         if r.status_code != 200:
             return jsonify([])
-        hits = [t for t in r.json().get("tags", []) if isinstance(t, dict) and str(t.get("tag", "")).lower() == tag]
+        hits = [t for t in _suggest_json(r).get("tags", []) if isinstance(t, dict) and str(t.get("tag", "")).lower() == tag]
         if not hits:
             return jsonify([])
-        r2 = s.get(f"https://api.anime-pictures.net/api/v3/tags/{hits[0]['id']}/children", params={"lang": "en"}, timeout=20)
+        r2 = s.get(f"https://api.anime-pictures.net/api/v3/tags/{hits[0]['id']}/children", params={"lang": "en"}, timeout=20, stream=True)
         if r2.status_code != 200:
             return jsonify([])
         kind: dict = {1: "character", 4: "artist", 5: "copyright", 7: "metadata"}
         out = []
-        for t in r2.json().get("tags", []):
+        for t in _suggest_json(r2).get("tags", []):
             if not isinstance(t, dict) or not t.get("tag"):
                 continue
             out.append({"name": t["tag"], "count": t.get("num_pub", t.get("num", 0)),
@@ -1621,32 +2021,31 @@ def get_anime_dl_subtags():
 
 @app.route("/api/tags/yande", methods=["POST"])
 def get_yande_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("yande", query, []))
     names = []
     try:
-        session = get_session("yande", data.get("net_config", {}))
+        session = _suggest_session(data, "yande")
         resp = session.get("https://yande.re/tag.json",
                            params={"name": query + "*", "order": "count", "limit": 20},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload if isinstance(payload, list) else payload.get("tags", [])
-            names = [t.get("name") for t in items
-                     if isinstance(t, dict) and t.get("name")
-                     and str(t["name"]).lower().startswith(query)]
+            names = [n for n in _suggest_names(items, keys=("name",))
+                     if n.lower().startswith(query)]
     except Exception: pass
     return jsonify(_merge_learned_and_online("yande", query, names))
 
 @app.route("/api/tags/kona", methods=["POST"])
 def get_kona_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("kona", query, []))
     live = []
     try:
-        session = get_session("kona", data.get("net_config", {}))
+        session = _suggest_session(data, "kona")
         live = _live_tag_suggest(
             session, "https://konachan.com/tag.json",
             params={"name": query + "*", "limit": 50, "order": "count"})
@@ -1656,19 +2055,19 @@ def get_kona_suggestions():
 @app.route("/api/tags/dan/subtags", methods=["POST"])
 def get_dan_subtags():
     """Related + wiki-linked tags from danbooru's related_tag endpoint."""
-    data = request.json or {}
-    tag = (data.get("tag", "") or "").strip().lstrip("-")
+    data = _json_dict() or {}
+    tag = _suggest_query(data, key="tag").lstrip("-")
     if not tag:
         return jsonify([])
     try:
-        session = get_session("dan", data.get("net_config", {}))
+        session = _suggest_session(data, "dan")
         _login, _key = os.environ.get("DANBOORU_LOGIN", ""), os.environ.get("DANBOORU_API_KEY", "")
         auth = (_login, _key) if _login and _key else None
         resp = session.get("https://danbooru.donmai.us/related_tag.json",
-                           params={"query": tag}, auth=auth, timeout=8)
+                           params={"query": tag}, auth=auth, timeout=8, stream=True)
         if resp.status_code != 200:
             return jsonify([])
-        payload = resp.json()
+        payload = _suggest_json(resp)
         seen = {}
         wiki = payload.get("wiki_page_tags", []) if isinstance(payload, dict) else []
         for t in wiki:
@@ -1687,51 +2086,46 @@ def get_dan_subtags():
 
 @app.route("/api/tags/dan", methods=["POST"])
 def get_dan_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("dan", query, []))
     names = []
     try:
-        session = get_session("dan", data.get("net_config", {}))
+        session = _suggest_session(data, "dan")
         auth = None
         _login, _key = os.environ.get("DANBOORU_LOGIN", ""), os.environ.get("DANBOORU_API_KEY", "")
         if _login and _key:
             auth = (_login, _key)
         resp = session.get("https://danbooru.donmai.us/autocomplete.json",
                            params={"search[query]": query + "*", "search[type]": "tag_query"},
-                           auth=auth, timeout=5)
+                           auth=auth, timeout=5, stream=True)
         if resp.status_code == 200:
-            for t in resp.json():
-                if isinstance(t, dict) and t.get("value"):
-                    names.append(html.unescape(t["value"]))
-                elif isinstance(t, str) and t.strip():
-                    names.append(html.unescape(t.strip()))
-            names = list(dict.fromkeys(names))[:20]
+            names = _suggest_names(_suggest_json(resp), keys=("value",),
+                                   unescape=True)[:20]
     except Exception: pass
     return jsonify(_merge_learned_and_online("dan", query, names))
 
 @app.route("/api/tags/sankaku", methods=["POST"])
 def get_sankaku_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("sankaku", query, []))
     names = []
     try:
-        session = get_session("sankaku", data.get("net_config", {}))
+        session = _suggest_session(data, "sankaku")
         resp = session.get("https://sankakuapi.com/tags/autosuggestCreating",
                            params={"lang": "en", "tag": query, "show_meta": 1,
                                    "target": "post", "show_rating": "true"},
-                           timeout=5)
+                           timeout=5, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload if isinstance(payload, list) else payload.get("tags", [])
-            names = [t.get("tagName") or t.get("name") for t in items
-                     if isinstance(t, dict) and (t.get("tagName") or t.get("name"))]
-            names = [n for n in dict.fromkeys(names) if n and not n.endswith(",")]
+            names = [n for n in _suggest_names(items, keys=("tagName", "name"))
+                     if not n.endswith(",")]
     except Exception: pass
     if not names:
         try:
-            session = get_session("sankaku", data.get("net_config", {}))
+            session = _suggest_session(data, "sankaku")
             names = _live_tag_suggest(
                 session, "https://capi-v2.sankakucomplex.com/autocomplete",
                 params={"tag": query})
@@ -1740,12 +2134,12 @@ def get_sankaku_suggestions():
 
 @app.route("/api/tags/gelbooru", methods=["POST"])
 def get_gelbooru_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip().replace(" ", "_")
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True, underscore=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("gelbooru", query, []))
     names = []
     try:
-        session = get_session("gelbooru", data.get("net_config", {}))
+        session = _suggest_session(data, "gelbooru")
         params = {"page": "dapi", "s": "tag", "q": "index",
                   "name_pattern": query + "%", "orderby": "count",
                   "order": "DESC", "limit": 20, "json": 1}
@@ -1754,9 +2148,9 @@ def get_gelbooru_suggestions():
         if api_key and user_id:
             params["api_key"] = api_key
             params["user_id"] = user_id
-        resp = session.get("https://gelbooru.com/index.php", params=params, timeout=5)
+        resp = session.get("https://gelbooru.com/index.php", params=params, timeout=5, stream=True)
         if resp.status_code == 200:
-            data = resp.json()
+            data = _suggest_json(resp)
             tags = data.get("tag", data) if isinstance(data, dict) else data
             names = [html.unescape(t["name"]) for t in tags if isinstance(t, dict) and t.get("name")]
     except Exception: pass
@@ -1764,8 +2158,8 @@ def get_gelbooru_suggestions():
 
 @app.route("/api/tags/anime_dl", methods=["POST"])
 def get_anime_dl_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data)
     if len(query) < 1: return jsonify(_merge_learned_and_online("anime_dl", query, []))
     names = []
     try:
@@ -1776,9 +2170,9 @@ def get_anime_dl_suggestions():
             s.proxies = {"http": net["proxy_url"], "https": net["proxy_url"]}
         s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
         r = s.get("https://api.anime-pictures.net/api/v3/tags:autocomplete",
-                  params={"tag": query, "lang": "en"}, timeout=10)
+                  params={"tag": query, "lang": "en"}, timeout=10, stream=True)
         if r.status_code == 200:
-            items = r.json().get("tags", [])
+            items = _suggest_json(r).get("tags", [])
             scored = []
             for t in items:
                 if not isinstance(t, dict) or not t.get("t"):
@@ -1796,15 +2190,15 @@ def get_anime_dl_suggestions():
 
 @app.route("/api/tags/eshuushuu", methods=["POST"])
 def get_eshuushuu_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify([])
     try:
-        session = get_session("eshuushuu", data.get("net_config", {}))
+        session = _suggest_session(data, "eshuushuu")
         resp = session.get("https://e-shuushuu.net/api/v1/search",
-                           params={"q": query, "limit": 25}, timeout=8)
+                           params={"q": query, "limit": 25}, timeout=8, stream=True)
         if resp.status_code == 200:
-            payload = resp.json()
+            payload = _suggest_json(resp)
             items = payload.get("hits", payload) if isinstance(payload, dict) else payload
             # ponytail: typed objects, not bare names — same title can be an
             # artist, a character and a general tag at once; the UI colors rows
@@ -1828,8 +2222,8 @@ def get_eshuushuu_suggestions():
 
 @app.route("/api/tags/nekosapi", methods=["POST"])
 def get_nekosapi_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     live = _refresh_nekosapi_live_tags(data.get("net_config", {}))
     # no query = the tag dropdown wants the whole vocabulary (~50 tags)
     if len(query) < 2:
@@ -1839,6 +2233,7 @@ def get_nekosapi_suggestions():
 
 _nekosapi_live_cache = {"tags": [], "at": 0.0}
 _nekosapi_refreshing = False
+_nekosapi_refresh_lock = threading.Lock()
 
 def _harvest_nekosapi_tags(now, disk):
     session = get_session("nekosapi", {})
@@ -1847,8 +2242,11 @@ def _harvest_nekosapi_tags(now, disk):
         resp = session.get("https://api.nekosapi.com/v4/images",
                            params={"limit": 100, "offset": offset}, timeout=10)
         if resp.status_code != 200:
-            break
-        items = resp.json().get("items", [])
+            # a failed harvest must not stamp the stale vocabulary fresh
+            # for another day — leave cache/disk timestamps untouched so
+            # the next request retries
+            return
+        items = response_json(resp).get("items", [])
         if not items:
             break
         for im in items:
@@ -1857,37 +2255,38 @@ def _harvest_nekosapi_tags(now, disk):
                     seen.append(t)
     if seen:
         try:
-            import json as _json
             with open(os.path.join(DATABASE_DIR, "nekosapi_live_tags.json"),
                       "w", encoding="utf-8") as f:
-                _json.dump({"tags": seen, "at": now}, f)
+                json.dump({"tags": seen, "at": now}, f)
         except Exception:
             pass
         _nekosapi_live_cache.update(tags=seen, at=now)
 
-def _refresh_nekosapi_live_tags(net_config):
+def _refresh_nekosapi_live_tags(_net_config):
     # ponytail: no tag catalogue endpoint exists, so harvest the
     # vocabulary from browsed images instead, refreshed daily
-    import time as _time
-    now = _time.time()
+    now = time.time()
     if _nekosapi_live_cache["tags"] and now - _nekosapi_live_cache["at"] < 86400:
         return _nekosapi_live_cache["tags"]
     try:
-        import json as _json
         with open(os.path.join(DATABASE_DIR, "nekosapi_live_tags.json"),
                   "r", encoding="utf-8") as f:
-            saved = _json.load(f)
+            saved = json.load(f)
         disk = saved.get("tags", []) or []
         if disk and now - float(saved.get("at", 0)) < 86400:
-            _nekosapi_live_cache.update(tags=disk, at=now)
+            # preserve the saved stamp — resetting to now on every
+            # startup would keep a day-old vocabulary "fresh" forever
+            _nekosapi_live_cache.update(tags=disk, at=float(saved.get("at", 0)))
             return disk
     except Exception:
         disk = []
     # the harvest is 5 blocking HTTP pages — never hold the request thread
     # for that; serve yesterday's vocabulary and refresh in the background
     global _nekosapi_refreshing
-    if not _nekosapi_refreshing:
-        _nekosapi_refreshing = True
+    with _nekosapi_refresh_lock:
+        claim = not _nekosapi_refreshing
+        if claim: _nekosapi_refreshing = True
+    if claim:
 
         def _bg():
             global _nekosapi_refreshing
@@ -1896,48 +2295,49 @@ def _refresh_nekosapi_live_tags(net_config):
             finally:
                 _nekosapi_refreshing = False
 
-        threading.Thread(target=_bg, daemon=True).start()
+        try:
+            threading.Thread(target=_bg, daemon=True).start()
+        except Exception:
+            _nekosapi_refreshing = False
+            raise
     return disk
 
 @app.route("/api/tags/nekosbest", methods=["POST"])
 def get_nekosbest_endpoints():
-    data = request.json or {}
+    data = _json_dict() or {}
     return jsonify(_refresh_nekosbest_endpoints(data.get("net_config", {})))
 
 _nekosbest_eps_cache = {"eps": {}, "at": 0.0}
 
 def _refresh_nekosbest_endpoints(net_config):
     # /endpoints is the API's own category catalogue — daily refresh like nekosapi
-    import time as _time
-    now = _time.time()
+    now = time.time()
     if _nekosbest_eps_cache["eps"] and now - _nekosbest_eps_cache["at"] < 86400:
         return _nekosbest_eps_cache["eps"]
     eps_file = os.path.join(DATABASE_DIR, "nekosbest_endpoints.json")
     disk = {}
     try:
-        import json as _json
         with open(eps_file, "r", encoding="utf-8") as f:
-            saved = _json.load(f)
+            saved = json.load(f)
         disk = saved.get("eps", {}) or {}
         if disk and now - float(saved.get("at", 0)) < 86400:
-            _nekosbest_eps_cache.update(eps=disk, at=now)
+            _nekosbest_eps_cache.update(eps=disk, at=float(saved.get("at", 0)))
             return disk
     except Exception:
         pass
     try:
         session = get_session("neko", net_config or {})
         # nekos.best Cloudflare-blocks bare Mozilla — same UA the worker sends
-        session.headers.update({"User-Agent": "Rems_Dl/5.0 (by RemLover on GitHub)"})
-        resp = session.get("https://nekos.best/api/v2/endpoints", timeout=10)
+        session.headers.update({"User-Agent": "Rems_Dl/6.0 (by RemLover on GitHub)"})
+        resp = session.get("https://nekos.best/api/v2/endpoints", timeout=10, stream=True)
         if resp.status_code == 200:
-            raw = resp.json() or {}
+            raw = _suggest_json(resp) or {}
             eps = {k: str((v or {}).get("format", "png")).lower()
                    for k, v in raw.items() if isinstance(k, str)}
             if eps:
                 try:
-                    import json as _json
                     with open(eps_file, "w", encoding="utf-8") as f:
-                        _json.dump({"eps": eps, "at": now}, f)
+                        json.dump({"eps": eps, "at": now}, f)
                 except Exception:
                     pass
                 _nekosbest_eps_cache.update(eps=eps, at=now)
@@ -1950,41 +2350,39 @@ _nekosia_tags_cache = {"tags": [], "at": 0}
 
 @app.route("/api/tags/nekosia", methods=["POST"])
 def get_nekosia_suggestions():
-    import time as _time
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify([])
     # ponytail: /tags has no search param — fetch all once/hour, filter here
-    if not _nekosia_tags_cache["tags"] or _time.time() - _nekosia_tags_cache["at"] > 3600:
+    if not _nekosia_tags_cache["tags"] or time.time() - _nekosia_tags_cache["at"] > 3600:
         try:
-            session = get_session("nekosia", data.get("net_config", {}))
-            resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10)
+            session = _suggest_session(data, "nekosia")
+            resp = session.get("https://api.nekosia.cat/api/v1/tags", timeout=10, stream=True)
             if resp.status_code == 200:
-                tags = resp.json().get("tags", [])
+                tags = _suggest_json(resp).get("tags", [])
                 _nekosia_tags_cache["tags"] = [t for t in tags if isinstance(t, str)]
-                _nekosia_tags_cache["at"] = _time.time()
+                _nekosia_tags_cache["at"] = time.time()
         except Exception: pass
     live = [t for t in _nekosia_tags_cache["tags"] if t.lower().startswith(query)][:50]
     return jsonify(live)
 
 @app.route("/api/tags/gsbooru", methods=["POST"])
 def get_gsbooru_suggestions():
-    data = request.json or {}
-    query = (data.get("query", "") or "").lower().strip()
+    data = _json_dict() or {}
+    query = _suggest_query(data, lower=True)
     if len(query) < 2: return jsonify(_merge_learned_and_online("gsbooru", query, []))
     names = []
     try:
-        session = get_session("gsbooru", data.get("net_config", {}))
+        session = _suggest_session(data, "gsbooru")
         resp = session.get(
             "https://gsbooru.org/api/tags",
             # prefix match, not substring: "*ram*" matches "frame"/"scaramouche"
             params={"tag_string": f"{query}*", "limit": 10, "sort": "post_count"},
             headers={"Authorization": f"Bearer {os.getenv('GSBOORU_API_KEY', '')}"},
-            timeout=8)
+            timeout=8, stream=True)
         if resp.status_code == 200:
-            items = resp.json().get("tags", [])
-            names = [t.get("name") for t in items
-                     if isinstance(t, dict) and t.get("name")]
+            items = _suggest_json(resp).get("tags", [])
+            names = _suggest_names(items, keys=("name",))
     except Exception: pass
     return jsonify(_merge_learned_and_online("gsbooru", query, names))
 
@@ -1999,7 +2397,7 @@ def clear_tag_history():
 
 @app.route("/api/history/remove", methods=["POST"])
 def remove_tag_history():
-    data = request.json or {}
+    data = _json_dict() or {}
     if not data.get("site") or not data.get("tag"):
         return jsonify({"error": "site and tag required"}), 400
     DatabaseManager.remove_tag_history(data["site"], data["tag"], data.get("rating"))
@@ -2014,7 +2412,7 @@ def get_planning_list():
 
 @app.route("/api/planning/add", methods=["POST"])
 def add_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     site = str(data.get("site") or "").strip().lower()
     tags = str(data.get("tags") or "").strip()
     if not site:
@@ -2023,6 +2421,8 @@ def add_planning_entry():
         return jsonify({"error": "tags required"}), 400
     if site not in SITE_ALIASES:
         return jsonify({"error": f"unknown site '{site}'"}), 400
+    if len(tags) > 500 or len(str(data.get("note") or "")) > 500:
+        return jsonify({"error": "tags/note too long (max 500)"}), 400
     entry = DatabaseManager.add_planning_entry(
         site, tags, str(data.get("rating") or "").strip(), str(data.get("note") or ""))
     if entry is None:
@@ -2031,7 +2431,7 @@ def add_planning_entry():
 
 @app.route("/api/planning/update", methods=["POST"])
 def update_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     entry_id = data.get("id")
     if not entry_id:
         return jsonify({"error": "id required"}), 400
@@ -2045,7 +2445,9 @@ def update_planning_entry():
                 return jsonify({"error": f"{field} too long (max 500)"}), 400
             patch[field] = value
     if "completed" in data:
-        patch["completed"] = bool(data["completed"])
+        if not isinstance(data["completed"], bool):
+            return jsonify({"error": "completed must be a boolean"}), 400
+        patch["completed"] = data["completed"]
     entry = DatabaseManager.update_planning_entry(entry_id, patch)
     if entry is None:
         return jsonify({"error": "entry not found or empty fields"}), 404
@@ -2053,7 +2455,7 @@ def update_planning_entry():
 
 @app.route("/api/planning/remove", methods=["POST"])
 def remove_planning_entry():
-    data = request.json or {}
+    data = _json_dict() or {}
     if not data.get("id"):
         return jsonify({"error": "id required"}), 400
     if not DatabaseManager.remove_planning_entry(data["id"]):
@@ -2062,7 +2464,7 @@ def remove_planning_entry():
 
 @app.route("/api/planning/clear", methods=["POST"])
 def clear_planning_entries():
-    mode = ((request.json or {}).get("mode") or "all")
+    mode = ((_json_dict() or {}).get("mode") or "all")
     if mode not in ("all", "completed", "duplicates"):
         return jsonify({"error": "mode must be 'all', 'completed' or 'duplicates'"}), 400
     removed = DatabaseManager.clear_planning_list(mode)
@@ -2070,37 +2472,42 @@ def clear_planning_entries():
 
 @app.route("/api/planning/normalize", methods=["POST"])
 def normalize_planning_text():
-    text = (request.json or {}).get("text")
-    if text is None or not str(text).strip():
+    text = (_json_dict() or {}).get("text")
+    text = "" if text is None else str(text)
+    if not text.strip():
         return jsonify({"error": "text required"}), 400
-    rows = normalize_bulk_text(str(text), existing=DatabaseManager.load_planning_list())
+    if len(text) > 1_000_000:
+        return jsonify({"error": "text too long (max 1000000 chars)"}), 413
+    rows = normalize_bulk_text(text, existing=DatabaseManager.load_planning_list())
     return jsonify({"rows": rows, "sites": SITE_ORDER, "default_site": DEFAULT_SITE})
 
 @app.route("/api/planning/import", methods=["POST"])
 def import_planning_rows():
-    data = request.json or {}
+    data = _json_dict() or {}
     rows = data.get("rows") or []
     if not isinstance(rows, list) or not rows:
         return jsonify({"error": "rows required"}), 400
-    added = skipped = 0
+    skipped = 0
+    items = []
     # when the sort is by row index, the app displays newest entries first,
     # so the paste order becomes the display order
-    for row in reversed(rows):
+    for row in reversed(rows[:10000]):
         if not isinstance(row, dict):
             skipped += 1
             continue
         site = str(row.get("site") or "").strip().lower()
         tags = str(row.get("tags") or "").strip()
-        if site not in SITE_ALIASES or not tags or len(tags) > 500:
+        rating = str(row.get("rating") or "").strip()
+        note = str(row.get("note") or "")
+        if (site not in SITE_ALIASES or not tags or len(tags) > 500
+                or len(note) > 500 or len(rating) > 100):
             skipped += 1
             continue
-        entry = DatabaseManager.add_planning_entry(
-            site, tags, str(row.get("rating") or "").strip(), str(row.get("note") or ""))
-        if entry is None:
-            skipped += 1  # exact duplicate of an existing entry
-        else:
-            added += 1
-    return jsonify({"success": True, "added": added, "skipped": skipped})
+        items.append((site, tags, rating, note))
+    added_entries, dup_skipped = DatabaseManager.add_planning_entries(items)
+    return jsonify({"success": True, "added": len(added_entries),
+                    "skipped": skipped + dup_skipped,
+                    "truncated": len(rows) > 10000})
 
 @app.route("/api/image_history", methods=["GET"])
 def get_image_history():
@@ -2110,27 +2517,25 @@ def get_image_history():
         except (TypeError, ValueError):
             return None
     limit = _num(request.args.get("limit"))
-    if limit and limit > 0:
-        # paged read for the History tab: 22k rows = 14MB + seconds of
-        # jsonify/parse on every tab open; the archive renders 30 at a time
-        try:
-            from_ts = _num(request.args.get("from_ts"), float)
-            to_ts = _num(request.args.get("to_ts"), float)
-        except Exception:
-            from_ts = to_ts = None
-        # terms arrive underscore-normalized from the client, but re-normalize
-        # here so raw q reuse (viewer/bookmarks) matches the same haystack
-        terms = [t.lower().replace("_", " ").replace('"', "") for t in (request.args.get("q") or "").split() if t]
-        hist, total = DatabaseManager.image_history_page(
-            min(limit, 500), max(0, _num(request.args.get("offset")) or 0),
-            terms, from_ts, to_ts)
-        _enrich_image_history(hist)
-        resp = jsonify(hist)
-        resp.headers["X-Total-Count"] = str(total)
-        return resp
-    hist = DatabaseManager.load_image_history()
+    if not limit or limit <= 0:
+        limit = 300  # frontend page size; no unbounded full-archive read
+    # paged read for the History tab: 22k rows = 14MB + seconds of
+    # jsonify/parse on every tab open; the archive renders 30 at a time
+    try:
+        from_ts = _num(request.args.get("from_ts"), float)
+        to_ts = _num(request.args.get("to_ts"), float)
+    except Exception:
+        from_ts = to_ts = None
+    # terms arrive underscore-normalized from the client, but re-normalize
+    # here so raw q reuse (viewer/bookmarks) matches the same haystack
+    terms = [t.lower().replace("_", " ").replace('"', "") for t in (request.args.get("q") or "").split() if t]
+    hist, total = DatabaseManager.image_history_page(
+        min(limit, 500), max(0, _num(request.args.get("offset")) or 0),
+        terms, from_ts, to_ts)
     _enrich_image_history(hist)
-    return jsonify(hist)
+    resp = jsonify(hist)
+    resp.headers["X-Total-Count"] = str(total)
+    return resp
 
 
 @app.route("/api/image_history/lookup", methods=["GET"])
@@ -2192,7 +2597,7 @@ def clear_image_history():
 
 @app.route("/api/image_history/remove", methods=["POST"])
 def remove_image_history():
-    data = request.json or {}
+    data = _json_dict() or {}
     history_id = data.get("history_id")
     filepath = data.get("filepath")
     filename = data.get("filename")
@@ -2214,16 +2619,43 @@ def remove_image_history():
         return jsonify({"success": False, "error": "history_id or filepath required"}), 400
     return jsonify({"success": bool(removed), "removed": removed})
 
+_FAVORITES_LOCK = threading.Lock()
+
+
 @app.route("/api/favorites", methods=["GET", "POST"])
 def manage_favorites():
     if request.method == "POST":
-        data = request.json or {}
-        favs = DatabaseManager.toggle_favorite(data.get("site"), data.get("tag"))
+        data = _json_dict()
+        if data is None:
+            return jsonify({"success": False, "error": "invalid payload"}), 400
+        site, tag, action = data.get("site"), data.get("tag"), data.get("action")
+        if not isinstance(site, str) or not site.strip() or not isinstance(tag, str) or not tag.strip():
+            return jsonify({"success": False, "error": "site and tag required"}), 400
+        site, tag = site.strip(), tag.strip()
+        if action is not None and action not in ("add", "remove"):
+            return jsonify({"success": False, "error": "unknown action"}), 400
+        # serialize load-check-toggle: concurrent POSTs must not both
+        # observe the same state and double-toggle
+        with _FAVORITES_LOCK:
+            if action in ("add", "remove"):
+                # Idempotent: retry/double-submit must not toggle back off.
+                setter = getattr(DatabaseManager, "set_favorite", None)
+                if setter is not None:
+                    favs = setter(site, tag, action == "add")
+                else:
+                    favs = DatabaseManager.load_favorites()
+                    present = {"site": site, "tag": tag} in favs
+                    if present != (action == "add"):
+                        favs = DatabaseManager.toggle_favorite(site, tag)
+            else:
+                favs = DatabaseManager.toggle_favorite(site, tag)
         return jsonify({"success": True, "favorites": favs})
     return jsonify(DatabaseManager.load_favorites())
 
 
-EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif'}
+EXTENSIONS_IMAGE = {'.jxl','.jpg','.jpeg','.png','.webp','.gif','.bmp','.tiff','.tif','.avif','.heic','.heif','.exr'}
+from core.psd_raw import ALL_EXTS as _PSD_RAW_EXTS  # Lane C T5
+EXTENSIONS_IMAGE = EXTENSIONS_IMAGE | set(_PSD_RAW_EXTS)
 EXTENSIONS_VIDEO = {'.mp4','.webm','.mov','.avi','.mkv'}
 
 def _walk_filepaths():
@@ -2234,7 +2666,8 @@ def _walk_filepaths():
     # retained only as compatibility hints for old rows without a filepath.
     roots = [os.path.realpath(MASTER_FOLDER)] + _gallery_roots()
     for root_index, walk_root in enumerate(roots):
-        for root, _, files in os.walk(walk_root):
+        for root, dirs, files in os.walk(walk_root):
+            dirs[:] = [d for d in dirs if d not in (".trash", ".dedup-trash")]
             for fn in files:
                 ext = os.path.splitext(fn)[1].lower()
                 if ext not in EXTENSIONS_IMAGE and ext not in EXTENSIONS_VIDEO:
@@ -2264,6 +2697,16 @@ def _walk_filepaths():
     return cache
 
 
+def _history_iso(value):
+    """History downloaded_at (epoch float or ISO str) -> ISO string."""
+    if isinstance(value, (int, float)) and value:
+        try:
+            return datetime.fromtimestamp(value).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return value if isinstance(value, str) else ""
+
+
 def _filepath_cache_lookup(fp_cache, img):
     """Resolve by canonical path first; only use basename for legacy rows."""
     if not fp_cache:
@@ -2275,15 +2718,19 @@ def _filepath_cache_lookup(fp_cache, img):
         if cached:
             return cached
     candidates = fp_cache.get("__by_name__", {}).get(img.get("filename"), [])
-    # A moved legacy row can be adopted by basename only when exactly one
-    # candidate exists. Multiple equal names are intentionally ambiguous.
+    if filepath:
+        # known path: only the row's own path resolves, never a twin
+        norm = str(filepath).replace("\\", "/")
+        own = [c for c in candidates
+               if str(c).replace("\\", "/").endswith("/" + norm)
+               or str(c).replace("\\", "/") == norm]
+        return own[0] if len(own) == 1 else None
     if len(candidates) == 1:
         return candidates[0]
-    if not filepath:
-        return fp_cache.get(img.get("filename", ""))
-    return None
+    return fp_cache.get(img.get("filename", ""))
 
 _fp_refreshing = False
+_fp_refresh_lock = threading.Lock()
 
 def _build_filepath_cache(force=False):
     global _fp_refreshing
@@ -2294,9 +2741,11 @@ def _build_filepath_cache(force=False):
     # library inside the request blocks /api/gallery behind it every 30s
     # Downloads update paths constantly; keep serving the stale cache instead
     # of re-walking the whole tree between batches.
-    if (time.time() - _fp_cache["at"] >= _FP_CACHE_TTL and not _fp_refreshing
-            and not ACTIVE_JOBS):
-        _fp_refreshing = True
+    with _fp_refresh_lock:
+        claim = (time.time() - _fp_cache["at"] >= _FP_CACHE_TTL
+                 and not _fp_refreshing and not ACTIVE_JOBS)
+        if claim: _fp_refreshing = True
+    if claim:
         def _bg():
             global _fp_refreshing
             try:
@@ -2304,7 +2753,11 @@ def _build_filepath_cache(force=False):
                 _auto_cull_gallery(cache.get("__paths__"))
             finally:
                 _fp_refreshing = False
-        threading.Thread(target=_bg, daemon=True).start()
+        try:
+            threading.Thread(target=_bg, daemon=True).start()
+        except Exception:
+            _fp_refreshing = False
+            raise
     return data                           # fresh or stale: never block the request
 
 
@@ -2320,7 +2773,7 @@ def _auto_cull_gallery(known_paths=None):
             if removed_names:
                 shared.save_gallery(gallery)
     except Exception as e:
-        print("Auto-cull error:", e)
+        print_redacted("Auto-cull error:", e)
         return
     if not removed_names:
         return
@@ -2394,7 +2847,7 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             return False
         images = [i for i in images if matches_type(i)]
     if rating_filters:
-        SUPPORTED_RATINGS = {
+        supported_ratings = {
             "safebooru": {"safe"},
             "danbooru": {"safe", "sensitive", "questionable", "explicit"},
             "gelbooru": {"safe", "sensitive", "questionable", "explicit"},
@@ -2422,20 +2875,20 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
         }
         def matches_any_rating(img):
             site = shared.normalize_site(img.get("site", ""))
-            # ponytail: rule34 is all-explicit with no rating in path or tags
-            if site == "rule34" and "explicit" in rating_filters:
-                return True
-            # per-image rating stored at download beats sniffing: nekosapi
-            # lumps multi-rating runs into one Safe_Sensitive_Questionable
-            # folder whose name substring-matches every alias
+            # per-image rating stored at download beats sniffing (and the
+            # rule34 all-explicit shortcut): nekosapi lumps multi-rating
+            # runs into one Safe_Sensitive_Questionable folder
             stored = str(img.get("rating") or "").strip().lower()
             if stored in ("safe", "sensitive", "questionable", "explicit"):
                 return stored in rating_filters
+            # ponytail: rule34 is all-explicit with no rating in path or tags
+            if site == "rule34" and "explicit" in rating_filters:
+                return True
             # lowered once per image — the nested rating loops reuse these
             fpl = img.get("filepath", "").lower()
             # whole path segments only: ".../Safe_Sensitive_Questionable/..."
             # must not count as Safe (nor Sensitive, nor Questionable)
-            fpl_segs = frozenset(seg for seg in fpl.split("/") if seg)
+            fpl_segs = frozenset(seg for seg in fpl.replace("\\", "/").split("/") if seg)
             # pixiv's R18 tier is its questionable, only R18G is explicit —
             # the generic "r18" alias would drag R18 into the NSFW filter
             if site == "pixiv":
@@ -2446,16 +2899,16 @@ def _apply_gallery_filters(images, keep_ids, site_filters, fav_only, type_filter
             # Safe-only / SFW imageboards and sources:
             is_inherently_safe = site in ("zerochan", "nekos.best", "nekos_best", "nekos.life", "nekos_life", "anime_dl", "eshuushuu", "safebooru")
             if is_inherently_safe and "safe" in rating_filters:
-                if not any(exp in fpl or any(exp in t for t in all_tags_l) for exp in ("explicit", "nsfw", "rating:e", "r18")):
+                if not any(exp in fpl_segs or exp in all_tags_l for exp in ("explicit", "nsfw", "rating:e", "r18", "lewd", "gasm")):
                     return True
-            supported = SUPPORTED_RATINGS.get(site or "")
+            supported = supported_ratings.get(site or "")
             if supported is None:
                 return False
             for rf in rating_filters:
                 if rf not in supported:
                     continue
                 for p in rating_aliases.get(rf, [rf]):
-                    if any(p in t for t in all_tags_l) or p in fpl_segs:
+                    if p in all_tags_l or p in fpl_segs:
                         return True
             return False
         images = [i for i in images if matches_any_rating(i)]
@@ -2502,6 +2955,8 @@ def _parse_search_terms(search):
         p = p.replace("_", " ").strip()
         if p:
             terms.append((p, neg, exact))
+        elif exact and not neg:
+            terms.append(("", neg, exact))  # "" quoted: matches nothing
     return terms
 
 
@@ -2509,7 +2964,7 @@ _DIM_TOKEN = re.compile(
     # adjacent \s* runs around the optional op/quote groups are polynomial
     # on space-heavy input (CodeQL) — every quantifier stays anchored to a
     # literal/op/digit, so internal spacing like "h:< 800" is no longer matched
-    r'(-?)["\']?\b([hw])\s*:\s*["\']?(>?<?)?(\d+)(>?<?)?["\']?',
+    r'["\']?(-?)["\']?\b([hw])\s*:\s*["\']?(>?<?)?(\d+)(>?<?)?["\']?(?![\w])',
     re.IGNORECASE)
 
 def _parse_dim_terms(search):
@@ -2530,7 +2985,9 @@ def _parse_dim_terms(search):
         dim = "height" if m.group(2).lower() == "h" else "width"
         ops = [o for o in (m.group(3), m.group(5)) if o]
         op = "=" if not ops else ("<" if "<" in ops[0] else ">")
-        conds.append((dim, op, int(m.group(4)), neg))
+        # cap before int(): a 5000-digit token trips Python's int digit
+        # limit (ValueError -> 500); no real dimension needs >9 digits
+        conds.append((dim, op, min(int(m.group(4)[:9]) if len(m.group(4)) <= 9 else 999999999, 999999999), neg))
         return " "
     return conds, _DIM_TOKEN.sub(_grab, search)
 
@@ -2556,7 +3013,10 @@ def _search_id_set(search):
     for q, neg, exact in terms:
         if neg:
             continue
-        found = shared.search_tag_ids(q, exact)
+        found = set()
+        aliases = {q} if exact else library_features.expand_term(q)
+        for alias in aliases:
+            found |= shared.search_tag_ids(alias, exact)
         keep = found if keep is None else (keep & found)
         if not keep:
             return set()
@@ -2565,7 +3025,9 @@ def _search_id_set(search):
         keep = shared.all_gallery_ids()
     for q, neg, exact in terms:
         if neg:
-            keep -= shared.search_tag_ids(q, exact)
+            aliases = {q} if exact else library_features.expand_term(q)
+            for alias in aliases:
+                keep -= shared.search_tag_ids(alias, exact)
     if dim_conds:
         negs = [c[:3] for c in dim_conds if c[3]]
         if negs:
@@ -2584,10 +3046,20 @@ def _filter_gallery(images, search, site_filters, fav_only, type_filters,
     elementwise on the tagless copies.
     """
     ts_range = _parse_ts_range()
+    preds, search = library_features.parse_system_terms(search)
     keep = _search_id_set(search) if search else None
-    return _apply_gallery_filters(images, keep, site_filters, fav_only,
+    out = _apply_gallery_filters(images, keep, site_filters, fav_only,
                                   type_filters, rating_filters,
                                   ts_range=ts_range)
+    if preds:
+        dup_paths = ()
+        if any(p[0] == "duplicate" for p in preds):
+            dup_paths = _duplicate_filepaths()
+        out = library_features.apply_system_predicates(
+            out, preds, dup_paths=dup_paths,
+            resolve=lambda fp: fp if os.path.isabs(fp or "")
+            else os.path.join(MASTER_FOLDER, fp or ""))
+    return out
 
 _TAG_CHUNK = 500   # peak tags resident while reading: one chunk, not the whole library
 
@@ -2629,35 +3101,58 @@ def get_gallery():
     # O(1); only moved/legacy rows pay for a canonical path lookup (a
     # realpath per row cost ~300ms+ per request at 30k images).
     walk_paths = fp_cache.get("__paths__")
-    for img in images:
+    for i, img in enumerate(images):
         if walk_paths is not None and img.get("filepath") in walk_paths:
             continue
         cached = _filepath_cache_lookup(fp_cache, img)
         if cached and img.get("filepath") != cached:
-            img["filepath"] = cached
+            # replace the row in the local list only — img is a resident
+            # dict shared with concurrent save/delete/favourite paths
+            images[i] = {**img, "filepath": cached}
     images = [i for i in images if i.get("filepath")]
     images = _filter_gallery(images, search, site_filters, fav_only,
                              type_filters, rating_filters)
-
-    if sort_by == "newest":
-        images.sort(key=_image_timestamp, reverse=True)
-    elif sort_by == "oldest":
-        images.sort(key=_image_timestamp)
-    else:
-        images.sort(key=lambda x: (not x.get("favourite"), _image_timestamp(x)), reverse=False)
+    if request.args.get("dedup") == "1":
+        _seen, _uniq = set(), []
+        for _img in images:
+            _key = (_img.get("md5") or _img.get("filename") or "").lower()
+            if _key and _key in _seen:
+                continue
+            _seen.add(_key)
+            _uniq.append(_img)
+        images = _uniq
+    sort_gallery_images(images, sort_by, _image_timestamp)
 
     total = len(images)
     total_pages = max(1, (total + per_page - 1) // per_page)
     page = min(page, total_pages)
     start = (page - 1) * per_page
     page_imgs = images[start:start + per_page]
-    warm_page_thumbs(page_imgs)
+    # warm=0: metadata-only range reads (viewer filmstrip spans the
+    # whole gallery) must not queue thumbnail generation for hundreds
+    # of images the user may never look at; cells reuse the gallery's
+    # own cached thumbs.
+    if request.args.get("warm") != "0":
+        warm_page_thumbs(page_imgs)
     # tags are read for the page being returned, never for the whole gallery
     # — and onto copies, so the resident list does not slowly regrow them
     page_tags = shared.gallery_tags_for(
         [p.get("id") or p.get("filename") for p in page_imgs])
     page_imgs = [dict(p, tags=page_tags.get(p.get("id") or p.get("filename")) or {})
                  for p in page_imgs]
+    # Placeholder hashes: lazy backfill from cached thumbs only,
+    # never decode originals or block the page on a missing hash.
+    for p in page_imgs:
+        if p.get("thumbhash") or not p.get("filepath"):
+            continue
+        for _ext in (".jpg", ".png"):
+            _tp = _thumb_cache_path(p["filepath"], _ext)
+            if os.path.isfile(_tp):
+                from core.thumbhash import encode_file as _th_encode
+                _hash = _th_encode(_tp)
+                if _hash:
+                    p["thumbhash"] = _hash
+                break
 
     return jsonify({
         "images": page_imgs,
@@ -2669,7 +3164,7 @@ def get_gallery():
 
 @app.route("/api/gallery/favourite", methods=["POST"])
 def toggle_gallery_fav():
-    data = request.json or {}
+    data = _json_dict() or {}
     img_id = data.get("id")
     with shared._GALLERY_LOCK:
         gallery = shared.load_gallery()
@@ -2684,20 +3179,38 @@ def toggle_gallery_fav():
 @app.route("/api/gallery/favourite_batch", methods=["POST"])
 def toggle_gallery_fav_batch():
     # N targeted row updates instead of N full gallery rewrites — with large
-    # selections the old full save per toggle was the crawl
-    ids = set((request.json or {}).get("ids") or [])
-    if not ids:
-        return jsonify({"success": True, "flipped": 0})
-    with shared._GALLERY_LOCK:
-        gallery = shared.load_gallery()
-        store = shared._store()
-        flipped = 0
-        for img in gallery["images"]:
-            if img.get("id") in ids:
-                img["favourite"] = not img.get("favourite", False)
-                store.set_favourite(img.get("id"), img["favourite"])
-                flipped += 1
-    return jsonify({"success": True, "flipped": flipped})
+    # selections the old full save per toggle was the crawl. An explicit
+    # boolean "favourite" is a set (idempotent — "Favourite selected" on a
+    # mixed selection must not un-favourite the already-favourited ones);
+    # absent, the legacy toggle contract stays for older clients.
+    data = _json_dict() or {}
+    raw_ids = data.get("ids")
+    desired = data.get("favourite")
+    if "favourite" in data and not isinstance(desired, bool):
+        return jsonify({"success": False, "error": "favourite must be a boolean"}), 400
+    ids = {i for i in raw_ids[:10000] if isinstance(i, (str, int))} if isinstance(raw_ids, list) else set()
+    flipped = 0
+    matched_ids = set()
+    if ids:
+        with shared._GALLERY_LOCK:
+            gallery = shared.load_gallery()
+            store = shared._store()
+            for img in gallery["images"]:
+                if img.get("id") in ids:
+                    matched_ids.add(img.get("id"))
+                    target = desired if desired is not None else not img.get("favourite", False)
+                    if bool(img.get("favourite", False)) == target:
+                        continue  # set contract: already there, no write
+                    img["favourite"] = target
+                    store.set_favourite(img.get("id"), target)
+                    flipped += 1
+    # flipped alone cannot tell "all already in the target state" from
+    # "every id was stale/deleted" — matched/missing split the two
+    result = {"success": True, "flipped": flipped,
+              "matched": len(matched_ids), "missing": len(ids) - len(matched_ids)}
+    if desired is not None:
+        result["favourite"] = desired
+    return jsonify(result)
 
 # --- Extensions & Addons Management API ---
 @app.route("/api/extensions", methods=["GET"])
@@ -2712,7 +3225,7 @@ def get_extensions_catalog():
             "contributions": contributions
         })
     except Exception as e:
-        print("Extension catalog error:", e)
+        print_redacted("Extension catalog error:", e)
         return jsonify({"success": False, "error": "extension catalog failed"}), 500
 
 @app.route("/api/extensions/install", methods=["POST"])
@@ -2744,7 +3257,7 @@ def install_extension():
 
         return jsonify({"success": ok, "message": msg})
     except Exception as e:
-        print("Extension install error:", e)
+        print_redacted("Extension install error:", e)
         return jsonify({"success": False, "error": "extension install failed"}), 500
 
 @app.route("/api/extensions/toggle", methods=["POST"])
@@ -2753,19 +3266,26 @@ def toggle_extension():
         data = _json_dict() or {}
         _id = data.get("id")
         ext_id = _id.strip() if isinstance(_id, str) else ""
-        enabled = bool(data.get("enabled", True))
+        if "enabled" in data and not isinstance(data["enabled"], bool):
+            return jsonify({"success": False,
+                            "error": "enabled must be a boolean"}), 400
+        enabled = data.get("enabled", True)
         if not ext_id:
             return jsonify({"success": False, "error": "Missing extension ID"}), 400
 
         mgr = get_extension_manager(app, socketio)
         if enabled:
+            # Enabling runs third-party code in-process: opt-in via env only,
+            # so a stray API call (or XSS) cannot silently arm an extension.
+            if os.environ.get("REMS_ALLOW_LOCAL_EXT", "").strip().lower() not in ("1", "true", "yes", "on"):
+                return jsonify({"success": False, "error": "Enabling extensions requires REMS_ALLOW_LOCAL_EXT=1"}), 403
             ok = mgr.enable_extension(ext_id)
         else:
             ok = mgr.disable_extension(ext_id)
 
         return jsonify({"success": ok, "enabled": enabled, "is_active": ext_id in mgr.active_plugins})
     except Exception as e:
-        print("Extension toggle error:", e)
+        print_redacted("Extension toggle error:", e)
         return jsonify({"success": False, "error": "extension toggle failed"}), 500
 
 @app.route("/api/extensions/uninstall", methods=["POST"])
@@ -2781,28 +3301,34 @@ def uninstall_extension():
         ok = mgr.uninstall_extension(ext_id)
         return jsonify({"success": ok, "message": f"Extension '{ext_id}' uninstalled successfully."})
     except Exception as e:
-        print("Extension uninstall error:", e)
+        print_redacted("Extension uninstall error:", e)
         return jsonify({"success": False, "error": "extension uninstall failed"}), 500
 
 @app.route("/api/extensions/check_update", methods=["POST"])
 def check_extension_update():
     try:
         from core.extension_downloader import check_for_updates
-        data = request.json or {}
-        ext_id = (data.get("id") or "").strip()
-        repo = (data.get("repo") or "").strip()
+        data = _json_dict() or {}
+        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        repo = data.get("repo") if isinstance(data.get("repo"), str) else ""
+        ext_id, repo = ext_id.strip(), repo.strip()
         if not ext_id or not repo:
             return jsonify({"success": False, "error": "Missing extension ID or repository"}), 400
+        # Same opt-in as install/toggle: without it this endpoint is an
+        # unauthenticated-ish GitHub fetch oracle for arbitrary repos.
+        if os.environ.get("REMS_ALLOW_LOCAL_EXT") != "1":
+            return jsonify({"success": False,
+                            "error": "Extension update checks are disabled; set REMS_ALLOW_LOCAL_EXT=1 to allow them"}), 403
 
         res = check_for_updates(ext_id, repo)
         return jsonify({"success": True, "update_info": res})
     except Exception as e:
-        print("Extension update check error:", e)
+        print_redacted("Extension update check error:", e)
         return jsonify({"success": False, "error": "extension update check failed"}), 500
 
 @app.route("/api/gallery/favourite_by_name", methods=["POST"])
 def toggle_gallery_fav_by_name():
-    data = request.json or {}
+    data = _json_dict() or {}
     fn = str(data.get("filename") or "")
     filepath = data.get("filepath")
     wanted_path = shared.gallery_path_key(filepath, master_root=MASTER_FOLDER) if filepath else None
@@ -2837,7 +3363,7 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
     with shared._GALLERY_LOCK:
         gallery = shared.load_gallery()
         matches = []
-        for index, img in enumerate(gallery.get("images", [])):
+        for idx, img in enumerate(gallery.get("images", [])):
             if img_id is not None and img.get("id") != img_id:
                 continue
             if img_id is None and fn and img.get("filename") != fn:
@@ -2846,14 +3372,14 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
                 continue
             if wanted_path and shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER) != wanted_path:
                 continue
-            matches.append((index, img))
+            matches.append((idx, img))
         if not matches:
             return jsonify({"success": False, "error": "not found"}), 404
         if len(matches) > 1:
             return jsonify({"success": False,
                             "error": "filename is ambiguous; send gallery id or filepath"}), 409
 
-        index, img = matches[0]
+        idx, img = matches[0]
         stored_path = str(img.get("filepath") or "")
         fn = img.get("filename") or fn
         gid = img.get("id") or fn
@@ -2867,30 +3393,42 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         else:
             full_path = os.path.realpath(os.path.join(MASTER_FOLDER, stored_path))
 
-        exists = os.path.exists(full_path)
-        allowed = _allowed_image_dir(full_path)
-        if not exists and not allowed:
+        # Bare startswith containment BEFORE any os call on full_path:
+        # CodeQL's path-injection barrier only recognises this inline shape
+        # (the _allowed_image_dir helper call is not a barrier).
+        root = _allowed_image_base(full_path)
+        if root is None or not full_path.startswith(root + os.sep):
             # a row whose file (or whole external root) is gone is still
-            # deletable; the missing-file branch below touches no disk
+            # deletable; configured (possibly offline) roots count too
+            root = None
             try:
                 roots = [os.path.realpath(os.path.expanduser(str(r)))
                          for r in (DatabaseManager.load_ui_config().get("gallery_roots") or [])
                          if isinstance(r, str) and r.strip()]
             except Exception:
                 roots = []
-            allowed = any(full_path.startswith(r + os.sep) for r in roots)
-        if not allowed:
+            for r in roots:
+                if full_path.startswith(r + os.sep):
+                    root = r
+                    break
+        if root is None or not full_path.startswith(root + os.sep):
             return jsonify({"success": False, "error": "Invalid gallery path"}), 403
+        exists = os.path.exists(full_path)
 
         # Physical deletion must succeed (or already be absent) before the DB
         # row is removed. Previously an OSError still returned success after
         # deleting every same-basename database entry.
         if exists:
             try:
-                _evict_caches(full_path)
+                try:
+                    _st = os.stat(full_path)
+                    _stat_info = (_st.st_mtime_ns, _st.st_size)
+                except OSError:
+                    _stat_info = None
                 os.remove(full_path)
+                _evict_caches(full_path, stat_info=_stat_info)
             except OSError as e:
-                print("Gallery file delete error:", e)
+                print_redacted("Gallery file delete error:", e)
                 return jsonify({"success": False, "error": "Could not delete the file (details in server logs)"}), 500
 
         try:
@@ -2899,10 +3437,10 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
             # retry can reconcile the already-removed physical file.
             shared._store().delete(gid)
         except Exception as e:
-            print("Gallery index delete error:", e)
+            print_redacted("Gallery index delete error:", e)
             return jsonify({"success": False,
                             "error": "File removed but gallery index update failed (details in server logs)"}), 500
-        gallery["images"].pop(index)
+        gallery["images"].pop(idx)
         shared.drop_gallery_path_index(img)
 
     # targeted forget: a full fp-cache invalidate made the next gallery
@@ -2919,14 +3457,14 @@ def _delete_gallery_item(img_id=None, filename=None, filepath=None):
         DatabaseManager.remove_image_history_by_filepath(stored_path)
     except Exception as e:
         history_warning = True
-        print("History delete error:", e)
+        print_redacted("History delete error:", e)
     dedup_warning = False
     try:
         from core.dedup_store import get_store
         get_store().remove_by_filepath(full_path)
     except Exception as e:
         dedup_warning = True
-        print("Dedup cleanup error:", e)
+        print_redacted("Dedup cleanup error:", e)
     socketio.emit("image_deleted", {
         "id": gid, "filename": fn, "filepath": stored_path,
     })
@@ -3009,15 +3547,23 @@ def _ensure_root_link(root):
             raise
     if os.path.lexists(link):
         _remove_dir_link(link)
+    # Junction via a literal PowerShell script with link/root in the
+    # environment: cmd /c mklink re-parses its quoted arguments (%VAR%
+    # expansion, embedded quotes), and user-set roots must never reach a
+    # command line (py/command-line-injection).
     proc = subprocess.run(
-        ["cmd", "/c", "mklink", "/J", link, root],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "$ErrorActionPreference = 'Stop'; "
+         "New-Item -ItemType Junction -Path $env:REMS_LINK_PATH "
+         "-Target $env:REMS_LINK_TARGET | Out-Null"],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         check=False,
+        env={**os.environ, "REMS_LINK_PATH": link, "REMS_LINK_TARGET": root},
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if proc.returncode != 0 or not os.path.isdir(link) or os.path.realpath(link) != target_real:
-        raise OSError((proc.stderr or proc.stdout or "mklink /J failed").strip())
+        raise OSError((proc.stderr or proc.stdout or "junction creation failed").strip())
     return link
 
 
@@ -3079,6 +3625,24 @@ def _allowed_image_dir(full):
     return _allowed_image_base(full) is not None
 
 
+# core.display_thumb reads Rems_Dl-owned state through these call-time
+# getters so runtime folder switches and test monkeypatches apply.
+_display_thumb.configure(
+    master_folder=lambda: globals()["MASTER_FOLDER"],
+    thumb_cache=lambda: globals()["THUMB_CACHE"],
+    display_cache_dir=lambda: globals()["DISPLAY_CACHE_DIR"],
+    preview_cache_dir=lambda: globals()["PREVIEW_CACHE_DIR"],
+    gallery_roots=_gallery_roots,
+    forget_fp_cache_path=_forget_fp_cache_path,
+    ts_cache=_TS_CACHE,
+    socketio=socketio,
+    viewer_mute_active=lambda: _viewer_mute_active(),
+    background_mute_hold=lambda *a, **k: _background_mute_hold(*a, **k),
+    ext_image=EXTENSIONS_IMAGE,
+    ext_video=EXTENSIONS_VIDEO,
+)
+
+
 def _safe_gallery_path(filepath):
     """safe_join resolves the relative case and rejects traversal, absolute
     and (Windows) backslash paths before any os call sees user input.
@@ -3101,9 +3665,40 @@ def _recover_abs_filepath(full, filepath):
     if os.path.isfile(full) or filepath.startswith("/"):
         return full
     cand = os.path.realpath(os.sep + filepath)
-    if cand != full and os.path.isfile(cand) and _allowed_image_dir(cand):
+    # Bare startswith containment BEFORE any os call on cand: CodeQL's
+    # path-injection barrier only recognises this inline shape (a helper
+    # call is not a barrier), and it keeps the probe inside allowed roots.
+    root = _allowed_image_base(cand)
+    if cand != full and root is not None and cand.startswith(root + os.sep) \
+            and os.path.isfile(cand):
         return cand
     return full
+
+
+def _resolve_gallery_media(filepath, jxl_sibling=False):
+    """Shared prologue of file/preview/display/thumb: safe_join, allowed-
+    root guard, converted-.jxl sibling (downloads convert after the
+    history row was written — old card links must still resolve), then
+    absolute-path recovery, guard rechecked. Returns (full, err): err
+    403 = outside every allowed root, 404 = allowed but missing (full
+    still set — thumb serves its stale cache from it), None = exists.
+    Callers keep their own extension gate and a bare startswith recheck
+    (CodeQL's containment barrier; a helper call is not)."""
+    full = _safe_gallery_path(filepath)
+    root = None if full is None else _allowed_image_base(full)
+    if full is None or root is None or not full.startswith(root + os.sep):
+        return None, 403
+    if jxl_sibling and not os.path.isfile(full):
+        converted = os.path.splitext(full)[0] + ".jxl"
+        # bare startswith on the derived path too (CodeQL barrier shape)
+        if converted != full and converted.startswith(root + os.sep) \
+                and os.path.isfile(converted):
+            full = converted
+    full = _recover_abs_filepath(full, filepath)
+    root = _allowed_image_base(full)
+    if root is None or not full.startswith(root + os.sep):
+        return None, 403
+    return full, (None if os.path.isfile(full) else 404)
 
 
 @app.route("/api/gallery/roots", methods=["GET", "POST", "DELETE"])
@@ -3120,7 +3715,7 @@ def gallery_roots_manage():
         offline = [r for r in _configured_gallery_roots() if r not in roots]
         return jsonify(master=os.path.realpath(MASTER_FOLDER), roots=roots,
                        offline=offline)
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict() or {}
     try:
         saved = list(DatabaseManager.load_ui_config().get("gallery_roots") or [])
     except Exception:
@@ -3139,10 +3734,11 @@ def gallery_roots_manage():
         home_parent = os.path.dirname(home)
         # the drive-root base must not make home, its ancestors, or its
         # siblings on the same parent selectable
+        protected_parent = (home_parent != os.path.dirname(home_parent)
+                            and p.startswith(home_parent + os.sep)
+                            and not p.startswith(home + os.sep))
         if (p == home or p == os.path.dirname(p) or home.startswith(p + os.sep)
-                or (home_parent != os.path.dirname(home_parent)
-                    and p.startswith(home_parent + os.sep)
-                    and not p.startswith(home + os.sep))):
+                or protected_parent):
             return jsonify(error="Choose a folder inside your home or on an external drive"), 400
         if not os.path.isdir(p):
             return jsonify(error="Folder does not exist"), 400
@@ -3155,7 +3751,7 @@ def gallery_roots_manage():
         try:
             _ensure_root_link(p)
         except OSError as link_err:
-            print("Gallery root link error:", link_err)
+            print_redacted("Gallery root link error:", link_err)
             return jsonify(error="Cannot link folder into the library (details in server logs)"), 500
     else:
         path = str(payload.get("path", "")).strip()
@@ -3177,30 +3773,27 @@ def gallery_roots_manage():
     return jsonify(roots=_gallery_roots())
 
 
+def _psd_raw_render(full, max_edge=0, thumbnail=False):
+    """Flattened PNG render for PSD/RAW (Lane C T5), or None when no
+    optional engine can decode it. Thumbnails use the embedded RAW
+    preview only — never a demosaic."""
+    from core import psd_raw
+    return psd_raw.render_cached(
+        full, os.path.join(DATABASE_DIR, "psd_raw_cache"),
+        max_edge=max_edge, thumbnail=thumbnail)
+
 @app.route("/api/gallery/file/<path:filepath>")
 def gallery_file(filepath):
     # safe_join first (traversal/absolute rejection), then realpath+guard:
     # normpath+startswith alone lets "../<prefix-sibling>" through when a
     # root's name prefixes another directory (foo vs foobar) — the guard is
     # sep-suffixed and covers master + extra gallery roots
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        # downloads convert to JXL after the history row was already written
-        # with the original extension; old card links must still resolve to
-        # the converted file (same name, .jxl suffix) — a stale original path
-        # 404ing forever makes every pre-conversion log card unviewable
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-    full = _recover_abs_filepath(full, filepath)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
-        return "Forbidden", 403
-    if not os.path.isfile(full):
+    if err == 404:
         return "Image was deleted", 404
     # Only media leaves the library — extra gallery roots can live anywhere
     # (user's HDD folders), so without this the route would serve any file
@@ -3212,13 +3805,20 @@ def gallery_file(filepath):
         touch_preview(full, PREVIEW_CACHE_DIR)
     # no-cache: stored but revalidated — a deleted file must 404 instead of
     # serving the day-old cached copy, and revalidation is a cheap 304
-    if full.lower().endswith('.jxl') and request.args.get('download') != '1':
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS \
+            and request.args.get('download') != '1':
+        rendered = _psd_raw_render(full, max_edge=8192)
+        if rendered is None:
+            return ('Unable to decode PSD/RAW. Install psd-tools/rawpy '
+                    '(requirements-optional.txt) and restart.'), 415
+        resp = send_file(rendered, mimetype='image/png', conditional=True)
+    elif full.lower().endswith('.jxl') and request.args.get('download') != '1':
         try:
             from core.jxl.routes import browser_png
             compatible = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             resp = send_file(compatible, mimetype='image/png', conditional=True)
         except Exception:
-            return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+            return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
     else:
         resp = send_file(full, conditional=True,
                          as_attachment=request.args.get('download') == '1',
@@ -3226,7 +3826,57 @@ def gallery_file(filepath):
     resp.headers["Cache-Control"] = "private, no-cache"
     # a disguised payload must never be content-sniffed into HTML/JS
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
+
+@app.route("/api/gallery/pixels/<path:filepath>")
+def gallery_pixels(filepath):
+    # Float16 planar pixels for deep/wide/HDR stills: browsers
+    # truncate 16-bit decode to 8 bits inside <img> and tone-map HDR
+    # there, so the viewer fetches server-decoded Display-P3 float
+    # planes instead. 204 = plain sRGB 8-bit / animated / over cap:
+    # the <img> path is correct and pixel-identical there.
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
+    root = None if full is None else _allowed_image_base(full)
+    # bare startswith is CodeQL's containment barrier (a helper call is not)
+    if err == 403 or root is None or not full.startswith(root + os.sep):
+        return "Forbidden", 403
+    if err == 404:
+        return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+        return "Forbidden", 403
+    try:
+        long_edge = int(request.args.get("long_edge") or 0)
+    except ValueError:
+        return "Bad long_edge", 400
+    if long_edge not in (0, VIEWER_DISPLAY_LONG_EDGE):
+        return "Bad long_edge", 400
+    _open_priority_enter(full)
+    try:
+        made = make_pixel_buffer(full, long_edge)
+    finally:
+        _open_priority_exit(full)
+    if made is None:
+        return "", 204
+    cache_path, meta = made
+    resp = send_file(cache_path, mimetype="application/octet-stream",
+                     conditional=True)
+    resp.headers["Cache-Control"] = "private, no-cache"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    resp.headers["X-Rems-Pixel-Format"] = meta["format"]
+    resp.headers["X-Rems-Pixel-Width"] = str(meta["width"])
+    resp.headers["X-Rems-Pixel-Height"] = str(meta["height"])
+    resp.headers["X-Rems-Pixel-Natural-Width"] = str(meta["natural_width"])
+    resp.headers["X-Rems-Pixel-Natural-Height"] = str(meta["natural_height"])
+    resp.headers["X-Rems-Pixel-Hdr"] = "1" if meta["hdr"] else "0"
+    for _key, _hdr in (("mastering_peak_nits", "X-Rems-Pixel-Mastering-Peak"),
+                       ("max_cll_nits", "X-Rems-Pixel-Max-Cll"),
+                       ("max_fall_nits", "X-Rems-Pixel-Max-Fall")):
+        if meta.get(_key):
+            resp.headers[_hdr] = str(meta[_key])
+    return resp
+
 
 @app.route("/api/gallery/preview/<path:filepath>")
 def gallery_preview(filepath):
@@ -3235,18 +3885,15 @@ def gallery_preview(filepath):
     # the remux is generated OFF the request: an inline ffmpeg (up to 120s) froze
     # the first hover after launch — that hover gets an empty reply instead and
     # the warm pool has the copy ready for the next one
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        full = _recover_abs_filepath(full, filepath)
-        root = _allowed_image_base(full)
-        if root is None or not full.startswith(root + os.sep):
-            return "Image was deleted", 404
-        if not os.path.isfile(full):
-            return "Image was deleted", 404
+    if err == 404:
+        return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_VIDEO:
+        return "Forbidden", 403
     try:
         dst = preview_ready_for(full, PREVIEW_CACHE_DIR)
     except Exception:
@@ -3257,7 +3904,284 @@ def gallery_preview(filepath):
     resp = send_file(dst, mimetype="video/mp4", conditional=True)
     resp.headers["Cache-Control"] = "private, no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return resp
+
+# Curated validation messages from edit_ops/adjust_ops/batch_ops that
+# are safe to show the client. Route error responses map exception
+# text through this allowlist (same pattern as extension_downloader's
+# _SAFE_SECURITY_MESSAGES): anything else — a path, upstream detail,
+# a decoder message — collapses to the route's generic fallback and
+# never reaches the response.
+_SAFE_VALIDATION_MESSAGES = {
+    "coordinate must be a number": "coordinate must be a number",
+    "coordinate must be finite": "coordinate must be finite",
+    "crop must be an object": "crop must be an object",
+    "color must be #rrggbb": "color must be #rrggbb",
+    "each op must be an object": "each op must be an object",
+    "freehand needs 2..2000 points": "freehand needs 2..2000 points",
+    "freehand point must be [x, y]": "freehand point must be [x, y]",
+    "text op needs 1..200 characters": "text op needs 1..200 characters",
+    "source could not be decoded": "source could not be decoded",
+    "refusing to overwrite the original without explicit confirm":
+        "refusing to overwrite the original without explicit confirm",
+    "adjust must be an object": "adjust must be an object",
+    "adjust.threshold must be a number or null":
+        "adjust.threshold must be a number or null",
+    "adjustments need a convert action; copy/move keep bytes identical":
+        "adjustments need a convert action; copy/move keep bytes identical",
+    "destination must be inside the library":
+        "destination must be inside the library",
+}
+_SAFE_VALIDATION_PREFIXES = (
+    ("ops must be a list of at most", "too many annotation ops"),
+    ("unknown op type:", "unknown annotation op type"),
+    ("export format must be one of", "unsupported export format"),
+    ("unknown adjust keys:", "unknown adjust keys"),
+    ("adjust.", "invalid adjust value"),
+    ("unknown profile:", "unknown batch profile"),
+    ("action must be one of", "unknown batch action"),
+    ("format must be one of", "unknown batch format"),
+    ("at most ", "too many sources in one batch"),
+)
+
+
+def _safe_validation_message(exc, fallback):
+    text = str(exc)
+    if text in _SAFE_VALIDATION_MESSAGES:
+        return _SAFE_VALIDATION_MESSAGES[text]
+    for prefix, message in _SAFE_VALIDATION_PREFIXES:
+        if text.startswith(prefix):
+            return message
+    return fallback
+
+
+@app.route("/api/gallery/edit_export", methods=["POST"])
+def gallery_edit_export():
+    """Crop/annotation flattened export (Lane C T3): save-as copy beside
+    the original by default; overwriting the original needs the
+    explicit overwrite_original flag from the confirm dialog."""
+    data = _json_dict() or {}
+    filepath = str(data.get("filepath") or "")
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
+    root = None if full is None else _allowed_image_base(full)
+    if err == 403 or root is None or not full.startswith(root + os.sep):
+        return jsonify(error="Forbidden"), 403
+    if err == 404:
+        return jsonify(error="Image was deleted"), 404
+    if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+        return jsonify(error="not an image"), 400
+    from core import edit_ops
+    overwrite = data.get("overwrite_original") is True
+    if overwrite:
+        dst = full
+    else:
+        stem = os.path.splitext(full)[0]
+        dst = edit_ops.unique_path(stem + "_edited.png")
+    opener = None
+    if os.path.splitext(full)[1].lower() in (".psd", ".psb") or \
+            os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        from core import psd_raw
+        opener = lambda path: psd_raw.decode(path)[0]  # noqa: E731
+    try:
+        saved = edit_ops.export_edit(
+            full, dst, crop=data.get("crop"), ops=data.get("ops") or [],
+            aspect=data.get("aspect"), adjust=data.get("adjust"),
+            overwrite_original=overwrite, opener=opener)
+    except PermissionError as e:
+        return jsonify(error=_safe_validation_message(
+            e, "export refused")), 409
+    except FileExistsError:
+        return jsonify(error="destination already exists"), 400
+    except ValueError as e:
+        return jsonify(error=_safe_validation_message(
+            e, "invalid edit request")), 400
+    except Exception as e:
+        print_redacted("Edit export error:", e)
+        return jsonify(error="export failed (details in server logs)"), 500
+    return jsonify(success=True, saved=os.path.basename(saved),
+                   filepath=os.path.relpath(saved, root))
+
+@app.route("/api/gallery/batch", methods=["POST"])
+def gallery_batch():
+    """Batch convert/copy/move (Lane C T4). Dry-run by default; the
+    preview log is the contract — Run re-plans and re-checks
+    no-clobber, so nothing is overwritten even if files appeared
+    between preview and run. No rename, no resize."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources = []
+    for filepath in filepaths[:2000]:
+        full, err = _resolve_gallery_media(str(filepath), jxl_sibling=True)
+        root = None if full is None else _allowed_image_base(full)
+        if err or root is None or not full.startswith(root + os.sep):
+            return jsonify(error="Forbidden"), 403
+        if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+            return jsonify(error="not an image: " + os.path.basename(full)), 400
+        sources.append(full)
+    dest_raw = str(data.get("dest_dir") or "batch-out").strip()
+    if os.path.isabs(dest_raw):
+        dest = os.path.realpath(dest_raw)
+    else:
+        dest = os.path.realpath(os.path.join(MASTER_FOLDER, dest_raw))
+    dest_root = _allowed_image_base(dest + os.sep + ".keep")
+    if dest_root is None or not (dest + os.sep).startswith(dest_root + os.sep):
+        return jsonify(error="destination must be inside the library"), 403
+    from core import batch_ops
+    filters = data.get("filters") if isinstance(data.get("filters"), dict) else None
+    # batch_ops enforces containment itself; hand it the library roots.
+    roots = [os.path.realpath(MASTER_FOLDER)] + _gallery_roots()
+    try:
+        entries = batch_ops.plan(
+            sources, dest, action=str(data.get("action") or "convert"),
+            fmt=str(data.get("format") or "jpg"),
+            quality=int(data.get("quality") or 90), filters=filters,
+            profile=data.get("profile") or None,
+            adjust=data.get("adjust"), roots=roots)
+    except (ValueError, TypeError) as e:
+        return jsonify(error=_safe_validation_message(
+            e, "invalid batch request")), 400
+    opener = None
+    if any(os.path.splitext(src)[1].lower() in _PSD_RAW_EXTS
+           for src in sources):
+        from core import psd_raw
+
+        def opener(path):
+            if os.path.splitext(path)[1].lower() in _PSD_RAW_EXTS:
+                return psd_raw.decode(path)[0]
+            from PIL import Image as _Image
+            with _Image.open(path) as opened:
+                opened.load()
+                return opened.copy()
+    result = batch_ops.execute(entries, dry_run=data.get("dry_run") is not False,
+                               opener=opener, roots=roots)
+    result["entries"] = [{k: e[k] for k in ("src", "dst", "action", "status", "reason")}
+                         for e in entries]
+    return jsonify(success=True, **result)
+
+
+def _resolve_sources(filepaths, limit=2000):
+    """Shared gallery-source resolution for the ImageGlass-lane
+    routes: (sources, error_response). Same containment contract as
+    gallery_batch."""
+    sources = []
+    for filepath in filepaths[:limit]:
+        full, err = _resolve_gallery_media(str(filepath), jxl_sibling=True)
+        root = None if full is None else _allowed_image_base(full)
+        if err or root is None or not full.startswith(root + os.sep):
+            return None, (jsonify(error="Forbidden"), 403)
+        if os.path.splitext(full)[1].lower() not in EXTENSIONS_IMAGE:
+            return None, (jsonify(
+                error="not an image: " + os.path.basename(full)), 400)
+        sources.append(full)
+    return sources, None
+
+
+@app.route("/api/gallery/motion_photo", methods=["POST"])
+def gallery_motion_photo():
+    """Motion/live photo probe + embedded-video extraction
+    (ImageGlass LivePhotoDetector, core/motion_photo.py). POST
+    {filepath} -> {motion_photo, video_bytes}; POST
+    {filepath, extract: true} -> the embedded MP4 itself."""
+    data = _json_dict() or {}
+    sources, error = _resolve_sources([data.get("filepath") or ""], limit=1)
+    if error:
+        return error
+    from core import motion_photo
+    found, offset = motion_photo.detect(sources[0])
+    if data.get("extract") is True:
+        if not found:
+            return jsonify(error="not a motion photo"), 404
+        payload = motion_photo.extract_bytes(sources[0], offset)
+        if payload is None:
+            return jsonify(error="embedded video unreadable"), 415
+        from flask import Response
+        resp = Response(payload, mimetype="video/mp4")
+        resp.headers["Content-Disposition"] = (
+            'inline; filename="motion.mp4"')
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+    return jsonify(success=True, motion_photo=bool(found),
+                   video_bytes=int(offset) if found else 0)
+
+
+@app.route("/api/gallery/print_pdf", methods=["POST"])
+def gallery_print_pdf():
+    """Print-to-PDF (ImageGlass PrintLayoutEngine, core/print_pdf.py):
+    {filepaths, layout:{kind:full|grid|contact|fixed,count,grid,
+    size_in}, paper, orientation, margins, captions, fit} -> PDF."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources, error = _resolve_sources(filepaths, limit=500)
+    if error:
+        return error
+    from core import print_pdf
+    layout = data.get("layout") if isinstance(data.get("layout"), dict)         else {"kind": "full"}
+    if layout.get("kind") not in ("full", "grid", "contact", "fixed"):
+        return jsonify(error="unknown layout kind"), 400
+    opener = None
+    if any(os.path.splitext(src)[1].lower() in _PSD_RAW_EXTS
+           for src in sources):
+        from core import psd_raw
+
+        def opener(path):
+            if os.path.splitext(path)[1].lower() in _PSD_RAW_EXTS:
+                return psd_raw.decode(path)[0]
+            from PIL import Image as _Image
+            with _Image.open(path) as opened:
+                opened.load()
+                return opened.copy()
+    try:
+        payload = print_pdf.render_pdf(
+            sources, layout=layout,
+            paper=str(data.get("paper") or "a4"),
+            orientation=str(data.get("orientation") or "auto"),
+            margins=str(data.get("margins") or "normal"),
+            captions=data.get("captions") is True,
+            fit=str(data.get("fit") or "fit"), opener=opener)
+    except Exception as e:
+        print_redacted("Print PDF error:", e)
+        return jsonify(error="print failed (details in server logs)"), 500
+    if not payload:
+        return jsonify(error="nothing to print"), 400
+    from flask import Response
+    resp = Response(payload, mimetype="application/pdf")
+    resp.headers["Content-Disposition"] = 'attachment; filename="prints.pdf"'
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@app.route("/api/gallery/lossless", methods=["POST"])
+def gallery_lossless():
+    """Lossless compression (ImageGlass LosslessCompressionTool,
+    core/lossless.py): in-place, only when strictly smaller and
+    pixel-identical. {filepaths} -> per-file results + saved bytes.
+    Changed files get their caches evicted (external-edit rule)."""
+    data = _json_dict() or {}
+    filepaths = data.get("filepaths") or []
+    if not isinstance(filepaths, list) or not filepaths:
+        return jsonify(error="filepaths required"), 400
+    sources, error = _resolve_sources(filepaths)
+    if error:
+        return error
+    from core import lossless
+    _pre_stats = {}
+    for _src in sources:
+        try:
+            _st = os.stat(_src)
+            _pre_stats[_src] = (_st.st_mtime_ns, _st.st_size)
+        except OSError:
+            pass
+    outcome = lossless.compress_many(sources)
+    for source, result in zip(sources, outcome["results"]):
+        result["filepath"] = os.path.basename(result.pop("path"))
+        if result["changed"]:
+            _evict_caches(source, stat_info=_pre_stats.get(source))
+    return jsonify(success=True, **outcome)
 
 @app.route("/api/gallery/viewing", methods=["POST"])
 def gallery_viewing():
@@ -3270,8 +4194,7 @@ def gallery_viewing():
     payload = request.get_json(silent=True)
     if payload is None:
         try:
-            import json as _json
-            payload = _json.loads(request.get_data(as_text=True))
+            payload = json.loads(request.get_data(as_text=True, encoding="utf-8", errors="replace"))
         except (ValueError, TypeError):
             payload = {}
     if not isinstance(payload, dict):
@@ -3284,6 +4207,8 @@ def gallery_viewing():
                 return jsonify(ok=True, lease=None), 410
             return jsonify(ok=True, lease=str(lease))
         return jsonify(ok=True, lease=_viewer_lease_open())
+    if state != "0":
+        return jsonify(ok=True, lease=None)
     if lease:
         _viewer_lease_close(str(lease))
     # the app has one shared viewer surface: any close is authoritative, so
@@ -3299,31 +4224,33 @@ def gallery_display(filepath):
     # background. Generated inline per request — neighbor prefetches land on
     # separate request threads, so several originals decode across cores in
     # parallel. Cached on disk under display_cache (evicted with the file).
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
-    if not os.path.isfile(full):
-        # same converted-sibling fallback as gallery_file: the viewer's first
-        # stage is THIS route, so a stale link must resolve or every
-        # pre-conversion card opens into a toast instead of a picture
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-    full = _recover_abs_filepath(full, filepath)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
-        return "Forbidden", 403
-    if not os.path.isfile(full):
+    if err == 404:
         return "Image was deleted", 404
+    if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
+        return "Forbidden", 403
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        rendered = _psd_raw_render(full, max_edge=VIEWER_DISPLAY_LONG_EDGE)
+        if rendered is None:
+            return ('Unable to decode PSD/RAW. Install psd-tools/rawpy '
+                    '(requirements-optional.txt) and restart.'), 415
+        resp = send_file(rendered, mimetype='image/png', conditional=True)
+        resp.headers["Cache-Control"] = "private, no-cache"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return resp
     _open_priority_enter(full)  # from the first byte of handling: probes,
     try:                        # path/stat work and generation all prethroat thumbs
         cache_path = _display_cache_path(full)
         if os.path.exists(cache_path):
             resp = send_file(cache_path, conditional=True)
             resp.headers["Cache-Control"] = "private, no-cache"
+            resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
             return resp
+        display_full = False
         copy = _generate_display_full(full)
         if copy is None and _display_backlogged(full):
             # pool busy with hover-warm work: queue nothing, decode nothing —
@@ -3335,14 +4262,18 @@ def gallery_display(filepath):
                     resp = send_file(p, mimetype="image/png" if thumb_ext == ".png" else "image/jpeg",
                                      conditional=True)
                     resp.headers["Cache-Control"] = "private, no-cache"
+                    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
                     return resp
             if full.lower().endswith('.jxl'):
                 try:
                     from core.jxl.routes import browser_png
                     copy = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
+                    display_full = True  # browser_png is the full-size original bytes
                 except Exception:
-                    return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+                    return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
         prefer = copy or full  # unresizable (gif/apng/animated/small) → serve original
+        if copy is None:
+            display_full = True
         if copy is None and full.lower().endswith('.jxl'):
             # raw JXL in an <img> never decodes in WebKitGTK: route small
             # images (and unresizable jxl) through the same cached PNG copy
@@ -3351,9 +4282,13 @@ def gallery_display(filepath):
                 from core.jxl.routes import browser_png
                 prefer = browser_png(full, os.path.join(DATABASE_DIR, 'jxl_display_cache'))
             except Exception:
-                return 'Unable to decode JXL. Install requirements-jxl.txt and restart.', 415
+                return 'Unable to decode JXL. Install pillow-jxl-plugin and restart.', 415
         resp = send_file(prefer, conditional=True)
         resp.headers["Cache-Control"] = "private, no-cache"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        if display_full:
+            # Lets the viewer skip its stage-2 decode of identical bytes.
+            resp.headers["X-Rems-Display-Full"] = "1"
         return resp
     finally:
         _open_priority_exit(full)
@@ -3393,8 +4328,10 @@ def _sweep_viewer_leases_locked():
 
 def _refresh_mute_locked():
     _sweep_viewer_leases_locked()
-    _foreground_muted.set() if (_open_priority_waiters <= 0 and
-                                not _viewer_leases) else _foreground_muted.clear()
+    if _open_priority_waiters <= 0 and not _viewer_leases:
+        _foreground_muted.set()
+    else:
+        _foreground_muted.clear()
 
 
 def _open_priority_enter(full):
@@ -3416,9 +4353,11 @@ def _viewer_lease_open():
 
 def _viewer_lease_renew(lease):
     with _open_priority_lock:
-        if lease in _viewer_leases:
+        if _viewer_leases.get(lease, 0) > time.monotonic():
             _viewer_leases[lease] = time.monotonic() + _VW_LEASE_TTL
             return True
+        _viewer_leases.pop(lease, None)  # expired heartbeat must not resurrect
+        _refresh_mute_locked()
     return False
 
 
@@ -3473,7 +4412,7 @@ def _display_queue_depth():
         return 0
 
 
-def _display_backlogged(full):
+def _display_backlogged(_full):
     return _display_queue_depth() > 3
 
 
@@ -3489,16 +4428,30 @@ def _generate_display_full(full):
     (hover sweep), the decisive decode leaves the queue and runs here."""
     _open_priority_enter(full)
     try:
-        fut = submit_shared(_display_pool, _display_inflight,
-                            _display_inflight_lock, full, _make_display_copy)
-        if _display_backlogged(full) and _inline_display_slot.acquire(blocking=False):
+        fut, created = submit_shared_info(
+            _display_pool, _display_inflight,
+            _display_inflight_lock, full, _make_display_copy)
+        # Only the caller that created the job may jump it inline:
+        # joiners used to each run their own duplicate decode, and the
+        # queued job then decoded a second time after the inline one.
+        # Publishing the inline result into the shared Future makes
+        # the queued run() a no-op (jobs.run guards finished futures)
+        # and hands joiners the same result.
+        if (created and fut is not None and _display_backlogged(full)
+                and _inline_display_slot.acquire(blocking=False)):
             try:
-                return _make_display_copy(full)
+                result = _make_display_copy(full)
             except Exception:
                 pass  # fall through to the queued job / None below
+            else:
+                try:
+                    fut.set_result(result)
+                except Exception:
+                    pass  # pool worker already running it; same cache
+                return result
             finally:
                 _inline_display_slot.release()
-        return fut.result() if fut is not None else None  # registry lock is released before waiting
+        return fut.result(timeout=30) if fut is not None else None  # hung decode must not wedge waiters  # registry lock is released before waiting
     except Exception:
         return None
     finally:
@@ -3509,120 +4462,12 @@ def _generate_display_full(full):
 # half the cores (4 on this machine) so a single open finishes ~2x sooner.
 # 2 pool workers × these threads plus the inline slot stays inside the core
 # count, and the 1.1GB-per-8K decode ceiling holds (threads expand RSS <30%).
-_JXL_DISPLAY_DECODE_THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
-
-
-def _jxl_display_image(data, long_edge):
-    """Decode JXL bytes for a viewer display copy (~70% of the JXL library is
-    JPEG-reconstructed: pulling the embedded JPEG out of the container and
-    draft-decoding it to the display edge is 0.1-0.7s instead of the 1.5-5s
-    full JXL decode). Native stream decodes through the same Decoder call
-    with the viewer's thread budget; bytes map to PIL exactly like
-    JpegXLImagePlugin._open does."""
-    assert pillow_jxl is not None
-    jpeg, info, payload, icc_profile, jxl_boxes = pillow_jxl.Decoder(
-        num_threads=_JXL_DISPLAY_DECODE_THREADS)(data)
-    if info.mode == "F;16":          # float16 pixels -> float32, like the plugin
-        info.mode = "F"
-    if jpeg:
-        if not payload.startswith(b"\xff\xd8"):
-            raise ValueError("invalid JPEG reconstruction")
-        im = Image.open(io.BytesIO(payload))
-        if getattr(im, "is_animated", False) or getattr(im, "n_frames", 1) > 1:
-            im.close()
-            return None
-        im.draft("RGB", (long_edge * 2, long_edge * 2))
-        return im
-    if info.mode not in ("RGB", "RGBA", "L", "LA", "I;16", "F"):
-        raise ValueError(f"unsupported JXL pixel mode {info.mode}")
-    im = Image.frombytes(info.mode, (info.width, info.height), payload)
-    for box in jxl_boxes:
-        if box.box_type == b"Exif" and len(box.data) >= 8:
-            im.info["exif"] = (box.data[4:8] in (b"II\x2a\x00", b"MM\x00\x2a")
-                               and box.data[4:] or box.data)
-    if isinstance(icc_profile, bytes) and icc_profile:
-        im.info["icc_profile"] = icc_profile
-    return im
-
-
-def _open_display_source(full, long_edge):
-    """Source image for a viewer display copy. Everything else keeps
-    Image.open; JXL surprises fall back to the ordinary decode."""
-    if os.path.splitext(full)[1].lower() == ".jxl" and pillow_jxl is not None:
-        try:
-            with open(full, "rb") as f:
-                im = _jxl_display_image(f.read(), long_edge)
-            if im is not None:
-                return im
-        except Exception:
-            pass  # numeric/pixel surprises fall back to the ordinary decode
-    return Image.open(full)
-
-
-_alpha_hint_cache = {}
-_ALPHA_HINT_MAX = 4096
-
-
-def _make_display_copy(full):
-    cache_path = _display_cache_path(full)
-    if os.path.exists(cache_path):
-        return cache_path
-    ext = os.path.splitext(full)[1].lower()
-    if ext in EXTENSIONS_VIDEO:
-        return None
-    try:
-        with _decode_gate(full), _open_display_source(full, VIEWER_DISPLAY_LONG_EDGE) as src:
-            if not src:
-                return None  # animated reconstructed JPEG: unshrinkable
-            if getattr(src, "is_animated", False) or getattr(src, "n_frames", 1) > 1:
-                return None
-            w, h = src.size
-            scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
-            if scale >= 1:
-                return None  # already small enough for the raw fit-to-screen
-            # EXIF rotate: browsers honor rotation on the original but PIL
-            # saves the unrotated pixels, so portrait shots would display
-            # sideways in the viewer until the original swaps in
-            try:
-                src = ImageOps.exif_transpose(src)
-            except Exception:
-                pass
-            alpha = "A" in src.getbands() or "transparency" in src.info
-            if alpha and src.mode != "RGBA":
-                src = src.convert("RGBA")
-            w, h = src.size
-            scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
-            im = src.resize((max(1, round(w * scale)), max(1, round(h * scale))),
-                            Image.Resampling.LANCZOS)
-    except Exception:
-        return None
-    if not alpha and im.mode != "RGB":
-        im = im.convert("RGB")
-    # per-thread tmp + atomic replace: concurrent request threads never read
-    # a torn file (same pattern as _cached_thumb)
-    tmp = f"{cache_path}.{threading.get_ident()}.tmp"
-    try:
-        if alpha:
-            im.save(tmp, format="PNG", compress_level=3)
-        else:
-            im.save(tmp, format="JPEG", quality=93, subsampling=0)
-        os.replace(tmp, cache_path)
-    except Exception:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        return None
-    finally:
-        _trim_decode_heap()
-    _prune_generated_caches()
-    return cache_path
-
-
 @app.route("/api/thumb_by_name/<filename>")
 def thumb_by_name(filename):
     full = _safe_gallery_path(filename)
-    if full is None or not _allowed_image_dir(full):
+    root = None if full is None else _allowed_image_base(full)
+    # bare startswith is CodeQL's containment barrier (a helper call is not)
+    if full is None or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
     png_cache = _thumb_cache_path(full, ".png")
     if not os.path.isfile(full) and os.path.isfile(png_cache):
@@ -3636,737 +4481,88 @@ def thumb_by_name(filename):
         rel = _build_filepath_cache().get(os.path.basename(filename))
         if rel:
             full = os.path.realpath(os.path.join(MASTER_FOLDER, rel))
-        if not _allowed_image_dir(full) or not os.path.isfile(full):
+        root = _allowed_image_base(full)
+        if root is None or not full.startswith(root + os.sep) \
+                or not os.path.isfile(full):
             return "Image was deleted", 404
     return redirect_to_thumb(full)
 
 
-THUMB_CACHE = os.path.join(DATABASE_DIR, "thumb_cache")
-os.makedirs(THUMB_CACHE, exist_ok=True)
-# gallery tiles render at ~250px in the app's windows; 300px thumbs decoded
-# 360KB+ each and paging accumulated them in the webview's image cache —
-# 256px keeps tiles sharp while cutting decoded thumb RAM ~30%
-THUMB_PX = 256
-# cache filenames embed THUMB_PX: a size change must not be shadowed by
-# entries generated at the old size
-_LEGACY_THUMB_RE = re.compile(r"^[0-9a-f]{16}\.(jpg|png|json)$")
-
-
-def _cleanup_legacy_thumbs():
-    marker = os.path.join(THUMB_CACHE, ".v256_cleaned")
-    if os.path.exists(marker):
-        return
-    try:
-        for name in os.listdir(THUMB_CACHE):
-            if _LEGACY_THUMB_RE.match(name):
-                try:
-                    os.remove(os.path.join(THUMB_CACHE, name))
-                except OSError:
-                    pass
-        with open(marker, "w", encoding="utf-8") as f:
-            f.write("1")
-    except OSError:
-        pass
-
-
-# audio-free remuxes for hover previews: WebKitGTK blocks the main thread for
-# seconds when a muted <video> with an audio track is stopped (see preview_cache)
-PREVIEW_CACHE_DIR = os.path.join(DATABASE_DIR, "preview_cache")
-os.makedirs(PREVIEW_CACHE_DIR, exist_ok=True)
-# fit-to-screen JPEGs for the viewer's instant open (see gallery_display route)
-DISPLAY_CACHE_DIR = os.path.join(DATABASE_DIR, "display_cache")
-os.makedirs(DISPLAY_CACHE_DIR, exist_ok=True)
-VIEWER_DISPLAY_LONG_EDGE = 2560
-
-
-def _display_cache_path_raw(full, suffix, stat_info=None, version="display-v3"):
-    """Suffix-specified display key; accepts pre-unlink stat identity."""
-    if stat_info is None:
-        st = os.stat(full)
-        size, mtime_ns = st.st_size, st.st_mtime_ns
-    else:
-        mtime_ns, size = stat_info
-    identity = f"{version}:{os.path.realpath(full)}:{size}:{mtime_ns}"
-    return os.path.join(DISPLAY_CACHE_DIR, hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
-
-
-def _display_cache_path(full):
-    st = os.stat(full)
-    # Version the derived format and source bytes, not only the pathname.
-    identity = f"display-v3:{os.path.realpath(full)}:{st.st_size}:{st.st_mtime_ns}"
-    suffix = ".png" if _thumb_alpha_hint(full) else ".jpg"
-    return os.path.join(DISPLAY_CACHE_DIR, hashlib.sha256(identity.encode()).hexdigest()[:24] + suffix)
-
-
-def _thumb_cache_path(full, thumb_ext=".jpg"):
-    # .png and .jpg are separate cache files for the same key: an old
-    # flattened JPEG of a transparent source must never be mistaken for a
-    # transparency-preserving thumbnail
-    return os.path.join(THUMB_CACHE, hashlib.sha256(full.encode()).hexdigest()[:16] + f"t{THUMB_PX}" + thumb_ext)
-
-
-DISPLAY_CACHE_MAX_BYTES = 512 * 1024 * 1024
-THUMB_CACHE_MAX_BYTES = 256 * 1024 * 1024
-_CACHE_PRUNE_EVERY = 100
-_cache_writes_since_prune = 0
-_cache_prune_lock = threading.Lock()
-
-
-def _prune_cache_dir(cache_dir, max_bytes):
-    """Delete the oldest cache files until the directory fits max_bytes."""
-    try:
-        names = os.listdir(cache_dir)
-    except OSError:
-        return 0
-    entries = []
-    total = 0
-    for name in names:
-        if name.endswith(".tmp"):
-            continue
-        path = os.path.join(cache_dir, name)
-        if not os.path.isfile(path):
-            continue
-        try:
-            st = os.stat(path)
-        except OSError:
-            continue
-        entries.append((st.st_mtime, st.st_size, path))
-        total += st.st_size
-    if total <= max_bytes:
-        return 0
-    removed = 0
-    for _mtime, size, path in sorted(entries):
-        if total <= max_bytes:
-            break
-        try:
-            os.remove(path)
-            total -= size
-            removed += 1
-        except OSError:
-            pass
-    return removed
-
-
-def _prune_generated_caches(force=False):
-    """Bound display and thumbnail caches; called at startup and periodically."""
-    global _cache_writes_since_prune
-    with _cache_prune_lock:
-        if not force:
-            _cache_writes_since_prune += 1
-            if _cache_writes_since_prune < _CACHE_PRUNE_EVERY:
-                return 0
-        _cache_writes_since_prune = 0
-        removed = _prune_cache_dir(DISPLAY_CACHE_DIR, DISPLAY_CACHE_MAX_BYTES)
-        removed += _prune_cache_dir(THUMB_CACHE, THUMB_CACHE_MAX_BYTES)
-        return removed
-
-
-def _evict_caches(full, stat_info=None):
-    """Drop thumb, preview-remux and display cache entries for a file.
-
-    ``stat_info`` is the old ``(mtime_ns, size)`` identity captured before a
-    dedup replacement unlinks the file. Manual delete paths call this before
-    unlink and can leave it unset.
-    """
-    try:
-        evict_preview(full, PREVIEW_CACHE_DIR, stat_info=stat_info)
-    except TypeError:
-        # Keep compatibility with preview-cache adapters from older bundles.
-        try:
-            evict_preview(full, PREVIEW_CACHE_DIR)
-        except Exception:
-            pass
-    except Exception:
-        pass
-    for thumb_ext in (".png", ".jpg", ".json"):
-        try:
-            os.remove(_thumb_cache_path(full, thumb_ext))
-        except OSError:
-            pass
-    for ver in ("display-v3", "display-v2"):
-        for suf in (".png", ".jpg"):
-            try:
-                os.remove(_display_cache_path_raw(full, suf, stat_info, version=ver))
-            except OSError:
-                pass
-
-
-def _dedup_replaced_cleanup(old_path, stat_info=None):
-    """Remove stale gallery/history rows and caches after a keep-larger swap.
-
-    This runs from a download worker thread after the dedup store confirms
-    the old physical file was unlinked. Exact canonical path identity is used;
-    a same-named file in another folder is never removed.
-    """
-    fn = os.path.basename(old_path)
-    _forget_fp_cache_path(old_path)
-    try:
-        _evict_caches(old_path, stat_info=stat_info)
-    except Exception as e:
-        print("Dedup replace cache-evict error:", e)
-
-    removed = False
-    removed_id = None
-    stored_path = None
-    try:
-        old_key = shared.gallery_path_key(old_path)
-        with shared._GALLERY_LOCK:
-            gallery = shared.load_gallery()
-            for index, item in enumerate(gallery.get("images", [])):
-                # a row at old_path must carry its basename — prefilter by
-                # name so one replacement doesn't realpath the whole library
-                if item.get("filename") != fn:
-                    continue
-                if shared.gallery_path_key(item.get("filepath"), master_root=MASTER_FOLDER) == old_key:
-                    removed_id = item.get("id")
-                    stored_path = item.get("filepath")
-                    if removed_id:
-                        shared._store().delete(removed_id)
-                    gallery["images"].pop(index)
-                    removed = True
-                    shared.drop_gallery_path_index(item)
-                    break
-    except Exception as e:
-        print("Dedup replace gallery cleanup error:", e)
-
-    try:
-        for k in list(_TS_CACHE):
-            if isinstance(k, tuple) and k and k[0] in (stored_path, old_path):
-                _TS_CACHE.pop(k, None)
-    except Exception:
-        pass
-
-    try:
-        target = stored_path or old_path
-        removed_h = DatabaseManager.remove_image_history_by_filepath(target)
-        if not removed_h and not stored_path:
-            # no gallery row — history may store the master-relative form
-            # while old_path is absolute (exact-match delete can't see it)
-            rel = os.path.relpath(old_path, MASTER_FOLDER).replace("\\", "/")
-            if not rel.startswith(".."):
-                DatabaseManager.remove_image_history_by_filepath(rel)
-    except Exception as e:
-        print("Dedup replace history cleanup error:", e)
-
-    # Always announce the swap: without the row the UI never learns the file
-    # died and its log card lingers (fallback path in the master-relative
-    # form the front-end cards carry). A no-match emission is harmless.
-    emit_fp = stored_path if stored_path else os.path.relpath(old_path, MASTER_FOLDER)
-    socketio.emit("image_deleted", {
-        "id": removed_id, "filename": fn, "filepath": emit_fp,
-    })
-
-
-shared.dedup_replaced_hook = _dedup_replaced_cleanup
-shared.history_delete_hook = DatabaseManager.remove_image_history_by_filepath
-
-
-def _thumb_alpha_hint(full):
-    """Cheap alpha probe from the image/stream header (no pixel decode).
-    Memoized per stat-version in-process; the .json sidecar persists it across
-    restarts. False on unreadable files — a broken header also defeats
-    generation and falls through to the error path."""
-    ext = os.path.splitext(full)[1].lower()
-    if ext in (".jpg", ".jpeg"):
-        return False
-    try:
-        st = os.stat(full)
-        memo_key = (full, st.st_mtime_ns, st.st_size)
-    except OSError:
-        return False
-    cached = _alpha_hint_cache.get(memo_key)
-    if cached is None:
-        probed = False
-        if ext in EXTENSIONS_IMAGE and ext != ".jxl":
-            try:
-                with Image.open(full) as im:
-                    cached = "A" in im.getbands() or "transparency" in im.info
-                probed = True
-            except Exception:
-                probed = False
-        if not probed:
-            try:
-                proc = subprocess.run(
-                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                     "-show_entries", "stream=pix_fmt", "-of", "csv=p=0", full],
-                    capture_output=True, text=True, timeout=20, check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                fmt = (proc.stdout or "").strip().lower()
-                # pal8 carries GIF/PNG-8 transparency through the palette
-                cached = fmt.startswith(
-                    ("rgba", "bgra", "argb", "abgr", "ya", "yuva", "gbrap", "pal8"))
-            except FileNotFoundError:
-                try:
-                    with Image.open(full) as im:
-                        cached = "A" in im.getbands() or "transparency" in im.info
-                except Exception:
-                    cached = False
-            except Exception:
-                cached = False
-        if len(_alpha_hint_cache) >= _ALPHA_HINT_MAX:
-            _alpha_hint_cache.clear()
-        _alpha_hint_cache[memo_key] = cached
-    return cached
-
-
-def _thumb_source_version(full):
-    st = os.stat(full)
-    return [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
-
-
-def _remember_thumb_kind(full, suffix):
-    from core.atomic_io import write_json
-    try:
-        write_json(_thumb_cache_path(full, ".json"), {
-            "version": _thumb_source_version(full), "suffix": suffix}, backup=False)
-    except OSError:
-        pass  # A missing hint may cost a header probe, never a thumbnail.
-
-
-def _thumb_want_fast(full):
-    """Disk/json-only want decision: NEVER decodes the source (no alpha
-    probe). None when undecidable without a probe — the calling route then
-    decides whether to probe (generation) or fast-fail (serving)."""
-    import json
-    try:
-        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
-            hint = json.load(stream)
-        suffix = hint.get("suffix")
-        if suffix in (".png", ".jpg") and hint.get("version") == _thumb_source_version(full):
-            return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
-    except (OSError, ValueError, AttributeError):
-        pass
-    if os.path.splitext(full)[1].lower() in EXTENSIONS_VIDEO:
-        return _thumb_cache_path(full, ".jpg"), "image/jpeg"
-    if os.path.isfile(_thumb_cache_path(full, ".png")):
-        return _thumb_cache_path(full, ".png"), "image/png"
-    return None
-
-
-def _thumb_want(full):
-    """Restore the cached format without opening the source on every launch.
-
-    Old JPEG thumbnails still get a one-time alpha check, so legacy flattened
-    transparent sources regenerate as PNG. Hints expire if the source changes:
-    a mismatch (edited source) or a missing hint (legacy entry, renames never
-    got one) drops the on-disk files so nobody serves stale pixels."""
-    import json
-    try:
-        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
-            hint = json.load(stream)
-        trusted = hint.get("suffix") in (".png", ".jpg") and \
-            hint.get("version") == _thumb_source_version(full)
-    except (OSError, ValueError, AttributeError):
-        trusted = False
-    if not trusted and any(os.path.isfile(_thumb_cache_path(full, ext))
-                           for ext in (".json", ".png", ".jpg")):
-        _remove_stale_thumb(full)
-    try:
-        with open(_thumb_cache_path(full, ".json"), encoding="utf-8") as stream:
-            suffix = json.load(stream).get("suffix")
-    except (OSError, ValueError, AttributeError):
-        suffix = None
-    if suffix in (".png", ".jpg"):
-        return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
-    if os.path.splitext(full)[1].lower() in EXTENSIONS_VIDEO:
-        suffix = ".jpg"
-    elif os.path.isfile(_thumb_cache_path(full, ".png")):
-        suffix = ".png"  # Only alpha-preserving thumbnails use this suffix.
-    else:
-        # A fresh (never-cached) source is about to be generated anyway —
-        # probing alpha here decodes the whole file (pillow_jxl decodes at
-        # open). Skip it: _cached_thumb derives alpha during generation, and
-        # the serving routes re-derive the want after that writes the hint.
-        suffix = None
-    if suffix is None:
-        return None, None
-    _remember_thumb_kind(full, suffix)
-    return _thumb_cache_path(full, suffix), "image/png" if suffix == ".png" else "image/jpeg"
-
-
-def _preserve_converted_thumb(before, after):
-    """Carry a ready thumbnail to the converted path without decoding pixels."""
-    import shutil
-    temporary = None
-    try:
-        # Do not open an uncached source just to decide that there is no cache.
-        if not any(os.path.isfile(_thumb_cache_path(before, ext)) for ext in (".png", ".jpg")):
-            return
-        cached, _mime = _thumb_want(before)
-        if not cached or not os.path.isfile(cached):
-            return
-        suffix = os.path.splitext(cached)[1]
-        target = _thumb_cache_path(after, suffix)
-        temporary = target + "." + str(threading.get_ident()) + ".tmp"
-        shutil.copyfile(cached, temporary)
-        os.replace(temporary, target)
-        _remember_thumb_kind(after, suffix)
-    except OSError:
-        pass  # Cache failure must not break a verified image conversion.
-    finally:
-        if temporary and os.path.exists(temporary):
-            try:
-                os.remove(temporary)
-            except OSError:
-                pass
-
-
-def _generate_thumb_bytes(full):
-    """(bytes, cache_ext, mime): THUMB_PX thumb. Prefers one ffmpeg pass
-    (no in-process decode, so a huge source costs a bounded child instead
-    of a resident frame) and falls back to Pillow when ffmpeg is absent or
-    fails. PNG (alpha kept, palette transparency included) for transparent
-    sources; JPEG otherwise."""
-    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    ext = os.path.splitext(full)[1].lower()
-    if ext in EXTENSIONS_VIDEO:
-        # VA-API decode + GPU scale measured ~45% faster than software for
-        # 4K H.264 first-frame extraction; falls back to the software chain
-        # unchanged when the hardware path is unavailable or fails
-        endargs = ["-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
-        vf_soft = f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease,pad={THUMB_PX}:{THUMB_PX}:(ow-iw)/2:(oh-ih)/2"
-        cmd_soft = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-                    "-y", "-i", full, "-vframes", "1", "-ss", "0", "-vf", vf_soft, *endargs]
-        if sys.platform.startswith("linux"):
-            try:
-                proc = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-                                       "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
-                                       "-y", "-i", full, "-vframes", "1", "-ss", "0",
-                                       "-vf", f"scale_vaapi=w={THUMB_PX}:h={THUMB_PX}:force_original_aspect_ratio=decrease,hwdownload,format=nv12,format=yuvj420p",
-                                       *endargs],
-                                      capture_output=True, timeout=10, check=False,
-                                      creationflags=no_window)
-                if proc.returncode == 0 and proc.stdout:
-                    return proc.stdout, ".jpg", "image/jpeg"
-            except Exception:
-                pass  # documented VAAPI probe: hardware decode unavailable on this system
-        proc = subprocess.run(cmd_soft, capture_output=True, timeout=10,
-                              check=False, creationflags=no_window)
-        if proc.returncode == 0 and proc.stdout:
-            return proc.stdout, ".jpg", "image/jpeg"
-        raise RuntimeError("ffmpeg frame extraction failed")
-    def _pillow_thumb():
-        try:
-            with _decode_gate(full), Image.open(full) as source:
-                img = source
-                try:
-                    orientation = img.getexif().get(0x0112)
-                except Exception:
-                    orientation = None
-                if orientation:
-                    try:
-                        img = ImageOps.exif_transpose(img)
-                    except Exception:
-                        pass
-                alpha = "A" in img.getbands() or "transparency" in img.info
-                if alpha:
-                    if img.mode != "RGBA":
-                        img = img.convert("RGBA")
-                    img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
-                    buf = io.BytesIO()
-                    img.save(buf, format="PNG")
-                    return buf.getvalue(), ".png", "image/png"
-                img.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
-                if img.mode not in ("RGB", "L"):
-                    img = img.convert("RGB")
-                img.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
-                buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=82)
-                return buf.getvalue(), ".jpg", "image/jpeg"
-        finally:
-            _trim_decode_heap()
-
-    try:
-        small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
-    except OSError:
-        small_non_jxl = False
-    if small_non_jxl:
-        try:
-            return _pillow_thumb()
-        except Exception:
-            pass
-
-    # image: one ffmpeg pass (alpha sources keep PNG), isolating large/JXL decodes
-    vf = (f"scale={THUMB_PX}:{THUMB_PX}:force_original_aspect_ratio=decrease"
-          ":flags=lanczos")
-    if _thumb_alpha_hint(full):
-        codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "png", "pipe:1"],
-                                  ".png", "image/png")
-    else:
-        codec, thumb_ext, mime = (["-f", "image2pipe", "-vcodec", "mjpeg",
-                                   "-q:v", "4", "pipe:1"], ".jpg", "image/jpeg")
-    proc = None
-    with _thumb_child_slot:
-        try:
-            proc = subprocess.run(
-                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", full, "-vframes", "1",
-                 "-vf", vf, *codec], capture_output=True, timeout=120,
-                check=False, creationflags=no_window)
-        except FileNotFoundError:
-            proc = None
-    if proc is not None and proc.returncode == 0 and proc.stdout:
-        return proc.stdout, thumb_ext, mime
-    # Pillow fallback when ffmpeg is not installed (e.g. stock Windows) or fails
-    return _pillow_thumb()
-
-
-_BIG_SOURCE_BYTES = 12 * 1024 * 1024
-_big_decode_slot = threading.Semaphore(1)
-_thumb_child_slot = threading.Semaphore(2)
-
-
-def _decode_gate(full):
-    try:
-        big = os.path.getsize(full) > _BIG_SOURCE_BYTES
-    except OSError:
-        big = False
-    return _big_decode_slot if big else contextlib.nullcontext()
-
-
-def _trim_decode_heap():
-    """A 79MP JXL decode peaks ~700MB (raw frame held twice by pillow_jxl and
-    PIL, ~9 bytes/px); glibc keeps that arena resident so the RSS ratchets
-    toward GBs over a browsing session. Hand freed blocks back to the OS after
-    each decode (Linux-only; no-op elsewhere)."""
-    if _libc is None:
-        return
-    try:
-        _libc.malloc_trim(0)
-    except Exception:
-        pass
-
-
-def _cap_malloc_arenas():
-    """Python threads each get their own 64MB glibc arena, so a few concurrent
-    decodes fragment the heap and RSS never comes back down. Two arenas keep
-    the post-decode floor near the idle baseline."""
-    if _libc is None:
-        return
-    try:
-        _libc.mallopt(-8, 2)  # M_ARENA_MAX
-    except Exception:
-        pass
-
-
-def _thumb_cache_write(data, thumb_ext, full):
-    """Atomic disk write + versioned hint for a freshly generated thumb."""
-    cache_path = _thumb_cache_path(full, thumb_ext)
-    tmp = f"{cache_path}.{threading.get_ident()}.tmp"
-    try:
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, cache_path)
-    finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-    _remember_thumb_kind(full, thumb_ext)
-    _prune_generated_caches()
-    return _thumb_cache_path(full, thumb_ext)
-
-
-def _dedup_shared_decode_thumb(path, source):
-    """Rescan hook: the dedup job just decoded `path` — persist a thumbnail for
-    it if none exists. Generation is one ffmpeg pass (no second in-process
-    decode), so the caller's decode is not reused."""
-    try:
-        for ext in (".png", ".jpg"):
-            if os.path.isfile(_thumb_cache_path(path, ext)):
-                return
-    except OSError:
-        pass
-    data, thumb_ext, _mime = _generate_thumb_bytes(path)
-    _thumb_cache_write(data, thumb_ext, path)
-
-
-def _cached_thumb(full):
-    """THUMB_PX thumb on disk under thumb_cache — survives restarts, nothing in
-    RAM. The disk thumb is trusted only through the versioned hint: legacy
-    entries and edited sources regenerate, not serve stale. Exceptions aren't
-    cached, so a mid-download read retries next request. Returns
-    (cache_path, mime); .png and .jpg caches never collide on one key."""
-    cache_path, mime = _thumb_want(full)
-    if cache_path and os.path.isfile(cache_path):
-        return cache_path, mime
-    data, thumb_ext, mime = _generate_thumb_bytes(full)
-    cache_path = _thumb_cache_write(data, thumb_ext, full)
-    return cache_path, "image/jpeg" if thumb_ext == ".jpg" else "image/png"
-
-
-def _remove_stale_thumb(full):
-    """Invalidate unusable thumb entries for `full` — only when a hint exists
-    but disagrees with the source, or a legacy file sits with no hint."""
-    for thumb_ext in (".json", ".png", ".jpg"):
-        try:
-            p = _thumb_cache_path(full, thumb_ext)
-            if os.path.isfile(p):
-                os.remove(p)
-        except OSError:
-            pass
-
-
-# gallery page returns, then the browser starts asking for its thumbs —
-# generate them onto disk here first with a bounded background pool, so
-# browser requests share existing work and hit the cache instead of
-# paying ~100-300ms of PNG decode each. Failures aren't cached, so the
-# browser request still retries.
-_thumb_warm_pool = ThreadPoolExecutor(max_workers=min(2, max(2, (os.cpu_count() or 4) // 2)), thread_name_prefix="thumbwarm")
-# own pool: a remux can run minutes (ffmpeg timeout), never block thumb workers
-_preview_warm_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="previewwarm")
-# in-flight thumb decodes: warm pool + the 6 browser connections hit the same
-# page seconds apart — without this, every PNG is decoded twice per fresh page
-_thumb_inflight = {}
-_thumb_inflight_lock = threading.RLock()
-_preview_inflight = {}
-_preview_inflight_lock = threading.RLock()
-
-def _warm_preview(full):
-    try:
-        _background_mute_hold()  # image opens own the box first
-        preview_path(full, PREVIEW_CACHE_DIR)
-    except Exception as e:
-        print("Preview remux failed:", full, e)
-
-
-def _queue_thumb_warm(full, background=False):
-    return submit_shared(_thumb_warm_pool, _thumb_inflight,
-                         _thumb_inflight_lock, full, _warm_thumb,
-                         max_pending=32 if background else None)
-
-
-def _queue_preview_warm(full):
-    return submit_shared(_preview_warm_pool, _preview_inflight,
-                         _preview_inflight_lock, full, _warm_preview,
-                         max_pending=8)
-
-
-def _warm_thumb(full):
-    try:
-        _background_mute_hold()  # image opens own the box first
-        _cached_thumb(full)
-    except Exception:
-        pass
-    # Audio probes/remuxes belong to the separate preview pool. Thumbnail
-    # requests must never wait for minutes of preview work.
-
-
-def warm_page_thumbs(images):
-    for img in images:
-        fp = img.get("filepath")
-        if fp:
-            afp = os.path.join(MASTER_FOLDER, fp)
-            _queue_thumb_warm(afp, background=True)
-            # Video conversion starts on hover, not for every search result.
-
-
-def _send_thumb(cache_path, mimetype: str | None = "image/jpeg"):
-    """Serve the disk-cached THUMB_PX thumb. no-cache: the browser keeps the copy
-    but revalidates, so a deleted source 404s instead of showing a ghost."""
-    resp = send_file(cache_path, mimetype=mimetype, conditional=True)
-    resp.headers["Cache-Control"] = "private, no-cache"
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    return resp
-
-
-def _serve_stale_thumb(full):
-    """Deleted-source fallback: any existing thumb (old JPEG included) still
-    beats a broken icon."""
-    for path, mime in ((_thumb_cache_path(full, ".png"), "image/png"),
-                       (_thumb_cache_path(full, ".jpg"), "image/jpeg")):
-        if os.path.exists(path):
-            return _send_thumb(path, mime)
-    return "Image was deleted", 404
-
-
-def redirect_to_thumb(full_path):
-    try:
-        if os.path.isfile(full_path):
-            hit = _thumb_want_fast(full_path)
-            if hit and os.path.exists(hit[0]):
-                return _send_thumb(hit[0], hit[1])
-            # never stall a browser connection behind an open: miss during
-            # mute answers at once; the viewer's card re-requests later
-            if _viewer_mute_active():
-                resp = make_response("", 503)
-                resp.headers["Retry-After"] = "2"
-                return resp
-            want, mime = _thumb_want(full_path)
-            if want and os.path.exists(want):
-                return _send_thumb(want, mime)
-            _background_mute_hold()  # an open image owns the decode cores first
-            path, mime = _cached_thumb(full_path)
-        else:
-            return _serve_stale_thumb(full_path)
-        return _send_thumb(path, mime)
-    except Exception:
-        return "Thumbnail generation failed", 415
-
 @app.route("/api/gallery/thumb/<path:filepath>")
 def gallery_thumb(filepath):
-    full = _safe_gallery_path(filepath)
+    full, err = _resolve_gallery_media(filepath, jxl_sibling=True)
     root = None if full is None else _allowed_image_base(full)
     # bare startswith is CodeQL's containment barrier (a helper call is not)
-    if full is None or root is None or not full.startswith(root + os.sep):
+    if err == 403 or root is None or not full.startswith(root + os.sep):
         return "Forbidden", 403
     # ponytail: cached thumb still beats a broken icon when the source was
     # deleted outside the app, so the stale fallback runs before isfile
-    if not os.path.isfile(full):
-        # auto-conversion renamed the sibling: generate the converted twin's
-        # thumb instead of reporting the old path dead
-        converted = os.path.splitext(full)[0] + ".jxl"
-        if converted != full and os.path.isfile(converted):
-            full = converted
-        else:
-            full = _recover_abs_filepath(full, filepath)
-            root = _allowed_image_base(full)
-            if root is None or not full.startswith(root + os.sep):
-                return "Forbidden", 403
-            if not os.path.isfile(full):
-                return _serve_stale_thumb(full)
-    root = _allowed_image_base(full)
-    if root is None or not full.startswith(root + os.sep):
+    if err == 404:
+        return _serve_stale_thumb(full)
+    if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
         return "Forbidden", 403
-    hit = _thumb_want_fast(full)  # no decode on the serving path
+    if os.path.splitext(full)[1].lower() in _PSD_RAW_EXTS:
+        rendered = _psd_raw_render(full, max_edge=512, thumbnail=True)
+        if rendered is None:
+            return "", 415
+        return _send_thumb(rendered, "image/png")
+    # Size bucket (?px=, Gwenview ThumbnailGroup): filmstrip cells ask
+    # for their render size instead of the gallery-tile size.
+    bucket = _thumb_bucket(request.args.get("px"))
+    hit = _thumb_want_fast(full, bucket)  # no decode on the serving path
     if hit and os.path.exists(hit[0]):
         return _send_thumb(hit[0], hit[1])
     # never stall behind an open: a miss during a viewer session (or an
     # in-flight image load) answers 503 at once, freeing the browser's few
     # connections — including the ones the display request itself needs.
     # _viewer_mute_active sweeps expired leases first: an abandoned close
-    # beacon must mute thumbs for at most the lease TTL, not forever
-    if _viewer_mute_active() and full not in _open_priority_files:
+    # beacon must mute thumbs for at most the lease TTL, not forever.
+    # Filmstrip cells (?strip=1) are exempt: the user explicitly
+    # revealed the strip inside the viewer, its bucket is never
+    # warmed, and muting it left every cell a broken-image glyph
+    # (Hanekawa 2026-12-31). Generation still coalesces per
+    # (path, bucket), so the strip cannot flood decodes.
+    if (_viewer_mute_active() and full not in _open_priority_files
+            and request.args.get("strip") != "1"):
         resp = make_response("", 503)
         resp.headers["Retry-After"] = "2"
         return resp
     try:
-        want, mime = _thumb_want(full)
+        want, mime = _thumb_want(full, bucket)
         # the want-path check covers reruns; a stale flattened JPEG of an alpha
         # source lives on .jpg and is bypassed here by construction
         if want and os.path.exists(want):
             return _send_thumb(want, mime)
+        if bucket != THUMB_PX:
+            # Non-default buckets are not warmed; generation coalesces
+            # on the per-(path,bucket) lock in _cached_thumb.
+            path, mime = _cached_thumb(full, bucket)
+            return _send_thumb(path, mime)
         # decode is already queued by warm_page_thumbs for this page — wait on
         # that single job instead of decoding the same PNG again on this
         # request thread (a missing entry is impossible in practice, but the
         # fallback submits so a stray request still generates)
         job = _queue_thumb_warm(full)
         if job is not None:
-            job.result()
+            # bounded wait: a hung decode must not wedge this request
+            # thread forever — the except below serves the original
+            job.result(timeout=30)
         # generation may have produced a different suffix (.png for alpha)
         # than the pre-hint want — re-derive rather than trust the stale path
-        want, mime = _thumb_want(full)
+        want, mime = _thumb_want(full, bucket)
         if want and os.path.exists(want):
             return _send_thumb(want, mime)
         raise RuntimeError("thumb generation failed")
     except Exception as e:
         if os.path.splitext(full)[1].lower() in EXTENSIONS_VIDEO:
             return "", 415
-        print("Thumb generation error:", e)
+        print_redacted("Thumb generation error:", e)
         # اگه ارور داد، همون عکس اصلی رو بفرست تا والپیپر سیاه نشون نده!
         # non-media (planted .html/.svg) must not render inline on our origin
         resp = send_file(full, as_attachment=(
             os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO)))
         resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         return resp
 
 @app.route("/api/gallery/warm_thumbs", methods=["POST"])
@@ -4374,7 +4570,7 @@ def warm_thumbs():
     """Viewer-close call: the cards whose thumbs 503'd under the viewer mute
     start generating the moment the mute lifts, instead of waiting on the
     client's retry ladder."""
-    data = request.get_json(silent=True) or {}
+    data = _json_dict() or {}
     fps = data.get("filepaths") or []
     if not isinstance(fps, list):
         return jsonify({"queued": 0})
@@ -4389,7 +4585,10 @@ def warm_thumbs():
             continue
         if not os.path.isfile(full):
             continue
-        if _thumb_want_fast(full):
+        if os.path.splitext(full)[1].lower() not in (EXTENSIONS_IMAGE | EXTENSIONS_VIDEO):
+            continue
+        want = _thumb_want_fast(full)
+        if want and os.path.isfile(want[0]):
             continue  # already cached — the retry refetch answers instantly
         _queue_thumb_warm(full)
         queued += 1
@@ -4514,9 +4713,13 @@ def _scan_and_merge_gallery():
     count_added = count_fixed = count_checked = 0
 
     initial_ids = [item.get("id") or item.get("filename") for item in images]
-    initial_ids = [gid for gid in initial_ids if gid is not None]
-    initial_id_set = set(initial_ids)
-    cached_tags = shared.gallery_tags_for(initial_ids) if initial_ids else {}
+    initial_id_set = {gid for gid in initial_ids if gid is not None}
+    # Counts only, chunked in SQL: the rescan used to load every tag
+    # string of the whole library into RAM up front, though almost
+    # every row only needs "tag-poor or not". Actual tags are fetched
+    # lazily for the few rows that repair/merge.
+    tag_counts = shared.gallery_tag_counts(initial_ids) if initial_ids else {}
+    _fetched_tags = {}
 
     def _stored(img):
         if img.get("tags") is not None:
@@ -4524,9 +4727,19 @@ def _scan_and_merge_gallery():
         gid = img.get("id") or img.get("filename")
         if gid is None:
             return {}
+        if gid not in _fetched_tags:
+            _fetched_tags[gid] = shared.gallery_tags_for([gid]).get(gid) or {}
+        return _fetched_tags[gid]
+
+    def _stored_count(img):
+        if img.get("tags") is not None:
+            return shared.count_tags(img["tags"])
+        gid = img.get("id") or img.get("filename")
+        if gid is None:
+            return 0
         if gid in initial_id_set:
-            return cached_tags.get(gid) or {}
-        return shared.entry_tags(img)
+            return tag_counts.get(gid, 0)
+        return shared.count_tags(_stored(img))
 
     fp_cache = {}
     fp_by_name = {}
@@ -4553,6 +4766,7 @@ def _scan_and_merge_gallery():
     adopted_ids = set()
     master_real = os.path.realpath(MASTER_FOLDER)
     scan_roots = [(master_real, True)] + [(root, False) for root in roots]
+    _canon = set(shared.SITE_CANONICAL.values())
 
     def _stored_full(item):
         stored = item.get("filepath") or ""
@@ -4568,10 +4782,201 @@ def _scan_and_merge_gallery():
                 and not os.path.isfile(_stored_full(item))]
         return rows
 
+    def _adopt_orphan(fn, stored, path_key, mtime):
+        # A uniquely identifiable prior row whose old file is gone may
+        # follow a moved image into another root. Avoid guessing when
+        # several same-name rows are present.
+        nonlocal count_fixed
+        candidates = _orphan_candidates(fn)
+        if len(candidates) != 1:
+            return False
+        with shared._GALLERY_LOCK:
+            existing = candidates[0]
+            old_key = shared.gallery_path_key(existing.get("filepath"), master_root=MASTER_FOLDER)
+            if old_key:
+                by_path.pop(old_key, None)
+            existing["filepath"] = stored
+            existing["meta_mtime"] = mtime
+            by_path[path_key] = existing
+        adopted_ids.add(existing.get("id") or id(existing))
+        count_fixed += 1
+        return True
+
+    def _adopt_jxl_sibling(fn, full, stored, path_key, mtime):
+        # JXL auto-conversion changes the suffix in place. Adopt only a
+        # stale same-directory/same-stem image row.
+        nonlocal count_fixed
+        stem = os.path.splitext(fn)[0]
+        for item in by_name.get(stem + ".jpg", []) + by_name.get(stem + ".png", []) + by_name.get(stem + ".jpeg", []):
+            prev_full = _stored_full(item)
+            if os.path.isfile(prev_full):
+                continue
+            if os.path.dirname(prev_full) != os.path.dirname(os.path.realpath(full)):
+                continue
+            with shared._GALLERY_LOCK:
+                old_key = shared.gallery_path_key(item.get("filepath"), master_root=MASTER_FOLDER)
+                if old_key:
+                    by_path.pop(old_key, None)
+                item["filename"], item["filepath"] = fn, stored
+                item["meta_mtime"] = mtime
+                by_path[path_key] = item
+                by_name.setdefault(fn, []).append(item)
+            count_fixed += 1
+            return item
+        return None
+
+    def _repair_existing(existing, full, stored, path_key, mtime, folder_site, _canon):
+        nonlocal count_fixed, count_checked
+        # Decide under the lock, read the file OUTSIDE it, apply under
+        # it again: bounded metadata reads for every tag-poor/site-less
+        # row used to run while holding _GALLERY_LOCK, stalling every
+        # gallery request behind disk I/O for the whole walk.
+        with shared._GALLERY_LOCK:
+            if not existing.get("filepath"):
+                existing["filepath"] = stored
+                by_path[path_key] = existing
+                count_fixed += 1
+            # Rows created before folder names stopped being sources
+            # carry the artist/archive folder as their site — drop it.
+            # Embedded metadata re-attributes when tags refresh.
+            ex_site = existing.get("site")
+            if ex_site:
+                ex_norm = shared.normalize_site(ex_site)
+                if ex_norm == "unknown" or (ex_norm == folder_site
+                                            and ex_norm not in _canon):
+                    existing["site"] = ""
+                    count_fixed += 1
+            have_count = _stored_count(existing)
+            meta_mtime = existing.get("meta_mtime")
+            need_tags = have_count <= 1 and meta_mtime != mtime
+            # legacy row whose tags were imported back when folder
+            # names counted as sites: its embedded site was read but
+            # never written, so the row is invisible under every site
+            # filter. One metadata re-read repairs attribution; a file
+            # that names no site marks itself attempted (negative
+            # meta_mtime) so the rescan doesn't pay for it again until
+            # the file changes.
+            need_site = (not need_tags and not existing.get("site")
+                         and (meta_mtime is None or meta_mtime >= 0
+                              or -meta_mtime != mtime))
+        if need_tags:
+            file_sites, file_tags = _tags_from_file(full)
+            with shared._GALLERY_LOCK:
+                if existing.get("meta_mtime") != meta_mtime:
+                    return  # repaired concurrently; don't clobber it
+                existing["meta_mtime"] = mtime
+                count_checked += 1
+                if shared.count_tags(file_tags) > have_count:
+                    existing["tags"] = file_tags
+                    if file_sites and existing.get("site") != shared.normalize_site(file_sites[0]):
+                        existing["site"] = shared.normalize_site(file_sites[0])
+                    count_fixed += 1
+        elif need_site:
+            file_sites, _ftags = _tags_from_file(full)
+            with shared._GALLERY_LOCK:
+                if existing.get("site") or existing.get("meta_mtime") != meta_mtime:
+                    return
+                for site_name in file_sites:
+                    norm = shared.normalize_site(site_name)
+                    if norm in _canon:
+                        existing["site"] = norm
+                        count_fixed += 1
+                        break
+                if not existing.get("site"):
+                    existing["meta_mtime"] = -mtime
+
+    def _create_entry(full, fn, stored, path_key, mtime, folder_site, _canon, parts):
+        nonlocal count_added
+        tag = parts[1] if len(parts) > 2 else ""
+        sites, tags = _tags_from_file(full)
+        if not shared.count_tags(tags) and tag:
+            tags = {"tag": [tag]}
+        attributed = shared.normalize_site(sites[0]) if sites else folder_site
+        if attributed not in _canon:
+            attributed = ""
+        entry = {
+            "id": shared.gallery_id_for_path(
+                attributed, stored, fn, master_root=MASTER_FOLDER),
+            "filename": fn, "filepath": stored,
+            "site": attributed,
+            "tags": tags, "favourite": False,
+            "downloaded_at": datetime.fromtimestamp(mtime).isoformat(),
+        }
+        if shared.count_tags(tags) <= 1:
+            entry["meta_mtime"] = mtime
+        with shared._GALLERY_LOCK:
+            images.append(entry)
+            by_path[path_key] = entry
+            by_name.setdefault(fn, []).append(entry)
+        count_added += 1
+        if count_added % 20 == 0:
+            socketio_emit("scan_progress", {
+                "added": count_added, "total": len(images)})
+
+    def _collapse_duplicates():
+        nonlocal count_fixed
+        # Collapse only duplicate rows for the SAME canonical path. Equal
+        # basenames in separate folders are valid independent gallery entries.
+        with shared._GALLERY_LOCK:
+            if gallery["images"] is not images:
+                # TTL auto-cull rebound the list while the walk was running:
+                # re-attach the scan's own appends so they survive the save.
+                # Cull-pruned rows are re-verified against disk first — their
+                # files are gone, and blindly re-adding every scan-list row
+                # would resurrect the ghosts the prune just removed.
+                have = {shared.gallery_path_key(i.get("filepath"), master_root=MASTER_FOLDER)
+                        for i in gallery["images"]}
+                for img in images:
+                    k = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
+                    if not k or k in have:
+                        continue
+                    fp = img.get("filepath") or ""
+                    probe = fp if os.path.isabs(fp) else os.path.join(MASTER_FOLDER, fp)
+                    if not os.path.isfile(probe):
+                        continue
+                    gallery["images"].append(img)
+            seen = {}
+            unique = []
+            pathless = []
+            for img in gallery["images"]:
+                key = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
+                if not key:
+                    pathless.append(img)
+                    continue
+                prev = seen.get(key)
+                if prev is None:
+                    seen[key] = img
+                    unique.append(img)
+                else:
+                    if _stored_count(img) > _stored_count(prev):
+                        prev["tags"] = _stored(img)
+                    if img.get("favourite"):
+                        prev["favourite"] = True
+            # A pathless legacy twin (pre-path record) merges into its UNIQUE
+            # same-name pathed row — same merge rules as same-path duplicates.
+            # Several pathed same-name rows make the twin ambiguous: keep it.
+            by_fn_pathed = {}
+            for img in unique:
+                by_fn_pathed.setdefault(img.get("filename"), []).append(img)
+            for img in pathless:
+                twins = by_fn_pathed.get(img.get("filename") or "", [])
+                if len(twins) != 1:
+                    unique.append(img)
+                    continue
+                prev = twins[0]
+                if _stored_count(img) > _stored_count(prev):
+                    prev["tags"] = _stored(img)
+                if img.get("favourite"):
+                    prev["favourite"] = True
+                count_fixed += 1
+            gallery["images"] = unique
+        return gallery["images"]
+
     for walk_root, is_master in scan_roots:
         for root, dirs, files in os.walk(walk_root):
-            # Internal cache directories are not gallery content.
-            dirs[:] = [d for d in dirs if d != ".remsdl" and d != "__pycache__"]
+            # Internal cache directories (and trash folders left by the
+            # brief move-to-trash period) are not gallery content.
+            dirs[:] = [d for d in dirs if d not in (".remsdl", "__pycache__", ".trash", ".dedup-trash")]
             for fn in files:
                 ext = os.path.splitext(fn)[1].lower()
                 if ext not in EXTENSIONS_IMAGE and ext not in EXTENSIONS_VIDEO:
@@ -4613,184 +5018,20 @@ def _scan_and_merge_gallery():
                 # only attributes when it normalizes to a canonical site
                 # (the master tree's site folders) — everything else is "".
                 folder_site = shared.normalize_site(parts[0]) if len(parts) > 1 else ""
-                _CANON = set(shared.SITE_CANONICAL.values())
 
-                if existing is None:
-                    # A uniquely identifiable prior row whose old file is gone
-                    # may follow a moved image into another root. Avoid
-                    # guessing when several same-name rows are present.
-                    candidates = _orphan_candidates(fn)
-                    if len(candidates) == 1:
-                        with shared._GALLERY_LOCK:
-                            existing = candidates[0]
-                            old_key = shared.gallery_path_key(existing.get("filepath"), master_root=MASTER_FOLDER)
-                            if old_key:
-                                by_path.pop(old_key, None)
-                            existing["filepath"] = stored
-                            existing["meta_mtime"] = mtime
-                            by_path[path_key] = existing
-                        adopted_ids.add(existing.get("id") or id(existing))
-                        count_fixed += 1
-                        # If the row's tags are already durable, no need to
-                        # reread metadata just because it changed roots.
-                        continue
+                if existing is None and _adopt_orphan(fn, stored, path_key, mtime):
+                    continue
 
                 if existing is None and ext == ".jxl":
-                    # JXL auto-conversion changes the suffix in place. Adopt
-                    # only a stale same-directory/same-stem image row.
-                    stem = os.path.splitext(fn)[0]
-                    for item in by_name.get(stem + ".jpg", []) + by_name.get(stem + ".png", []) + by_name.get(stem + ".jpeg", []):
-                        prev_full = _stored_full(item)
-                        if os.path.isfile(prev_full):
-                            continue
-                        if os.path.dirname(prev_full) != os.path.dirname(os.path.realpath(full)):
-                            continue
-                        with shared._GALLERY_LOCK:
-                            old_key = shared.gallery_path_key(item.get("filepath"), master_root=MASTER_FOLDER)
-                            if old_key:
-                                by_path.pop(old_key, None)
-                            item["filename"], item["filepath"] = fn, stored
-                            item["meta_mtime"] = mtime
-                            by_path[path_key] = item
-                            by_name.setdefault(fn, []).append(item)
-                        existing = item
-                        count_fixed += 1
-                        break
+                    existing = _adopt_jxl_sibling(fn, full, stored, path_key, mtime)
 
                 if existing is not None:
-                    with shared._GALLERY_LOCK:
-                        if not existing.get("filepath"):
-                            existing["filepath"] = stored
-                            by_path[path_key] = existing
-                            count_fixed += 1
-                        # Rows created before folder names stopped being sources
-                        # carry the artist/archive folder as their site — drop it.
-                        # Embedded metadata re-attributes when tags refresh.
-                        ex_site = existing.get("site")
-                        if ex_site:
-                            ex_norm = shared.normalize_site(ex_site)
-                            if ex_norm == "unknown" or (ex_norm == folder_site
-                                                        and ex_norm not in _CANON):
-                                existing["site"] = ""
-                                count_fixed += 1
-                        have = _stored(existing)
-                        if shared.count_tags(have) <= 1 and existing.get("meta_mtime") != mtime:
-                            existing["meta_mtime"] = mtime
-                            count_checked += 1
-                            file_sites, file_tags = _tags_from_file(full)
-                            if shared.count_tags(file_tags) > shared.count_tags(have):
-                                existing["tags"] = file_tags
-                                if file_sites and existing.get("site") != shared.normalize_site(file_sites[0]):
-                                    existing["site"] = shared.normalize_site(file_sites[0])
-                                count_fixed += 1
-                        elif not existing.get("site"):
-                            # legacy row whose tags were imported back when
-                            # folder names counted as sites: its embedded site
-                            # was read but never written, so the row is
-                            # invisible under every site filter. One metadata
-                            # re-read repairs attribution; a file that names
-                            # no site marks itself attempted (negative
-                            # meta_mtime) so the rescan doesn't pay for it
-                            # again until the file changes.
-                            repaired = existing.get("meta_mtime")
-                            if repaired is None or repaired >= 0 or -repaired != mtime:
-                                file_sites, _ftags = _tags_from_file(full)
-                                for s in file_sites:
-                                    norm = shared.normalize_site(s)
-                                    if norm in _CANON:
-                                        existing["site"] = norm
-                                        count_fixed += 1
-                                        break
-                                if not existing.get("site"):
-                                    existing["meta_mtime"] = -mtime
+                    _repair_existing(existing, full, stored, path_key, mtime, folder_site, _canon)
                     continue
 
-                tag = parts[1] if len(parts) > 2 else ""
-                sites, tags = _tags_from_file(full)
-                if not shared.count_tags(tags) and tag:
-                    tags = {"tag": [tag]}
-                attributed = shared.normalize_site(sites[0]) if sites else folder_site
-                if attributed not in _CANON:
-                    attributed = ""
-                entry = {
-                    "id": shared.gallery_id_for_path(
-                        attributed, stored, fn, master_root=MASTER_FOLDER),
-                    "filename": fn, "filepath": stored,
-                    "site": attributed,
-                    "tags": tags, "favourite": False,
-                    "downloaded_at": datetime.fromtimestamp(mtime).isoformat(),
-                }
-                if shared.count_tags(tags) <= 1:
-                    entry["meta_mtime"] = mtime
-                with shared._GALLERY_LOCK:
-                    images.append(entry)
-                    by_path[path_key] = entry
-                    by_name.setdefault(fn, []).append(entry)
-                count_added += 1
-                if count_added % 20 == 0:
-                    socketio_emit("scan_progress", {
-                        "added": count_added, "total": len(images)})
+                _create_entry(full, fn, stored, path_key, mtime, folder_site, _canon, parts)
 
-    # Collapse only duplicate rows for the SAME canonical path. Equal
-    # basenames in separate folders are valid independent gallery entries.
-    with shared._GALLERY_LOCK:
-        if gallery["images"] is not images:
-            # TTL auto-cull rebound the list while the walk was running:
-            # re-attach the scan's own appends so they survive the save.
-            # Cull-pruned rows are re-verified against disk first — their
-            # files are gone, and blindly re-adding every scan-list row
-            # would resurrect the ghosts the prune just removed.
-            have = {shared.gallery_path_key(i.get("filepath"), master_root=MASTER_FOLDER)
-                    for i in gallery["images"]}
-            for img in images:
-                k = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
-                if not k or k in have:
-                    continue
-                fp = img.get("filepath") or ""
-                probe = fp if os.path.isabs(fp) else os.path.join(MASTER_FOLDER, fp)
-                if not os.path.isfile(probe):
-                    continue
-                gallery["images"].append(img)
-            images = gallery["images"]
-        seen = {}
-        unique = []
-        pathless = []
-        for img in gallery["images"]:
-            key = shared.gallery_path_key(img.get("filepath"), master_root=MASTER_FOLDER)
-            if not key:
-                pathless.append(img)
-                continue
-            prev = seen.get(key)
-            if prev is None:
-                seen[key] = img
-                unique.append(img)
-            else:
-                t_img = _stored(img)
-                t_prev = _stored(prev)
-                if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                    prev["tags"] = t_img
-                if img.get("favourite"):
-                    prev["favourite"] = True
-        # A pathless legacy twin (pre-path record) merges into its UNIQUE
-        # same-name pathed row — same merge rules as same-path duplicates.
-        # Several pathed same-name rows make the twin ambiguous: keep it.
-        by_fn_pathed = {}
-        for img in unique:
-            by_fn_pathed.setdefault(img.get("filename"), []).append(img)
-        for img in pathless:
-            twins = by_fn_pathed.get(img.get("filename") or "", [])
-            if len(twins) != 1:
-                unique.append(img)
-                continue
-            prev = twins[0]
-            t_img = _stored(img)
-            t_prev = _stored(prev)
-            if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                prev["tags"] = t_img
-            if img.get("favourite"):
-                prev["favourite"] = True
-            count_fixed += 1
-        gallery["images"] = unique
+    images = _collapse_duplicates()
     fp_cache["__by_name__"] = fp_by_name
     fp_cache["__paths__"] = fp_paths
     _fp_cache["data"] = fp_cache
@@ -4803,10 +5044,7 @@ def _hash_missing_dedup(gallery):
     Also generates the sites' hash formats for stored images that predate
     source hashing — one resumable pass; a no-op once every row has hashes."""
     try:
-        from core.dedup_store import get_store, set_rescan_thumb_hook
-        # the signature jobs decode every unhashed file; building the thumb
-        # from that same decode halves the cold-cache work for new files
-        set_rescan_thumb_hook(_dedup_shared_decode_thumb)
+        from core.dedup_store import get_store
         entries = []
         for img in gallery["images"]:
             rel = img.get("filepath") or ""
@@ -4815,82 +5053,130 @@ def _hash_missing_dedup(gallery):
             full = os.path.join(MASTER_FOLDER, rel)
             if os.path.isfile(full):
                 entries.append((full, img.get("site")))
-        n = get_store().add_missing(entries)
-        set_rescan_thumb_hook(None)
+        # the signature jobs decode every unhashed file; building the thumb
+        # from that same decode halves the cold-cache work for new files.
+        # Passed explicitly: a module-global hook leaked into
+        # concurrent downloads' decodes and could be cleared under us.
+        n = get_store().add_missing(
+            entries, thumb_hook=_dedup_shared_decode_thumb)
         if n:
-            print(f"Backfilled {n} dedup records for unhashed images")
+            print_redacted(f"Backfilled {n} dedup records for unhashed images")
         get_store().backfill_source_hashes()
         return n
     except Exception as e:
-        print("Dedup backfill error:", e)
-        try:
-            from core.dedup_store import set_rescan_thumb_hook
-            set_rescan_thumb_hook(None)
-        except Exception:
-            pass
+        print_redacted("Dedup backfill error:", e)
         return 0
 
 # one scan at a time: a manual rescan racing the deferred startup scan runs
 # two unlocked walkers over the same resident list
 _rescan_gate = threading.Lock()
 
-@app.route("/api/gallery/rescan", methods=["POST"])
-def rescan_gallery():
+def _start_rescan():
+    """Run the library rescan on a thread (gate-deduped). Shared by
+    the rescan route and the folder watcher."""
+    threading.Thread(target=_rescan_worker, daemon=True).start()
+
+
+def _rescan_worker():
     # os.walk the whole library + dedup hashing takes seconds — a sync
     # request holds the connection the whole time; run it in a thread and
     # announce completion over the existing socket
-    def _rescan():
-        if not _rescan_gate.acquire(blocking=False):
-            socketio.emit("gallery_rescan_done", {"success": True, "skipped": True})
-            return
+    if not _rescan_gate.acquire(blocking=False):
+        socketio.emit("gallery_rescan_done", {"success": True, "skipped": True})
+        return
+    try:
+        gallery, count_added, count_fixed, _checked = _scan_and_merge_gallery()
+        _TS_CACHE.clear()
+        # deleted files must not linger as empty gallery cards until the
+        # next restart — the startup prune alone left them visible all
+        # session (manual rescans run far more often)
+        with shared._GALLERY_LOCK:
+            removed_names = _prune_dead_gallery_entries(gallery)
+        for item in removed_names:
+            socketio.emit("image_deleted", item)
         try:
-            gallery, count_added, count_fixed, _checked = _scan_and_merge_gallery()
-            _TS_CACHE.clear()
-            # deleted files must not linger as empty gallery cards until the
-            # next restart — the startup prune alone left them visible all
-            # session (manual rescans run far more often)
-            with shared._GALLERY_LOCK:
-                removed_names = _prune_dead_gallery_entries(gallery)
-            for item in removed_names:
-                socketio.emit("image_deleted", item)
+            from core.dedup_store import get_store
+            count_removed_records = get_store().count_missing_files()
+        except Exception as e:
+            print_redacted("Dedup sweep error:", e)
+            count_removed_records = 0
+        # SAVE BEFORE the dedup backfill: hashing 11k newly found images
+        # takes many minutes — closing the app mid-hash (daemon thread)
+        # used to discard the whole scan, so the folder read "as if it
+        # was never added". Persist first, refresh the UI, hash after.
+        shared.save_gallery(gallery)
+        try:
+            from core.gallery_store import get_store as get_gallery_store
+            get_gallery_store().checkpoint()
+        except Exception:
+            pass
+        socketio.emit("gallery_rescan_done", {
+            "success": True, "added": count_added, "fixed": count_fixed,
+            "removed_entries": len(removed_names),
+            "removed_records": 0,
+            "retained_records": count_removed_records})
+        shared.start_dims_backfill()
+        _hash_missing_dedup(gallery)
+        _heal_bare_gallery_tags()
+    except Exception as e:
+        print_redacted("Rescan error:", e)
+        socketio.emit("gallery_rescan_done", {"success": False})
+    finally:
+        _rescan_gate.release()
+@app.route("/api/gallery/rescan", methods=["POST"])
+def rescan_gallery():
+    _start_rescan()
+    return jsonify({"success": True, "started": True})
+
+
+_folder_watcher = None
+
+
+def _start_folder_watch():
+    """Live folder watch (ImageGlass PhotoManager_FileWatcher policy,
+    core/folder_watch.py): external adds/removes/edits/renames in the
+    library invalidate caches and trigger one coalesced rescan
+    instead of waiting for a manual rescan. Poll interval via
+    REMS_FOLDER_WATCH_SECONDS (default 30; 0 disables)."""
+    global _folder_watcher
+    try:
+        interval = float(os.environ.get("REMS_FOLDER_WATCH_SECONDS", "30"))
+    except ValueError:
+        interval = 30.0
+    if interval <= 0 or _folder_watcher is not None:
+        return None
+    from core.folder_watch import FolderWatcher
+
+    def _on_events(events, root):
+        # An external edit invalidates cached thumbs/display copies
+        # (upstream rule); membership changes go through the rescan.
+        _old_stats = events.get("stats") or {}
+        for rel in events["changed"] + events["removed"] + \
+                [old for old, _new in events["renamed"]]:
             try:
-                from core.dedup_store import get_store
-                count_removed_records = get_store().count_missing_files()
-            except Exception as e:
-                print("Dedup sweep error:", e)
-                count_removed_records = 0
-            # SAVE BEFORE the dedup backfill: hashing 11k newly found images
-            # takes many minutes — closing the app mid-hash (daemon thread)
-            # used to discard the whole scan, so the folder read "as if it
-            # was never added". Persist first, refresh the UI, hash after.
-            shared.save_gallery(gallery)
-            try:
-                from core.gallery_store import get_store as get_gallery_store
-                get_gallery_store().checkpoint()
+                _evict_caches(os.path.join(root, rel),
+                              stat_info=_old_stats.get(rel))
             except Exception:
                 pass
-            socketio.emit("gallery_rescan_done", {
-                "success": True, "added": count_added, "fixed": count_fixed,
-                "removed_entries": len(removed_names),
-                "removed_records": 0,
-                "retained_records": count_removed_records})
-            shared.start_dims_backfill()
-            _hash_missing_dedup(gallery)
-            _heal_bare_gallery_tags()
-        except Exception as e:
-            print("Rescan error:", e)
-            socketio.emit("gallery_rescan_done", {"success": False})
-        finally:
-            _rescan_gate.release()
-    threading.Thread(target=_rescan, daemon=True).start()
-    return jsonify({"success": True, "started": True})
+        print_redacted(
+            "Folder watch: "
+            f"+{len(events['added'])} -{len(events['removed'])} "
+            f"~{len(events['changed'])} renamed {len(events['renamed'])}"
+            " — rescanning")
+        _start_rescan()
+
+    _folder_watcher = FolderWatcher(
+        MASTER_FOLDER, _on_events, interval=interval,
+        extensions=EXTENSIONS_IMAGE | EXTENSIONS_VIDEO)
+    _folder_watcher.start()
+    return _folder_watcher
 
 @app.route("/test/emit_startup_rescan", methods=["POST"])
 def _test_emit_startup_rescan():  # pragma: no cover — headless E2E only
     if not os.environ.get("REMS_E2E_SIGNALS"):
         from flask import abort
         abort(404)
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict() or {}
     payload.setdefault("success", True)
     payload.setdefault("startup", True)
     socketio.emit("gallery_rescan_done", payload)
@@ -4931,37 +5217,488 @@ def import_gallery_from_history():
                     "site": entry.get("site", ""),
                     "tags": tags,
                     "favourite": False,
-                    "downloaded_at": ""
+                    "downloaded_at": _history_iso(entry.get("downloaded_at"))
                 })
                 existing_paths.add(path_key)
                 count += 1
         shared.save_gallery(gallery)
     return jsonify({"success": True, "imported": count})
 
+def _wallpaper_refs(config):
+    refs = set()
+    wallpapers = config.get("wallpapers") if isinstance(config, dict) else None
+    if isinstance(wallpapers, dict):
+        for modes in wallpapers.values():
+            if isinstance(modes, dict):
+                refs.update(v for v in modes.values() if isinstance(v, str))
+    return refs
+
+
+def _cleanup_orphan_wallpapers(before_refs, after_refs):
+    """Best-effort delete of user_wallpapers files the saved config no
+    longer references (replaced uploads used to accumulate forever).
+    A file referenced before this save is orphaned now; a never-
+    referenced file is only swept once an hour old, so an upload whose
+    config save has not happened yet is never deleted under the user."""
+    custom_dir = os.path.join(BASE_DIR, "user_wallpapers")
+    try:
+        names = os.listdir(custom_dir)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if name in after_refs:
+            continue
+        path = os.path.join(custom_dir, name)
+        try:
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            if name not in before_refs and now - os.path.getmtime(path) < 3600:
+                continue
+            os.remove(path)
+        except OSError:
+            pass
+
+
+# --- Theme packs & plugin protocol (T2) ---
+# Themes are data-only JSON (core/theme_packs.py); plugins are
+# trust-by-hash and out-of-process (core/plugins.py). Legacy in-process
+# extensions above keep their REMS_ALLOW_LOCAL_EXT gate untouched.
+
+@app.route("/api/themes", methods=["GET"])
+def get_themes():
+    from core.theme_packs import (public_theme, removed_theme_ids,
+                                  resolve_assignment, visible_builtins)
+    config = DatabaseManager.load_ui_config()
+    resolved, custom = resolve_assignment(config)
+    return jsonify({
+        "success": True,
+        "themes": [public_theme(t) for t in visible_builtins(config)]
+                  + [public_theme(t) for t in custom.values()],
+        "assignment": {v: t["id"] for v, t in resolved.items()},
+        "removed": removed_theme_ids(config),
+    })
+
+
+@app.route("/api/themes/import", methods=["POST"])
+def import_theme():
+    from core.theme_packs import MAX_CUSTOM_THEMES, MAX_THEME_BYTES, \
+        public_theme, validate_theme
+    data = _json_dict() or {}
+    raw = data.get("theme")
+    if raw is not None:
+        # The size cap covers the object form too, not just pasted
+        # text: a huge {"theme": {...}} body is the same file.
+        try:
+            size = len(json.dumps(raw).encode("utf-8"))
+        except (TypeError, ValueError):
+            size = MAX_THEME_BYTES + 1
+        if size > MAX_THEME_BYTES:
+            return jsonify({"success": False,
+                            "error": "theme file too large"}), 413
+    if raw is None and isinstance(data.get("text"), str):
+        if len(data["text"].encode("utf-8")) > MAX_THEME_BYTES:
+            return jsonify({"success": False,
+                            "error": "theme file too large"}), 413
+        try:
+            raw = json.loads(data["text"])
+        except ValueError:
+            return jsonify({"success": False,
+                            "errors": ["not valid JSON"]}), 400
+    theme, errors, warnings = validate_theme(raw)
+    if errors:
+        return jsonify({"success": False, "errors": errors}), 400
+    config = DatabaseManager.load_ui_config()
+    packs = [p for p in config.get("theme_packs", [])
+             if isinstance(p, dict)]
+    # Re-importing the same pack (same name + variant) replaces it
+    # and keeps its id; a different pack that merely slugifies to
+    # the same id gets a suffixed id instead of shadowing it.
+    from core.theme_packs import BUILTIN_BY_ID, resolve_assignment, \
+        unique_theme_id
+    _resolved, existing = resolve_assignment(config)
+    replaced = [t for t in existing.values()
+                if t["variant"] == theme["variant"]
+                and t["name"].strip().lower() == theme["name"].lower()]
+    packs = [p for p in packs
+             if not (isinstance(p.get("name"), str)
+                     and p.get("variant") == theme["variant"]
+                     and p["name"].strip().lower()
+                     == theme["name"].lower())]
+    if len(packs) >= MAX_CUSTOM_THEMES:
+        return jsonify({"success": False,
+                        "error": "too many custom themes"}), 400
+    if replaced:
+        theme["id"] = replaced[0]["id"]
+    else:
+        theme["id"] = unique_theme_id(
+            theme["id"], set(BUILTIN_BY_ID) | set(existing))
+    packs.append({k: theme[k] for k in
+                  ("format", "id", "name", "author", "version", "variant",
+                   "description", "colors")})
+    DatabaseManager.update_ui_config({"theme_packs": packs})
+    return jsonify({"success": True, "theme": public_theme(theme),
+                    "warnings": warnings})
+
+
+@app.route("/api/themes/assign", methods=["POST"])
+def assign_theme():
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment)
+    data = _json_dict() or {}
+    variant, tid = data.get("variant"), data.get("id")
+    if variant not in ("dark", "light") or not isinstance(tid, str):
+        return jsonify({"success": False, "error": "bad assignment"}), 400
+    config = DatabaseManager.load_ui_config()
+    _resolved, custom = resolve_assignment(config)
+    theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
+    # Any pack may serve either slot: user picks D (dark) / L (light).
+    if theme is None or tid in removed_theme_ids(config):
+        return jsonify({"success": False,
+                        "error": "theme not found"}), 404
+    assignment = dict(config.get("theme_assignment") or {})
+    assignment[variant] = tid
+    DatabaseManager.update_ui_config({"theme_assignment": assignment})
+    return jsonify({"success": True, "assignment": assignment})
+
+
+@app.route("/api/themes/delete", methods=["POST"])
+def delete_theme():
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment, validate_theme)
+    data = _json_dict() or {}
+    tid = data.get("id")
+    config = DatabaseManager.load_ui_config()
+    if isinstance(tid, str) and tid in BUILTIN_BY_ID:
+        # Built-ins hide via the removed list (restorable); an
+        # in-use pack's slot falls back to its default look.
+        removed = removed_theme_ids(config)
+        if tid not in removed:
+            removed.append(tid)
+        assignment = dict(config.get("theme_assignment") or {})
+        for variant, assigned in list(assignment.items()):
+            if assigned == tid:
+                del assignment[variant]
+        DatabaseManager.update_ui_config(
+            {"theme_packs_removed": removed,
+             "theme_assignment": assignment})
+        return jsonify({"success": True, "removed": removed})
+    # Delete by resolved (disambiguated) id, removing exactly the
+    # one pack it names — slug collisions must not take both.
+    _resolved, custom = resolve_assignment(config)
+    target = custom.get(tid) if isinstance(tid, str) else None
+    stored = [p for p in config.get("theme_packs", [])
+              if isinstance(p, dict)]
+    drop = None
+    if target is not None:
+        # Prefer the pack carrying this exact stored id; fall back to
+        # field identity for legacy packs stored without one.
+        for i, pack in enumerate(stored):
+            if pack.get("id") == tid:
+                drop = i
+                break
+        if drop is None:
+            for i, pack in enumerate(stored):
+                candidate, errors, _w = validate_theme(pack)
+                if candidate and not errors and all(
+                        candidate[k] == target[k] for k in
+                        ("name", "author", "version", "variant",
+                         "description", "colors")):
+                    drop = i
+                    break
+    packs = [p for i, p in enumerate(stored) if i != drop]
+    removed = drop is not None
+    if not removed:
+        return jsonify({"success": False, "error": "theme not found"}), 404
+    assignment = dict(config.get("theme_assignment") or {})
+    for variant, assigned in list(assignment.items()):
+        if assigned == tid:
+            del assignment[variant]
+    DatabaseManager.update_ui_config(
+        {"theme_packs": packs, "theme_assignment": assignment})
+    return jsonify({"success": True})
+
+
+@app.route("/api/themes/restore", methods=["POST"])
+def restore_themes():
+    from core.theme_packs import removed_theme_ids
+    data = _json_dict() or {}
+    tid = data.get("id")
+    config = DatabaseManager.load_ui_config()
+    removed = removed_theme_ids(config)
+    removed = [r for r in removed if r != tid] \
+        if isinstance(tid, str) else []
+    DatabaseManager.update_ui_config({"theme_packs_removed": removed})
+    return jsonify({"success": True, "removed": removed})
+
+
+@app.route("/api/themes/export", methods=["GET"])
+def export_theme():
+    from core.theme_packs import (BUILTIN_BY_ID, removed_theme_ids,
+                                  resolve_assignment)
+    tid = request.args.get("id", "")
+    config = DatabaseManager.load_ui_config()
+    _resolved, custom = resolve_assignment(config)
+    theme = BUILTIN_BY_ID.get(tid) or custom.get(tid)
+    if tid in removed_theme_ids(config):
+        theme = None
+    if theme is None:
+        return jsonify({"success": False, "error": "theme not found"}), 404
+    body = json.dumps({k: theme[k] for k in
+                       ("format", "id", "name", "author", "version",
+                        "variant", "description", "colors")}, indent=2)
+    return Response(body, mimetype="application/json", headers={
+        "Content-Disposition":
+            f'attachment; filename="{theme["id"]}.remtheme.json"'})
+
+
+def _plugin_manager():
+    from core.plugins import get_plugin_manager
+    return get_plugin_manager()
+
+
+@app.route("/api/plugins", methods=["GET"])
+def get_plugins():
+    from core.plugins import HOST_COMMANDS
+    mgr = _plugin_manager()
+    return jsonify({"success": True, "plugins": mgr.public_list(),
+                    "host_commands": list(HOST_COMMANDS)})
+
+
+@app.route("/api/plugins/approve", methods=["POST"])
+def approve_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    expected = data.get("hash") if isinstance(data.get("hash"), str) else ""
+    if data.get("confirm") is not True:
+        return jsonify({"success": False,
+                        "error": "approval needs explicit confirmation"}), 400
+    result, error = _plugin_manager().approve(pid, expected)
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    plugin = {k: v for k, v in result["plugin"].items() if k != "folder"}
+    # Token is shown exactly once, in this response only.
+    return jsonify({"success": True, "plugin": plugin,
+                    "token": result["token"]})
+
+
+@app.route("/api/plugins/revoke", methods=["POST"])
+def revoke_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    return jsonify({"success": _plugin_manager().revoke(pid)})
+
+
+@app.route("/api/plugins/enable", methods=["POST"])
+def enable_plugin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    ok, error = _plugin_manager().set_enabled(
+        pid, data.get("enabled") is True)
+    if not ok:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True})
+
+
+@app.route("/api/plugins/format_optin", methods=["POST"])
+def plugin_format_optin():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    ok, error = _plugin_manager().set_format_optin(
+        pid, data.get("format"), data.get("optin") is True)
+    if not ok:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True})
+
+
+@app.route("/api/plugins/rotate_token", methods=["POST"])
+def rotate_plugin_token():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    token, error = _plugin_manager().rotate_token(pid)
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "token": token})
+
+
+@app.route("/api/plugins/run", methods=["POST"])
+def run_plugin_command():
+    data = _json_dict() or {}
+    pid = data.get("id") if isinstance(data.get("id"), str) else ""
+    result, error = _plugin_manager().run_command_plugin(
+        pid, data.get("request"))
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "result": result})
+
+
+def _sanitize_published_item(item):
+    if not isinstance(item, dict):
+        return None
+    out = {}
+    for key in ("id", "filename", "filepath", "site"):
+        value = item.get(key)
+        if isinstance(value, (str, int)) and len(str(value)) <= 512:
+            out[key] = value
+    for key in ("width", "height"):
+        value = item.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) \
+                and 0 <= value <= 1000000:
+            out[key] = value
+    return out or None
+
+
+@app.route("/api/plugins/state", methods=["POST"])
+def publish_plugin_state():
+    """The UI publishes current photo/list/selection for external tools."""
+    data = _json_dict() or {}
+    current = _sanitize_published_item(data.get("current"))
+    items = [i for i in (_sanitize_published_item(x)
+                         for x in (data.get("list") or [])[:500]) if i]
+    selection = [s for s in (data.get("selection") or [])[:500]
+                 if isinstance(s, (str, int)) and len(str(s)) <= 128]
+    seq = _plugin_manager().publish_state(current, items, selection)
+    return jsonify({"success": True, "seq": seq})
+
+
+@app.route("/api/plugins/commands/pending", methods=["GET"])
+def pending_plugin_commands():
+    return jsonify({"success": True,
+                    "commands": _plugin_manager().drain_host_commands()})
+
+
+def _external_plugin():
+    return _plugin_manager().authenticate_external(
+        request.headers.get("X-Rems-Plugin-Token", ""), request.remote_addr)
+
+
+@app.route("/api/plugins/external/state", methods=["GET"])
+def external_plugin_state():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    if "read-state" not in plugin["manifest"]["capabilities"]:
+        return jsonify({"success": False,
+                        "error": "read-state not declared"}), 403
+    return jsonify({"success": True,
+                    "state": _plugin_manager().external_state()})
+
+
+@app.route("/api/plugins/external/events", methods=["GET"])
+def external_plugin_events():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    if "read-state" not in plugin["manifest"]["capabilities"]:
+        return jsonify({"success": False,
+                        "error": "read-state not declared"}), 403
+    try:
+        since = int(request.args.get("since", "0"))
+    except ValueError:
+        since = 0
+    return jsonify({"success": True,
+                    "events": _plugin_manager().external_events(since)})
+
+
+@app.route("/api/plugins/external/command", methods=["POST"])
+def external_plugin_command():
+    plugin = _external_plugin()
+    if plugin is None:
+        return jsonify({"success": False, "error": "unauthorized"}), 401
+    data = _json_dict() or {}
+    if set(data) - {"command"}:
+        return jsonify({"success": False,
+                        "error": "host commands take no arguments"}), 400
+    seq, error = _plugin_manager().queue_host_command(
+        plugin, data.get("command"))
+    if error:
+        return jsonify({"success": False, "error": error}), 400
+    return jsonify({"success": True, "seq": seq})
+
+
 @app.route("/api/ui_config", methods=["GET", "POST"])
 def manage_ui_config():
     if request.method == "POST":
         changes = request.get_json(silent=True)
-        if not isinstance(changes, dict):
-            return jsonify({"error": "UI settings must be an object"}), 400
-        if "performance_mode" in changes and changes["performance_mode"] not in ("lite", "full"):
-            return jsonify({"error": "Invalid visual effects mode"}), 400
-        # Allowlist: the frontend POSTs the whole loaded config back, so
-        # unlisted keys are dropped silently (never persisted) instead of
-        # rejecting the save. gallery_roots is deliberately NOT listed —
-        # it is managed only by /api/gallery/roots, whose confinement
-        # checks this route would bypass; dropping it here also means the
-        # frontend's echo of the stored roots cannot overwrite them.
-        _UI_CONFIG_KEYS = {
-            "theme_mode", "performance_mode", "mute_auth_warnings",
-            "wallpapers", "colors", "blur_ratings", "gallery_blur_nsfw",
-            "viewer_zoom_pct", "fullscreen_key",
-        }
-        DatabaseManager.update_ui_config(
-            {k: v for k, v in changes.items() if k in _UI_CONFIG_KEYS})
+        error = validate_ui_config_changes(changes)
+        if error:
+            return jsonify({"error": error}), 400
+        filtered = filter_ui_config_changes(changes)
+        before_refs = (_wallpaper_refs(DatabaseManager.load_ui_config())
+                       if "wallpapers" in filtered else None)
+        config = DatabaseManager.update_ui_config(filtered)
+        if before_refs is not None:
+            _cleanup_orphan_wallpapers(before_refs, _wallpaper_refs(config))
         return jsonify({"success": True})
     return jsonify(DatabaseManager.load_ui_config())
 
+
+
+# ==========================================
+# === LIBRARY FEATURES (Hydrus/Grabber-inspired) ===
+# ==========================================
+def _duplicate_filepaths():
+    """Filepaths sharing a perceptual hash with another image."""
+    try:
+        from core.dedup_store import get_store
+        rows = get_store()._conn.execute(
+            "SELECT phash, filepath FROM image_hashes").fetchall()
+    except Exception:
+        return ()
+    by_hash = {}
+    for phash, fp in rows:
+        by_hash.setdefault(phash, []).append(fp)
+    return tuple(fp for fps in by_hash.values() if len(fps) > 1 for fp in fps)
+
+
+@app.route("/api/library/relations", methods=["GET", "POST"])
+def library_relations():
+    if request.method == "POST":
+        data = _json_dict() or {}
+        if not library_features.set_relation(
+                data.get("kind"), data.get("tag"), data.get("values") or []):
+            return jsonify({"error": "kind must be siblings|parents"}), 400
+    return jsonify(library_features.get_relations())
+
+
+@app.route("/api/library/source-filter", methods=["POST"])
+def library_source_filter():
+    data = _json_dict() or {}
+    library_features.set_source_filter(
+        data.get("source") or "", data.get("whitelist") or [],
+        data.get("blacklist") or [])
+    return jsonify({"success": True})
+
+
+@app.route("/api/subscriptions", methods=["GET", "POST"])
+def subscriptions():
+    """Saved-search subscriptions = tag watchers (schedule + download)."""
+    if request.method == "POST":
+        w, err = watchers.create(request.get_json(silent=True))
+        if err:
+            return jsonify({"error": err}), 400
+        return jsonify({"subscription": w})
+    return jsonify({"subscriptions": watchers.list_watchers()})
+
+
+@app.route("/api/library/backup", methods=["GET", "POST"])
+def library_backup():
+    if request.method == "POST":
+        data = _json_dict() or {}
+        if isinstance(data.get("ui_config"), dict):
+            filtered = filter_ui_config_changes(data["ui_config"])
+            if filtered:
+                DatabaseManager.update_ui_config(filtered)
+        rel = data.get("relations") or {}
+        for kind in ("siblings", "parents"):
+            for tag, vals in (rel.get(kind) or {}).items():
+                library_features.set_relation(kind, tag, vals)
+        return jsonify({"success": True})
+    gallery = shared.load_gallery()
+    favs = [i.get("id") for i in gallery.get("images", [])
+            if i.get("favourite")]
+    return jsonify(library_features.backup_payload(
+        DatabaseManager.load_ui_config(), favs, watchers.list_watchers()))
 
 # ==========================================
 # === PIXIV FOLLOWING NOTIFICATIONS ===
@@ -4985,9 +5722,9 @@ def pixiv_notifications_get():
 
 @app.route("/api/pixiv/notifications/read", methods=["POST"])
 def pixiv_notifications_read():
-    data = request.json or {}
+    data = _json_dict() or {}
     ids = data.get("ids")
-    unread = pixiv_notify.mark_read(ids if ids else None)
+    unread = pixiv_notify.mark_read(ids if isinstance(ids, list) else None)
     return jsonify({"unread": unread})
 
 
@@ -5038,19 +5775,19 @@ def notifications_get():
 
 @app.route("/api/notifications/read", methods=["POST"])
 def notifications_read():
-    data = request.json or {}
+    data = _json_dict() or {}
     source = data.get("source") or ""
     if not source:
         return jsonify({"error": "source required"}), 400
     keys = data.get("keys") or data.get("ids")
-    unread = notifications.mark_read(source, keys if keys else None)
+    unread = notifications.mark_read(source, keys if isinstance(keys, list) else None)
     return jsonify({"unread": unread,
                     "unread_by_source": notifications.unread_by_source()})
 
 
 @app.route("/api/notifications/clear", methods=["POST"])
 def notifications_clear():
-    data = request.json or {}
+    data = _json_dict() or {}
     source = data.get("source") or ""
     if not source:
         return jsonify({"error": "source required"}), 400
@@ -5094,7 +5831,7 @@ def watchers_delete(wid):
 
 @app.route("/api/watchers/check_now", methods=["POST"])
 def watchers_check_now():
-    data = request.json or {}
+    data = _json_dict() or {}
     return jsonify({"started": watchers.check_now(data.get("source"))})
 
 
@@ -5105,12 +5842,14 @@ def watchers_check_now():
 def tag_excludes_list():
     return jsonify({"sites": list(tag_excludes.SITES),
                     "tags": tag_excludes.get(request.args.get("site")),
-                    "all": tag_excludes.all()})
+                    "all": tag_excludes.all_tags()})
 
 
 @app.route("/api/tag-excludes", methods=["POST"])
 def tag_excludes_save():
-    data = request.json or {}
+    data = _json_dict() or {}
+    if not isinstance(data.get("tags"), list) or not all(isinstance(t, str) for t in data["tags"]):
+        return jsonify({"error": "tags must be a list of strings"}), 400
     tags, err = tag_excludes.save(data.get("site"), data.get("tags"))
     if err:
         return jsonify({"error": err}), 400
@@ -5130,21 +5869,21 @@ _THUMB_SOURCES = {
 }
 
 
-def _notif_thumb(url, source):
+def _notif_thumb(target_url, source):
     """Fetch a hotlink-protected thumbnail server-side (shared by sources)."""
     from urllib.parse import urlsplit, urlunsplit
     referer, suffixes = _THUMB_SOURCES[source]
     try:
-        parsed = urlsplit(url)
-        host = parsed.hostname or ""
+        parsed = urlsplit(target_url)
+        thumb_host = parsed.hostname or ""
         if (parsed.scheme != "https" or parsed.username or parsed.password
                 or parsed.port not in (None, 443)
-                or not any(host == s or host.endswith("." + s) for s in suffixes)):
+                or not any(thumb_host == s or thumb_host.endswith("." + s) for s in suffixes)):
             return jsonify({"error": "bad thumbnail URL"}), 400
         # Rebuild the request URL from validated parts only: https scheme,
         # the allowlisted host, and the original path/query — userinfo,
         # fragment and any ambient authority never reach the fetch.
-        safe_url = urlunsplit(("https", host, parsed.path, parsed.query, ""))
+        safe_url = urlunsplit(("https", thumb_host, parsed.path, parsed.query, ""))
     except ValueError:
         return jsonify({"error": "bad thumbnail URL"}), 400
     with _NOTIF_THUMB_LOCK:
@@ -5152,13 +5891,26 @@ def _notif_thumb(url, source):
     if cached:
         return Response(cached[0], mimetype=cached[1])
     try:
+        # Proxy resolves remotely — local DNS answers (incl. fake-IP
+        # ranges) must not gate the fetch (mirrors the download path).
+        if not settings.get("use_proxy"):
+            shared.validate_public_url(safe_url)
         # Never follow a provider redirect to an arbitrary local/network service.
-        # codeql[py/full-ssrf] safe_url is rebuilt above from an allowlisted host (literal CDN suffixes per source), https-only, no credentials or nonstandard port; redirects are not followed
-        with requests.get(safe_url, timeout=15, headers={"Referer": referer,
-                          "User-Agent": "Mozilla/5.0"}, stream=True, allow_redirects=False, verify=settings.get("verify_tls", False)) as r:
+        # codeql[py/full-ssrf] safe_url rebuilt above from allowlisted host,
+        # https-only, no credentials/nonstandard port; redirects not followed
+        # curl_cffi impersonation: donmai's CDN sits behind a Cloudflare JS
+        # challenge that plain requests can never pass (403 HTML), while
+        # downloads already work via browser-impersonating stacks.
+        from curl_cffi import requests as curl_requests
+        _purl = str(settings.get("proxy_url") or "")
+        _proxy = _purl if settings.get("use_proxy") and _purl else None
+        r = curl_requests.get(safe_url, timeout=15, impersonate="chrome",
+                          headers={"Referer": referer}, stream=True, allow_redirects=False,
+                          proxy=_proxy, verify=settings.get("verify_tls", True))
+        try:
             if r.status_code != 200:
                 raise ValueError("Unexpected thumbnail response")
-            ctype = (r.headers.get("Content-Type") or "").split(";")[0].lower()
+            ctype = (r.headers.get("Content-Type") or "").lower().split(";")[0]
             if ctype not in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"):
                 raise ValueError("Unexpected thumbnail type")
             payload = bytearray()
@@ -5166,6 +5918,8 @@ def _notif_thumb(url, source):
                 payload.extend(chunk)
                 if len(payload) > 1024 * 1024:
                     raise ValueError("Thumbnail too large")
+        finally:
+            r.close()
     except Exception:
         return jsonify({"error": "thumbnail fetch failed"}), 502
     with _NOTIF_THUMB_LOCK:
@@ -5210,7 +5964,10 @@ def is_headless_mode():
 
 def _close_stores():
     """Flush buffered state and fold SQLite WALs before process exit."""
-    jxl_service.close()
+    try:
+        jxl_service.close()
+    except Exception:
+        pass
     try:
         DatabaseManager.flush_learned_tags()
     except Exception:
@@ -5231,42 +5988,135 @@ def _close_stores():
         pass
 
 
+_CONNECTED_SIDS = set()
+_CONNECTED_LOCK = threading.Lock()
+_shutdown_claimed = False
+# sid -> AccessGuard session key (hash) it authenticated under, or None
+# for bearer-authenticated sockets. A new login rotates sessions and
+# logout revokes one; the guard notifies us so established sockets of
+# a dead session are disconnected instead of living on past revocation
+# (the WSGI guard only gates new HTTP requests).
+_SID_SESSION_KEYS = {}
+# sids we disconnected for revocation: their disconnect must not arm
+# the desktop no-tabs shutdown — the owner just logged in elsewhere,
+# the app must not kill itself 3s later
+_REVOKED_SIDS = set()
+
+
+def _request_sid():
+    try:
+        return request.sid
+    except Exception:
+        return None  # direct call outside a socket context (tests)
+
+
+def _disconnect_revoked_sockets(revoked_keys):
+    with _CONNECTED_LOCK:
+        doomed = [sid for sid, key in _SID_SESSION_KEYS.items()
+                  if key is not None and key in revoked_keys]
+        for sid in doomed:
+            _REVOKED_SIDS.add(sid)
+            _SID_SESSION_KEYS.pop(sid, None)
+            _CONNECTED_SIDS.discard(sid)
+    for sid in doomed:
+        try:
+            socketio.server.disconnect(sid)
+        except Exception:
+            pass
+
+
+access_guard.add_revocation_listener(_disconnect_revoked_sockets)
+
+
 @socketio.on("connect")
 def handle_connect():
     global shutdown_timer
-    if shutdown_timer:
-        shutdown_timer.cancel()
-        shutdown_timer = None
-    print("Browser Tab Connected!")
+    cookie = None
+    try:
+        cookie = request.cookies.get(access_guard.cookie_name)
+    except Exception:
+        pass
+    # Validate + register atomically against revocation: the
+    # revocation listener takes _CONNECTED_LOCK to find doomed
+    # sids, so holding it across session_valid() means a revoke
+    # either lands first (validation fails) or waits and then
+    # finds this sid registered and disconnects it. Validating
+    # before the lock left a window where the revoker scanned
+    # an empty registry and the dead session connected anyway.
+    with _CONNECTED_LOCK:
+        if cookie and not access_guard.session_valid(cookie):
+            # session rotated/revoked between handshake auth and connect;
+            # a valid bearer header still authenticates the socket
+            _auth = ""
+            try:
+                _auth = request.headers.get("Authorization", "")
+            except Exception:
+                pass
+            if not (_auth.startswith("Bearer ")
+                    and access_guard.token_valid(_auth[7:])):
+                return False
+            cookie = None
+        sid = _request_sid()
+        _CONNECTED_SIDS.add(sid)
+        _SID_SESSION_KEYS[sid] = access_guard.session_key(cookie)
+        if shutdown_timer:
+            shutdown_timer.cancel()
+            shutdown_timer = None
+    print_redacted("Browser Tab Connected!")
     _emit_queue_state()
 
 @socketio.on("disconnect")
 def handle_disconnect():
     global shutdown_timer
+    sid = _request_sid()
+    with _CONNECTED_LOCK:
+        _CONNECTED_SIDS.discard(sid)
+        _SID_SESSION_KEYS.pop(sid, None)
+        was_revoked = sid in _REVOKED_SIDS
+        _REVOKED_SIDS.discard(sid)
+        if _CONNECTED_SIDS:
+            return  # other tabs still open — one closed tab kills nothing
+    if was_revoked:
+        # we dropped this socket because its session was rotated/
+        # revoked (owner logged in elsewhere or logged out) — that is
+        # not "the user closed the app", so no shutdown timer
+        return
     if is_headless_mode() or _BROWSER_FALLBACK:
         # Headless, server, or Docker instances must stay running across tab
         # disconnects — and browser-fallback mode may be accessed remotely,
         # where one closed tab must not kill the server for everyone
         return
-    print("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
+    print_redacted("Browser Tab Closed! Shutting down in 3 seconds if not reconnected...")
 
     def shutdown_server():
-        print(">>> No active tabs. Killing Rems Dl Server... <<<")
+        global _shutdown_claimed
+        with _CONNECTED_LOCK:
+            if _CONNECTED_SIDS or _shutdown_claimed:
+                return  # a tab reconnected after the timer was armed
+            _shutdown_claimed = True  # claim before closing: a tab joining
+            # during _close_stores must not cancel a kill already firing
+        print_redacted(">>> No active tabs. Killing Rems Dl Server... <<<")
         _close_stores()
         os._exit(0)
 
-    # cancel the previous timer: without this a quick reconnect+disconnect
-    # leaves two timers, and the stale one kills a live tab
-    if shutdown_timer:
-        shutdown_timer.cancel()
-    shutdown_timer = threading.Timer(3.0, shutdown_server)
-    shutdown_timer.start()
+    # cancel the previous timer under the same lock connect() uses:
+    # without this a quick reconnect+disconnect leaves two timers, and
+    # the stale one kills a live tab
+    with _CONNECTED_LOCK:
+        if _CONNECTED_SIDS:
+            return
+        if shutdown_timer:
+            shutdown_timer.cancel()
+        shutdown_timer = threading.Timer(3.0, shutdown_server)
+        shutdown_timer.start()
 
-def _flush_before_sigterm(signum, frame):
+def _flush_before_sigterm(signum, _frame):
     # SIGTERM (systemctl stop, kill): flush history/learned tags and close
     # the SQLite stores so their WALs are checkpointed.
-    _close_stores()
-    os._exit(128 + signum)
+    try:
+        _close_stores()
+    finally:
+        os._exit(128 + signum)  # never swallow SIGTERM
 
 try:
     signal.signal(signal.SIGTERM, _flush_before_sigterm)
@@ -5282,6 +6132,7 @@ except (ValueError, OSError, AttributeError, RuntimeError):
 # sites; requests within one site stay strictly serialized
 ACTIVE_JOBS = {}      # site -> running job
 DOWNLOAD_QUEUES = {}  # site -> [waiting jobs]
+_MAX_QUEUE_PER_SITE = 1000  # junk-flood bound; real queues stay far under
 QUEUE_LOCK = threading.Lock()
 # finish_report needs to know whether a site's queue continues (shared can't
 # import us — attribute callback avoids the circular import)
@@ -5294,8 +6145,51 @@ def _safe_int(value, default=0):
         return default
 
 def _queue_entry(job):
-    return {"site": job.get("worker", "?"),
-            "tag": (job.get("tag") or job.get("category") or "").strip() or "?"}
+    # total: a malformed job must never crash queue emission — one poisoned
+    # entry used to break every later connect/queue op until restart
+    tag = job.get("tag") or job.get("category") or ""
+    return {"site": job.get("worker") if isinstance(job.get("worker"), str) else "?",
+            "tag": tag.strip() if isinstance(tag, str) and tag.strip() else "?"}
+
+
+def _normalize_job(data):
+    """Socket-boundary type guard; False = drop the job entirely.
+
+    queue_add/start_worker append before _queue_entry runs, so a non-str
+    worker/tag/category used to poison the queue (crash on append, then
+    crash again on every _emit_queue_state). Workers downstream also
+    .strip() tag and treat net_config as a dict."""
+    if not isinstance(data.get("worker"), str) or not data["worker"]:
+        return False
+    # unknown worker: reject at the boundary instead of queueing a job
+    # dispatch silently drops (and that blocks the site's queue slot)
+    from workers.contract import get_spec
+    spec = get_spec(data["worker"])
+    if spec is None:
+        return False
+    if "limit" in data:
+        # negative/junk -> worker default, never 0 (= unlimited); a
+        # valid limit keeps the client's exact form (queue snapshots)
+        clamped = shared.clamp_limit(data["limit"], spec.default_limit)
+        try:
+            valid = int(str(data["limit"]).strip()) == clamped
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            data["limit"] = clamped
+    for key in ("tag", "category", "user_id", "rating", "method",
+                "sort_type", "sort_order", "format"):
+        if key in data and not isinstance(data[key], str):
+            return False
+    if "net_config" in data and not isinstance(data["net_config"], dict):
+        data["net_config"] = {}
+    if isinstance(data.get("net_config"), dict):
+        shared.clamp_net_config(data["net_config"])
+    if "exclusions" in data:
+        exc = data["exclusions"]
+        data["exclusions"] = [e for e in exc if isinstance(e, str)] \
+            if isinstance(exc, list) else []
+    return True
 
 
 def _drop_excluded_tags(job):
@@ -5334,6 +6228,7 @@ def _emit_queue_state():
     socketio.emit("dl_queue", {"active": active, "queue": queued})
 
 def _start_job_thread(job):
+    job.pop("_finished", None)  # a held job resuming is unfinished again
     threading.Thread(target=_run_job, args=(job,), daemon=True).start()
 
 def _run_job(job):
@@ -5341,16 +6236,17 @@ def _run_job(job):
     try:
         _dispatch_worker(job)
     except Exception as e:
-        print(f"Worker error ({job.get('worker')}): {e}", flush=True)
+        print_redacted(f"Worker error ({job.get('worker')}): {e}", flush=True)
     finally:
+        job["_finished"] = True  # bump during teardown must not requeue a done job
         # heal old images: this run may have fetched categories the earlier
         # download-time lookup failed (or the v1 cap skipped) — re-sort their tags
         try:
             g, h = shared.recategorize_all()
             if g or h:
-                print(f"Tag recategorize: {g} gallery, {h} history entries fixed", flush=True)
+                print_redacted(f"Tag recategorize: {g} gallery, {h} history entries fixed", flush=True)
         except Exception as e:
-            print(f"Tag recategorize failed: {e}", flush=True)
+            print_redacted(f"Tag recategorize failed: {e}", flush=True)
         nxt = None
         with QUEUE_LOCK:
             # only hand off if we're still that site's active job — a
@@ -5372,7 +6268,10 @@ def _dispatch_worker(data):
     """Run one download job to completion (blocking — called inside its own thread)."""
     worker = data.get("worker")
     net_config = data.get("net_config", {})
-    tag = data.get("tag", data.get("category", "")).strip()
+    if not isinstance(net_config, dict):
+        net_config = {}
+    _tag = data.get("tag", data.get("category", ""))
+    tag = _tag.strip() if isinstance(_tag, str) else ""
 
     if tag:
         try:
@@ -5389,80 +6288,48 @@ def _dispatch_worker(data):
                 if len(s) >= 2 and not s.startswith("-"):
                     DatabaseManager.add_learned_tag(worker, s)
         except Exception as e:
-            print("History Save Error:", e)
+            print_redacted("History Save Error:", e)
 
     # permanent per-site excludes ride along as '-' tokens, after the user's
     # query was recorded in history/learned tags
     if tag and worker in tag_excludes.SITES:
         if worker in ("anime_dl", "eshuushuu"):
-            data["exclusions"] = (list(data.get("exclusions") or [])
-                                  + tag_excludes.get(worker))
+            # copy: dispatch must not mutate the held job dict, or each
+            # hold/resume cycle appends the permanent excludes again
+            data = {**data, "exclusions": list(data.get("exclusions") or [])
+                    + tag_excludes.get(worker)}
         else:
             data["tag"] = tag_excludes.apply(worker, tag)
 
+    # Unified worker contract (workers/contract.py): one registry
+    # declares each site's entry point and job fields; dispatch only
+    # injects env credentials, then the adapter builds the call.
+    from workers.contract import build_call_args, get_spec
+    spec = get_spec(worker)
+    if spec is None:
+        return
     if worker == "zero":
-        from workers.zerochan import worker_zerochan
         net_config["zerochan_login"] = os.getenv("ZEROCHAN_LOGIN") or os.getenv("ZEROCHAN_USERNAME", "")
         net_config["zerochan_password"] = os.getenv("ZEROCHAN_PASSWORD", "")
-        worker_zerochan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config)
-    elif worker == "neko":
-        from workers.nekos_best import worker_nekos_best
-        worker_nekos_best(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config)
-    elif worker == "safe":
-        from workers.safebooru import worker_safebooru
-        worker_safebooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("exclusions", []), net_config)
-    elif worker == "rule34":
-        from workers.rule34 import worker_rule34
-        worker_rule34(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("method", "and"), data.get("sort_type", "id"), data.get("sort_order", "desc"), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
-    elif worker == "gelbooru":
-        from workers.gelbooru import worker_gelbooru
-        worker_gelbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "gsbooru":
-        from workers.gsbooru import worker_gsbooru
-        worker_gsbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "nekos_life":
-        from workers.nekos_life import worker_nekos_life
-        worker_nekos_life(data.get("category", ""), _safe_int(data.get("limit", 20), 20), net_config, data.get("format", "both"))
-    elif worker == "yande":
-        from workers.yande import worker_yande
-        worker_yande(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
-    elif worker == "kona":
-        from workers.konachan import worker_konachan
-        worker_konachan(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "dan":
-        from workers.danbooru import worker_danbooru
-        worker_danbooru(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "sankaku":
-        from workers.sankaku import worker_sankaku
-        worker_sankaku(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config)
-    elif worker == "anime_dl":
-        from workers.anime_dl import worker_anime_dl
-        worker_anime_dl(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config, data.get("exclusions", []))
     elif worker == "pixiv":
-        from workers.pixiv import worker_pixiv
         net_config["pixiv_refresh_token"] = os.getenv("PIXIV_REFRESH_TOKEN", "")
-        worker_pixiv(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), data.get("exclusions", []), net_config, data.get("exclude_ai", False))
-    elif worker == "eshuushuu":
-        from workers.eshuushuu import worker_eshuushuu
-        worker_eshuushuu(data.get("tag", ""), _safe_int(data.get("limit", 50), 50),
-                         data.get("exclusions", []), data.get("user_id", ""), net_config)
-    elif worker == "nekosapi":
-        from workers.nekosapi import worker_nekosapi
-        worker_nekosapi(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", ""), net_config)
-    elif worker == "nekosia":
-        try:
-            from workers.nekosia import worker_nekosia
-            worker_nekosia(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), data.get("rating", "safe"), net_config)
-        except ImportError:
-            # the job slot was already taken — dying silently here hands an
-            # occupied slot to the queue with zero user feedback
-            shared.log_msg("nekosia", "worker module missing — install it to use this source")
-            shared.socketio_emit("worker_finished", shared.finish_report("nekosia", 0, 0, 0, False, lambda *_: None))
     elif worker == "x":
         net_config["x_cookies"] = os.getenv("X_COOKIES", "")
         net_config["x_username"] = os.getenv("X_USERNAME", "")
-        from workers.x_twitter import worker_x
-        worker_x(data.get("tag", ""), _safe_int(data.get("limit", 50), 50), net_config)
+    try:
+        module = __import__(f"workers.{spec.module}", fromlist=[spec.entry])
+        entry = getattr(module, spec.entry)
+    except ImportError:
+        if worker != "nekosia":
+            raise
+        # the job slot was already taken — dying silently here hands an
+        # occupied slot to the queue with zero user feedback
+        shared.log_msg("nekosia", "worker module missing — install it to use this source")
+        shared.socketio_emit("worker_finished", shared.finish_report("nekosia", 0, 0, 0, False, lambda *_: None))
+        return
+    amount = shared.clamp_limit(data.get("limit", spec.default_limit),
+                                spec.default_limit)
+    entry(*build_call_args(spec, data, amount, net_config))
 
 @socketio.on("get_queue")
 def handle_get_queue():
@@ -5470,15 +6337,28 @@ def handle_get_queue():
     # registration on page load — pull again once listeners exist
     _emit_queue_state()
 
+def _socket_dict(data):
+    return data if isinstance(data, dict) else {}
+
+
 @socketio.on("start_worker")
 def handle_start_worker(data):
-    data = data or {}
-    _drop_excluded_tags(data)
+    # return value = Socket.IO ack: the client clears staged tags only on
+    # {"success": True}, so a rejected/offline START never loses the form
+    data = _socket_dict(data)
+    if not _normalize_job(data):
+        return {"success": False, "error": "invalid job"}
+    had_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
+    if had_payload and not _drop_excluded_tags(data) and not data.get("settings_only"):
+        return {"success": False, "error": "nothing to run"}
+    if not had_payload:
+        _drop_excluded_tags(data)
     site = data.get("worker")
     has_payload = any(data.get(k) for k in ("tag", "category", "user_id"))
     # settings_only: client's START with a waiting queue carries only the
     # form's settings — stamp them, kick the head, append nothing
     settings_only = bool(data.get("settings_only"))
+    accepted = False
     with QUEUE_LOCK:
         # queue entries snapshot settings at enqueue time — at START, the
         # form's current limit/rating override every waiting job of this site
@@ -5498,36 +6378,60 @@ def handle_start_worker(data):
                 # START with jobs already waiting runs the head of the queue;
                 # a fresh form payload joins the back instead of jumping the line
                 if has_payload and not settings_only:
+                    if len(q) >= _MAX_QUEUE_PER_SITE:
+                        return {"success": False, "error": "queue full"}
                     q.append(data)
                     entry = _queue_entry(data)
                     # count only jobs that stay behind — this one starts now
-                    shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} ({len(q) - 1} waiting) <<<" if len(q) > 1 else f">>> Enqueued {entry['tag']} <<<")
+                    shared.log_msg(
+                        entry["site"],
+                        f">>> Enqueued {entry['tag']} <<<" if len(q) == 1
+                        else f">>> Enqueued {entry['tag']} ({len(q) - 1} waiting) <<<")
                 job = q.pop(0)
                 ACTIVE_JOBS[site] = job
+                accepted = True
                 _start_job_thread(job)
-            elif has_payload:
+            elif has_payload and not settings_only:
+                # settings_only never starts its own payload: the client's
+                # queuedCounts was stale (queue drained since its last
+                # dl_queue), and it sent this with clearTags off — running
+                # it would leave the staged tags to be re-run as a dupe
                 entry = _queue_entry(data)
                 shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} <<<")
                 ACTIVE_JOBS[site] = data
+                accepted = True
                 _start_job_thread(data)
-        elif has_payload and not settings_only:
+        elif settings_only:
+            # already running: settings were stamped onto any waiting jobs
+            # above — that is what this START asked for
+            accepted = True
+        elif has_payload:
             q = DOWNLOAD_QUEUES.setdefault(site, [])
+            if len(q) >= _MAX_QUEUE_PER_SITE:
+                return {"success": False, "error": "queue full"}
             q.append(data)
             entry = _queue_entry(data)
             shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} ({len(q)} waiting) <<<")
+            accepted = True
     _emit_queue_state()
+    return {"success": accepted} if accepted else {"success": False, "error": "nothing to run"}
 
 
 @socketio.on("queue_add")
 def handle_queue_add(data):
-    data = data or {}
+    # ack contract as start_worker: staged tags clear only on success
+    data = _socket_dict(data)
+    if not _normalize_job(data):
+        return {"success": False, "error": "invalid job"}
     site = data.get("worker")
     if not site or not any(data.get(k) for k in ("tag", "category", "user_id")):
-        return
+        return {"success": False, "error": "nothing to queue"}
     if not _drop_excluded_tags(data):
-        return
+        return {"success": False, "error": "nothing to queue"}
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.setdefault(site, [])
+        if len(q) >= _MAX_QUEUE_PER_SITE:
+            return {"success": False, "error": "queue full"}
         q.append(data)
         entry = _queue_entry(data)
         # nothing running: this job is the queue, not a waiter — a count of
@@ -5537,10 +6441,14 @@ def handle_queue_add(data):
         else:
             shared.log_msg(entry["site"], f">>> Enqueued {entry['tag']} <<<")
     _emit_queue_state()
+    return {"success": True}
 
 @socketio.on("stop_worker")
 def handle_stop_worker(data):
+    data = _socket_dict(data)
     name = data.get("worker")
+    if not isinstance(name, str) or not name:
+        return
     shared.log_msg(name, ">>> STOP SIGNAL RECEIVED! Terminating connections... <<<")
     if name in shared.STOP_EVENTS:
         # copy: a worker appending its stop event mid-iteration crashes the loop
@@ -5556,6 +6464,9 @@ def handle_stop_worker(data):
 
 @socketio.on("queue_move")
 def handle_queue_move(data):
+    data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     # ponytail: index-based ops, single-client trust — no per-entry ids
     site = data.get("site")
     with QUEUE_LOCK:
@@ -5569,6 +6480,9 @@ def handle_queue_move(data):
 
 @socketio.on("queue_cancel")
 def handle_queue_cancel(data):
+    data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     site = data.get("site")
     with QUEUE_LOCK:
         q = DOWNLOAD_QUEUES.get(site) or []
@@ -5581,6 +6495,9 @@ def handle_queue_cancel(data):
 
 @socketio.on("queue_bump")
 def handle_queue_bump(data):
+    data = _socket_dict(data)
+    if not isinstance(data.get("site"), str):
+        return
     # double-click / drop-on-running: hold this site's running job (back to
     # the front of its queue), start the picked one immediately
     site = data.get("site")
@@ -5590,8 +6507,13 @@ def handle_queue_bump(data):
         idx = _safe_int(data.get("index"), -1)
         if 0 <= idx < len(q):
             target = q.pop(idx)
+            # same dict enqueued twice would run the job twice
+            q[:] = [j for j in q if j is not target]
             held = ACTIVE_JOBS.get(site)
-            if held is not None:
+            if held is target:
+                q.insert(idx, target)  # bumping the held job itself: no-op
+            elif held is not None and not held.get("_finished") \
+                    and not any(j is held for j in q):
                 for evt in shared.STOP_EVENTS.get(site, []):
                     evt.set()
                 # queue: [target, held, ...] — the held job's exit handoff
@@ -5602,6 +6524,11 @@ def handle_queue_bump(data):
                 q.insert(0, target)
                 held_entry = _queue_entry(held)
                 shared.log_msg(held_entry["site"], f">>> On hold: {held_entry['tag']} (resumes after next job) <<<")
+            elif held is not None:
+                # held already queued (earlier bump) or already finished:
+                # target goes front, held is never duplicated/re-run; the
+                # running thread's exit handoff starts target
+                q.insert(0, target)
             else:
                 ACTIVE_JOBS[site] = target
                 promoted = target
@@ -5611,7 +6538,47 @@ def handle_queue_bump(data):
         _start_job_thread(promoted)
     _emit_queue_state()
 
+_heal_lock = threading.Lock()
+_heal_state = {"running": False, "pending": False}
+
+
 def _heal_bare_gallery_tags():
+    # Single runner with a pending-rerun flag. Every rescan used to
+    # re-run the whole preparation (mutating resident entries via
+    # clear_stale_md5_misses) and spawn a thread whose refetch then
+    # bounced off md5_refetch's single-flight lock — so bare entries
+    # found by a rescan during a heal were never healed until some
+    # later rescan happened to run. Now a call during a heal just
+    # marks pending and the runner re-prepares once it finishes.
+    with _heal_lock:
+        if _heal_state["running"]:
+            _heal_state["pending"] = True
+            return
+        _heal_state["running"] = True
+    try:
+        threading.Thread(target=_heal_loop, daemon=True).start()
+    except BaseException:
+        with _heal_lock:
+            _heal_state["running"] = False
+            _heal_state["pending"] = False
+        raise
+
+
+def _heal_loop():
+    while True:
+        try:
+            _heal_bare_gallery_tags_once()
+        except Exception as e:
+            print_redacted("md5 tag recovery error:", e)
+        with _heal_lock:
+            if _heal_state["pending"]:
+                _heal_state["pending"] = False
+                continue
+            _heal_state["running"] = False
+            return
+
+
+def _heal_bare_gallery_tags_once():
     """Rescanned files arrive carrying only their folder name — refetch the
     real tags by md5 in the background.
 
@@ -5647,23 +6614,16 @@ def _heal_bare_gallery_tags():
     no_api = sum(1 for i in bare if not md5_refetch.supports(i.get("site", "")))
     checked = sum(1 for i in bare
                   if md5_refetch.miss_count(i) >= md5_refetch.MISS_LIMIT)
-    print(f"Recovering tags for {len(todo)} gallery images that only know their folder "
+    print_redacted(f"Recovering tags for {len(todo)} gallery images that only know their folder "
           f"({len(bare)} bare: {no_api} no md5 API, {checked} checked absent)")
 
-    def _run():
-        try:
-            stats = md5_refetch.refetch_gallery_bare(entries=todo, progress=print)
-        except Exception as e:
-            print("md5 tag recovery error:", e)
-            return
-        if stats.get("refetched"):
-            _invalidate_fp_cache()
-        print(f"Recovered tags for {stats.get('refetched', 0)} images "
-              f"(not found: {stats.get('not_found', 0)}, "
-              f"unsupported site: {stats.get('unsupported', 0)}, "
-              f"failed: {stats.get('failed', 0)})")
-
-    threading.Thread(target=_run, daemon=True).start()
+    stats = md5_refetch.refetch_gallery_bare(entries=todo, progress=print)
+    if stats.get("refetched"):
+        _invalidate_fp_cache()
+    print_redacted(f"Recovered tags for {stats.get('refetched', 0)} images "
+          f"(not found: {stats.get('not_found', 0)}, "
+          f"unsupported site: {stats.get('unsupported', 0)}, "
+          f"failed: {stats.get('failed', 0)})")
 
 
 def _master_root_accessible():
@@ -5709,7 +6669,7 @@ def _prune_dead_gallery_entries(gallery, known_paths=None):
         parts = fp.replace("\\", "/").split("/")
         if (len(parts) > 2 and parts[0] == _ROOTS_LINK_DIR
                 and parts[1] in configured_keys
-                and not os.path.lexists(
+                and not os.path.isdir(
                     os.path.join(MASTER_FOLDER, parts[0], parts[1]))):
             kept.append(i)
             continue
@@ -5730,14 +6690,14 @@ def startup_rescan():
         gallery, count, _fixed, checked = _scan_and_merge_gallery()
         _TS_CACHE.clear()
         if count:
-            print(f"Rescanned {count} new images into gallery")
+            print_redacted(f"Rescanned {count} new images into gallery")
 
         # the rebind + save must not interleave with add_to_gallery's insert
         # or the download's row gets pruned with it
         with shared._GALLERY_LOCK:
             removed_names = _prune_dead_gallery_entries(gallery)
             if removed_names:
-                print(f"Pruned {len(removed_names)} dead gallery entries")
+                print_redacted(f"Pruned {len(removed_names)} dead gallery entries")
 
             # _fixed/checked are entry mutations too — skipping the save would throw
             # the restored tags (and every read marker) away until the next rescan
@@ -5752,9 +6712,9 @@ def startup_rescan():
         from core.dedup_store import get_store
         swept = get_store().count_missing_files()
         if swept:
-            print(f"Retained {swept} dedup records for moved/deleted images")
+            print_redacted(f"Retained {swept} dedup records for moved/deleted images")
     except Exception as e:
-        print(f"Dedup sweep error: {e}")
+        print_redacted(f"Dedup sweep error: {e}")
 
     # the startup scan can GROW the library (files dropped in manually) —
     # tell the frontend so a page jump made against the pre-scan count can
@@ -5764,7 +6724,7 @@ def startup_rescan():
             "success": True, "startup": True, "added": count,
             "removed_entries": len(removed_names), "removed_records": 0})
     except Exception as e:
-        print("startup rescan emit failed:", e)
+        print_redacted("startup rescan emit failed:", e)
 
     _hash_missing_dedup(gallery)
     _heal_bare_gallery_tags()
@@ -5773,9 +6733,13 @@ def _persist_generated_access_token():
     if not getattr(access_guard, "token_generated", False):
         return None
     os.makedirs(DATABASE_DIR, exist_ok=True)
-    token_path = os.path.join(DATABASE_DIR, "rems_access_token")
+    access_token_path = os.path.join(DATABASE_DIR, "rems_access_token")
+    # Windows has no O_NOFOLLOW: drop a planted symlink first (target
+    # never touched) or the token would be written through it.
+    if os.path.islink(access_token_path):
+        os.unlink(access_token_path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(token_path, flags, 0o600)
+    fd = os.open(access_token_path, flags, 0o600)
     try:
         os.fchmod(fd, 0o600)
         data = (access_guard.token + "\n").encode("utf-8")
@@ -5786,10 +6750,10 @@ def _persist_generated_access_token():
     finally:
         os.close(fd)
     try:
-        os.chmod(token_path, 0o600)
+        os.chmod(access_token_path, 0o600)
     except OSError:
         pass
-    return token_path
+    return access_token_path
 
 
 def _acquire_instance_lock(lock_path):
@@ -5802,7 +6766,7 @@ def _acquire_instance_lock(lock_path):
     """
     parent = os.path.dirname(os.path.abspath(lock_path))
     os.makedirs(parent, exist_ok=True)
-    lock_file = open(lock_path, "a+")
+    lock_file = open(lock_path, "a+", encoding="utf-8")
     try:
         import fcntl
     except ImportError:
@@ -5817,9 +6781,9 @@ def _acquire_instance_lock(lock_path):
         lock_file.seek(0)
         try:
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
-        except OSError:
+        except OSError as exc:
             lock_file.close()
-            raise BlockingIOError("instance lock held")
+            raise BlockingIOError("instance lock held") from exc
         return lock_file
     try:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -5838,26 +6802,19 @@ if __name__ == "__main__":
     try:
         _instance_lock_f = _acquire_instance_lock(
             os.path.join(DATABASE_DIR, "instance.lock"))
-    except BlockingIOError:
+    except BlockingIOError as exc:
         # Terminal=false desktop launches hide the print — surface via
         # notification when possible, otherwise it's "nothing happened"
-        print("Rems Dl is already running — refusing to start a second "
+        print_redacted("Rems Dl is already running — refusing to start a second "
               "instance (close the other window first)", flush=True)
         try:
-            import subprocess
             subprocess.run(
                 ["notify-send", "Rems Dl",
                  "Already running — a second instance is refusing to start"],
                 timeout=5, check=False)
         except Exception:
             pass
-        raise SystemExit(1)
-
-    def _pick_loopback_port():
-        import socket as _socket
-        with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", 0))
-            return int(s.getsockname()[1])
+        raise SystemExit(1) from exc
 
     _bg_started = []
     _bg_lock = threading.Lock()
@@ -5897,16 +6854,16 @@ if __name__ == "__main__":
             try:
                 pruned = prune_preview(PREVIEW_CACHE_DIR)
                 if pruned:
-                    print(f"Preview cache: removed {pruned} stale remuxes", flush=True)
+                    print_redacted(f"Preview cache: removed {pruned} stale remuxes", flush=True)
             except Exception as e:
-                print(f"Preview cache prune failed: {e}", flush=True)
+                print_redacted(f"Preview cache prune failed: {e}", flush=True)
             _cleanup_legacy_thumbs()
             try:
                 pruned = _prune_generated_caches(force=True)
                 if pruned:
-                    print(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
+                    print_redacted(f"Image caches: removed {pruned} stale display/thumb files", flush=True)
             except Exception as e:
-                print(f"Image cache prune failed: {e}", flush=True)
+                print_redacted(f"Image cache prune failed: {e}", flush=True)
             try:
                 shared.load_gallery()
             except Exception:
@@ -5935,38 +6892,58 @@ if __name__ == "__main__":
             # Warm a small leading slice of newest gallery thumbs so first open
             # stays responsive without a heavy 48-file decode burst at boot.
             try:
-                newest = sorted(shared.load_gallery().get("images", []),
-                                key=_image_timestamp, reverse=True)
+                newest = sort_gallery_images(
+                    list(shared.load_gallery().get("images", [])),
+                    "newest", _image_timestamp)
                 warm_page_thumbs(newest[:16])
             except Exception:
                 pass
 
         threading.Thread(target=_warm_caches, args=(_rescan_thread,), daemon=True).start()
+        try:
+            _start_folder_watch()
+        except Exception as e:
+            print_redacted(f"Folder watch failed to start: {e}", flush=True)
         pixiv_notify.start_watcher(
             get_config=lambda: {
                 "use_proxy": settings.get("use_proxy"),
                 "proxy_url": settings.get("proxy_url"),
-                "verify_tls": settings.get("verify_tls", False),
+                "verify_tls": settings.get("verify_tls", True),
                 "refresh_token": (settings.load_api_settings().get("pixiv_refresh_token")
                                   or os.getenv("PIXIV_REFRESH_TOKEN", "")),
             },
-            emit_fn=lambda payload: socketio.emit("notifications", payload),
+            emit_fn=_emit_notifications,
             log_fn=lambda msg: log_msg("pixiv", msg),
         )
         watchers.start_scheduler(
-            emit_fn=lambda payload: socketio.emit("notifications", payload),
+            emit_fn=_emit_notifications,
             log_fn=lambda msg: log_msg("watcher", msg),
         )
 
     is_headless = is_headless_mode()
 
     try:
-        port = int(os.environ.get("PORT", 0)) or _pick_loopback_port()
+        port = int(os.environ.get("PORT", 0))
+        if not 0 <= port <= 65535:
+            port = 0  # out-of-range PORT must not brick startup
     except (TypeError, ValueError):
-        port = _pick_loopback_port()  # malformed PORT must not brick startup
+        port = 0  # malformed PORT must not brick startup
     host = os.environ.get("REMS_HOST", "127.0.0.1") if is_headless else "127.0.0.1"
     if host not in ("localhost", "127.0.0.1", "::1") and (not os.environ.get("REMS_ACCESS_TOKEN") or not os.environ.get("REMS_ALLOWED_HOSTS")):
         raise SystemExit("Network mode requires REMS_ACCESS_TOKEN (32+ characters) and REMS_ALLOWED_HOSTS.")
+    # Bind and HOLD the listening socket before any token URL exists:
+    # the old pick-release-rebind left a window where a local process
+    # could squat the port and receive the launch token. If the port
+    # is taken we exit here — the token URL is never opened anywhere.
+    bind_host = "127.0.0.1" if host == "localhost" else host
+    try:
+        _listen_sock = _bind_listen_socket(bind_host, port)
+    except OSError as _bind_err:
+        raise SystemExit(
+            f"Cannot bind {bind_host}:{port} ({_bind_err}). "
+            "Another program is using that port; refusing to start "
+            "rather than open the access-token URL at it.")
+    port = int(_listen_sock.getsockname()[1])
     url_host = "localhost" if host == "0.0.0.0" else "[::1]" if host in ("::", "::1") else host
     url = f"http://{url_host}:{port}"
 
@@ -5975,37 +6952,37 @@ if __name__ == "__main__":
     if is_headless:
         token_path = _persist_generated_access_token()
         if token_path:
-            print(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
+            print_redacted(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
         else:
-            print("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
+            print_redacted("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
         _start_background()
-        print(f"Starting Rems Dl in headless/server mode on {url} ...")
+        print_redacted(f"Starting Rems Dl in headless/server mode on {url} ...")
         if host == "0.0.0.0":
             # the operator needs the LAN address to actually connect remotely
-            print(f"Listening on all interfaces — reachable as http://<server-ip>:{port}", flush=True)
-        socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+            print_redacted(f"Listening on all interfaces — reachable as http://<server-ip>:{port}", flush=True)
+        _serve_held(bind_host, port, _listen_sock)
         sys.exit(0)
 
     try:
         import webview as _pywebview
     except ImportError:
         _BROWSER_FALLBACK = True
-        print("NOTE: pywebview is not installed or GUI libraries are missing.")
-        print(f"Starting Rems Dl in web browser mode on {url} ...")
+        print_redacted("NOTE: pywebview is not installed or GUI libraries are missing.")
+        print_redacted(f"Starting Rems Dl in web browser mode on {url} ...")
         token_path = _persist_generated_access_token()
         if token_path:
-            print(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
+            print_redacted(f"Generated access token saved to {token_path} (permissions 0600).", flush=True)
         else:
-            print("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
+            print_redacted("Using configured REMS_ACCESS_TOKEN (value is not logged).", flush=True)
         _start_background()
         threading.Timer(1.0, lambda: webbrowser.open(launch_url)).start()
-        socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+        _serve_held(bind_host, port, _listen_sock)
         sys.exit(0)
 
-    print(f"Starting Rems Dl desktop app ({url} on internal loopback) ...")
+    print_redacted(f"Starting Rems Dl desktop app ({url} on internal loopback) ...")
 
     def start_server():
-        socketio.run(app, host="127.0.0.1", port=port, debug=False, allow_unsafe_werkzeug=True, request_handler=_KeepAliveHandler)
+        _serve_held(bind_host, port, _listen_sock)
 
     server_thread = threading.Thread(target=start_server, daemon=True)
     server_thread.start()
@@ -6138,7 +7115,7 @@ if __name__ == "__main__":
         time.sleep(0.3)
         os._exit(0)
     except Exception as e:
-        print(f"Desktop window could not be opened ({e}). Falling back to browser...")
+        print_redacted(f"Desktop window could not be opened ({e}). Falling back to browser...")
         _BROWSER_FALLBACK = True
         _start_background()
         webbrowser.open(launch_url)

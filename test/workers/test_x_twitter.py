@@ -95,7 +95,9 @@ class TestCookieString:
     def test_file_path(self, tmp_path):
         f = tmp_path / "cookies.json"
         f.write_text('[{"name":"auth_token","value":"abc"},{"name":"ct0","value":"def"}]')
-        assert XWorker.load_cookie_string(str(f)) == f.read_text().strip()
+        # JSON exports are converted to the header string twscrape parses,
+        # keeping only auth_token/ct0 (cycle54 cookie filtering)
+        assert XWorker.load_cookie_string(str(f)) == "auth_token=abc; ct0=def"
 
     def test_netscape_file(self, tmp_path):
         f = tmp_path / "cookies.txt"
@@ -105,7 +107,8 @@ class TestCookieString:
             ".x.com\tTRUE\t/\tTRUE\t1900000000\tct0\tdef\n"
             "other.example\tTRUE\t/\tFALSE\t1900000000\tjunk\tzzz\n")
         out = XWorker.load_cookie_string(str(f))
-        assert out == "auth_token=abc; ct0=def; junk=zzz"
+        # other.example rows are dropped: only x.com auth_token/ct0 import
+        assert out == "auth_token=abc; ct0=def"
 
     def test_httponly_rows(self, tmp_path):
         f = tmp_path / "cookies.txt"
@@ -162,13 +165,16 @@ def test_session_db_is_chmodded_owner_only(make_worker, tmp_path, monkeypatch):
 
 
 class TestSettingsRoundTrip:
-    def test_x_credentials_persist(self, tmp_path):
+    def test_x_credentials_persist(self, tmp_path, monkeypatch):
         import os
 
         from core.database import SettingsManager
         m = SettingsManager(str(tmp_path))
         m.save_api_settings({"x_username": "rem"})
         assert os.environ.get("X_USERNAME") == "rem"
+        # load merges env over file: drop env so only the .env write can
+        # satisfy the round trip (otherwise a no-op write false-passes)
+        monkeypatch.delenv("X_USERNAME", raising=False)
         loaded = m.load_api_settings()
         assert loaded["x_username"] == "rem"
         assert "x_password" not in loaded
@@ -202,7 +208,26 @@ class TestCookieImport:
             assert data["success"] is True
             assert data["path"] == str(tmp_path / "x_cookies_import.txt")
             with open(data["path"], encoding="utf-8") as f:
-                assert "auth_token\tabc" in f.read()
+                staged = f.read()
+                assert "auth_token=abc" in staged and "\t" not in staged
+
+    def test_staging_refuses_symlink_target(self, tmp_path, monkeypatch):
+        import io
+
+        import Rems_Dl
+        monkeypatch.setattr(Rems_Dl, "DATABASE_DIR", str(tmp_path))
+        victim = tmp_path / "victim.txt"
+        victim.write_text("keep me")
+        try:
+            (tmp_path / "x_cookies_import.txt").symlink_to(victim)
+        except OSError:
+            import pytest
+            pytest.skip("symlinks unavailable")
+        with self._client() as client:
+            r = client.post("/api/import-x-cookies", data={
+                "file": (io.BytesIO(NETSCAPE_COOKIES.encode()), "cookies.txt")})
+            assert r.status_code == 400
+        assert victim.read_text() == "keep me"
 
     def test_upload_rejects_missing_cookies(self):
         with self._client() as client:
@@ -222,7 +247,7 @@ class TestCookieImport:
         with self._client() as client:
             r = client.post("/api/import-x-cookies", data={"path": str(staged_src)})
             assert r.status_code == 403
-            Rems_Dl._wp_recent_picks[str(staged_src)] = time.time()
+            Rems_Dl._remember_wp_pick(str(staged_src), "cookies")
             r = client.post("/api/import-x-cookies", data={"path": str(staged_src)})
             assert r.status_code == 200
             staged = r.get_json()["path"]
@@ -230,7 +255,9 @@ class TestCookieImport:
             with open(staged, encoding="utf-8") as f:
                 assert "auth_token=abc" in f.read()
 
-    def test_browse_rejects_unknown_kind(self):
+    def test_browse_rejects_unknown_kind(self, monkeypatch):
+        import Rems_Dl
+        monkeypatch.setattr(Rems_Dl, "_HEADLESS", False)
         with self._client() as client:
             r = client.post("/api/file/browse", json={"kind": "evil"})
             assert r.status_code == 400
@@ -240,6 +267,7 @@ class TestCookieImport:
     def test_browse_kind_reaches_picker(self, monkeypatch):
         import Rems_Dl
         seen = {}
+        monkeypatch.setattr(Rems_Dl, "_HEADLESS", False)
         monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
         monkeypatch.setattr(Rems_Dl, "_pick_image_file_desktop",
                             lambda kind="images": seen.setdefault("kind", kind) or None)

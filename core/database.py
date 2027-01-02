@@ -1,13 +1,17 @@
 import atexit
-import json
+import copy
+from core import fastjson as json
 import logging
+import math
 import os
 import threading
 import time
 import uuid
 
 from core.atomic_io import write_json, write_lines
+from core.privacy import print_redacted
 from core.runtime_paths import app_base_dir as _app_base_dir
+from core.ui_config import repair_ui_config
 
 logger = logging.getLogger("RemsDl.Database")
 
@@ -19,33 +23,83 @@ DATABASE_DIR = os.path.join(_app_base_dir(), "database")
 _DB_LOCK = threading.RLock()
 
 
-def env_bool(name, default=False):
-    """Parse a boolean env var; unset or unrecognized falls back to default.
+_TRUE_SPELLINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_SPELLINGS = frozenset({"0", "false", "no", "off"})
 
-    Accepted true spellings: 1/true/yes/on (any case, padded). Everything
-    else — 0/false/no/off/junk — is False unless the caller defaulted True
-    for the unset case."""
+
+def parse_bool(value, default=False):
+    """Parse a boolean from env/config input.
+
+    Recognized spellings: 1/true/yes/on and 0/false/no/off (any case,
+    padded); bools pass through. Anything else — junk like "treu", empty,
+    None — falls back to `default` instead of guessing False: a typo in
+    VERIFY_TLS must never silently disable TLS verification."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in _TRUE_SPELLINGS:
+            return True
+        if v in _FALSE_SPELLINGS:
+            return False
+    return default
+
+
+def env_bool(name, default=False):
+    """Parse a boolean env var; unset or unrecognized falls back to default
+    (with a warning for unrecognized, so a typo is visible, not silent)."""
     raw = os.getenv(name)
-    if raw is None:
+    if raw is None or not raw.strip():
         return default
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+    if raw.strip().lower() not in _TRUE_SPELLINGS | _FALSE_SPELLINGS:
+        logger.warning("Ignoring unrecognized boolean %s=%r; using default %r",
+                       name, raw, default)
+    return parse_bool(raw, default)
 
 
 def env_int(name, default):
     """Parse an int env var; a malformed value falls back to default
     instead of crashing startup (a typo in .env must not brick the app)."""
     try:
-        return int(str(os.getenv(name, "")).strip())
+        value = int(str(os.getenv(name, "")).strip())
     except (TypeError, ValueError):
         return default
+    return value if -10**9 <= value <= 10**9 else default
 
 
 def env_float(name, default):
     """Float twin of env_int."""
     try:
-        return float(str(os.getenv(name, "")).strip())
+        value = float(str(os.getenv(name, "")).strip())
     except (TypeError, ValueError):
         return default
+    import math
+    return value if math.isfinite(value) else default
+
+# Request-rate limit (req/s): the user's pacing budget, default 4.
+# Only a finite positive value is a limit at all — 0/negative/non-finite
+# must never be stored, because the pacing gate treats <= 0 as "no
+# pacing" and a junk value must not silently disable it. Any positive
+# value the user sets is honored exactly, up to the sanity cap.
+REQ_RATE_LIMIT_DEFAULT = 4
+REQ_RATE_LIMIT_MAX = 10000
+
+
+def valid_req_rate_limit(value):
+    """Coerced req_rate_limit, or None when `value` is not a usable
+    limit (junk, bool, non-finite, or <= 0). Whole numbers store as
+    int so the saved .env stays "7" not "7.0"."""
+    if isinstance(value, bool):
+        return None
+    try:
+        num = float(str(value).strip()) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(num) or num <= 0:
+        return None
+    num = min(num, float(REQ_RATE_LIMIT_MAX))
+    return int(num) if num.is_integer() else num
+
 
 TAG_HISTORY_FILE = os.path.join(DATABASE_DIR, "tag_history.json")
 FAV_TAGS_FILE = os.path.join(DATABASE_DIR, "fav_tags.json")
@@ -72,30 +126,41 @@ class DatabaseManager:
 
     # --- User Learned Tags (Smart Low-Memory Tag Cache) ---
     @staticmethod
-    def load_learned_tags():
+    def _learned_cache_locked():
+        """The live cache; caller must hold _DB_LOCK and not let it escape."""
         global _learned_cache
+        if _learned_cache is None:
+            _learned_cache = {}
+            if os.path.exists(LEARNED_TAGS_FILE):
+                try:
+                    with open(LEARNED_TAGS_FILE, 'rb') as f:
+                        loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        _learned_cache = loaded
+                except Exception:
+                    _learned_cache = {}
+        return _learned_cache
+
+    @staticmethod
+    def load_learned_tags():
+        # A copy: returning the live dict let callers mutate/iterate it
+        # outside _DB_LOCK while add_learned_tags rewrote it in place.
         with _DB_LOCK:
-            if _learned_cache is None:
-                _learned_cache = {}
-                if os.path.exists(LEARNED_TAGS_FILE):
-                    try:
-                        with open(LEARNED_TAGS_FILE, 'r', encoding='utf-8') as f:
-                            _learned_cache = json.load(f)
-                    except Exception:
-                        _learned_cache = {}
-            return _learned_cache
+            return copy.deepcopy(DatabaseManager._learned_cache_locked())
 
     @staticmethod
     def save_learned_tags(data):
         global _learned_cache, _learned_dirty, _learned_timer
         with _DB_LOCK:
-            _learned_cache = data
+            # disk first, memory second: a failed write must not leave
+            # the cache claiming state the file does not have, with the
+            # dirty flag already cleared so nothing retries it
+            DatabaseManager.save_json(LEARNED_TAGS_FILE, data)
+            _learned_cache = copy.deepcopy(data)
             _learned_dirty = False
             if _learned_timer is not None:
                 _learned_timer.cancel()
                 _learned_timer = None
-            # write atomically via save_json (.tmp + replace)
-            DatabaseManager.save_json(LEARNED_TAGS_FILE, data)
 
     @staticmethod
     def _schedule_learned_flush():
@@ -118,8 +183,11 @@ class DatabaseManager:
                 timer.cancel()
             if not _learned_dirty or _learned_cache is None:
                 return
-            _learned_dirty = False
+            # clear dirty only after the write lands: clearing first
+            # meant a failed flush was never retried and the learned
+            # tags vanished on exit
             DatabaseManager.save_json(LEARNED_TAGS_FILE, _learned_cache)
+            _learned_dirty = False
 
     @staticmethod
     def add_learned_tag(site, tag):
@@ -131,7 +199,7 @@ class DatabaseManager:
         global _learned_dirty
         site = str(site).lower().strip()
         with _DB_LOCK:
-            data = DatabaseManager.load_learned_tags()
+            data = DatabaseManager._learned_cache_locked()
             site_list = data.setdefault(site, [])
             known = set(site_list)
             changed = False
@@ -154,17 +222,27 @@ class DatabaseManager:
         # spaces and underscores are the same tag on every booru — a typed
         # "fire k" must still hit a learned "fire_keeper"
         q = "_".join(str(query).lower().split())
-        if not q:
+        if not q or (limit is not None and limit <= 0):
             return []
-        tags = DatabaseManager.load_learned_tags().get(site, [])
-        return [t for t in tags if "_".join(str(t).lower().split()).startswith(q)][:limit]
+        # Snapshot only this site's list (strings are immutable):
+        # load_learned_tags() deep-copied every site's tags on every
+        # keystroke. Stop at the limit instead of scanning on.
+        with _DB_LOCK:
+            tags = list(DatabaseManager._learned_cache_locked().get(site, []))
+        out = []
+        for t in tags:
+            if "_".join(str(t).lower().split()).startswith(q):
+                out.append(t)
+                if limit is not None and len(out) >= limit:
+                    break
+        return out
 
     @staticmethod
     def load_json(filepath):
         with _DB_LOCK:
             if os.path.exists(filepath):
                 try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
+                    with open(filepath, 'rb') as f:
                         return json.load(f)
                 except json.JSONDecodeError:
                     # Trailing junk (one extra closing brace from an external
@@ -175,8 +253,9 @@ class DatabaseManager:
                     # forensics (single deterministic name — this path re-runs
                     # on every read until the file is healed).
                     try:
-                        with open(filepath, 'r', encoding='utf-8') as f:
-                            obj, _end = json.JSONDecoder().raw_decode(f.read())
+                        with open(filepath, 'rb') as f:
+                            obj, _end = json.JSONDecoder().raw_decode(
+                                f.read().decode('utf-8'))
                     except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                         restore = DatabaseManager._recover_bak(filepath)
                         DatabaseManager._quarantine(filepath)
@@ -207,7 +286,7 @@ class DatabaseManager:
         if not os.path.exists(bak):
             return None
         try:
-            with open(bak, 'r', encoding='utf-8') as f:
+            with open(bak, 'rb') as f:
                 return json.load(f)
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             return None
@@ -222,6 +301,21 @@ class DatabaseManager:
                 dst.write(payload)
         except OSError:
             pass
+
+    @staticmethod
+    def merge_save_json(path, data):
+        """Union `data` over the JSON dict on disk, load+save under one
+        lock hold so concurrent savers cannot lose each other's keys."""
+        with _DB_LOCK:
+            existing = DatabaseManager.load_json(path)
+            merged = {**existing, **data} if isinstance(existing, dict) else dict(data)
+            # Tag-type caches merge-save after every page even when the
+            # page taught nothing new: rewriting (plus the .bak copy,
+            # both fsynced) a 100k-tag file to store identical bytes
+            # was pure tail latency. Equality is far cheaper.
+            if not (isinstance(existing, dict) and merged == existing):
+                DatabaseManager.save_json(path, merged)
+            return merged
 
     @staticmethod
     def save_json(filepath, data):
@@ -278,24 +372,42 @@ class DatabaseManager:
 
     @staticmethod
     def add_planning_entry(site, tags, rating="", note=""):
+        added, _ = DatabaseManager.add_planning_entries(
+            [(site, tags, rating, note)])
+        return added[0] if added else None
+
+    @staticmethod
+    def add_planning_entries(items):
+        """Batch add in one load/save, insert-at-0 order, deduped on
+        (site, tags, rating, note). Returns (added, skipped_count)."""
         with _DB_LOCK:
-            site = str(site or "").strip().lower()
-            tags = str(tags or "").strip()
-            if not site or not tags:
-                return None
-            # identical site+tags+rating already planned -> flag, don't duplicate
-            key = (site, tags, rating or "", str(note or "").strip())
             entries = DatabaseManager.load_planning_list()
-            if any((p.get("site"), p.get("tags"), p.get("rating") or "",
-                    p.get("note") or "") == key for p in entries):
-                return None
-            entry = {"id": uuid.uuid4().hex[:10], "site": site, "tags": tags,
-                     "rating": rating or "", "note": str(note or "").strip(),
-                     "created_at": time.time(), "completed": False,
-                     "completed_at": 0}
-            entries.insert(0, entry)
-            DatabaseManager.save_planning_list(entries)
-            return entry
+            # legacy rows may carry non-string fields; coerce so the key
+            # stays hashable instead of crashing the whole import
+            seen = {(str(p.get("site") or ""), str(p.get("tags") or ""),
+                     str(p.get("rating") or ""),
+                     str(p.get("note") or "").strip())
+                    for p in entries if isinstance(p, dict)}
+            added, skipped = [], 0
+            for site, tags, rating, note in items:
+                site = str(site or "").strip().lower()
+                tags = str(tags or "").strip()
+                note = str(note or "").strip()
+                rating = str(rating or "")
+                key = (site, tags, rating, note)
+                if not site or not tags or key in seen:
+                    skipped += 1
+                    continue
+                seen.add(key)
+                added.append({"id": uuid.uuid4().hex[:10], "site": site,
+                              "tags": tags, "rating": rating,
+                              "note": note, "created_at": time.time(),
+                              "completed": False, "completed_at": 0})
+            if added:
+                # sequential insert(0) ends with the last processed first
+                DatabaseManager.save_planning_list(
+                    list(reversed(added)) + entries)
+            return added, skipped
 
     @staticmethod
     def update_planning_entry(entry_id, patch):
@@ -395,7 +507,9 @@ class DatabaseManager:
         """No-op: the store commits per write. Kept for the exit hooks."""
 
     @staticmethod
-    def add_image_history(worker_name, filename, tags_list, artist_list, filepath=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None):
+    def add_image_history(worker_name, filename, tags_list, artist_list, filepath=None,
+                          characters=None, copyrights=None, metadata_tags=None,
+                          outfits=None, groups=None, hair=None, eyes=None):
         from core.shared import tags_dict_from_lists
         with _DB_LOCK:
             tags_dict = tags_dict_from_lists(tags_list, artist_list, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
@@ -455,11 +569,27 @@ class DatabaseManager:
     # --- Favorites ---
     @staticmethod
     def load_favorites():
-        return DatabaseManager.load_json(FAV_TAGS_FILE)
+        data = DatabaseManager.load_json(FAV_TAGS_FILE)
+        return data if isinstance(data, list) else []
 
     @staticmethod
     def save_favorites(data):
         DatabaseManager.save_json(FAV_TAGS_FILE, data)
+
+    @staticmethod
+    def set_favorite(site, tag, present):
+        """Idempotent add/remove: retries and double-submits are no-ops
+        instead of toggling the favorite back off/on."""
+        with _DB_LOCK:
+            favs = DatabaseManager.load_favorites()
+            entry = {"site": site, "tag": tag}
+            if present and entry not in favs:
+                favs.append(entry)
+                DatabaseManager.save_favorites(favs)
+            elif not present and entry in favs:
+                favs.remove(entry)
+                DatabaseManager.save_favorites(favs)
+            return favs
 
     @staticmethod
     def toggle_favorite(site, tag):
@@ -484,7 +614,7 @@ class DatabaseManager:
                 return config
             # Migrate older configs: ensure new keys exist without wiping user data.
             defaults = DatabaseManager._default_ui_config()
-            changed = False
+            changed = repair_ui_config(config, defaults)
             for key, val in defaults.items():
                 if key not in config:
                     config[key] = val
@@ -508,7 +638,7 @@ class DatabaseManager:
                 try:
                     DatabaseManager.save_ui_config(config)
                 except Exception as e:
-                    print(f"[UI-CONFIG] migration save failed: {e}")
+                    print_redacted(f"[UI-CONFIG] migration save failed: {e}")
             return config
 
     @staticmethod
@@ -529,6 +659,8 @@ class DatabaseManager:
         return {
             "theme_mode": "dark",
             "performance_mode": "lite",
+            "surface_style": "frost",
+            "console_blur": 0,
             "mute_auth_warnings": False,
             "gallery_roots": [],
             "wallpapers": {
@@ -577,36 +709,51 @@ class SettingsManager:
         if base_dir is None:
             base_dir = _app_base_dir()
         self.base_dir = base_dir
+        # Guards config swaps: update() publishes a whole new dict,
+        # readers take a snapshot, so nobody observes a torn mix of
+        # old and new values (proxy on with the old URL, etc.).
+        self._lock = threading.RLock()
         self.config = {
             "use_proxy": env_bool("USE_PROXY", False),
             "proxy_url": os.getenv("PROXY_URL", "http://127.0.0.1:10808"),
-            # TLS certificate verification is OFF by default (opt-in): many
-            # image hosts/proxies present chains this app cannot validate,
-            # so the user turns it on deliberately (Settings → Verify TLS,
-            # or VERIFY_TLS=true/1). See env_bool for accepted spellings.
-            "verify_tls": env_bool("VERIFY_TLS", False),
+            # TLS verification ON by default: credentials (Pixiv refresh
+            # token, site cookies/keys) travel on these connections, so
+            # unverified TLS would hand them to any network MITM. Users
+            # behind intercepting proxies opt out deliberately
+            # (Settings → Verify TLS off, or VERIFY_TLS=false/0).
+            "verify_tls": env_bool("VERIFY_TLS", True),
             "api_timeout": max(1, env_int("API_TIMEOUT", 10)),
             "retry_wait": max(0, env_int("RETRY_WAIT", 5)),
             "anti_ban_pause": max(0.0, env_float("ANTI_BAN_PAUSE", 3.0)),
             "download_retries": max(1, env_int("DOWNLOAD_RETRIES", 3)),
-            "req_rate_limit": max(0.0, env_float("REQ_RATE_LIMIT", 4.0)),
+            # invalid/non-positive env falls back to the default 4 —
+            # never to 0, which the pacing gate reads as "no pacing"
+            "req_rate_limit": valid_req_rate_limit(
+                os.getenv("REQ_RATE_LIMIT")) or REQ_RATE_LIMIT_DEFAULT,
             "dedup_enabled": env_bool("DEDUP_ENABLED", True),
             "auto_convert_jxl": env_bool("AUTO_CONVERT_JXL", False),
             "jxl_effort": max(1, min(9, env_int("JXL_EFFORT", 5)))
         }
 
     def get(self, key, default=None):
-        return self.config.get(key, default)
+        with self._lock:
+            return self.config.get(key, default)
+
+    def snapshot(self):
+        """A consistent copy of the whole config."""
+        with self._lock:
+            return dict(self.config)
 
     _BOOL_KEYS = frozenset({"use_proxy", "verify_tls", "dedup_enabled", "auto_convert_jxl"})
     # key -> (cast, min, max); floats that land on a whole number store as int
     # so the saved .env stays "7" not "7.0"
     _NUMERIC_KEYS = {
-        "api_timeout": (int, 1, None),
-        "retry_wait": (int, 0, None),
-        "anti_ban_pause": (float, 0.0, None),
-        "download_retries": (int, 1, None),
-        "req_rate_limit": (float, 0.0, None),
+        "api_timeout": (int, 1, 3600),
+        "retry_wait": (int, 0, 3600),
+        "anti_ban_pause": (float, 0.0, 3600.0),
+        "download_retries": (int, 1, 100),
+        # req_rate_limit is coerced separately (valid_req_rate_limit):
+        # the generic clamp would turn a negative into 0 = pacing off
         "jxl_effort": (int, 1, 9),
     }
 
@@ -617,17 +764,29 @@ class SettingsManager:
             if isinstance(value, bool):
                 return True, value
             if isinstance(value, str):
-                return True, value.strip().lower() in ("1", "true", "yes", "on")
+                v = value.strip().lower()
+                if v in _TRUE_SPELLINGS:
+                    return True, True
+                if v in _FALSE_SPELLINGS:
+                    return True, False
+                return False, None  # junk refused, never stored as False
             if isinstance(value, (int, float)):
-                return True, bool(value)
+                return (True, bool(value)) if value in (0, 1) else (False, None)
             return False, None
+        if key == "req_rate_limit":
+            # refused, never clamped: junk/0/negative/non-finite keeps
+            # the previous limit instead of disabling pacing
+            coerced = valid_req_rate_limit(value)
+            return (coerced is not None), coerced
         if key in self._NUMERIC_KEYS:
             if isinstance(value, bool):
                 return False, None
             cast, lo, hi = self._NUMERIC_KEYS[key]
             try:
                 num = cast(str(value).strip()) if isinstance(value, str) else cast(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                return False, None
+            if isinstance(num, float) and not math.isfinite(num):
                 return False, None
             if cast is float and float(num).is_integer():
                 num = int(num)
@@ -641,13 +800,19 @@ class SettingsManager:
         return True, value
 
     def update(self, data):
-        if not isinstance(data, dict):
-            return
-        for key, value in data.items():
-            if key in self.config:
-                accepted, coerced = self._coerce(key, value)
-                if accepted:
-                    self.config[key] = coerced
+        """Apply a settings patch atomically; returns the snapshot
+        that was published (callers must not re-read key by key)."""
+        with self._lock:
+            if not isinstance(data, dict):
+                return dict(self.config)
+            new = dict(self.config)
+            for key, value in data.items():
+                if key in new:
+                    accepted, coerced = self._coerce(key, value)
+                    if accepted:
+                        new[key] = coerced
+            self.config = new
+            return dict(new)
 
     def _env_path(self):
         return os.path.join(self.base_dir, ".env")
@@ -658,8 +823,8 @@ class SettingsManager:
     def _upsert_env_keys(self, env_keys):
         # Quote values for python-dotenv; embedded newlines must never become keys.
         env_keys = {k: str(v) for k, v in env_keys.items()}
-        if any("\0" in value for value in env_keys.values()):
-            raise ValueError("Settings cannot contain NUL characters")
+        if any(any(c in value for c in "\0\n\r") for value in env_keys.values()):
+            raise ValueError("Settings cannot contain NUL or newline characters")
         def env_line(key, value):
             value = value.replace("\\", "\\\\").replace("'", "\\'")
             return f"{key}='{value}'\n"
@@ -672,58 +837,78 @@ class SettingsManager:
 
 
     def save_config(self):
+        cfg = self.snapshot()  # one generation, never a torn mix
         env_keys = {
-            "USE_PROXY": str(self.config['use_proxy']).lower(),
-            "PROXY_URL": self.config['proxy_url'],
-            "VERIFY_TLS": str(self.config['verify_tls']).lower(),
-            "API_TIMEOUT": str(self.config['api_timeout']),
-            "RETRY_WAIT": str(self.config['retry_wait']),
-            "ANTI_BAN_PAUSE": str(self.config['anti_ban_pause']),
-            "DOWNLOAD_RETRIES": str(self.config['download_retries']),
-            "DEDUP_ENABLED": str(self.config.get('dedup_enabled', True)).lower(),
-            "AUTO_CONVERT_JXL": str(self.config.get('auto_convert_jxl', False)).lower(),
-            "JXL_EFFORT": str(self.config.get('jxl_effort', 5)),
-            "REQ_RATE_LIMIT": str(self.config['req_rate_limit'])
+            "USE_PROXY": str(cfg['use_proxy']).lower(),
+            "PROXY_URL": cfg['proxy_url'],
+            "VERIFY_TLS": str(cfg['verify_tls']).lower(),
+            "API_TIMEOUT": str(cfg['api_timeout']),
+            "RETRY_WAIT": str(cfg['retry_wait']),
+            "ANTI_BAN_PAUSE": str(cfg['anti_ban_pause']),
+            "DOWNLOAD_RETRIES": str(cfg['download_retries']),
+            "DEDUP_ENABLED": str(cfg.get('dedup_enabled', True)).lower(),
+            "AUTO_CONVERT_JXL": str(cfg.get('auto_convert_jxl', False)).lower(),
+            "JXL_EFFORT": str(cfg.get('jxl_effort', 5)),
+            "REQ_RATE_LIMIT": str(cfg['req_rate_limit'])
         }
-        self._upsert_env_keys(env_keys)
-        os.environ["DEDUP_ENABLED"] = env_keys["DEDUP_ENABLED"]
-        os.environ["VERIFY_TLS"] = env_keys["VERIFY_TLS"]
-        # the rate gate reads the env live — apply changes without a restart
-        os.environ["REQ_RATE_LIMIT"] = env_keys["REQ_RATE_LIMIT"]
+        with _DB_LOCK:
+            self._upsert_env_keys(env_keys)
+            os.environ["DEDUP_ENABLED"] = env_keys["DEDUP_ENABLED"]
+            os.environ["VERIFY_TLS"] = env_keys["VERIFY_TLS"]
+            # the rate gate reads the env live — apply without restart
+            os.environ["REQ_RATE_LIMIT"] = env_keys["REQ_RATE_LIMIT"]
 
     def save_api_settings(self, data):
         # Everything (keys, passwords, cookies included) goes back to .env so
         # it survives an app restart via load_dotenv. .env is gitignored;
         # cleartext on disk is the accepted trade-off for a local desktop app.
-        env_keys = {
-            "RULE34_API_KEY": data.get("rule34_api_key", ""),
-            "RULE34_USER_ID": data.get("rule34_user_id", ""),
-            "GELBOORU_API_KEY": data.get("gelbooru_api_key", ""),
-            "GELBOORU_USER_ID": data.get("gelbooru_user_id", ""),
-            "KONACHAN_USERNAME": data.get("konachan_login", ""),
-            "KONACHAN_PASSWORD": data.get("konachan_password", ""),
-            "SANKA_LOGIN": data.get("sanka_login", ""),
-            "SANKA_PASSWORD": data.get("sanka_password", ""),
-            "ZEROCHAN_LOGIN": data.get("zerochan_login", ""),
-            "ZEROCHAN_PASSWORD": data.get("zerochan_password", ""),
-            "PIXIV_REFRESH_TOKEN": data.get("pixiv_refresh_token", ""),
-            "PIXIV_COOKIE": data.get("pixiv_cookie", ""),
-            "DANBOORU_LOGIN": data.get("danbooru_login", ""),
-            "DANBOORU_API_KEY": data.get("danbooru_api_key", ""),
-            "GSBOORU_API_KEY": data.get("gsbooru_api_key", ""),
-            "X_COOKIES": data.get("x_cookies", ""),
-            "X_USERNAME": data.get("x_username", "")
+        # Merge, never replace: a partial payload (one site's form, a
+        # retry, an older client) must not wipe every other credential.
+        # Only fields actually present in `data` are written; an explicit
+        # empty string still clears that one field.
+        field_map = {
+            "rule34_api_key": "RULE34_API_KEY",
+            "rule34_user_id": "RULE34_USER_ID",
+            "gelbooru_api_key": "GELBOORU_API_KEY",
+            "gelbooru_user_id": "GELBOORU_USER_ID",
+            "konachan_login": "KONACHAN_USERNAME",
+            "konachan_password": "KONACHAN_PASSWORD",
+            "sanka_login": "SANKA_LOGIN",
+            "sanka_password": "SANKA_PASSWORD",
+            "zerochan_login": "ZEROCHAN_LOGIN",
+            "zerochan_password": "ZEROCHAN_PASSWORD",
+            "pixiv_refresh_token": "PIXIV_REFRESH_TOKEN",
+            "pixiv_cookie": "PIXIV_COOKIE",
+            "danbooru_login": "DANBOORU_LOGIN",
+            "danbooru_api_key": "DANBOORU_API_KEY",
+            "gsbooru_api_key": "GSBOORU_API_KEY",
+            "x_cookies": "X_COOKIES",
+            "x_username": "X_USERNAME",
         }
-        self._upsert_env_keys(env_keys)
-        for k, v in env_keys.items():
-            os.environ[k] = v
+        data = data or {}
+        env_keys = {env: str(data[field]) for field, env in field_map.items()
+                    if field in data and data[field] is not None
+                    and isinstance(data[field], (str, int, float))}
+        if not env_keys:
+            return
+        # File write + env publish under one lock (load_api_settings
+        # takes it too): publishing env after releasing let a reader
+        # merge the NEW file with the OLD env — and env wins, so it
+        # saw the pre-save secret.
+        with _DB_LOCK:
+            self._upsert_env_keys(env_keys)
+            for k, v in env_keys.items():
+                os.environ[k] = v
 
     def load_api_settings(self):
         from dotenv import dotenv_values
-        config = dotenv_values(self._env_path(), interpolate=False)
-        # runtime env (set by save_api_settings / load_dotenv) wins over file
-        resolved = dict(config)
-        resolved.update(os.environ)
+        with _DB_LOCK:
+            config = dotenv_values(self._env_path(), interpolate=False)
+            # runtime env (set by save_api_settings / load_dotenv)
+            # wins over file; read both under the save lock so the
+            # pair is one generation, not file-new/env-old
+            resolved = dict(config)
+            resolved.update(os.environ)
         return {
             "rule34_api_key": resolved.get("RULE34_API_KEY", ""),
             "rule34_user_id": resolved.get("RULE34_USER_ID", ""),
@@ -746,15 +931,17 @@ class SettingsManager:
 
 
 _settings_instance = None
+_settings_lock = threading.Lock()
 
 def get_settings(base_dir=None):
     global _settings_instance
     if _settings_instance is None:
-        _settings_instance = SettingsManager(base_dir)
+        with _settings_lock:
+            if _settings_instance is None:
+                _settings_instance = SettingsManager(base_dir)
     return _settings_instance
 
 # same batched-write trap as gallery.json: a lost image_history record takes
 # the tags with it, so flush on every exit path that runs atexit
 atexit.register(DatabaseManager.flush_image_history)
 atexit.register(DatabaseManager.flush_learned_tags)
-

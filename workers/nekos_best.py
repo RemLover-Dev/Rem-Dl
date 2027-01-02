@@ -1,14 +1,19 @@
-import asyncio
 import os
+from urllib.parse import quote, urlsplit
 
-from workers import BaseWorker, folder_component, safe_ensure_dir, sanitize_filename
+from workers import (BaseWorker, folder_component, http_url,
+                     normalize_tags, safe_ensure_dir, sanitize_filename)
+from core.fastjson import aio_json
 
 
 class NekosBestWorker(BaseWorker):
     def __init__(self, category, amount, net_config):
         super().__init__("neko", "Nekos.best", amount, net_config)
         # the dropdown sends a space-joined list; single strings still work
-        self.categories = [c for c in str(category or "").replace(",", " ").split() if c] or ["neko"]
+        # dedupe: a duplicated category survived exhaustion removal and
+        # kept polling a dead pool
+        self.categories = normalize_tags(
+            str(category or "").replace(",", " "))[:20] or ["neko"]
         safe_cat = folder_component(self.categories[0], fallback="neko")
         self.cat_dir = os.path.join(self.site_root, safe_cat)
         safe_ensure_dir(self.cat_dir)
@@ -18,7 +23,8 @@ class NekosBestWorker(BaseWorker):
 
         collected_count = 0
         max_retries = 3
-        consecutive_failures = 0
+        # per-category failures: one bad category must not poison the rest
+        failures = {}
         cats = list(self.categories)
         idx = 0
         # the API returns random images with no cursor: track all-duplicate
@@ -30,7 +36,7 @@ class NekosBestWorker(BaseWorker):
             cat = cats[idx % len(cats)]
             idx += 1
             batch_size = min(20, self.amount - collected_count if self.amount > 0 else 20)
-            fetch_url = f"https://nekos.best/api/v2/{cat}?amount={batch_size}"
+            fetch_url = f"https://nekos.best/api/v2/{quote(cat, safe='')}?amount={batch_size}"
 
             try:
                 self.log("Scanning API...")
@@ -39,44 +45,54 @@ class NekosBestWorker(BaseWorker):
                         self.log(f"API BAN ({resp.status}). Change VPN node.")
                         break
                     resp.raise_for_status()
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
-                results = data.get("results", [])
-                consecutive_failures = 0
+                results = data.get("results", []) if isinstance(data, dict) else []
+                if not isinstance(results, list):
+                    results = []
+                failures[cat] = 0
                 if not results:
                     self.log(f"End of database reached for '{cat}'.")
                     cats.remove(cat)
                     dead_rounds.pop(cat, None)
                     if cats:
                         idx = 0
+                        await self._sleep_or_stop(self.anti_ban_pause)
                     continue
             except Exception as e:
-                consecutive_failures += 1
-                self.log(f"Network delay, retrying... ({consecutive_failures}/{max_retries}) ({e})")
-                if consecutive_failures >= max_retries:
-                    self.log(f"API unreachable after {max_retries} attempts. Skipping.")
-                    break
-                await asyncio.sleep(5)
+                failures[cat] = failures.get(cat, 0) + 1
+                self.log(f"Network delay, retrying... ({failures[cat]}/{max_retries}) ({e})")
+                if failures[cat] >= max_retries:
+                    self.log(f"Category '{cat}' unreachable after {max_retries} attempts. Skipping it.")
+                    if cat in cats:
+                        cats.remove(cat)
+                    dead_rounds.pop(cat, None)
+                    if cats:
+                        idx = 0
+                    continue
+                await self._sleep_or_stop(5)
                 continue
 
             cat_dir = os.path.join(self.site_root, folder_component(cat, fallback="neko"))
             safe_ensure_dir(cat_dir)
             before = collected_count
             for item in results:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
-                url = item.get("url")
-                if not url:
+                if not isinstance(item, dict):
                     continue
-                raw_filename = url.split('/')[-1]
+                url = item.get("url")
+                if not http_url(url):
+                    continue
+                raw_filename = urlsplit(url).path.rsplit('/', 1)[-1]
                 filename = sanitize_filename(raw_filename, fallback="neko.jpg")
                 filepath = os.path.join(cat_dir, filename)
                 # image categories carry artist_name; GIF categories only anime_name
                 artist_name = item.get("artist_name")
-                artists = [artist_name] if artist_name else []
+                artists = normalize_tags([artist_name])
                 # anime_name is the series title — copyright bucket, GIFs only
                 anime_name = item.get("anime_name")
-                copyrights = [anime_name] if anime_name else []
+                copyrights = normalize_tags([anime_name])
                 if await self.enqueue_download(url, filepath, filename, [cat],
                                                artists, copyrights=copyrights):
                     collected_count += 1
@@ -94,16 +110,13 @@ class NekosBestWorker(BaseWorker):
                 dead_rounds[cat] = 0
 
             if not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
-                await asyncio.sleep(self.anti_ban_pause)
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if actual == 0:
-            self.log("No new images to download.")
-        else:
-            self.check_amount_warning(actual)
+        self.finish_summary(actual)
 
 
 def worker_nekos_best(category, amount, net_config):

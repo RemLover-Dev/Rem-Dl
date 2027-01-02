@@ -8,7 +8,10 @@ def test_fraction_tracks_elapsed_and_never_reads_complete():
     assert progress.fraction(100.0, 10.0, 200.0) == progress.MAX_FRACTION
 
 
-def test_eta_learns_from_observed_encodes():
+def test_eta_learns_from_observed_encodes(monkeypatch):
+    # Fresh rate model: observe() writes process-global state, so
+    # without this the test both depends on and pollutes test order.
+    monkeypatch.setattr(progress, "_RATE", {})
     kind, effort, pixels = 'lossless', 9, 2_000_000
     assert progress.eta_seconds(pixels, kind, effort) > 0
     for _ in range(20):

@@ -1,11 +1,14 @@
-let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": false, "dedup_enabled": true };
+let globalNetConfig = { "proxy_url": "", "use_proxy": false, "verify_tls": true, "dedup_enabled": true };
 var workerRunning = {};
 // REMS_BASE_PATH support: the reverse proxy strips the subpath before the app
 // sees it, so the browser must prefix every same-origin URL itself. The server
 // injects window.REMS_BASE into the page; empty means root deployment.
-const BASE = window.REMS_BASE || "";
-const withBase = p => BASE && typeof p === "string" && p.startsWith("/") ? BASE + p : p;
-const stripBase = u => BASE && typeof u === "string" && u.startsWith(BASE) ? u.slice(BASE.length) : u;
+const BASE = document.querySelector('meta[name="rems-base"]')?.content || window.REMS_BASE || "";
+const withBase = p => BASE && typeof p === "string" && p.startsWith("/") && p !== BASE && !p.startsWith(BASE + "/") ? BASE + p : p;
+// cycle28: initial hidden state lives in .u-hidden, not inline style,
+// so visibility reads must use computed display (inline '' != visible)
+const displayOf = el => el ? getComputedStyle(el).display : 'none';
+const stripBase = u => BASE && typeof u === "string" && (u === BASE || u.startsWith(BASE + "/")) ? u.slice(BASE.length) : u;
 // one hook covers every fetch() call in script.js, planning.js, ux.js, jxl.js
 if (BASE) {
     const _origFetch = window.fetch.bind(window);
@@ -20,29 +23,81 @@ let currentActiveTheme = 'dark';
 // localStorage throws when blocked (private mode / file://) — a crash here kills the whole script
 function storeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
 function storeSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+// serialize async ops in issue order (wire order = issue order); a failed
+// op never poisons the chain for the next one
+function _promiseChain() {
+    let chain = Promise.resolve();
+    return function(op) {
+        const run = chain.then(op, op);
+        chain = run.catch(function() {});
+        return run;
+    };
+}
 // Effects are persisted by /api/ui_config in database/ui_config.json.
 function lightweightUI() { return uiConfig.performance_mode !== 'full'; }
+// explicit behavior:'smooth' overrides the CSS reduced-motion guard, so
+// keyboard/programmatic scrolls must ask here (wheel handler already did)
+function scrollBehavior() {
+    return lightweightUI() || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth';
+}
+// enhanced-select label/aria sync WITHOUT dispatching change (setSelectValue
+// dispatches; programmatic applies/rollbacks must not re-enter save handlers)
+function syncEnhancedSelect(sel) {
+    const wrap = sel && sel.closest ? sel.closest('.custom-select') : null;
+    if (!wrap) return;
+    const label = wrap.querySelector('.cs-label');
+    const opt = sel.options[sel.selectedIndex];
+    if (label && opt) label.textContent = opt.textContent;
+    wrap.querySelectorAll('.cs-item').forEach((it, i) => {
+        it.classList.toggle('active', i === sel.selectedIndex);
+        it.setAttribute('aria-selected', String(i === sel.selectedIndex));
+    });
+    const trigger = wrap.querySelector('.cs-trigger');
+    if (trigger && label) {
+        const purpose = wrap.dataset.purpose || '';
+        trigger.setAttribute('aria-label', purpose ? `${purpose}: ${label.textContent}` : label.textContent);
+    }
+}
 function applyPerformanceMode() {
     document.documentElement.dataset.effects = lightweightUI() ? 'lite' : 'full';
     const select = document.getElementById('performanceMode');
-    if (select) select.value = lightweightUI() ? 'lite' : 'full';
+    if (select) { select.value = lightweightUI() ? 'lite' : 'full'; syncEnhancedSelect(select); }
+}
+// one serialized lane for partial ui_config patches — whole-object POSTs
+// re-sent stale keys and clobbered newer saves from other lanes
+const _queueUiConfigSave = _promiseChain();
+function saveUiConfigPatch(patch) {
+    return _queueUiConfigSave(async () => {
+        const r = await fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+        if (!r.ok) throw new Error("ui_config save failed");
+    });
 }
 let performanceModeRevision = 0;
-let performanceModeSaveQueue = Promise.resolve();
+let _performanceSaved = uiConfig.performance_mode;
+const _queuePerformanceModeSave = _promiseChain();
 async function savePerformanceMode() {
     const mode = document.getElementById('performanceMode').value === 'full' ? 'full' : 'lite';
-    performanceModeRevision++;
+    const seq = ++performanceModeRevision;
     uiConfig.performance_mode = mode;
     applyPerformanceMode();
     // Serialize rapid changes, and save just this preference to durable config.
-    const save = performanceModeSaveQueue.then(async () => {
+    const save = _queuePerformanceModeSave(async () => {
         const response = await fetch('/api/ui_config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({performance_mode: mode}) });
         if (!response.ok) throw new Error('Save failed');
+        _performanceSaved = mode;
     });
-    performanceModeSaveQueue = save.catch(() => {});
     try {
         await save;
-    } catch (error) { showToast('Could not save performance mode. Please try again.', {warn:true}); }
+    } catch (error) {
+        // only the latest flip rolls back, to the last saved mode — a
+        // failed save must not leave the UI running an unsaved mode that
+        // silently reverts on reload (mirrors _saveAppearance)
+        if (seq === performanceModeRevision) {
+            uiConfig.performance_mode = _performanceSaved;
+            applyPerformanceMode();
+            showToast('Could not save performance mode. Please try again.', {warn:true});
+        }
+    }
     try { trimViewerCaches(); } catch (error) { console.warn('Viewer cache cleanup failed', error); }
 }
 applyPerformanceMode();
@@ -50,6 +105,9 @@ applyPerformanceMode();
 // browsers have no window.pywebview, so we bail out and let their native key handle it
 document.addEventListener("keydown", function (e) {
     if (e.key.toLowerCase() !== String(uiConfig.fullscreen_key || "F11").toLowerCase() || !window.pywebview || !window.pywebview.api) return;
+    // a printable key assigned before this guard must not eat typing
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) && !/^F\d{1,2}$/.test(e.key)) return;
     e.preventDefault();
     window.pywebview.api.toggle_fullscreen();
 });
@@ -77,7 +135,7 @@ function jumpScroll(el, top) {
     document.addEventListener("wheel", function (e) {
         if (lightweightUI() || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-        if (e.target.closest && e.target.closest("#galleryViewer")) return; // viewer owns wheel = zoom
+        if (e.target.closest && e.target.closest("#galleryViewer")) return; // viewer owns wheel (Ctrl zoom / plain nav)
         const el = scrollableAncestor(e.target);
         if (!el) return;
         let dy = e.deltaY;
@@ -114,6 +172,90 @@ function markHistRowsAnimated(rows) {
     const ui = document.getElementById("imageHistoryUI");
     if (!ui || ui.offsetParent === null) return; // hidden tab: animation hasn't played yet
     rows.forEach(img => _histAnimated.add(histRowKey(img)));
+}
+// layered Escape: capture-phase layer handlers (select-mode, viewer, tag
+// selection) must yield when a higher layer (dropdown, custom-select,
+// autosuggest, color popover, date picker, queue list) is open — one
+// press peels exactly one layer
+// One named layer map for every Escape handler: handlers ask which
+// layers above them are open instead of hand-rolling selector lists
+// that drift (ctx-menu over the JXL modal used to close the modal).
+const _ESC_LAYERS = {
+    confirm: '.custom-confirm-overlay',
+    ctx: '.ctx-menu',
+    customSelect: '.custom-select.open',
+    galleryDropdown: '.gallery-dropdown-menu.open',
+    colorPop: '.color-pop',
+    datePicker: '.hp-picker',
+    queueList: '.queue-list[style*="block"]',
+    jxlModal: '#jxlCompareModal:not([hidden])',
+};
+function _escLayerOpen(name) {
+    if (name === 'autosuggest')
+        return [...document.querySelectorAll('.autosuggest-item')].some(i => i.offsetParent !== null);
+    const sel = _ESC_LAYERS[name];
+    return !!sel && !!document.querySelector(sel);
+}
+function _escAnyOpen(...names) { return names.some(_escLayerOpen); }
+function _topEscLayerOpen() {
+    return _escAnyOpen('galleryDropdown', 'customSelect', 'colorPop',
+        'datePicker', 'queueList', 'jxlModal', 'autosuggest');
+}
+function _escBail(e) { return e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey; }
+// innerHTML re-renders (gallery/history/favorites) replace the focused
+// node and strand keyboard focus on <body> — snapshot identity before,
+// restore the equivalent node after, only if focus actually fell to body
+function _focusSnapshot(container) {
+    const ae = document.activeElement;
+    if (!ae || !container || !container.contains(ae)) return null;
+    // A tag/artist chip inside a history row is itself [data-ctx], but
+    // the same chip repeats across rows — identity must be the row,
+    // with the chip remembered via action+arg for the inner restore.
+    const host = ae.closest
+        ? (ae.closest('.image-card-log')
+           || ae.closest('.gallery-card, [data-ctx], [data-sel-tag]'))
+        : null;
+    if (!host) return null;
+    // Neighbour fallback counts only hosts of the same kind: history
+    // rows contain nested [data-ctx] tag hosts, so a flat index would
+    // land inside the wrong row after a delete.
+    const kind = host.classList.contains('gallery-card') ? '.gallery-card'
+        : host.classList.contains('image-card-log') ? '.image-card-log'
+        : host.hasAttribute('data-sel-tag') ? '[data-sel-tag]' : '[data-ctx]';
+    const peers = [...container.querySelectorAll(kind)];
+    return { id: host.dataset.id || '',
+             historyId: host.dataset.historyId && host.dataset.historyId !== '0'
+                 ? host.dataset.historyId : '',
+             ctx: host.dataset.ctx || '',
+             arg: (ae.dataset && ae.dataset.arg) || host.dataset.arg || '',
+             arg2: (ae.dataset && ae.dataset.arg2) || host.dataset.arg2 || '',
+             selTag: host.dataset.selTag || '', selSite: host.dataset.selSite || '',
+             kind, index: peers.indexOf(host),
+             action: ae.dataset ? (ae.dataset.action || '') : '' };
+}
+function _focusRestore(container, snap) {
+    if (!snap || !container || document.activeElement !== document.body) return;
+    const hosts = [...container.querySelectorAll('.gallery-card, .image-card-log, [data-ctx], [data-sel-tag]')];
+    // Exact equivalent first; if the action deleted it (context-menu
+    // Delete / remove-from-history), land on the neighbour that took
+    // its place instead of stranding keyboard focus on <body>.
+    const peers = snap.kind ? [...container.querySelectorAll(snap.kind)] : hosts;
+    const host = hosts.find(h =>
+        (snap.id && h.dataset.id === snap.id) ||
+        (snap.historyId && h.dataset.historyId === snap.historyId) ||
+        (snap.ctx && h.dataset.ctx === snap.ctx && h.dataset.arg === snap.arg && h.dataset.arg2 === snap.arg2) ||
+        (snap.selTag && h.dataset.selTag === snap.selTag && h.dataset.selSite === snap.selSite))
+        || peers[Math.min(Math.max(snap.index || 0, 0), peers.length - 1)];
+    if (!host) return;
+    const inner = snap.action
+        ? [...host.querySelectorAll(`[data-action="${CSS.escape(snap.action)}"]`)]
+            .find(el => !snap.arg
+                || ((el.dataset.arg || '') === snap.arg
+                    && (el.dataset.arg2 || '') === snap.arg2))
+        : null;
+    const target = inner || host;
+    if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
 }
 function escapeHtml(str) {
     return String(str)
@@ -197,6 +339,16 @@ function siteLabel(site) {
     if (SITE_DISPLAY_NAMES[s]) return SITE_DISPLAY_NAMES[s];
     return (s === "dan" ? "Danbooru" : s === "eshuushuu" ? "e-shuushuu" : s.replace(/_/g, " ")).replace(/(^|[\s-])([a-z])/g, (_, sep, c) => sep + c.toUpperCase());
 }
+// progress fills are real progressbars for assistive tech, not just divs
+function setProgressFill(fill, pct) {
+    if (!fill) return;
+    const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    fill.style.width = v + "%";
+    fill.setAttribute("role", "progressbar");
+    fill.setAttribute("aria-valuemin", "0");
+    fill.setAttribute("aria-valuemax", "100");
+    fill.setAttribute("aria-valuenow", String(v));
+}
 // classify rating from a lowercase path+tag haystack and site name — the
 // single rule set behind the log card, history row and viewer badges
 function classifyRating(pLow, siteLower) {
@@ -208,15 +360,12 @@ function classifyRating(pLow, siteLower) {
     if (pLow.includes('nsfw') || pLow.includes('explicit') || pLow.includes('rating:e')) return NSFW;
     if (pLow.includes('/r18g/')) return NSFW;
     if (pLow.includes('/r18/')) return QUES;
-    if (pLow.includes('/sensitive') || pLow.includes('rating:sensitive')) return SENS;
-    if (pLow.includes('moderate') || pLow.includes('questionable') || pLow.includes('rating:q')) return QUES;
-    if (pLow.includes('safe') || pLow.includes('general') || pLow.includes('rating:s') || pLow.includes('rating:g') || pLow.includes('safebooru')) return SAFE;
+    if (pLow.includes('/sensitive') || pLow.includes('rating:sensitive') || /(^|[^a-z])sexually_suggestive([^a-z]|$)/.test(pLow)) return SENS;
+    if (/(^|[^a-z])(moderate|questionable)([^a-z]|$)/.test(pLow) || pLow.includes('rating:q')) return QUES;
+    if (/(^|[^a-z])(safe|general)([^a-z]|$)/.test(pLow) || pLow.includes('rating:s') || pLow.includes('rating:g') || pLow.includes('safebooru')) return SAFE;
     return null;
 }
 
-function escJs(s) {
-    return escapeHtml(String(s == null ? "" : s).replace(/\\/g, '\\\\').replace(/"/g, '&quot;').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
-}
 // ponytail: focusing any limit box selects its value — one handler, every worker
 let _selBox = null, _selAt = 0;
 document.addEventListener("focusin", e => { if (e.target && e.target.matches('input[type="number"]')) { _selBox = e.target; _selAt = Date.now(); try { e.target.select(); } catch (_) {} } });
@@ -255,8 +404,23 @@ function heartIcon(filled) {
     const paint = filled
         ? 'fill="currentColor" stroke="none"'
         : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
-    return `<svg width="1em" height="1em" viewBox="-1 -1 18 18" shape-rendering="geometricPrecision" style="display:block; vertical-align:middle;"><path ${paint} d="${HEART_PATH}"/></svg>`;
+    return `<svg class="icon" viewBox="-1 -1 18 18" data-grid="18" aria-hidden="true" focusable="false"><path ${paint} d="${HEART_PATH}"/></svg>`;
 }
+
+// One stroke icon set (24 grid, currentColor) for glyphs that used to be
+// text/emoji characters — same optical size in every font/platform.
+const _icon24 = inner => `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${inner}</svg>`;
+const ICON_X = _icon24('<path d="M6 6l12 12M18 6L6 18"/>');
+const ICON_PLAY = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5.14v13.72c0 .8.87 1.3 1.56.88l10.5-6.86a1.04 1.04 0 0 0 0-1.76L9.56 4.26A1.03 1.03 0 0 0 8 5.14Z"/></svg>`;
+const ICON_CHEV_D = _icon24('<path d="m6 9 6 6 6-6"/>');
+const ICON_CHEV_L = _icon24('<path d="m15 6-6 6 6 6"/>');
+const ICON_CHEV_R = _icon24('<path d="m9 6 6 6-6 6"/>');
+const ICON_CHEVS_L = _icon24('<path d="m11 6-6 6 6 6"/><path d="m18 6-6 6 6 6"/>');
+const ICON_CHEVS_R = _icon24('<path d="m6 6 6 6-6 6"/><path d="m13 6 6 6-6 6"/>');
+const ICON_PAUSE = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`;
+const ICON_VOL_X = _icon24('<path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" fill="currentColor" stroke="none"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>');
+const ICON_VOL_1 = _icon24('<path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" fill="currentColor" stroke="none"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/>');
+const ICON_VOL_2 = _icon24('<path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" fill="currentColor" stroke="none"/><path d="M15.5 9.5a4 4 0 0 1 0 5"/><path d="M18 7a7.5 7.5 0 0 1 0 10"/>');
 
 
 // viewer/log/history tag pill -> gallery search: clean form, quoted (exact),
@@ -292,11 +456,10 @@ function renderCategorizedTags(tagsInput, clickable, img) {
             if (seenTags.has(dedupeKey)) return;
             seenTags.add(dedupeKey);
             let cls = getTagCategoryClass(cat);
-            let safeT = escJs(t);
-            const ctxAttr = ` oncontextmenu="tagContextMenu(event,'${safeT}','${escJs((img && img.site) || "")}')"`;
+            const ctxAttr = ` data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml((img && img.site) || "")}"`;
             const selAttr = ` data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml((img && img.site) || "")}"`;
             if (clickable) {
-                html += `<span class="g-tag-pill ${cls}" onclick="searchGalleryTag('${safeT}')"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
+                html += `<span class="g-tag-pill ${cls}" aria-pressed="false" data-action="search-tag"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             } else {
                 html += `<span class="g-tag-pill ${cls}"${ctxAttr}${selAttr}>${escapeHtml(display)}</span>`;
             }
@@ -305,7 +468,7 @@ function renderCategorizedTags(tagsInput, clickable, img) {
     // pixel dims trail the tag pills (-1 sentinel rows hide; click filters)
     const dw = Number(img && img.width), dh = Number(img && img.height);
     if (dw > 0 && dh > 0) {
-        html += `<span class="g-tag-pill tag-dims" data-sel-dims="${dw}x${dh}" onclick="searchGalleryDims(${dw}, ${dh})" oncontextmenu="dimsContextMenu(event, ${dw}, ${dh})">${dw}&times;${dh}</span>`;
+        html += `<span class="g-tag-pill tag-dims" aria-pressed="false" data-sel-dims="${dw}x${dh}" data-action="search-dims" data-ctx="dims-ctx" data-arg="${dw}" data-arg2="${dh}" >${dw}&times;${dh}</span>`;
     }
     return html;
 }
@@ -320,20 +483,50 @@ if (window.matchMedia) {
 async function loadUIConfig() {
     try {
         const modeRevision = performanceModeRevision;
+        const appearanceRevision = {..._appearanceRevision};
         let resp = await fetch("/api/ui_config");
         if (!resp.ok) throw new Error('Could not load UI settings');
         const loaded = await resp.json();
         // A startup response must not undo a dropdown change made while loading.
         if (modeRevision !== performanceModeRevision) loaded.performance_mode = uiConfig.performance_mode;
+        // A startup GET must not undo appearance flips made while it flew;
+        // untouched keys seed the rollback baseline from the loaded value.
+        for (const key of ["theme_mode", "surface_style"]) {
+            if (appearanceRevision[key] !== _appearanceRevision[key]) loaded[key] = uiConfig[key];
+            else {
+                loaded[key] = _normalizeAppearance(key, loaded[key]);
+                _appearanceSaved[key] = loaded[key];
+            }
+        }
         uiConfig = loaded;
+        if (modeRevision === performanceModeRevision)
+            _performanceSaved = uiConfig.performance_mode === 'full' ? 'full' : 'lite';
         applyPerformanceMode();
+        applySurfaceStyle(uiConfig.surface_style);
+        applyConsoleBlur(uiConfig.console_blur);
         const fk = document.getElementById("fullscreenKey");
         if (fk) fk.value = uiConfig.fullscreen_key || "F11";
         const zs = document.getElementById("viewerZoomStep");
         if (zs) zs.value = uiConfig.viewer_zoom_pct !== undefined ? uiConfig.viewer_zoom_pct : 15;
+        const ps = document.getElementById("viewerPostSharpen");
+        if (ps) ps.checked = uiConfig.viewer_post_sharpen === true;
+        const hdrBox = document.getElementById("viewerHdr");
+        if (hdrBox) hdrBox.checked = uiConfig.viewer_hdr !== false;
+        window.__viewerHdrEnabled = uiConfig.viewer_hdr !== false;
+        const zpSel = document.getElementById("zoomPersistence");
+        if (zpSel) zpSel.value = ["keep", "per-image"].includes(uiConfig.zoom_persistence)
+            ? uiConfig.zoom_persistence : "autofit";
+        const intentSel = document.getElementById("viewerIntent");
+        if (intentSel) intentSel.value =
+            uiConfig.viewer_rendering_intent === "perceptual" ? "perceptual" : "relative";
+        const hdrStatus = document.getElementById("viewerHdrStatus");
+        if (hdrStatus && typeof viewerPipelineStatus === 'function')
+            hdrStatus.textContent = viewerPipelineStatus().text;
+            if (typeof webgpuStatusText === 'function')
+                webgpuStatusText().then(t => { hdrStatus.textContent += ' ' + t; });
         await syncBlurSettings();
 
-        let radio = document.querySelector(`input[name="themeMode"][value="${uiConfig.theme_mode}"]`);
+        let radio = document.querySelector(`input[name="themeMode"][value="${CSS.escape(String(uiConfig.theme_mode ?? ""))}"]`);
         if (radio) radio.checked = true;
 
         let resolvedTheme = uiConfig.theme_mode;
@@ -356,7 +549,136 @@ function saveViewerZoomStep() {
     uiConfig.viewer_zoom_pct = viewerZoomPctInput();
     const zs = document.getElementById("viewerZoomStep");
     if (zs) zs.value = uiConfig.viewer_zoom_pct;
-    fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
+    saveUiConfigPatch({viewer_zoom_pct: uiConfig.viewer_zoom_pct}).catch(() => showToast("Could not save zoom step.", {warn:true}));
+}
+function saveViewerPostSharpen() {
+    const ps = document.getElementById("viewerPostSharpen");
+    uiConfig.viewer_post_sharpen = !!(ps && ps.checked);
+    saveUiConfigPatch({viewer_post_sharpen: uiConfig.viewer_post_sharpen})
+        .catch(() => showToast("Could not save post-sharpening.", {warn:true}));
+    // Repaint with the new setting: drop cached rasters so the next
+    // paint re-renders instead of blitting the previous variant.
+    clearViewerFitRaster();
+    if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
+    scheduleViewerPaint();
+}
+function saveViewerHdr() {
+    const box = document.getElementById("viewerHdr");
+    uiConfig.viewer_hdr = !!(box && box.checked);
+    window.__viewerHdrEnabled = uiConfig.viewer_hdr;
+    saveUiConfigPatch({viewer_hdr: uiConfig.viewer_hdr})
+        .catch(() => showToast("Could not save HDR setting.", {warn:true}));
+    // Canvas tone mapping is fixed at context creation; the new
+    // setting applies from the next app load.
+    showToast("HDR " + (uiConfig.viewer_hdr ? "on" : "off") +
+        " — applies on next app load.");
+}
+function saveViewerIntent() {
+    const sel = document.getElementById("viewerIntent");
+    const v = sel && sel.value === "perceptual" ? "perceptual" : "relative";
+    uiConfig.viewer_rendering_intent = v;
+    saveUiConfigPatch({viewer_rendering_intent: v})
+        .catch(() => showToast("Could not save rendering intent.", {warn:true}));
+}
+function saveFilenameTemplate() {
+    const el = document.getElementById("filenameTemplate");
+    const v = el ? el.value.trim() : "";
+    uiConfig.filename_template = v;
+    saveUiConfigPatch({filename_template: v})
+        .catch(() => showToast("Could not save filename template.", {warn:true}));
+}
+function saveTagBlacklistMode() {
+    const el = document.getElementById("tagBlacklistMode");
+    const v = el && el.value === "mark" ? "mark" : "hide";
+    uiConfig.tag_blacklist_mode = v;
+    saveUiConfigPatch({tag_blacklist_mode: v})
+        .catch(() => showToast("Could not save blacklist mode.", {warn:true}));
+}
+async function downloadLibraryBackup() {
+    const r = await fetch("/api/library/backup");
+    if (!r.ok) { showToast("Backup failed.", {warn:true}); return; }
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "rem-dl-backup.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+async function loadLibraryTab() {
+    try {
+        const [subs, rel] = await Promise.all([
+            fetch("/api/subscriptions").then(r => r.json()),
+            fetch("/api/library/relations").then(r => r.json())]);
+        const sl = document.getElementById("subscriptionList");
+        if (sl) sl.innerHTML = (subs.subscriptions || []).length
+            ? subs.subscriptions.map(w => '<div>' + escapeHtml(w.source || '') +
+                ': ' + escapeHtml(w.tags || w.query || '') + ' (every ' +
+                escapeHtml(String(w.interval_minutes || 5)) + ' min)</div>').join('')
+            : 'No subscriptions yet — add a tag watcher on a source tab.';
+        const rl = document.getElementById("relationList");
+        if (rl) {
+            const rows = [];
+            for (const [kind, map] of [['sibling', rel.siblings || {}],
+                                       ['parent', rel.parents || {}]])
+                for (const [tag, vals] of Object.entries(map))
+                    rows.push('<div>' + escapeHtml(tag) + ' → ' + kind + ': ' +
+                        escapeHtml(vals.join(', ')) + '</div>');
+            rl.innerHTML = rows.length ? rows.join('') : 'No relations yet.';
+        }
+    } catch (e) { /* tab still usable for edits */ }
+}
+async function saveTagRelation() {
+    const kind = document.getElementById("relationKind").value;
+    const tag = document.getElementById("relationTag").value.trim();
+    const values = document.getElementById("relationValues").value
+        .split(',').map(s => s.trim()).filter(Boolean);
+    if (!tag) { showToast("Tag required.", {warn:true}); return; }
+    const r = await fetch("/api/library/relations", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({kind, tag, values})});
+    if (r.ok) { showToast("Relation saved."); loadLibraryTab(); }
+    else showToast("Could not save relation.", {warn:true});
+}
+async function saveSourceFilter() {
+    const split = id => document.getElementById(id).value
+        .split(',').map(s => s.trim()).filter(Boolean);
+    const r = await fetch("/api/library/source-filter", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({source: document.getElementById("sourceFilterSite").value.trim(),
+            whitelist: split("sourceFilterWhite"),
+            blacklist: split("sourceFilterBlack")})});
+    showToast(r.ok ? "Source filter saved." : "Could not save source filter.",
+              r.ok ? {} : {warn:true});
+}
+async function restoreLibraryBackup() {
+    const input = document.getElementById("backupRestoreFile");
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    try {
+        const data = JSON.parse(await file.text());
+        const r = await fetch("/api/library/backup", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(data)});
+        showToast(r.ok ? "Backup restored." : "Restore failed.",
+                  r.ok ? {} : {warn:true});
+        if (r.ok) loadLibraryTab();
+    } catch (e) { showToast("Restore failed: invalid file.", {warn:true}); }
+}
+function saveZoomPersistence() {
+    const v = document.getElementById("zoomPersistence").value;
+    uiConfig.zoom_persistence = v;
+    saveUiConfigPatch({zoom_persistence: v}).catch(() => {});
+}
+function saveUntaggedPolicy() {
+    const v = document.getElementById("untaggedPolicy").value;
+    uiConfig.untagged_policy = v;
+    saveUiConfigPatch({untagged_policy: v}).catch(() => {});
+}
+function saveHdrTonemap() {
+    localStorage.setItem('hdrExposure', document.getElementById("hdrExposure").value);
+    localStorage.setItem('hdrSaturation', document.getElementById("hdrSaturation").value);
+    localStorage.setItem('hdrHighlight', document.getElementById("hdrHighlight").value);
+    if (typeof applyHdrTonemap === 'function') applyHdrTonemap();
 }
 function getViewerZoomStep() {
     const fromConfig = Number(uiConfig.viewer_zoom_pct);
@@ -376,53 +698,33 @@ function cancelFullscreenKeyCapture() {
     if (!capturingFullscreenKey) return;
     capturingFullscreenKey = false;
     const inp = document.getElementById("fullscreenKey");
-    if (inp) inp.value = uiConfig.fullscreen_key || "F11";
+    if (inp) { inp.value = uiConfig.fullscreen_key || "F11"; inp.placeholder = "Click to change"; }
 }
 function captureFullscreenKey(e) {
     if (!capturingFullscreenKey) return true;
     e.preventDefault();
     if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return false;
+    // only function/navigation keys: Escape/Tab/printables break
+    // cancelling, focus order, typing; arrows page the gallery
+    if (!/^(F\d{1,2}|Home|End|PageUp|PageDown|Insert|Delete|Pause|ScrollLock)$/.test(e.key)) {
+        capturingFullscreenKey = false;
+        e.target.value = uiConfig.fullscreen_key || "F11";
+        e.target.placeholder = "Click to change";
+        if (typeof showToast === "function") showToast("Pick a function or navigation key for fullscreen.", {warn:true});
+        return false;
+    }
     capturingFullscreenKey = false;
     const k = e.key.length === 1 && e.key.toLowerCase() !== e.key.toUpperCase() ? e.key.toUpperCase() : e.key;
     e.target.value = k;
     e.target.placeholder = "Click to change";
     uiConfig.fullscreen_key = k;
-    fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
+    saveUiConfigPatch({fullscreen_key: k}).catch(() => showToast("Could not save fullscreen key.", {warn:true}));
     return false;
 }
 
-function applyRenderTheme(themeStr) {
-    currentActiveTheme = themeStr;
-    document.documentElement.setAttribute('data-theme', themeStr);
 
-    let colors = uiConfig.colors[themeStr];
-    if (!colors) return;
-    updateLiveColor('title', colors.title, false);
-    updateLiveColor('text', colors.text, false);
-    updateLiveColor('accent', colors.accent, false);
-    updateLiveColor('tab_text', colors.tab_text, false);
-    updateLiveColor('tab_hover_bg', colors.tab_hover_bg, false);
-    updateLiveColor('tab_active_bg', colors.tab_active_bg, false);
-    updateLiveColor('btn_start_bg', colors.btn_start_bg, false);
-    updateLiveColor('btn_start_text', colors.btn_start_text, false);
-    updateLiveColor('btn_stop_bg', colors.btn_stop_bg, false);
-    updateLiveColor('btn_stop_text', colors.btn_stop_text, false);
 
-    let activeTabBtn = document.querySelector(".tab-btn.active");
-    if (activeTabBtn) {
-        let tabMatch = activeTabBtn.getAttribute("onclick").match(/'([^']+)'/);
-        if (tabMatch) updateBackground(tabMatch[1]);
-    }
-    if (window.requestIdleCallback) requestIdleCallback(preloadWallpapers, {timeout:5000});
-    else setTimeout(preloadWallpapers, 3000);
-}
 
-function changeThemeMode(mode) {
-    uiConfig.theme_mode = mode;
-    let resolvedTheme = mode === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
-    applyRenderTheme(resolvedTheme);
-    fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
-}
 
 function updateLiveColor(key, hexVal, saveToConfig = true) {
     let cssKey = key;
@@ -434,9 +736,10 @@ function updateLiveColor(key, hexVal, saveToConfig = true) {
     document.documentElement.style.setProperty(`--${cssKey}`, hexVal);
 
     let colorInput = document.getElementById(`color_${key}`);
-    if (colorInput) colorInput.value = hexVal;
+    if (colorInput) { colorInput.value = hexVal; colorInput.style.background = hexVal; }
 
-    if (saveToConfig) uiConfig.colors[currentActiveTheme][key] = hexVal;
+    if (saveToConfig && uiConfig.colors && uiConfig.colors[currentActiveTheme])
+        uiConfig.colors[currentActiveTheme][key] = hexVal;
 }
 
 function renderWallpaperGrid() {
@@ -452,8 +755,8 @@ function renderWallpaperGrid() {
         <div style="display: flex; flex-direction: column; gap: 5px;">
         <span style="color: var(--text-color); font-size: 13px; font-weight: bold;">${escapeHtml(siteLabel(tab))}</span>
         <div style="display: flex; gap: 10px;">
-        <div class="wp-box dark-mode" onclick="pickWpBox('${escJs(tab)}', 'dark')">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" onchange="uploadWpBox('${escJs(tab)}', 'dark', this)"></div>
-        <div class="wp-box light-mode" onclick="pickWpBox('${escJs(tab)}', 'light')">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" onchange="uploadWpBox('${escJs(tab)}', 'light', this)"></div>
+        <div class="wp-box dark-mode" data-action="pick-wp" data-arg="${escapeHtml(tab)}" data-arg2="dark">Dark Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdDark)}" accept="image/*" style="display:none" data-stop="1" data-action="upload-wp" data-arg="${escapeHtml(tab)}" data-arg2="dark"></div>
+        <div class="wp-box light-mode" data-action="pick-wp" data-arg="${escapeHtml(tab)}" data-arg2="light">Light Mode<br><span style="font-size:10px; opacity:0.7;">Click to upload</span><input type="file" id="${escapeHtml(boxIdLight)}" accept="image/*" style="display:none" data-stop="1" data-action="upload-wp" data-arg="${escapeHtml(tab)}" data-arg2="light"></div>
         </div>
         </div>
         `;
@@ -468,7 +771,7 @@ function _wpUploaded(tabName, mode, result) {
     setTimeout(() => box.style.border = "", 1000);
 
     let activeTabBtn = document.querySelector(".tab-btn.active");
-    if (activeTabBtn && activeTabBtn.getAttribute("onclick").includes(`'${tabName}'`) && currentActiveTheme === mode) {
+    if (activeTabBtn && activeTabBtn.dataset.arg === tabName && currentActiveTheme === mode) {
         updateBackground(tabName);
     }
 }
@@ -519,7 +822,10 @@ function _markWpReady(url) {
 // ponytail: shipped defaults live in web/wallpaper/, user uploads in user_wallpapers/
 const _wpDefaults = new Set(["Rem_main_d.png", "Rem_main_l.png", "Rem_Gallery_d.jpg", "Rem_Gallery_l.jpg", "Rem_history_d.png", "Rem_history_l.png", "Rem_AnimeDl_d.jpg", "Rem_AnimeDl_l.jpg", "Rem_danbooru_d.jpg", "Rem_danbooru_l.jpg", "Rem_EShuushuu_d.jpg", "Rem_EShuushuu_l.jpg", "Rem_gelbooru_d.png", "Rem_gelbooru_l.png", "Rem_Gsbooru_d.jpg", "Rem_Gsbooru_l.jpg", "Rem_Kona_d.jpg", "Rem_Kona_l.jpg", "Rem_neko_d.png", "Rem_neko_l.png", "Rem_nekolife_d.png", "Rem_nekolife_l.png", "Rem_NekosAPI_d.jpg", "Rem_NekosAPI_l.jpg", "Rem_Nekosia_d.jpg", "Rem_Nekosia_l.jpg", "Rem_Pixiv_d.jpg", "Rem_Pixiv_l.jpg", "Rem_rule34_d.png", "Rem_rule34_l.png", "Rem_safe_d.png", "Rem_safe_l.png", "Rem_Sankaku_d.jpg", "Rem_Sankaku_l.jpg", "Rem_yande_d.png", "Rem_yande_l.png", "Rem_zero_d.png", "Rem_zero_l.png", "Rem_custom_d.png", "Rem_custom_l.png", "Rem_option_d.png", "Rem_option_l.png"]);
 function _wpUrl(filename) {
-    return (_wpDefaults.has(filename) ? "wallpaper/" : "user_wallpapers/") + filename;
+    // encode: a raw # ? ' % in the name truncated the URL or broke
+    // out of the url('...') CSS string it is interpolated into
+    return (_wpDefaults.has(filename) ? "wallpaper/" : "user_wallpapers/")
+        + encodeURIComponent(filename);
 }
 function warmWallpaper(url, cb) {
     if (cb) (_wpWaiters[url] = _wpWaiters[url] || []).push(cb);
@@ -579,7 +885,11 @@ function updateBackground(tabName) {
     // of an already-decoded image is atomic, so nothing can flash.
     const apply = () => {
         if (myGen !== _wpGen) return;
-        _wpLayer.style.backgroundImage = `url('${url}')`;
+        // mpv-style deband canvas owns the layer when it can
+        // (appearance.js); CSS background is the fallback
+        if (!(typeof renderWallpaperDeband === 'function'
+                && renderWallpaperDeband(_wpLayer, url)))
+            _wpLayer.style.backgroundImage = `url('${url}')`;
         _wpLayer.dataset.url = url;
     };
     if (_wpReady[url]) { _markWpReady(url); apply(); }
@@ -626,10 +936,12 @@ function preloadWallpapers() {
 }
 
 async function saveColors() {
-    await fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
     let status = document.getElementById("colorSaveStatus");
+    try { await saveUiConfigPatch({colors: uiConfig.colors}); }
+    catch (_) { status.textContent = "Colors save failed!"; setTimeout(()=> status.textContent = "", 3000); return false; }
     status.textContent = "Colors Saved!";
     setTimeout(()=> status.textContent = "", 2000);
+    return true;
 }
 
 async function resetColors() {
@@ -639,17 +951,19 @@ async function resetColors() {
         "light": { "title": "#004d4d", "text": "#1a1a2e", "accent": "#a0008a", "tab_text": "#1a1a2e", "tab_hover_bg": "rgba(0, 0, 0, 0.05)", "tab_active_bg": "rgba(0, 122, 122, 0.12)", "btn_start_bg": "#004d4d", "btn_start_text": "#ffffff", "btn_stop_bg": "#a0008a", "btn_stop_text": "#ffffff" }
     };
     applyRenderTheme(currentActiveTheme);
-    await saveColors();
+    if (!await saveColors()) return;
     let status = document.getElementById("colorSaveStatus");
     status.textContent = "Colors Reset!";
     setTimeout(() => { status.textContent = ""; }, 2000);
 }
 
 async function saveWallpapersUI() {
-    await fetch("/api/ui_config", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(uiConfig) });
     let status = document.getElementById("wpSaveStatusUI");
+    try { await saveUiConfigPatch({wallpapers: uiConfig.wallpapers}); }
+    catch (_) { status.textContent = "Wallpapers save failed!"; setTimeout(()=> status.textContent = "", 3000); return false; }
     status.textContent = "Wallpapers Saved!";
     setTimeout(()=> status.textContent = "", 2000);
+    return true;
 }
 
 async function resetWallpapersUI() {
@@ -658,14 +972,17 @@ async function resetWallpapersUI() {
         "Main": {"dark": "Rem_main_d.png", "light": "Rem_main_l.png"}, "Gallery": {"dark": "Rem_Gallery_d.jpg", "light": "Rem_Gallery_l.jpg"}, "History": {"dark": "Rem_history_d.png", "light": "Rem_history_l.png"}, "AnimeDL": {"dark": "Rem_AnimeDl_d.jpg", "light": "Rem_AnimeDl_l.jpg"}, "Danbooru": {"dark": "Rem_danbooru_d.jpg", "light": "Rem_danbooru_l.jpg"}, "EShuushuu": {"dark": "Rem_EShuushuu_d.jpg", "light": "Rem_EShuushuu_l.jpg"}, "Gelbooru": {"dark": "Rem_gelbooru_d.png", "light": "Rem_gelbooru_l.png"}, "Gsbooru": {"dark": "Rem_Gsbooru_d.jpg", "light": "Rem_Gsbooru_l.jpg"}, "Kona": {"dark": "Rem_Kona_d.jpg", "light": "Rem_Kona_l.jpg"}, "Neko": {"dark": "Rem_neko_d.png", "light": "Rem_neko_l.png"}, "NekosLife": {"dark": "Rem_nekolife_d.png", "light": "Rem_nekolife_l.png"}, "NekosAPI": {"dark": "Rem_NekosAPI_d.jpg", "light": "Rem_NekosAPI_l.jpg"}, "Nekosia": {"dark": "Rem_Nekosia_d.jpg", "light": "Rem_Nekosia_l.jpg"}, "Pixiv": {"dark": "Rem_Pixiv_d.jpg", "light": "Rem_Pixiv_l.jpg"}, "Rule34": {"dark": "Rem_rule34_d.png", "light": "Rem_rule34_l.png"}, "Safe": {"dark": "Rem_safe_d.png", "light": "Rem_safe_l.png"}, "Sankaku": {"dark": "Rem_Sankaku_d.jpg", "light": "Rem_Sankaku_l.jpg"}, "Yande": {"dark": "Rem_yande_d.png", "light": "Rem_yande_l.png"}, "Zero": {"dark": "Rem_zero_d.png", "light": "Rem_zero_l.png"}, "Options": {"dark": "Rem_option_d.png", "light": "Rem_option_l.png"}, "Customize": {"dark": "Rem_custom_d.png", "light": "Rem_custom_l.png"}
     };
     renderWallpaperGrid();
-    await saveWallpapersUI();
+    if (!await saveWallpapersUI()) return;
     updateBackground("Customize");
     let status = document.getElementById("wpSaveStatusUI");
     status.textContent = "Wallpapers Reset!";
     setTimeout(() => { status.textContent = ""; }, 2000);
 }
 
-const socket = io({ transports: ["polling"], path: withBase("/socket.io") });
+// WebSocket first (one held connection instead of a polling request cycle
+// per log line); polling stays as the fallback for proxies/WebViews that
+// refuse the upgrade.
+const socket = io({ transports: ["websocket", "polling"], path: withBase("/socket.io") });
 
 const WORKER_TO_TAB = {
     "neko": "neko", "nekos_life": "nekos_life", "zero": "zero",
@@ -675,12 +992,12 @@ const WORKER_TO_TAB = {
 };
 
 // worker name -> sidebar tab target + primary tag input (history jumps, nav icons)
-const siteMap = { "zero": { tab: "Zero", input: "zeroTag" }, "neko": { tab: "Neko", input: null }, "nekos_life":{ tab: "NekosLife", input: null }, "safe": { tab: "Safe", input: "safeTag" }, "gelbooru": { tab: "Gelbooru", input: "gelbooruTag" }, "gsbooru": { tab: "Gsbooru", input: "gsbooruTag" }, "yande": { tab: "Yande", input: "yandeTag" }, "kona": { tab: "Kona", input: "konaTag" }, "dan": { tab: "Danbooru", input: "danTag" }, "rule34": { tab: "Rule34", input: "rule34Tag" }, "sankaku": { tab: "Sankaku", input: "sankakuTag" }, "anime_dl": { tab: "AnimeDL", input: "animeDlTag" }, "pixiv": { tab: "Pixiv", input: "pixivTag" }, "eshuushuu": { tab: "EShuushuu", input: "eshuushuuTag" }, "nekosapi": { tab: "NekosAPI", input: "nekosapiTag" }, "nekosia": { tab: "Nekosia", input: "nekosiaTag" }, "x": { tab: "X", input: "xTag" } };
+const siteMap = { "zero": { tab: "Zero", input: "zeroTag" }, "neko": { tab: "Neko", input: null }, "nekos_life":{ tab: "NekosLife", input: null }, "safe": { tab: "Safe", input: "safeTag" }, "gelbooru": { tab: "Gelbooru", input: "gelbooruTag" }, "gsbooru": { tab: "Gsbooru", input: "gsbooruTag" }, "yande": { tab: "Yande", input: "yandeTag" }, "kona": { tab: "Kona", input: "konaTag" }, "dan": { tab: "Danbooru", input: "danTag" }, "rule34": { tab: "Rule34", input: "rule34TagInput" }, "sankaku": { tab: "Sankaku", input: "sankakuTag" }, "anime_dl": { tab: "AnimeDL", input: "animeDlTag" }, "pixiv": { tab: "Pixiv", input: "pixivTag" }, "eshuushuu": { tab: "EShuushuu", input: "eshuushuuTag" }, "nekosapi": { tab: "NekosAPI", input: "nekosapiTag" }, "nekosia": { tab: "Nekosia", input: "nekosiaTag" }, "x": { tab: "X", input: "xTag" } };
 
 // ponytail: one green check for every end-of-run box — SVG, not an emoji
-const CHECK_SVG = `<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="M7.96405.431215c-.10711-.328136-.45996-.5073077-.78809-.4001899-.32814.1071179-.50731.4599609-.40019.7880979.30408.931507.26406 1.941167-.11279 2.845677-.13275.31863.01793.68455.33656.8173.31863.13275.68455-.01793.8173-.33656.49188-1.18062.54412-2.49848.14721-3.714325ZM10.1206 2.56112c.3419-.04754.6575.19109.7051.53298.0915.65842-.0608 1.32759-.4282 1.88155-.1908.28764-.57871.36615-.86636.17534-.28764-.1908-.36615-.57866-.17534-.86631.1989-.29985.28133-.66206.23178-1.01845-.04753-.34189.19109-.65758.53302-.70511Zm.2309 3.74936c.6464-.14677 1.3242-.04928 1.903.27371.3014.16821.4094.54892.2412.85034s-.5489.40941-.8504.24121c-.3093-.17263-.6715-.22473-1.017-.14629-.3366.07643-.67144-.13448-.74788-.47109-.07643-.33661.13448-.67144.47108-.74788Zm1.6484-3.06049c0-.55229.4477-1 1-1s1 .44771 1 1c0 .55228-.4477 1-1 1s-1-.44772-1-1Zm-8.20286.66477c.28698-.07383.58794-.07401.875-.00053s.55092.21826.76712.42089l.01163.01126 4.19 4.19.00498.00498-.00004.00004c.20465.2105.35306.4691.43157.75199.0785.2829.0845.581.0176.86681-.0669.2859-.2047.5503-.40063.769-.19488.2174-.44106.3827-.7161.4806l-6.6763 2.4886-.00761.0029-.00003-.0001c-.3018.107-.62746.1275-.94032.0594s-.600501-.2222-.830541-.4449C.293328 13.293.130021 13.0105.0518304 12.7s-.0681611-.6366.0289612-.9417c.0023914-.0075.0049602-.015.0077042-.0224L2.5652 5.0648c.09213-.27758.25201-.52787.46524-.72821.21595-.2029.47963-.348.7666-.42183Z"/></svg>`;
+const CHECK_SVG = `<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M7.96405.431215c-.10711-.328136-.45996-.5073077-.78809-.4001899-.32814.1071179-.50731.4599609-.40019.7880979.30408.931507.26406 1.941167-.11279 2.845677-.13275.31863.01793.68455.33656.8173.31863.13275.68455-.01793.8173-.33656.49188-1.18062.54412-2.49848.14721-3.714325ZM10.1206 2.56112c.3419-.04754.6575.19109.7051.53298.0915.65842-.0608 1.32759-.4282 1.88155-.1908.28764-.57871.36615-.86636.17534-.28764-.1908-.36615-.57866-.17534-.86631.1989-.29985.28133-.66206.23178-1.01845-.04753-.34189.19109-.65758.53302-.70511Zm.2309 3.74936c.6464-.14677 1.3242-.04928 1.903.27371.3014.16821.4094.54892.2412.85034s-.5489.40941-.8504.24121c-.3093-.17263-.6715-.22473-1.017-.14629-.3366.07643-.67144-.13448-.74788-.47109-.07643-.33661.13448-.67144.47108-.74788Zm1.6484-3.06049c0-.55229.4477-1 1-1s1 .44771 1 1c0 .55228-.4477 1-1 1s-1-.44772-1-1Zm-8.20286.66477c.28698-.07383.58794-.07401.875-.00053s.55092.21826.76712.42089l.01163.01126 4.19 4.19.00498.00498-.00004.00004c.20465.2105.35306.4691.43157.75199.0785.2829.0845.581.0176.86681-.0669.2859-.2047.5503-.40063.769-.19488.2174-.44106.3827-.7161.4806l-6.6763 2.4886-.00761.0029-.00003-.0001c-.3018.107-.62746.1275-.94032.0594s-.600501-.2222-.830541-.4449C.293328 13.293.130021 13.0105.0518304 12.7s-.0681611-.6366.0289612-.9417c.0023914-.0075.0049602-.015.0077042-.0224L2.5652 5.0648c.09213-.27758.25201-.52787.46524-.72821.21595-.2029.47963-.348.7666-.42183Z"/></svg>`;
 // ponytail: JXL conversion window — gear marks the bar while cards are held
-const GEAR_SVG = `<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M10.166 1.6a1 1 0 0 1 .99-.84h1.688a1 1 0 0 1 .99.84l.3 1.86c.597.202 1.16.47 1.685.797l1.696-.727a1 1 0 0 1 1.22.356l.844 1.24a1 1 0 0 1-.13 1.253l-1.33 1.315c.113.435.19.884.225 1.345l1.7.763a1 1 0 0 1 .584 1.147l-.358 1.647a1 1 0 0 1-1.038.785l-1.876-.108a8.16 8.16 0 0 1-.87 1.12l.635 1.766a1 1 0 0 1-.436 1.194l-1.433.831a1 1 0 0 1-1.23-.213l-1.226-1.416a8.05 8.05 0 0 1-1.42.003l-1.225 1.413a1 1 0 0 1-1.23.213l-1.433-.831a1 1 0 0 1-.436-1.194l.634-1.764a8.16 8.16 0 0 1-.871-1.121l-1.874.107a1 1 0 0 1-1.038-.785l-.358-1.647a1 1 0 0 1 .583-1.147l1.699-.762c.035-.462.112-.911.225-1.346L2.11 7.744a1 1 0 0 1-.13-1.253l.844-1.24a1 1 0 0 1 1.22-.356l1.694.726a8.02 8.02 0 0 1 1.687-.796l.3-1.865ZM12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg>`;
+const GEAR_SVG = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M10.166 1.6a1 1 0 0 1 .99-.84h1.688a1 1 0 0 1 .99.84l.3 1.86c.597.202 1.16.47 1.685.797l1.696-.727a1 1 0 0 1 1.22.356l.844 1.24a1 1 0 0 1-.13 1.253l-1.33 1.315c.113.435.19.884.225 1.345l1.7.763a1 1 0 0 1 .584 1.147l-.358 1.647a1 1 0 0 1-1.038.785l-1.876-.108a8.16 8.16 0 0 1-.87 1.12l.635 1.766a1 1 0 0 1-.436 1.194l-1.433.831a1 1 0 0 1-1.23-.213l-1.226-1.416a8.05 8.05 0 0 1-1.42.003l-1.225 1.413a1 1 0 0 1-1.23.213l-1.433-.831a1 1 0 0 1-.436-1.194l.634-1.764a8.16 8.16 0 0 1-.871-1.121l-1.874.107a1 1 0 0 1-1.038-.785l-.358-1.647a1 1 0 0 1 .583-1.147l1.699-.762c.035-.462.112-.911.225-1.346L2.11 7.744a1 1 0 0 1-.13-1.253l.844-1.24a1 1 0 0 1 1.22-.356l1.694.726a8.02 8.02 0 0 1 1.687-.796l.3-1.865ZM12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg>`;
 // worker -> true while its batch's JXL conversions still hold the cards
 const _convertingBar = {};
 // per-worker elapsed timer for the in-flight conversion (self-clears when the
@@ -705,7 +1022,7 @@ function updateProgressBar(worker, msg) {
         const jobs = m ? m[1] : "", d = m && m[2] ? m[2] : "0", f = m && m[3] ? m[3] : "0", z = m && m[4] ? m[4] : "";
         let endText = `${CHECK_SVG} Queue finished: ${jobs} tasks - ${d} downloaded`;
         if (f !== "0") endText += `, <span style="color: #e74c3c;">${f} failed</span>`;
-        if (z) endText += ` (${z})`;
+        if (z) endText += ` (${escapeHtml(z)})`;
         endText += ` ${CHECK_SVG}`;
         container.innerHTML = `<div style="text-align:center; padding: 20px 0; font-size: 17px; font-weight: bold; color: #2ecc71; text-shadow: 0 0 10px rgba(46, 204, 113, 0.5);">${endText}</div>`;
         return;
@@ -727,7 +1044,7 @@ function updateProgressBar(worker, msg) {
             let successMatch = msg.match(/([\d]+) downloaded successfully/);
             let sc = successMatch ? successMatch[1] : "0";
             let fc = failMatch ? failMatch[1] : "0";
-            endText = `⚠ Finished: ${sc} Downloaded, <span style="color: #e74c3c;">${fc} Failed</span>`;
+            endText = `${WARN_ICON} Finished: ${sc} Downloaded, <span style="color: #e74c3c;">${fc} Failed</span>`;
         }
 
         // جایگزین کردن کل ساختار نوارها با یک متن وسط‌چین و بزرگ
@@ -739,10 +1056,10 @@ function updateProgressBar(worker, msg) {
     if (msg.includes("Phase 1")) {
         container.innerHTML = `
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:10px; margin-bottom:5px;">
-        <span><svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span>
+        <span><svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="m6.54699 10.2633 -2.8103 -2.81029c0.30897 -0.5174 0.61681 -1.05238 0.92246 -1.58357l0.00001 -0.00002c1.01621 -1.76605 2.0083 -3.49017 2.93771 -4.38696C10.1208 -1.04151 13.578 0.421966 13.578 0.421966s1.4635 3.457194 -1.0605 5.981154c-0.8894 0.92177 -2.58638 1.89901 -4.33893 2.90824l-0.00002 0 -0.00005 0.00003 -0.00004 0.00003c-0.54602 0.31442 -1.09742 0.63196 -1.63147 0.95188Zm2.14057 -6.53255c0 -0.87355 0.70815 -1.5817 1.58174 -1.5817 0.8735 0 1.5817 0.70815 1.5817 1.5817 0 0.87355 -0.7082 1.58171 -1.5817 1.58171 -0.87359 0 -1.58174 -0.70816 -1.58174 -1.58171Zm-4.0909 -0.23186c-1.41788 -0.37731 -2.74833 0.32133 -3.928816 1.40414 -0.237448 0.21781 -0.187858 0.59878 0.088141 0.76505L2.66123 6.81582l0.0022 -0.00371c0.27484 -0.46023 0.58205 -0.99335 0.89331 -1.53347l0.00003 -0.00005 0.00005 -0.0001 0.00001 -0.00001 0 -0.00001 0.00005 -0.00007c0.35541 -0.61676 0.71608 -1.24263 1.03978 -1.77951ZM7.1842 11.3387l1.14775 1.9052c0.16627 0.276 0.54725 0.3256 0.76505 0.0882 1.0832 -1.1809 1.7819 -2.5118 1.4038 -3.93024 -0.52137 0.3142 -1.0696 0.63054 -1.61266 0.94334l-0.08286 0.0477c-0.54854 0.3159 -1.09139 0.6285 -1.61594 0.9427l-0.00514 0.0031ZM2.62213 9.3429c0.26854 -0.00474 0.53528 0.04466 0.78432 0.14525 0.24903 0.10059 0.47526 0.25031 0.66517 0.44023 0.18992 0.18992 0.33964 0.41612 0.44023 0.66522 0.10059 0.249 0.14999 0.5157 0.14525 0.7843 -0.00474 0.2685 -0.06352 0.5333 -0.17283 0.7787 -0.10875 0.2441 -0.2653 0.4639 -0.4604 0.6464 -0.22177 0.2124 -0.56879 0.3785 -0.89051 0.5063 -0.34303 0.1364 -0.73445 0.2582 -1.0999 0.3579 -0.36667 0.1001 -0.71688 0.1806 -0.98135 0.2331 -0.131335 0.026 -0.247189 0.0463 -0.335989 0.0584 -0.042627 0.0058 -0.08971 0.0112 -0.133167 0.0131 -0.0197 0.0009 -0.055308 0.002 -0.096026 -0.0019 -0.019518 -0.0019 -0.057305 -0.0064 -0.102242 -0.0198 -0.029662 -0.0089 -0.144888 -0.044 -0.240883 -0.156 -0.082221 -0.0959 -0.1046054 -0.196 -0.1099979 -0.2201l-0.0000982 -0.0005c-0.0086444 -0.0386 -0.0111888 -0.0708 -0.0121888 -0.0882 -0.0020745 -0.036 -0.000506 -0.0679 0.0007215 -0.0869 0.0026628 -0.0411 0.0083355 -0.0864 0.0145069 -0.1288 0.0127737 -0.0879 0.0335265 -0.2028 0.0601107 -0.3338 0.0534708 -0.2635 0.1346528 -0.6121 0.2352338 -0.9772 0.10023 -0.3639 0.222304 -0.7535 0.358782 -1.0951 0.128082 -0.3206 0.294153 -0.6661 0.506147 -0.88738 0.18254 -0.19509 0.40233 -0.35164 0.6464 -0.46039 0.24533 -0.10931 0.51017 -0.16809 0.77871 -0.17283Z"/></svg> Downloading...</span>
         <span id="dlText_${key}">0%</span>
         </div>
-        <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_${key}" style="width:0%;"></div></div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill dl-fill" id="dlBar_${key}" style="width:0%;" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
         `;
         container.style.display = "block";
         return;
@@ -761,7 +1078,7 @@ function updateProgressBar(worker, msg) {
         let m = msg.match(/\[(\d+)%\]/);
         if (m) {
             let pct = Math.max(0, Math.min(parseInt(m[1]), 100));
-            dlBar.style.width = pct + "%";
+            setProgressFill(dlBar, pct);
             dlText.textContent = pct + "%";
         }
         return;
@@ -789,7 +1106,7 @@ function renderConvertingBar(worker, done, total, current) {
     <span>${label}</span>
     <span id="cvText_${key}">${head}</span>
     </div>
-    <div class="progress-bar-bg${current ? ' cv-indet' : ''}"><div class="progress-bar-fill cv-shimmer" id="cvBar_${key}" style="width:${pct}%; background: linear-gradient(90deg, #9b59b6, #e84393);"></div></div>
+    <div class="progress-bar-bg${current ? ' cv-indet' : ''}"><div class="progress-bar-fill cv-shimmer" id="cvBar_${key}" style="width:${pct}%; background: linear-gradient(90deg, #9b59b6, #e84393);" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"></div></div>
     `;
     container.style.display = "block";
     // the encoder is one blocking call with no intra-encode progress — tick
@@ -813,7 +1130,7 @@ function capConsole(cb, max) {
     while (cb.children.length > max) cb.removeChild(cb.firstChild);
 }
 // ponytail: single source of truth — logToConsole and clearLog shared this map verbatim
-const CONSOLE_BOX_MAP = { "main": "consoleLog_main", "neko": "consoleLog_neko", "nekos_life": "consoleLog_nekos_life", "zero": "consoleLog_zero", "safe": "consoleLog_safe", "rule34": "consoleLog_rule34", "gelbooru": "consoleLog_gelbooru", "gsbooru": "consoleLog_gsbooru", "yande": "consoleLog_yande", "kona": "consoleLog_kona", "dan": "consoleLog_dan", "sankaku": "consoleLog_sankaku", "anime_dl": "consoleLog_anime_dl", "pixiv": "consoleLog_pixiv", "eshuushuu": "consoleLog_eshuushuu", "nekosapi": "consoleLog_nekosapi", "nekosia": "consoleLog_nekosia", "x": "consoleLog_x" };
+const CONSOLE_BOX_MAP = { "neko": "consoleLog_neko", "nekos_life": "consoleLog_nekos_life", "zero": "consoleLog_zero", "safe": "consoleLog_safe", "rule34": "consoleLog_rule34", "gelbooru": "consoleLog_gelbooru", "gsbooru": "consoleLog_gsbooru", "yande": "consoleLog_yande", "kona": "consoleLog_kona", "dan": "consoleLog_dan", "sankaku": "consoleLog_sankaku", "anime_dl": "consoleLog_anime_dl", "pixiv": "consoleLog_pixiv", "eshuushuu": "consoleLog_eshuushuu", "nekosapi": "consoleLog_nekosapi", "nekosia": "consoleLog_nekosia", "x": "consoleLog_x" };
 // ponytail: hide image filenames in log/toast text — names still drive thumbs & actions
 function hideFileNames(s) {
     return String(s).replace(/\b[\w\-.]+(?:[/\\][\w\-.]+)*\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|mp4|webm|mov|avi|mkv)\b/gi, "image").replace(/\s{2,}/g, " ").trim();
@@ -867,14 +1184,22 @@ function flushPendingThumbs() {
     if (fps.length) fetch("/api/gallery/warm_thumbs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filepaths: fps }) }).catch(() => {});
     list.forEach(i => {
         if (!i.isConnected || !i.dataset.ob) return;
-        i.onerror = () => thumbRetry(i);
+        // no i.onerror here: ux.js's delegated capture-phase error handler
+        // already calls thumbRetry for data-img="thumb" — assigning both
+        // double-incremented the retry ladder
         i.src = i.dataset.ob.split('?')[0] + '?r=' + Date.now();
     });
 }
 function logToConsole(tabID, msg) {
     let boxMap = CONSOLE_BOX_MAP;
-    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "consoleLog_main");
-    if (!cb) return;
+    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "");
+    // jxl-auto conversion lines are background bookkeeping, not news:
+    // they used to fall through to the unmapped-worker toast below and
+    // pop up bottom-right after every download. Drop them here.
+    if (String(tabID).toLowerCase() === "jxl-auto") return;
+    // no consoleLog_main element exists: an unmapped worker's line used
+    // to vanish silently — surface it as a toast instead
+    if (!cb) { if (typeof showToast === "function") showToast(hideFileNames(String(msg))); return; }
 
     let raw = String(msg);
 
@@ -907,12 +1232,12 @@ function logToConsole(tabID, msg) {
             });
             let artistNames = cats.artist || [];
             delete cats.artist;
-            var logArtistBadge = artistNames.map(a => `<span onclick="searchGalleryTag('${escJs(a)}')" oncontextmenu="tagContextMenu(event,'${escJs(a)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(a)}" data-sel-site="${escapeHtml(tabID)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(a))}</span>`).join('');
+            var logArtistBadge = artistNames.map(a => `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(a)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(a)}" data-sel-site="${escapeHtml(tabID)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(a))}</span>`).join('');
             // ponytail: log cards show plain tag text — only the artist keeps a colored badge
-            tagsHtml = `<span style="color: var(--text-color); opacity: 0.85;">` + Object.values(cats).flat().map(t => `<span style="cursor:pointer;" onclick="searchGalleryTag('${escJs(t)}')" oncontextmenu="tagContextMenu(event,'${escJs(t)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>`;
+            tagsHtml = `<span style="color: var(--text-color); opacity: 0.85;">` + Object.values(cats).flat().map(t => `<span style="cursor:pointer;" data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>`;
         } else {
             var logArtistBadge = "";
-            tagsHtml = (tagsStr && tagsStr !== "No tags") ? `<span style="color: var(--text-color); opacity: 0.85;">` + tagsStr.split(', ').map(t => `<span style="cursor:pointer;" onclick="searchGalleryTag('${escJs(t)}')" oncontextmenu="tagContextMenu(event,'${escJs(t)}','${escJs(tabID)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>` : "No tags";
+            tagsHtml = (tagsStr && tagsStr !== "No tags") ? `<span style="color: var(--text-color); opacity: 0.85;">` + tagsStr.split(', ').map(t => `<span style="cursor:pointer;" data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(t)}" data-arg2="${escapeHtml(tabID)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="${escapeHtml(tabID)}">${escapeHtml(cleanTagDisplay(t))}</span>`).join(', ') + `</span>` : "No tags";
         }
         // filenames may contain spaces (anime_dl: "Tag Name_123.jpg") — the
         // token after "Downloaded" truncates there and the viewer's tag-box
@@ -947,7 +1272,7 @@ function logToConsole(tabID, msg) {
         let ext = fn.split('.').pop().toLowerCase();
         let isVideo = ['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext);
         let fallbackSrc = isVideo
-            ? `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><rect width='90' height='90' fill='%231a1c29' rx='8'/><text x='45' y='55' font-size='30' text-anchor='middle'>🎬</text></svg>`
+            ? `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><rect width='90' height='90' fill='%231a1c29' rx='8'/><rect x='27' y='30' width='36' height='30' rx='5' fill='none' stroke='%23888888' stroke-width='3'/><path d='M41 38.5v13l11-6.5z' fill='%23888888'/></svg>`
             : `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><rect width='90' height='90' fill='%231a1c29' rx='8'/><g transform='translate(26,26) scale(2.714)'><path fill='%23888888' fill-rule='evenodd' clip-rule='evenodd' d='M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z'/></g></svg>`;
 
         let card = document.createElement("div");
@@ -955,16 +1280,16 @@ function logToConsole(tabID, msg) {
         if (logRating) card.dataset.rating = logRating;
         if (ratingBlurred(logRating)) card.classList.add("is-nsfw");
         let thumbSrc = withBase('/api/gallery/thumb/' + pathUrlStr);
-        let safeFn = escJs(fn);
+        let safeFn = escapeHtml(fn);
         const logHoverKind = isVideo ? 'video' : (ext === 'gif' ? 'gif' : '');
         const logFullU = fullImageUrl(pathUrlStr, fn);
         const logHoverU = logHoverKind === 'video' ? previewImageUrl(pathUrlStr, fn) : logFullU;
-        const logHoverAttr = logHoverKind ? ` data-hover="${logHoverKind}" data-hover-src="${logHoverU}" data-thumb="${thumbSrc}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
+        const logHoverAttr = logHoverKind ? ` data-hover="${logHoverKind}" data-hover-src="${logHoverU}" data-thumb="${thumbSrc}"` : '';
 
         card.innerHTML = `
         <div class="img-card-left"${logHoverAttr}>
         <!-- استفاده از Date.now برای جلوگیری از باگ لود شدن -->
-        <img src="${thumbSrc}" data-ofi="${pathUrlStr}" onclick="openFullImage('${pathUrlStr}', '${safeFn}', this)" data-fb="${fallbackSrc}" onerror="thumbRetry(this)" onload="thumbLoaded(this)" style="cursor: pointer;">${isVideo ? '<span class="gallery-card-play"></span>' : ''}
+        <img src="${thumbSrc}" data-ofi="${pathUrlStr}" data-action="open-full" data-arg="${pathUrlStr}" data-arg2="${safeFn}" data-fb="${fallbackSrc}" data-img="thumb" style="cursor: pointer;">${isVideo ? '<span class="gallery-card-play"></span>' : ''}
         </div>
         <div class="img-card-right">
         <div class="img-card-title" style="display:flex;align-items:center;gap:8px;opacity:1;padding:2px;"><span style="display:inline-flex;gap:6px;flex-shrink:0;">${logArtistBadge}</span></div>
@@ -977,7 +1302,7 @@ function logToConsole(tabID, msg) {
     }
 
     if (raw.includes("[FAILED]") || raw.includes("ERROR") || raw.includes("BAN") || raw.includes("API Alert:")) {
-        showToast(hideFileNames(raw.replace(/\[.*?\]/g, '').split("|PATH|")[0].trim()), { warn: true, icon: `<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.89003 1.0499C7.80611 0.886097 7.67861 0.748632 7.52158 0.652642 7.36455 0.556651 7.18407 0.505859 7.00003 0.505859c-0.18405 0 -0.36453 0.050792 -0.52156 0.146783 -0.15703 0.09599 -0.28453 0.233455 -0.36844 0.397258l-5.500004 11c-0.07671 0.1522 -0.113232 0.3215 -0.106098 0.4919 0.007134 0.1703 0.057688 0.3359 0.146861 0.4812 0.089172 0.1453 0.214003 0.2654 0.362641 0.3488 0.14863 0.0835 0.31613 0.1276 0.4866 0.1281H12.5c0.1705 -0.0005 0.338 -0.0446 0.4866 -0.1281 0.1487 -0.0834 0.2735 -0.2035 0.3627 -0.3488 0.0891 -0.1453 0.1397 -0.3109 0.1468 -0.4812 0.0072 -0.1704 -0.0294 -0.3397 -0.1061 -0.4919l-5.49997 -11Z"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 5v3.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c-0.13807 0 -0.25 -0.1119 -0.25 -0.25s0.11193 -0.25 0.25 -0.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c0.13807 0 0.25 -0.1119 0.25 -0.25s-0.11193 -0.25 -0.25 -0.25"/></svg>` });
+        showToast(hideFileNames(raw.replace(/\[.*?\]/g, '').split("|PATH|")[0].trim()), { warn: true, icon: `<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.89003 1.0499C7.80611 0.886097 7.67861 0.748632 7.52158 0.652642 7.36455 0.556651 7.18407 0.505859 7.00003 0.505859c-0.18405 0 -0.36453 0.050792 -0.52156 0.146783 -0.15703 0.09599 -0.28453 0.233455 -0.36844 0.397258l-5.500004 11c-0.07671 0.1522 -0.113232 0.3215 -0.106098 0.4919 0.007134 0.1703 0.057688 0.3359 0.146861 0.4812 0.089172 0.1453 0.214003 0.2654 0.362641 0.3488 0.14863 0.0835 0.31613 0.1276 0.4866 0.1281H12.5c0.1705 -0.0005 0.338 -0.0446 0.4866 -0.1281 0.1487 -0.0834 0.2735 -0.2035 0.3627 -0.3488 0.0891 -0.1453 0.1397 -0.3109 0.1468 -0.4812 0.0072 -0.1704 -0.0294 -0.3397 -0.1061 -0.4919l-5.49997 -11Z"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 5v3.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c-0.13807 0 -0.25 -0.1119 -0.25 -0.25s0.11193 -0.25 0.25 -0.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c0.13807 0 0.25 -0.1119 0.25 -0.25s-0.11193 -0.25 -0.25 -0.25"/></svg>` });
         return;
     }
 
@@ -999,7 +1324,7 @@ function logToConsole(tabID, msg) {
         clean = clean.replace(/⚠️?/g, WARN_ICON);
         let card = document.createElement("div");
         card.className = "log-item system";
-        card.innerHTML = `<span style="font-size:16px;display:inline-flex;"><svg width="1em" height="1em" viewBox="0 0 48 48" fill="none"><path fill="currentColor" fill-rule="evenodd" d="M18.98 2.458c0.805 -0.423 2.358 -0.958 5.02 -0.958s4.215 0.535 5.022 0.958c0.612 0.32 0.97 0.83 1.174 1.256 0.29 0.605 0.925 1.97 1.48 3.449a18.483 18.483 0 0 1 3.063 1.771c1.56 -0.26 3.061 -0.39 3.731 -0.443 0.47 -0.036 1.09 0.02 1.675 0.39 0.77 0.486 2.01 1.563 3.34 3.869 1.332 2.306 1.644 3.918 1.681 4.828 0.029 0.69 -0.233 1.255 -0.5 1.645a44.816 44.816 0 0 1 -2.25 3.01 18.738 18.738 0 0 1 0 3.534 44.867 44.867 0 0 1 2.25 3.01c0.267 0.39 0.529 0.954 0.5 1.645 -0.037 0.91 -0.35 2.522 -1.68 4.828 -1.332 2.306 -2.572 3.383 -3.341 3.87 -0.584 0.37 -1.204 0.425 -1.675 0.389a44.829 44.829 0 0 1 -3.731 -0.443 18.478 18.478 0 0 1 -3.063 1.771 44.816 44.816 0 0 1 -1.48 3.449c-0.204 0.426 -0.562 0.935 -1.174 1.256 -0.807 0.422 -2.36 0.958 -5.022 0.958 -2.662 0 -4.215 -0.535 -5.022 -0.958 -0.612 -0.32 -0.97 -0.83 -1.174 -1.256 -0.29 -0.605 -0.925 -1.97 -1.48 -3.449a18.48 18.48 0 0 1 -3.063 -1.771c-1.56 0.26 -3.062 0.39 -3.732 0.443 -0.47 0.036 -1.09 -0.02 -1.674 -0.39 -0.77 -0.486 -2.01 -1.563 -3.34 -3.869 -1.332 -2.306 -1.645 -3.918 -1.682 -4.828 -0.028 -0.69 0.234 -1.255 0.5 -1.645a44.84 44.84 0 0 1 2.25 -3.01 18.727 18.727 0 0 1 0 -3.534 44.844 44.844 0 0 1 -2.25 -3.01c-0.266 -0.39 -0.528 -0.954 -0.5 -1.645 0.038 -0.91 0.35 -2.522 1.681 -4.828 1.331 -2.306 2.572 -3.383 3.341 -3.87 0.584 -0.37 1.204 -0.425 1.675 -0.389 0.67 0.052 2.17 0.184 3.73 0.443a18.48 18.48 0 0 1 3.064 -1.771 44.852 44.852 0 0 1 1.48 -3.449c0.204 -0.426 0.562 -0.935 1.174 -1.256ZM32 24a8 8 0 1 1 -16 0 8 8 0 0 1 16 0Z" clip-rule="evenodd"></path></svg></span> <span style="flex:1;">${clean}</span>`;
+        card.innerHTML = `<span style="font-size:16px;display:inline-flex;"><svg class="icon" viewBox="0 0 48 48" data-grid="48" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M18.98 2.458c0.805 -0.423 2.358 -0.958 5.02 -0.958s4.215 0.535 5.022 0.958c0.612 0.32 0.97 0.83 1.174 1.256 0.29 0.605 0.925 1.97 1.48 3.449a18.483 18.483 0 0 1 3.063 1.771c1.56 -0.26 3.061 -0.39 3.731 -0.443 0.47 -0.036 1.09 0.02 1.675 0.39 0.77 0.486 2.01 1.563 3.34 3.869 1.332 2.306 1.644 3.918 1.681 4.828 0.029 0.69 -0.233 1.255 -0.5 1.645a44.816 44.816 0 0 1 -2.25 3.01 18.738 18.738 0 0 1 0 3.534 44.867 44.867 0 0 1 2.25 3.01c0.267 0.39 0.529 0.954 0.5 1.645 -0.037 0.91 -0.35 2.522 -1.68 4.828 -1.332 2.306 -2.572 3.383 -3.341 3.87 -0.584 0.37 -1.204 0.425 -1.675 0.389a44.829 44.829 0 0 1 -3.731 -0.443 18.478 18.478 0 0 1 -3.063 1.771 44.816 44.816 0 0 1 -1.48 3.449c-0.204 0.426 -0.562 0.935 -1.174 1.256 -0.807 0.422 -2.36 0.958 -5.022 0.958 -2.662 0 -4.215 -0.535 -5.022 -0.958 -0.612 -0.32 -0.97 -0.83 -1.174 -1.256 -0.29 -0.605 -0.925 -1.97 -1.48 -3.449a18.48 18.48 0 0 1 -3.063 -1.771c-1.56 0.26 -3.062 0.39 -3.732 0.443 -0.47 0.036 -1.09 -0.02 -1.674 -0.39 -0.77 -0.486 -2.01 -1.563 -3.34 -3.869 -1.332 -2.306 -1.645 -3.918 -1.682 -4.828 -0.028 -0.69 0.234 -1.255 0.5 -1.645a44.84 44.84 0 0 1 2.25 -3.01 18.727 18.727 0 0 1 0 -3.534 44.844 44.844 0 0 1 -2.25 -3.01c-0.266 -0.39 -0.528 -0.954 -0.5 -1.645 0.038 -0.91 0.35 -2.522 1.681 -4.828 1.331 -2.306 2.572 -3.383 3.341 -3.87 0.584 -0.37 1.204 -0.425 1.675 -0.389 0.67 0.052 2.17 0.184 3.73 0.443a18.48 18.48 0 0 1 3.064 -1.771 44.852 44.852 0 0 1 1.48 -3.449c0.204 -0.426 0.562 -0.935 1.174 -1.256ZM32 24a8 8 0 1 1 -16 0 8 8 0 0 1 16 0Z" clip-rule="evenodd"></path></svg></span> <span style="flex:1;">${clean}</span>`;
         appendLogCard(cb, card);
         return;
     }
@@ -1037,14 +1362,14 @@ function renderRule34Tags() {
 
     let hasNegative = currentRule34Tags.some(function(t) { return t.startsWith('-'); });
     if (hasNegative) {
-        if (methodSelect) { methodSelect.value = "and"; methodSelect.disabled = true; }
+        if (methodSelect) { if (methodSelect.value !== "and") setSelectValue(methodSelect, "and"); methodSelect.disabled = true; }
     } else {
         if (methodSelect) methodSelect.disabled = false;
     }
 
     renderTagChips(container, currentRule34Tags, null, "removeRule34Tag",
         { firstClass: 'positive', subClass: 'positive', neutralClass: 'positive',
-          firstIcon: '✔ ', otherIcon: '✔ ' });
+          firstIcon: ZERO_CHECK_ICON, otherIcon: ZERO_CHECK_ICON });
 }
 
 // --- Gelbooru interactive tags (mirrors rule34; joined with ' ' for the worker) ---
@@ -1082,7 +1407,7 @@ function renderTagChips(container, tags, subTags, removeName, opts) {
         const text = isNeg ? t.substring(1) : t;
         const cls = isNeg ? negClass : (idx === 0 ? firstClass : (subTags && subTags.has(t) ? subClass : neutralClass));
         const icon = isNeg ? '− ' : (idx === 0 ? firstIcon : otherIcon);
-        return '<span class="v-tag ' + cls + '" onclick="' + removeName + '(\'' + escJs(t) + '\')" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
+        return '<span class="v-tag ' + cls + '" data-action="chip-remove" data-arg="' + escapeHtml(removeName) + '" data-arg2="' + escapeHtml(t) + '" tabindex="0" role="button" aria-label="Remove tag ' + escapeHtml(cleanTagDisplay(text)) + '" style="cursor:pointer;" title="Click to remove">' + icon + escapeHtml(cleanTagDisplay(text)) + '</span>';
     }).join('');
 }
 function makeChips(name) {
@@ -1134,7 +1459,7 @@ function renderNekosapiTagDropdown() {
     }).map(function(t) {
         let exc = currentNekosapiTags.includes('-' + t);
         let inc = currentNekosapiTags.includes(t);
-        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escJs(t) + '" onclick="nekosapiTagToggle(this, 0)" oncontextmenu="return nekosapiTagToggle(this, 1)"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1"' + (inc ? ' checked' : '') + '></div>';
+        return '<div class="dd-item' + (exc ? ' dd-excl' : '') + '" data-tag="' + escapeHtml(t) + '" data-action="nekosapi-toggle" data-ctx="nekosapi-toggle" tabindex="0" role="checkbox" aria-checked="' + (exc ? 'mixed' : String(inc)) + '" aria-label="' + escapeHtml(cleanTagDisplay(t)) + (exc ? ' (excluded)' : '') + '" title="Enter/Space: include · Delete: exclude"><span>' + escapeHtml(cleanTagDisplay(t)) + '</span><input type="checkbox" tabindex="-1" aria-hidden="true"' + (inc ? ' checked' : '') + '></div>';
     }).join('');
 }
 
@@ -1151,6 +1476,7 @@ function nekosapiTagToggle(el, isRight) {
     const exc = !!next && next[0] === '-';
     el.classList.toggle('dd-excl', exc);
     el.querySelector('input').checked = !!next && !exc;
+    el.setAttribute('aria-checked', exc ? 'mixed' : String(!!next));
     let hidden = document.getElementById("nekosapiTag");
     if (hidden) hidden.value = currentNekosapiTags.join(" ");
     return false;
@@ -1166,6 +1492,9 @@ function syncNekosapiTags() {
 let watcherTags = [];
 let gelWatchers = [];
 let editingWatcherId = null;
+let _gelWatchersSeq = 0;
+let _watcherSaving = false;
+const _watcherBusy = new Set();  // ids with a toggle/delete in flight
 
 function addWatcherTag() {
     let input = document.getElementById("watcherTag");
@@ -1185,8 +1514,6 @@ function renderWatcherTags() {
     if (!container) return;
     renderTagChips(container, watcherTags, null, "removeWatcherTag");
 }
-function onWatcherRatingChange() { onMultiRatingChange('watcherRatingDropdown', 'watcherGelRating'); }
-
 function watcherSourceId() {
     const el = document.getElementById("watcherSource");
     return (el && el.value) || "gelbooru";
@@ -1220,12 +1547,17 @@ function onWatcherSourceChange(sel) {
 }
 
 async function loadGelWatchers() {
+    // Sequenced: overlapping loads (tab switch + save + check-now
+    // timer) could land out of order and resurrect a deleted or
+    // re-enabled watcher in the list.
+    const seq = ++_gelWatchersSeq;
     try {
         const r = await fetch("/api/watchers");
         const d = await r.json();
+        if (seq !== _gelWatchersSeq) return;
         gelWatchers = d.watchers || [];
         renderGelWatcherList();
-    } catch (e) { console.error("watchers load failed", e); }
+    } catch (e) { if (seq === _gelWatchersSeq) console.error("watchers load failed", e); }
 }
 
 function relTime(ts) {
@@ -1253,22 +1585,42 @@ function renderGelWatcherList() {
         return `<div style="border:1px solid var(--border-color); border-radius:8px; padding:8px 10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <div style="flex:1; min-width:200px;">
                 <div style="font-size:13px; font-weight:bold;">${escapeHtml(w.tags.map(t => t.startsWith("-") ? "-" + cleanTagDisplay(t.slice(1)) : cleanTagDisplay(t)).join(" "))}${state}</div>
-                <div style="font-size:11px; opacity:0.7;">${escapeHtml(site)} · ${escapeHtml(ratings)} · checked ${last} · every ${w.interval_minutes} min</div>
+                <div style="font-size:11px; opacity:0.7;">${escapeHtml(site)} · ${escapeHtml(ratings)} · checked ${last} · every ${escapeHtml(String(w.interval_minutes))} min</div>
                 ${err}${pending}
             </div>
-            <button class="action-btn" onclick="editGelWatcher('${escJs(w.watcher_id)}')">Edit</button>
-            <button class="action-btn" onclick="toggleGelWatcher('${escJs(w.watcher_id)}', ${!w.enabled})">${w.enabled ? "Disable" : "Enable"}</button>
-            <button class="action-btn stop-btn" onclick="deleteGelWatcher('${escJs(w.watcher_id)}')" title="Delete watcher" style="display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="action-btn" data-action="watcher-edit" data-arg="${escapeHtml(w.watcher_id)}">Edit</button>
+            <button class="action-btn" data-action="watcher-toggle" data-arg="${escapeHtml(w.watcher_id)}" data-arg2="${!w.enabled}">${w.enabled ? "Disable" : "Enable"}</button>
+            <button class="action-btn stop-btn" data-action="watcher-delete" data-arg="${escapeHtml(w.watcher_id)}" title="Delete watcher" style="display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>`;
     }).join("");
 }
 
 async function saveGelWatcher() {
+    // Double-submit guard: a second click while the POST is in
+    // flight created a duplicate watcher (create) or raced the
+    // update against itself.
+    if (_watcherSaving) return;
     if (!watcherTags.length) { showToast("Add at least one tag first", { warn: true }); return; }
+    _watcherSaving = true;
+    const saveBtn = document.getElementById("watcherSaveBtn");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+        await _saveGelWatcherOnce();
+    } finally {
+        _watcherSaving = false;
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+
+async function _saveGelWatcherOnce() {
     const body = {
         source: watcherSourceId(),
         tags: watcherTags,
-        ratings: (document.getElementById("watcherGelRating").value || "").split(/\s+/).filter(Boolean),
+        // rating-less sources hide the dropdown; its stale value must
+        // not ride along (the server rejects ratings it cannot apply)
+        ratings: (NOTIF_SOURCES[watcherSourceId()] || {}).ratings === false
+            ? []
+            : (document.getElementById("watcherGelRating").value || "").split(/\s+/).filter(Boolean),
         interval_minutes: parseInt(document.getElementById("watcherInterval").value, 10) || 5,
     };
     const url = editingWatcherId ? "/api/watchers/" + editingWatcherId : "/api/watchers";
@@ -1331,11 +1683,21 @@ const TAG_EXCLUDE_LABELS = {
 const TAG_EXCLUDE_SUGGEST = { zero: "zerochan" };
 const TAG_EXCLUDE_SPACE_SITES = ["anime_dl", "eshuushuu", "nekosapi", "zero"];
 let tagExcludeTags = [];
+let _tagExcludeSeq = 0;
 let siteTagExcludes = {};
+// every load/save runs through one chain, in issue order: two rapid
+// add/remove clicks must not POST out of order (the older list landing
+// last would resurrect a removed tag), and a load issued after a save
+// must read the saved state, not race it
+const _queueTagExclude = _promiseChain();
+const _tagExcludeDirty = new Set();  // sites saved before the boot fetch lands
 const siteTagExcludesReady = fetch("/api/tag-excludes")
     .then(function(r) { return r.json(); })
     .then(function(d) {
-        siteTagExcludes = d.all || {};
+        const all = d.all || {};
+        // a save that beat the boot fetch is newer than its snapshot
+        _tagExcludeDirty.forEach(function(site) { all[site] = siteTagExcludes[site]; });
+        siteTagExcludes = all;
         renderNekosapiTagDropdown();
     })
     .catch(function() {});
@@ -1396,21 +1758,35 @@ function tagExcludeValues(site) {
     return chipsFromTyped(raw);
 }
 
-async function loadTagExcludes() {
+function loadTagExcludes() {
     const site = tagExcludeSiteId();
-    try {
-        const r = await fetch("/api/tag-excludes?site=" + encodeURIComponent(site));
-        const d = await r.json();
-        tagExcludeTags = d.tags || [];
-        siteTagExcludes[site] = tagExcludeTags.slice();
-    } catch (e) { tagExcludeTags = []; }
-    stripExcludedChips(site, tagExcludeTags);
-    renderTagExcludeChips();
+    const box = document.getElementById("tagExcludeChips");
+    if (box) { box.innerHTML = '<span class="tag-exclude-empty">Loading…</span>'; box.style.pointerEvents = 'none'; box.style.opacity = '.55'; }
+    const addBtn = document.querySelector('[data-arg="addTagExclude"]');
+    if (addBtn) addBtn.disabled = true;
+    const seq = ++_tagExcludeSeq;
+    return _queueTagExclude(async function() {
+        let tags;
+        try {
+            const r = await fetch("/api/tag-excludes?site=" + encodeURIComponent(site));
+            if (!r.ok) throw new Error("tag-excludes " + r.status);
+            const d = await r.json();
+            tags = d.tags || [];
+        } catch (e) { return; }  // transient failure keeps the known list
+        siteTagExcludes[site] = tags.slice();
+        if (seq !== _tagExcludeSeq || tagExcludeSiteId() !== site) return;
+        tagExcludeTags = tags;
+        stripExcludedChips(site, tagExcludeTags);
+        renderTagExcludeChips();
+    });
 }
 
 function renderTagExcludeChips() {
     const box = document.getElementById("tagExcludeChips");
     if (!box) return;
+    box.style.pointerEvents = ''; box.style.opacity = '';
+    const addBtn2 = document.querySelector('[data-arg="addTagExclude"]');
+    if (addBtn2) addBtn2.disabled = false;
     const site = tagExcludeSiteId();
     const cap = TAG_EXCLUDE_MAX[site];
     const hint = document.getElementById("tagExcludeHint");
@@ -1418,30 +1794,51 @@ function renderTagExcludeChips() {
         ? `${TAG_EXCLUDE_LABELS[site] || site} free accounts allow at most ${cap} excluded tags (3-tag search limit).`
         : `These tags are excluded from every download on ${TAG_EXCLUDE_LABELS[site] || site}.`;
     if (!tagExcludeTags.length) {
-        box.innerHTML = '<span style="opacity:0.6; font-size:12px;">No excluded tags for this site yet.</span>';
+        box.innerHTML = '<span class="tag-exclude-empty">No excluded tags for this site yet.</span>';
         return;
     }
     box.innerHTML = tagExcludeTags.map(function(t) {
-        return '<span class="v-tag warning" onclick="removeTagExclude(\'' + escJs(t) + '\')" style="cursor:pointer;" title="Click to remove">− ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
+        return '<span class="v-tag warning" data-action="remove-tag-exclude" data-arg="' + escapeHtml(t) + '" tabindex="0" role="button" aria-label="Remove excluded tag ' + escapeHtml(t) + '" title="Click to remove">' + ICON_X + ' ' + escapeHtml(cleanTagDisplay(t)) + '</span>';
     }).join('');
 }
 
-async function saveTagExcludes(next) {
-    const site = tagExcludeSiteId();
-    const r = await fetch("/api/tag-excludes", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site: site, tags: next })
+// next may be a mutator(currentTags) -> nextTags|null: it runs inside the
+// chain against the latest list, so rapid clicks compose instead of each
+// snapshotting the pre-click list and undoing the previous click
+function saveTagExcludes(next, site) {
+    site = site || tagExcludeSiteId();
+    const seq = ++_tagExcludeSeq;
+    return _queueTagExclude(async function() {
+        // siteTagExcludes is updated by every landed save/load; the chip
+        // list only renders for the latest seq, so it can lag one save
+        const current = siteTagExcludes[site] || (site === tagExcludeSiteId() ? tagExcludeTags : []);
+        const tags = typeof next === "function" ? next(current.slice()) : next;
+        if (!tags) return false;
+        let r, d;
+        try {
+            r = await fetch("/api/tag-excludes", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ site: site, tags: tags })
+            });
+            d = await r.json();
+        } catch (e) {
+            showToast("Failed to save excluded tags", { warn: true, icon: WARN_ICON });
+            return false;
+        }
+        if (!r.ok) {
+            showToast(d.error || "Failed to save excluded tags", { warn: true, icon: WARN_ICON });
+            return false;
+        }
+        const saved = d.tags || [];
+        siteTagExcludes[site] = saved.slice();
+        _tagExcludeDirty.add(site);
+        if (seq === _tagExcludeSeq && tagExcludeSiteId() === site) {
+            tagExcludeTags = saved;
+            stripExcludedChips(site, tagExcludeTags);
+            renderTagExcludeChips();
+        }
+        return true;
     });
-    const d = await r.json();
-    if (!r.ok) {
-        showToast(d.error || "Failed to save excluded tags", { warn: true, icon: WARN_ICON });
-        return false;
-    }
-    tagExcludeTags = d.tags || [];
-    siteTagExcludes[site] = tagExcludeTags.slice();
-    stripExcludedChips(site, tagExcludeTags);
-    renderTagExcludeChips();
-    return true;
 }
 
 async function addTagExclude() {
@@ -1449,38 +1846,52 @@ async function addTagExclude() {
     if (!input) return;
     const site = tagExcludeSiteId();
     const cap = TAG_EXCLUDE_MAX[site] || 20;
-    const next = tagExcludeTags.slice();
-    let overflow = false;
-    tagExcludeValues(site).forEach(function(val) {
-        if (!next.includes(val)) next.push(val);
-        if (next.length > cap) overflow = true;
-    });
+    const values = tagExcludeValues(site);
+    const typed = input.value;
+    let overflow = false, unchanged = false;
+    const saved = await saveTagExcludes(function(current) {
+        const next = current.slice();
+        values.forEach(function(val) {
+            if (!next.includes(val)) next.push(val);
+            if (next.length > cap) overflow = true;
+        });
+        if (overflow) return null;
+        if (next.length === current.length) { unchanged = true; return null; }
+        return next;
+    }, site);
     if (overflow) {
         showToast(`${TAG_EXCLUDE_LABELS[site] || site} allows at most ${cap} excluded tags`, { warn: true, icon: WARN_ICON });
         return;
     }
-    if (next.length === tagExcludeTags.length) {
-        input.value = ""; delete input.dataset.raw;
-        return;
-    }
-    if (await saveTagExcludes(next)) {
+    if ((saved || unchanged) && input.value === typed) {
         input.value = ""; delete input.dataset.raw;
     }
 }
 
 async function removeTagExclude(tag) {
-    await saveTagExcludes(tagExcludeTags.filter(function(t) { return t !== tag; }));
+    const site = tagExcludeSiteId();
+    await saveTagExcludes(function(current) {
+        return current.filter(function(t) { return t !== tag; });
+    }, site);
 }
 
 async function toggleGelWatcher(id, enabled) {
-    await fetch("/api/watchers/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: enabled }) });
-    await loadGelWatchers();
+    if (_watcherBusy.has(id)) return;
+    _watcherBusy.add(id);
+    try {
+        await fetch("/api/watchers/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: enabled }) });
+        await loadGelWatchers();
+    } finally { _watcherBusy.delete(id); }
 }
 
 async function deleteGelWatcher(id) {
-    if (!await customConfirm("Delete this watcher? Its notifications stay in the Notifications tab.", "Delete")) return;
-    await fetch("/api/watchers/" + id, { method: "DELETE" });
-    await loadGelWatchers();
+    if (_watcherBusy.has(id)) return;
+    _watcherBusy.add(id);
+    try {
+        if (!await customConfirm("Delete this watcher? Its notifications stay in the Notifications tab.", "Delete")) return;
+        await fetch("/api/watchers/" + id, { method: "DELETE" });
+        await loadGelWatchers();
+    } finally { _watcherBusy.delete(id); }
 }
 
 function checkGelWatchersNow() {
@@ -1573,16 +1984,82 @@ function removeZerochanTag(tag) {
     zerochanSubTags.forEach(function(t) { if (tagKey(t) === key) zerochanSubTags.delete(t); });
     renderZerochanTags();
 }
-const ZERO_STAR_ICON = '<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="M7 0.276855c-0.19843 0 -0.39272 0.056768 -0.55993 0.163603 -0.16508 0.10547 -0.29697 0.255388 -0.38055 0.432443L4.47196 4.07799c-0.00312 0.0063 -0.00611 0.01266 -0.00896 0.01909 -0.00071 0.00159 -0.00183 0.00298 -0.00324 0.00401 -0.00141 0.00103 -0.00306 0.00168 -0.0048 0.00187 -0.00609 0.00067 -0.01217 0.00146 -0.01823 0.00236l-3.495581 0.51786c-0.193204 0.01879 -0.377444 0.09129 -0.531759 0.20949 -0.159672 0.12231 -0.280454 0.28829 -0.3477142 0.47784 -0.06726016 0.18955 -0.0781133 0.39454 -0.0312442 0.59014 0.0466876 0.19483 0.1486564 0.37202 0.2936224 0.51027L2.88283 8.87974l-0.00004 0.00005 0.00587 0.00548c0.00365 0.00342 0.0064 0.00769 0.00798 0.01244 0.00158 0.00474 0.00195 0.00981 0.00107 0.01473l-0.00056 0.00327 -0.60974 3.56839 -0.00015 0.0009c-0.0335 0.1934 -0.01214 0.3923 0.06167 0.5741 0.07391 0.1822 0.19747 0.3399 0.3566 0.4553 0.15914 0.1153 0.34746 0.1837 0.54354 0.1973 0.19569 0.0136 0.39127 -0.0279 0.56457 -0.1197l0.00006 -0.0001 0.00099 -0.0005 3.14948 -1.6645c0.01129 -0.0049 0.0235 -0.0075 0.03585 -0.0075s0.02455 0.0026 0.03585 0.0075l3.14943 1.6645 0.0006 0.0003c0.1734 0.0921 0.3692 0.1337 0.565 0.12 0.1961 -0.0136 0.3844 -0.082 0.5436 -0.1973 0.1591 -0.1154 0.2827 -0.2731 0.3566 -0.4553 0.0738 -0.1818 0.0951 -0.3806 0.0617 -0.5739l-0.0002 -0.0011 -0.6097 -3.5684 -0.0006 -0.00326c-0.0009 -0.00492 -0.0005 -0.00999 0.0011 -0.01473 0.0015 -0.00474 0.0043 -0.00902 0.0079 -0.01244l0.0001 0.00005 0.0058 -0.00558 2.5588 -2.46885c0.1449 -0.13825 0.2469 -0.31542 0.2936 -0.51024 0.0468 -0.1956 0.036 -0.40059 -0.0313 -0.59014 -0.0672 -0.18955 -0.188 -0.35553 -0.3477 -0.47784 -0.1543 -0.1182 -0.3385 -0.1907 -0.5317 -0.20949l-3.49562 -0.51786c-0.00606 -0.0009 -0.01214 -0.00169 -0.01823 -0.00236 -0.00174 -0.00019 -0.0034 -0.00084 -0.00481 -0.00187 -0.00141 -0.00103 -0.00252 -0.00242 -0.00323 -0.00401 -0.00285 -0.00643 -0.00584 -0.01279 -0.00896 -0.01909L7.94048 0.872887C7.8569 0.695838 7.72501 0.545925 7.55994 0.440458 7.39272 0.333623 7.19843 0.276855 7 0.276855Z"/></svg>';
-const ZERO_CHECK_ICON = '<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" d="M13.637 1.198a1 1 0 0 1 0.134 1.408l-8.04 9.73 -0.003 0.002a1.922 1.922 0 0 1 -1.5 0.693 1.923 1.923 0 0 1 -1.499 -0.748l-0.001 -0.002L0.21 9.045a1 1 0 1 1 1.578 -1.228l2.464 3.167 7.976 -9.652a1 1 0 0 1 1.408 -0.134Z"/></svg>';
+const ZERO_STAR_ICON = '<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M7 0.276855c-0.19843 0 -0.39272 0.056768 -0.55993 0.163603 -0.16508 0.10547 -0.29697 0.255388 -0.38055 0.432443L4.47196 4.07799c-0.00312 0.0063 -0.00611 0.01266 -0.00896 0.01909 -0.00071 0.00159 -0.00183 0.00298 -0.00324 0.00401 -0.00141 0.00103 -0.00306 0.00168 -0.0048 0.00187 -0.00609 0.00067 -0.01217 0.00146 -0.01823 0.00236l-3.495581 0.51786c-0.193204 0.01879 -0.377444 0.09129 -0.531759 0.20949 -0.159672 0.12231 -0.280454 0.28829 -0.3477142 0.47784 -0.06726016 0.18955 -0.0781133 0.39454 -0.0312442 0.59014 0.0466876 0.19483 0.1486564 0.37202 0.2936224 0.51027L2.88283 8.87974l-0.00004 0.00005 0.00587 0.00548c0.00365 0.00342 0.0064 0.00769 0.00798 0.01244 0.00158 0.00474 0.00195 0.00981 0.00107 0.01473l-0.00056 0.00327 -0.60974 3.56839 -0.00015 0.0009c-0.0335 0.1934 -0.01214 0.3923 0.06167 0.5741 0.07391 0.1822 0.19747 0.3399 0.3566 0.4553 0.15914 0.1153 0.34746 0.1837 0.54354 0.1973 0.19569 0.0136 0.39127 -0.0279 0.56457 -0.1197l0.00006 -0.0001 0.00099 -0.0005 3.14948 -1.6645c0.01129 -0.0049 0.0235 -0.0075 0.03585 -0.0075s0.02455 0.0026 0.03585 0.0075l3.14943 1.6645 0.0006 0.0003c0.1734 0.0921 0.3692 0.1337 0.565 0.12 0.1961 -0.0136 0.3844 -0.082 0.5436 -0.1973 0.1591 -0.1154 0.2827 -0.2731 0.3566 -0.4553 0.0738 -0.1818 0.0951 -0.3806 0.0617 -0.5739l-0.0002 -0.0011 -0.6097 -3.5684 -0.0006 -0.00326c-0.0009 -0.00492 -0.0005 -0.00999 0.0011 -0.01473 0.0015 -0.00474 0.0043 -0.00902 0.0079 -0.01244l0.0001 0.00005 0.0058 -0.00558 2.5588 -2.46885c0.1449 -0.13825 0.2469 -0.31542 0.2936 -0.51024 0.0468 -0.1956 0.036 -0.40059 -0.0313 -0.59014 -0.0672 -0.18955 -0.188 -0.35553 -0.3477 -0.47784 -0.1543 -0.1182 -0.3385 -0.1907 -0.5317 -0.20949l-3.49562 -0.51786c-0.00606 -0.0009 -0.01214 -0.00169 -0.01823 -0.00236 -0.00174 -0.00019 -0.0034 -0.00084 -0.00481 -0.00187 -0.00141 -0.00103 -0.00252 -0.00242 -0.00323 -0.00401 -0.00285 -0.00643 -0.00584 -0.01279 -0.00896 -0.01909L7.94048 0.872887C7.8569 0.695838 7.72501 0.545925 7.55994 0.440458 7.39272 0.333623 7.19843 0.276855 7 0.276855Z"/></svg>';
+const ZERO_CHECK_ICON = '<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M13.637 1.198a1 1 0 0 1 0.134 1.408l-8.04 9.73 -0.003 0.002a1.922 1.922 0 0 1 -1.5 0.693 1.923 1.923 0 0 1 -1.499 -0.748l-0.001 -0.002L0.21 9.045a1 1 0 1 1 1.578 -1.228l2.464 3.167 7.976 -9.652a1 1 0 0 1 1.408 -0.134Z"/></svg>';
 function renderZerochanTags() {
     let container = document.getElementById("zeroTagsContainer");
     if (!container) return;
     renderTagChips(container, currentZerochanTags, zerochanSubTags, "removeZerochanTag");
 }
+// one token per suggest/subtag render: any newer keystroke, close, pick or
+// subtag request bumps it, and a late response whose token moved on must
+// not repaint the dropdown
+function _nextSuggestSeq(input) {
+    const n = String(parseInt(input.dataset.suggestSeq || "0", 10) + 1);
+    input.dataset.suggestSeq = n;
+    return n;
+}
+// Shared by both autosuggest engines (initAutosuggest + setupAutosuggest):
+// the engines keep their own fetch/pick deltas, but query parsing, keyboard
+// navigation, active-row rendering, row construction and label dedupe must
+// not drift apart again.
+function suggestQueryParts(value) {
+    const val = String(value || "").trim();
+    const isNegative = val.startsWith("-");
+    return { val, isNegative, queryVal: isNegative ? val.substring(1) : val };
+}
+function suggestNavIndex(event, activeIndex, itemCount) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return null;
+    event.preventDefault();
+    if (!itemCount) return -1;
+    if (event.key === "ArrowDown") return activeIndex + 1 >= itemCount ? 0 : activeIndex + 1;
+    if (event.key === "ArrowUp") return activeIndex - 1 < 0 ? itemCount - 1 : activeIndex - 1;
+    return event.key === "Home" ? 0 : itemCount - 1;
+}
+function setSuggestActive(input, items, activeIndex) {
+    for (let i = 0; i < items.length; i++) items[i].classList.remove("active");
+    if (activeIndex > -1 && items[activeIndex]) {
+        items[activeIndex].classList.add("active");
+        items[activeIndex].scrollIntoView({ block: "nearest" });
+    }
+    suggestActiveDescendant(input, [...items], activeIndex);
+}
+function makeSuggestItem(dropdown, text, onPick, onHover, color) {
+    const div = document.createElement("div");
+    div.className = "autosuggest-item";
+    if (color) div.style.color = color;
+    div.textContent = text;
+    div.onclick = onPick;
+    div.onmouseenter = function() { onHover(div); };
+    dropdown.appendChild(div);
+    return div;
+}
+// One click-away registry for every suggest box, both engines: the
+// old hardcoded id list drifted from the boxes actually created.
+const _suggestBoxes = [];
+function registerSuggestBox(input, dropdown, closeFn) {
+    if (!_suggestBoxes.length) {
+        document.addEventListener("click", function(e) {
+            for (const box of _suggestBoxes)
+                if (e.target !== box.input && e.target !== box.dropdown) box.close();
+        });
+    }
+    _suggestBoxes.push({ input, dropdown, close: closeFn });
+}
+function suggestLabelSeen(seen, label) {
+    // distinct site tags can render identically (zani_(x) vs zani_(x)_) —
+    // one row per label, first occurrence wins
+    const key = String(label || "").trim().toLowerCase();
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return false;
+}
 async function showZeroSubtags(dropdown, input) {
     if (!currentZerochanTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentZerochanTags[currentZerochanTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentZerochanTags.length || currentZerochanTags[currentZerochanTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!zeroSubtagCache[key]) {
         try {
@@ -1591,12 +2068,14 @@ async function showZeroSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             zeroSubtagCache[key] = await resp.json();
-        } catch(e) { zeroSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
     // ponytail: user kept typing while we fetched — normal suggest owns the box now
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
-    const items = (zeroSubtagCache[key] || []).filter(s => s && s.name && !currentZerochanTags.includes(s.name) && !tagIsPermanentlyExcluded("zero", s.name));
+    if (stale()) return;
+    const seenSubtagLabels = new Set();
+    const items = (zeroSubtagCache[key] || []).filter(s => s && s.name && !currentZerochanTags.includes(s.name) && !tagIsPermanentlyExcluded("zero", s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -1605,6 +2084,7 @@ async function showZeroSubtags(dropdown, input) {
         div.textContent = cleanTagDisplay(s.name);
         div.title = s.kind || "";
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addZerochanTagName(s.name, true);
@@ -1613,6 +2093,39 @@ async function showZeroSubtags(dropdown, input) {
         dropdown.appendChild(div);
     });
     dropdown.style.display = "block";
+}
+
+// combobox ARIA for both suggest engines + subtag lists: one observer
+// keeps role/ids/aria-expanded truthful however the rows were rendered
+function setupComboboxAria(input, dropdown) {
+    if (!input || !dropdown || input.dataset.comboboxAria) return;
+    input.dataset.comboboxAria = "1";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", dropdown.id);
+    dropdown.setAttribute("role", "listbox");
+    const sync = () => {
+        const items = dropdown.querySelectorAll(".autosuggest-item");
+        items.forEach((it, i) => {
+            it.id = dropdown.id + "-opt-" + i;
+            it.setAttribute("role", "option");
+            it.setAttribute("aria-selected", String(it.classList.contains("active")));
+        });
+        const open = dropdown.style.display === "block" && items.length > 0;
+        input.setAttribute("aria-expanded", String(open));
+        if (!open) input.removeAttribute("aria-activedescendant");
+    };
+    new MutationObserver(sync).observe(dropdown,
+        { childList: true, attributes: true, attributeFilter: ["style", "class"], subtree: true });
+    sync();
+}
+function suggestActiveDescendant(input, items, activeIndex) {
+    items.forEach((it, i) => it.setAttribute("aria-selected", String(i === activeIndex)));
+    if (activeIndex > -1 && items[activeIndex]) {
+        if (!items[activeIndex].id) items[activeIndex].id = input.id + "-opt-" + activeIndex;
+        input.setAttribute("aria-activedescendant", items[activeIndex].id);
+    } else input.removeAttribute("aria-activedescendant");
 }
 
 // --- Autosuggest: one engine, five tag boxes -------------------------------
@@ -1625,25 +2138,19 @@ function initAutosuggest(cfg) {
         let input = document.getElementById(cfg.inputId);
         let dropdown = document.getElementById(cfg.dropdownId);
         if (!input || !dropdown) return;
+        setupComboboxAria(input, dropdown);
         input.removeAttribute("onkeydown");
 
-        function setActive(items) {
-            for (let i = 0; i < items.length; i++) items[i].classList.remove("active");
-            if (activeIndex > -1 && items[activeIndex]) {
-                items[activeIndex].classList.add("active");
-                items[activeIndex].scrollIntoView({ block: "nearest" });
-            }
-        }
-        function close() { dropdown.style.display = "none"; }
+        function setActive(items) { setSuggestActive(input, items, activeIndex); }
+        function close() { clearTimeout(timer); timer = null; activeIndex = -1; input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1)); dropdown.style.display = "none"; }
 
         input.addEventListener("input", function() {
             clearTimeout(timer);
+            input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1));
             if (cfg.clearOnInput) cfg.clearOnInput(input);
-            let val = input.value.trim();
-            let isNegative = val.startsWith('-');
-            let queryVal = isNegative ? val.substring(1) : val;
+            let { val, isNegative, queryVal } = suggestQueryParts(input.value);
             if (!queryVal) {
-                if (cfg.showSubtags) { cfg.showSubtags(dropdown, input); return; }
+                if (cfg.showSubtags) { activeIndex = -1; cfg.showSubtags(dropdown, input); return; }
                 close();
                 return;
             }
@@ -1653,6 +2160,7 @@ function initAutosuggest(cfg) {
                 // must not overwrite the newer dropdown
                 input.dataset.suggestSeq = String((parseInt(input.dataset.suggestSeq || "0", 10) + 1));
                 let mySeq = input.dataset.suggestSeq;
+                const excludeSiteAtFetch = typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite;
                 try {
                     let resp = await fetch("/api/tags/" + cfg.endpoint, {
                         method: "POST", headers: { "Content-Type": "application/json" },
@@ -1662,10 +2170,15 @@ function initAutosuggest(cfg) {
                     if (input.dataset.suggestSeq !== mySeq) return;
                     if (cfg.skipIfEmptyInput && input.value.trim() === "") return;
                     if (cfg.excludeSite) await siteTagExcludesReady;
+                    // the ready await is a window for newer keystrokes, a
+                    // close, or a dynamic site switch: recheck everything
+                    if (input.dataset.suggestSeq !== mySeq || input.value.trim() !== val) return;
+                    if ((typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite) !== excludeSiteAtFetch) return;
                     if (data && data.length > 0) {
                         activeIndex = -1;
                         dropdown.innerHTML = "";
-                        let excludeSite = typeof cfg.excludeSite === "function" ? cfg.excludeSite() : cfg.excludeSite;
+                        let excludeSite = excludeSiteAtFetch;
+                        const seenLabels = new Set();
                         data.forEach((item) => {
                             let name = cfg.itemName
                                 ? cfg.itemName(item)
@@ -1673,36 +2186,41 @@ function initAutosuggest(cfg) {
                             if (!name) return;
                             if (excludeSite && tagIsPermanentlyExcluded(excludeSite, name)) return;
                             let finalTag = isNegative ? '-' + name : name;
-                            let div = document.createElement("div");
-                            div.className = "autosuggest-item";
-                            if (cfg.itemColor) div.style.color = cfg.itemColor(item) || '';
-                            div.textContent = cleanTagDisplay(finalTag);
-                            div.onclick = function() { cfg.pick(finalTag, input, dropdown); };
-                            dropdown.appendChild(div);
+                            const label = cleanTagDisplay(finalTag);
+                            // eshuushuu rows carry a type (color) — same title
+                            // in two types is two rows, exact dupes collapse
+                            const typeKey = item && typeof item === "object" && item.type != null ? "|" + item.type : "";
+                            if (suggestLabelSeen(seenLabels, label + typeKey)) return;
+                            makeSuggestItem(dropdown, label,
+                                function() { _nextSuggestSeq(input); activeIndex = -1; cfg.pick(finalTag, input, dropdown); },
+                                function(div) {
+                                    const items = dropdown.getElementsByClassName("autosuggest-item");
+                                    activeIndex = [...items].indexOf(div); setActive(items);
+                                },
+                                cfg.itemColor ? cfg.itemColor(item) || '' : '');
                         });
-                        dropdown.style.display = "block";
+                        // all rows filtered as excluded = no list, not an empty box
+                        if (dropdown.children.length) dropdown.style.display = "block";
+                        else close();
                     } else {
                         close();
                     }
                 } catch(e) {
-                    close();
+                    if (input.dataset.suggestSeq === mySeq) close();
                 }
             }, 400); // 400ms debounce
         });
 
         input.addEventListener("keydown", function(e) {
+            if (e.isComposing) return; // IME candidate Enter is not a pick
+            if (e.key === "Tab") { close(); return; }
+            if (e.key === "Escape" && dropdown.style.display !== "block") { close(); return; }
             if (dropdown.style.display === "block") {
                 let items = dropdown.getElementsByClassName("autosuggest-item");
-                if (e.key === "ArrowDown") {
-                    activeIndex++;
-                    if (activeIndex >= items.length) activeIndex = 0;
+                const navIndex = suggestNavIndex(e, activeIndex, items.length);
+                if (navIndex !== null) {
+                    activeIndex = navIndex;
                     setActive(items);
-                    e.preventDefault();
-                } else if (e.key === "ArrowUp") {
-                    activeIndex--;
-                    if (activeIndex < 0) activeIndex = items.length - 1;
-                    setActive(items);
-                    e.preventDefault();
                 } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (activeIndex > -1 && items[activeIndex]) {
@@ -1712,6 +2230,7 @@ function initAutosuggest(cfg) {
                         cfg.enter();
                     }
                 } else if (e.key === "Escape") {
+                    e.preventDefault(); e.stopPropagation();
                     close();
                 }
             } else {
@@ -1729,9 +2248,7 @@ function initAutosuggest(cfg) {
                 if (input.value.trim() === "") cfg.showSubtags(dropdown, input);
             });
         }
-        document.addEventListener("click", function(e) {
-            if (e.target !== input && e.target !== dropdown) close();
-        });
+        registerSuggestBox(input, dropdown, close);
     });
 }
 
@@ -1792,6 +2309,9 @@ function renderAnimeDlTags() {
 async function showAnimeDlSubtags(dropdown, input) {
     if (!currentAnimeDlTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentAnimeDlTags[currentAnimeDlTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentAnimeDlTags.length || currentAnimeDlTags[currentAnimeDlTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!animeDlSubtagCache[key]) {
         try {
@@ -1800,11 +2320,13 @@ async function showAnimeDlSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             animeDlSubtagCache[key] = await resp.json();
-        } catch(e) { animeDlSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
-    const items = (animeDlSubtagCache[key] || []).filter(s => s && s.name && !currentAnimeDlTags.includes(s.name) && !tagIsPermanentlyExcluded("anime_dl", s.name));
+    if (stale()) return;
+    const seenSubtagLabels = new Set();
+    const items = (animeDlSubtagCache[key] || []).filter(s => s && s.name && !currentAnimeDlTags.includes(s.name) && !tagIsPermanentlyExcluded("anime_dl", s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -1813,6 +2335,7 @@ async function showAnimeDlSubtags(dropdown, input) {
         div.textContent = `${cleanTagDisplay(s.name)} (${s.count})`;
         div.title = s.kind || "";
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addAnimeDlTagName(s.name, true);
@@ -1860,6 +2383,9 @@ function renderDanTags() {
 async function showDanSubtags(dropdown, input) {
     if (!currentDanTags.length || input.value.trim() !== "") { dropdown.style.display = "none"; return; }
     const baseTag = currentDanTags[currentDanTags.length - 1].replace(/^-/, '');
+    const token = _nextSuggestSeq(input);
+    const stale = () => input.dataset.suggestSeq !== token || input.value.trim() !== ""
+        || !currentDanTags.length || currentDanTags[currentDanTags.length - 1].replace(/^-/, '') !== baseTag;
     const key = baseTag.toLowerCase();
     if (!danSubtagCache[key]) {
         try {
@@ -1868,11 +2394,13 @@ async function showDanSubtags(dropdown, input) {
                 body: JSON.stringify({ tag: baseTag, net_config: globalNetConfig })
             });
             danSubtagCache[key] = await resp.json();
-        } catch(e) { danSubtagCache[key] = []; }
+        } catch(e) { return; }  // do not cache a failure as "no subtags"
     }
-    if (input.value.trim() !== "") return;
+    if (stale()) return;
     await siteTagExcludesReady;
-    const items = (danSubtagCache[key] || []).filter(s => s && (s.tag || s.name) && !currentDanTags.includes(s.tag || s.name) && !tagIsPermanentlyExcluded("dan", s.tag || s.name));
+    if (stale()) return;
+    const seenSubtagLabels = new Set();
+    const items = (danSubtagCache[key] || []).filter(s => s && (s.tag || s.name) && !currentDanTags.includes(s.tag || s.name) && !tagIsPermanentlyExcluded("dan", s.tag || s.name) && !suggestLabelSeen(seenSubtagLabels, cleanTagDisplay(s.tag || s.name)));
     dropdown.innerHTML = "";
     if (!items.length) { dropdown.style.display = "none"; return; }
     items.forEach((s) => {
@@ -1881,6 +2409,7 @@ async function showDanSubtags(dropdown, input) {
         div.className = "autosuggest-item";
         div.textContent = `${cleanTagDisplay(nm)} (${s.count || 0})`;
         div.onclick = function() {
+            _nextSuggestSeq(input);
             input.value = "";
             dropdown.style.display = "none";
             addDanTagName(nm, true);
@@ -1938,7 +2467,42 @@ initAutosuggest({
 });
 
 
+// Enhanced selects in throwaway modals (planning bulk rows) used to each
+// add two document listeners + two MutationObservers that were never
+// removed, retaining every detached wrap forever. One shared pair of
+// document listeners closes open menus; a registry prunes observers of
+// disconnected selects on each enhanceAllSelects() pass.
+const _enhancedSelects = new Set();
+let _selectCloseListeners = false;
+function _pruneEnhancedSelects() {
+    for (const rec of [..._enhancedSelects]) {
+        if (rec.select.isConnected) continue;
+        rec.observers.forEach(o => o.disconnect());
+        _enhancedSelects.delete(rec);
+    }
+}
+function closeAllSelects(except) {
+    document.querySelectorAll('.custom-select.open').forEach(w => {
+        if (w === except) return;
+        if (w._csClose) w._csClose();
+        else {
+            w.classList.remove('open');
+            const tr = w.querySelector('.cs-trigger');
+            if (tr) { tr.setAttribute('aria-expanded', 'false'); tr.removeAttribute('aria-activedescendant'); }
+        }
+    });
+}
+let _csUid = 0;
 function enhanceAllSelects() {
+    _pruneEnhancedSelects();
+    if (!_selectCloseListeners) {
+        _selectCloseListeners = true;
+        document.addEventListener('click', () => closeAllSelects());
+        document.addEventListener('scroll', e =>
+            document.querySelectorAll('.custom-select.open').forEach(w => {
+                if (!w.contains(e.target)) { if (w._csClose) w._csClose(); else { w.classList.remove('open'); const tr = w.querySelector('.cs-trigger'); if (tr) { tr.setAttribute('aria-expanded', 'false'); tr.removeAttribute('aria-activedescendant'); } } }
+            }), true);
+    }
     document.querySelectorAll('select').forEach(enhanceSelect);
 }
 
@@ -1952,42 +2516,73 @@ function enhanceSelect(select) {
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'cs-trigger';
+    trigger.setAttribute('role', 'combobox');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    // the native select is display:none, so its disabled state must be
+    // mirrored on the trigger or a disabled control stays clickable
+    trigger.disabled = select.disabled;
     const menu = document.createElement('div');
     menu.className = 'cs-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.id = select.id ? select.id + '-listbox' : 'cs-listbox-' + (++_csUid);
+    trigger.setAttribute('aria-controls', menu.id);
     const label = document.createElement('span');
     label.className = 'cs-label';
+    // native select ends up display:none: carry its <label>/aria-label
+    // purpose onto the trigger, or the name is only the selected value
+    const purpose = (select.id && document.querySelector(`label[for="${select.id}"]`)?.textContent.trim().replace(/:$/, ''))
+        || select.getAttribute('aria-label') || '';
+    wrap.dataset.purpose = purpose;
+    const syncTriggerName = () => trigger.setAttribute('aria-label',
+        purpose ? `${purpose}: ${label.textContent}` : label.textContent);
     trigger.appendChild(label);
     select.parentNode.insertBefore(wrap, select);
     select.parentNode.removeChild(select);
     wrap.appendChild(trigger);
     wrap.appendChild(select);
     wrap.appendChild(menu);
-    select.style.display = 'none';
+    // native node hidden by CSS (.custom-select > select); do NOT set
+    // inline display:none here — styleMo below mirrors inline display
+    // to the wrap, so forcing it made any later style/disabled toggle
+    // hide the whole control
     select.dataset.enhanced = '1';
     if (wasHidden) wrap.style.display = 'none';
     if (select.style.width) trigger.style.width = select.style.width;
 
+    let kbIndex = -1, typeBuf = '', typeTimer = null;
     function renderItems() {
         menu.innerHTML = '';
-        [...select.options].forEach(opt => {
+        [...select.options].forEach((opt, i) => {
             const item = document.createElement('div');
             item.className = 'cs-item';
+            item.id = menu.id + '-opt-' + i;
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', opt.selected ? 'true' : 'false');
+            if (opt.disabled) { item.setAttribute('aria-disabled', 'true'); item.classList.add('disabled'); }
             item.textContent = opt.textContent;
             if (opt.selected) {
                 item.classList.add('active');
                 label.textContent = opt.textContent;
             }
+            item.onpointerenter = () => { if (!opt.disabled) kbHighlight(i); };
             item.onclick = () => {
+                if (select.disabled || opt.disabled) return;
                 select.value = opt.value;
                 label.textContent = opt.textContent;
-                menu.querySelectorAll('.cs-item').forEach(i => i.classList.remove('active'));
+                syncTriggerName();
+                menu.querySelectorAll('.cs-item').forEach(i => { i.classList.remove('active'); i.setAttribute('aria-selected', 'false'); });
                 item.classList.add('active');
-                wrap.classList.remove('open');
+                item.setAttribute('aria-selected', 'true');
+                kbClose();
+                trigger.focus();
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             };
             menu.appendChild(item);
         });
         if (label.textContent === '') label.textContent = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
+        syncTriggerName();
+        if (wrap.classList.contains('open') && kbIndex >= 0) kbHighlight(kbIndex);
     }
     renderItems();
     // fixed-position open: an absolute menu inside a scrolling panel
@@ -2000,30 +2595,111 @@ function enhanceSelect(select) {
     // probe lands the menu under the trigger in every engine.
     trigger.onclick = (e) => {
         e.stopPropagation();
+        if (select.disabled) { wrap.classList.remove('open'); return; }
         if (!wrap.classList.contains('open')) {
+            closeAllSelects(wrap);
             const r = trigger.getBoundingClientRect();
             menu.style.position = 'fixed';
             menu.style.minWidth = Math.max(r.width, 150) + 'px';
             wrap.classList.add('open');
+            trigger.setAttribute('aria-expanded', 'true');
             menu.style.left = '0px';
             menu.style.top = '0px';
             const probe = menu.getBoundingClientRect();
-            menu.style.left = (r.left - probe.left) + 'px';
-            menu.style.top = (r.bottom - probe.top + 4) + 'px';
+            // clamp/flip inside viewport: bottom/right triggers used to
+            // put items offscreen unreachable
+            const mw = menu.offsetWidth, mh = menu.offsetHeight;
+            let vx = Math.max(4, Math.min(r.left, window.innerWidth - mw - 4));
+            let vy = r.bottom + 4;
+            if (vy + mh > window.innerHeight - 4) vy = Math.max(4, r.top - mh - 4);
+            menu.style.left = (vx - probe.left) + 'px';
+            menu.style.top = (vy - probe.top) + 'px';
+            kbHighlight(Math.max(0, select.selectedIndex));
         } else {
-            wrap.classList.remove('open');
+            kbClose();
         }
     };
-    document.addEventListener('scroll', e => { if (!wrap.contains(e.target)) wrap.classList.remove('open'); }, true);
-    document.addEventListener('click', () => wrap.classList.remove('open'));
+    // cycle28: keyboard operation — arrows/Home/End move a kb-active
+    // highlight (opening the menu if closed), Enter/Space commits it,
+    // Escape closes without changing, printable keys typeahead.
+    function kbItems() { return [...menu.querySelectorAll('.cs-item')]; }
+    function kbHighlight(i) {
+        const items = kbItems(); if (!items.length) return;
+        kbIndex = Math.max(0, Math.min(items.length - 1, i));
+        // step over disabled options in the direction of travel
+        const dir = i >= kbIndex ? 1 : -1;
+        while (items[kbIndex] && items[kbIndex].getAttribute('aria-disabled') === 'true'
+               && kbIndex + dir >= 0 && kbIndex + dir < items.length) kbIndex += dir;
+        items.forEach((it, j) => it.classList.toggle('kb-active', j === kbIndex));
+        if (items[kbIndex]) trigger.setAttribute('aria-activedescendant', items[kbIndex].id);
+        menu.scrollTop = Math.max(0, Math.min(menu.scrollTop, items[kbIndex].offsetTop)); if (items[kbIndex].offsetTop + items[kbIndex].offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = items[kbIndex].offsetTop + items[kbIndex].offsetHeight - menu.clientHeight;
+    }
+    function kbOpen() {
+        if (!wrap.classList.contains('open')) trigger.click();
+        trigger.setAttribute('aria-expanded', 'true');
+        kbHighlight(Math.max(0, select.selectedIndex));
+    }
+    function kbClose() {
+        wrap.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.removeAttribute('aria-activedescendant');
+        kbItems().forEach(it => it.classList.remove('kb-active'));
+        kbIndex = -1;
+    }
+    wrap._csClose = kbClose;
+    // option mousedown must not blur the trigger (focus stays for AT)
+    menu.addEventListener('mousedown', e => { if (e.target.closest('.cs-item')) e.preventDefault(); });
+    trigger.addEventListener('keydown', e => {
+        const open = wrap.classList.contains('open');
+        if (e.key === 'Tab' && open) { kbClose(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!open) kbOpen();
+            else kbHighlight(kbIndex + (e.key === 'ArrowDown' ? 1 : -1));
+        } else if (e.key === 'Home' || e.key === 'End') {
+            if (!open) return;
+            e.preventDefault();
+            kbHighlight(e.key === 'Home' ? 0 : kbItems().length - 1);
+        } else if ((e.key === 'Enter' || e.key === ' ') && open && kbIndex >= 0) {
+            e.preventDefault(); e.stopPropagation();
+            const item = kbItems()[kbIndex];
+            kbClose();
+            if (item) item.click();
+        } else if (e.key === 'Escape' && open) {
+            if (_escBail(e)) return;
+            e.preventDefault(); e.stopPropagation();
+            kbClose();
+        } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            typeBuf += e.key.toLowerCase();
+            clearTimeout(typeTimer);
+            typeTimer = setTimeout(() => { typeBuf = ''; }, 600);
+            const idx = [...select.options].findIndex(o => o.textContent.trim().toLowerCase().startsWith(typeBuf));
+            if (idx >= 0) { if (!open) kbOpen(); kbHighlight(idx); }
+        }
+    });
+    trigger.addEventListener('click', () =>
+        trigger.setAttribute('aria-expanded', wrap.classList.contains('open') ? 'true' : 'false'));
+    const observers = [];
     if (window.MutationObserver) {
-        const mo = new MutationObserver(renderItems);
+        const mo = new MutationObserver(() => {
+            if (!select.isConnected) { _pruneEnhancedSelects(); return; }
+            renderItems();
+        });
         mo.observe(select, { childList: true, subtree: true });
         const styleMo = new MutationObserver(() => {
+            if (!select.isConnected) { _pruneEnhancedSelects(); return; }
             wrap.style.display = select.style.display === 'none' ? 'none' : '';
         });
         styleMo.observe(select, { attributes: true, attributeFilter: ['style'] });
+        const disabledMo = new MutationObserver(() => {
+            trigger.disabled = select.disabled;
+            if (select.disabled) kbClose();
+        });
+        disabledMo.observe(select, { attributes: true, attributeFilter: ['disabled'] });
+        observers.push(disabledMo);
+        observers.push(mo, styleMo);
     }
+    _enhancedSelects.add({ select, observers });
 }
 
 // ponytail: enhanced selects only refresh .cs-label on real menu clicks —
@@ -2031,13 +2707,7 @@ function enhanceSelect(select) {
 function setSelectValue(sel, value) {
     if (!sel) return;
     sel.value = value;
-    const wrap = sel.closest('.custom-select');
-    if (wrap) {
-        const label = wrap.querySelector('.cs-label');
-        const opt = sel.options[sel.selectedIndex];
-        if (label && opt) label.textContent = opt.textContent;
-        wrap.querySelectorAll('.cs-item').forEach((it, i) => it.classList.toggle('active', i === sel.selectedIndex));
-    }
+    syncEnhancedSelect(sel);
     sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
@@ -2045,9 +2715,16 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
     let input = document.getElementById(inputId);
     let dropdown = document.getElementById(dropdownId);
     if (!input || !dropdown) return;
+    setupComboboxAria(input, dropdown);
 
     let suggestTimer = null;
     let activeIndex = -1;
+    function close() {
+        clearTimeout(suggestTimer); suggestTimer = null;
+        _nextSuggestSeq(input); activeIndex = -1;
+        dropdown.style.display = "none";
+    }
+    registerSuggestBox(input, dropdown, close);
 
     input.addEventListener("input", function() {
         clearTimeout(suggestTimer);
@@ -2056,10 +2733,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
         // never overwrite rows fetched for newer text (stale "1gir" rows)
         let mySeq = (parseInt(input.dataset.suggestSeq || "0", 10) + 1);
         input.dataset.suggestSeq = String(mySeq);
-        let val = input.value.trim();
-
-        let isNegative = val.startsWith('-');
-        let queryVal = isNegative ? val.substring(1) : val;
+        let { val, isNegative, queryVal } = suggestQueryParts(input.value);
 
         if (queryVal.length < 2) {
             dropdown.style.display = "none";
@@ -2071,6 +2745,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 // apiEndpoint may be a function: the watcher form's site
                 // select changes the suggest route while the input lives on
                 const url = (typeof apiEndpoint === "function") ? apiEndpoint() : apiEndpoint;
+                const siteAtFetch = typeof excludeSite === "function" ? excludeSite() : excludeSite;
                 if (!url) { dropdown.style.display = "none"; return; }
                 let resp = await fetch(url, {
                     method: "POST", headers: { "Content-Type": "application/json" },
@@ -2080,29 +2755,27 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                 if (String(input.dataset.suggestSeq || "0") !== String(mySeq)) return;
                 if (excludeSite) {
                     await siteTagExcludesReady;
-                    let site = typeof excludeSite === "function" ? excludeSite() : excludeSite;
+                    // recheck after the await: newer text, a click-away, or
+                    // a dynamic endpoint/site switch invalidates these rows
+                    if (String(input.dataset.suggestSeq || "0") !== String(mySeq)) return;
+                    if (input.value.trim() !== val) return;
+                    if (((typeof apiEndpoint === "function") ? apiEndpoint() : apiEndpoint) !== url) return;
+                    if ((typeof excludeSite === "function" ? excludeSite() : excludeSite) !== siteAtFetch) return;
                     data = (data || []).filter(function(item) {
-                        return !site || !tagIsPermanentlyExcluded(site, item);
+                        return !siteAtFetch || !tagIsPermanentlyExcluded(siteAtFetch, item);
                     });
                 }
                 if (data && data.length > 0) {
                     activeIndex = -1;
                     dropdown.innerHTML = "";
-                    // ponytail: distinct site tags can render identically
-                    // (zani_(wuthering_waves) vs zani_(wuthering_waves)_) —
-                    // one row per label, first occurrence wins
                     let seenLabels = new Set();
                     data.forEach((item) => {
                         let label = displayFn ? displayFn(item) : String(item);
-                        let labelKey = label.trim().toLowerCase();
-                        if (seenLabels.has(labelKey)) return;
-                        seenLabels.add(labelKey);
+                        if (suggestLabelSeen(seenLabels, label)) return;
                         let finalTag = isNegative ? '-' + item : item;
-                        let div = document.createElement("div");
-                        div.className = "autosuggest-item";
                         // ponytail: pretty display only — finalTag (underscores intact) is what gets sent
-                        div.textContent = (isNegative ? '-' : '') + label;
-                        div.onclick = function() {
+                        makeSuggestItem(dropdown, (isNegative ? '-' : '') + label, function() {
+                            _nextSuggestSeq(input);
                             if (displayFn) {
                                 // ponytail: pretty in the box, raw (underscores) stashed for the request
                                 input.value = (isNegative ? '-' : '') + displayFn(item);
@@ -2115,32 +2788,33 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                             // ponytail: chip tabs add on pick — other tabs keep fill-then-confirm
                             var _chipFn = { 'gelbooruTag': 'addGelbooruTag', 'watcherTag': 'addWatcherTag', 'tagExcludeInput': 'addTagExclude', 'gsbooruTag': 'addGsbooruTag', 'konaTag': 'addKonaTag', 'nekosiaTag': 'addNekosiaTag', 'safeTag': 'addSafeTag', 'sankakuTag': 'addSankakuTag', 'yandeTag': 'addYandeTag' }[inputId];
                             if (_chipFn && typeof window[_chipFn] === 'function') window[_chipFn]();
-                        };
-                        dropdown.appendChild(div);
+                        }, function(div) {
+                            const items = dropdown.getElementsByClassName("autosuggest-item");
+                            activeIndex = [...items].indexOf(div); updateSuggestActive(items);
+                        });
                     });
-                    dropdown.style.display = "block";
+                    if (dropdown.children.length) dropdown.style.display = "block";
+                    else dropdown.style.display = "none";
                 } else {
                     dropdown.style.display = "none";
                 }
             } catch(e) {
-                dropdown.style.display = "none";
+                if (String(input.dataset.suggestSeq || "0") === String(mySeq)) dropdown.style.display = "none";
             }
         }, 300);
     });
 
     input.addEventListener("keydown", function(e) {
+        if (e.isComposing) return;
+        if (e.key === "Tab" || (e.key === "Escape" && dropdown.style.display !== "block")) {
+            close(); return;
+        }
         if (dropdown.style.display === "block") {
             let items = dropdown.getElementsByClassName("autosuggest-item");
-            if (e.key === "ArrowDown") {
-                activeIndex++;
-                if (activeIndex >= items.length) activeIndex = 0;
+            const navIndex = suggestNavIndex(e, activeIndex, items.length);
+            if (navIndex !== null) {
+                activeIndex = navIndex;
                 updateSuggestActive(items);
-                e.preventDefault();
-            } else if (e.key === "ArrowUp") {
-                activeIndex--;
-                if (activeIndex < 0) activeIndex = items.length - 1;
-                updateSuggestActive(items);
-                e.preventDefault();
             } else if (e.key === "Enter") {
                 e.preventDefault();
                 if (activeIndex > -1 && items[activeIndex]) {
@@ -2150,7 +2824,10 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
                     if (typeof enterFn === "function") enterFn();
                 }
             } else if (e.key === "Escape") {
-                dropdown.style.display = "none";
+                e.preventDefault(); e.stopPropagation();
+                // close bumps seq: a late response must not reopen a
+                // list the user just dismissed
+                close();
             }
         } else if (e.key === "Enter" && typeof enterFn === "function") {
             e.preventDefault();
@@ -2158,15 +2835,7 @@ function setupAutosuggest(inputId, dropdownId, apiEndpoint, displayFn, enterFn, 
         }
     });
 
-    function updateSuggestActive(items) {
-        for (let i = 0; i < items.length; i++) {
-            items[i].classList.remove("active");
-        }
-        if (activeIndex > -1 && items[activeIndex]) {
-            items[activeIndex].classList.add("active");
-            items[activeIndex].scrollIntoView({ block: "nearest" });
-        }
-    }
+    function updateSuggestActive(items) { setSuggestActive(input, items, activeIndex); }
 }
 
 // ponytail: a box showing spaces needs its picked pretty prefix swapped back
@@ -2208,17 +2877,6 @@ document.addEventListener("DOMContentLoaded", function() {
     loadTagExcludes();
 
 
-    document.addEventListener("click", function(e) {
-        let dropdowns = ["eshuushuuAutosuggest", "nekosiaAutosuggest", "gelbooruAutosuggest", "watcherAutosuggest", "tagExcludeAutosuggest", "konaAutosuggest", "safeAutosuggest", "sankakuAutosuggest", "yandeAutosuggest", "gsbooruAutosuggest"];
-        let inputs = ["eshuushuuTag", "nekosiaTag", "gelbooruTag", "watcherTag", "tagExcludeInput", "konaTag", "safeTag", "sankakuTag", "yandeTag", "gsbooruTag"];
-        for (let i = 0; i < dropdowns.length; i++) {
-            let dp = document.getElementById(dropdowns[i]);
-            let inp = document.getElementById(inputs[i]);
-            if (dp && inp && e.target !== inp && e.target !== dp) {
-                dp.style.display = "none";
-            }
-        }
-    });
 });
 
 socket.on("python_log", function (data) {
@@ -2257,7 +2915,7 @@ socket.on("notifications", function (data) {
         showToast(src && src.toast ? src.toast(data.new) : `${data.new} new notification${data.new === 1 ? "" : "s"}`);
     }
     const tab = document.getElementById("Notifications");
-    if (tab && tab.style.display !== "none") loadNotifications();
+    if (tab && displayOf(tab) !== "none") loadNotifications();
 });
 
 let _histReloadTimer = null;
@@ -2268,7 +2926,7 @@ socket.on("update_history", function () {
     _histReloadTimer = setTimeout(() => {
         _histReloadTimer = null;
         const gallery = document.getElementById('Gallery');
-        if (gallery && gallery.style.display !== 'none') {
+        if (gallery && displayOf(gallery) !== 'none') {
             loadGallery();
             populateGallerySiteFilter(true);
         } else {
@@ -2278,7 +2936,7 @@ socket.on("update_history", function () {
             }
         }
         const history = document.getElementById('History');
-        if (history && history.style.display !== 'none') loadTagsData();
+        if (history && displayOf(history) !== 'none') loadTagsData();
     }, 1500);
 });
 
@@ -2350,11 +3008,28 @@ socket.on("dl_progress", function (data) {
     let txt = document.getElementById("dlText_" + key);
     let container = document.getElementById("dualProgress_" + key);
     if (container) container.style.display = "flex";
-    if (fill) fill.style.width = data.pct + "%";
+    setProgressFill(fill, data.pct);
     if (txt) txt.textContent = Math.round(data.pct) + "%";
 });
 
 let openQueueSite = null; // worker whose pill list is open (survives re-renders)
+// Queue position clamp: Number() (not parseInt: "1e2"/"2.9" must not
+// truncate to 1/2), rounded, clamped to the list; null = no verdict.
+function queueClampTarget(value, length) {
+    if (String(value).trim() === '') return null; // cleared field is not "move to first"
+    const v = Number(value);
+    if (!Number.isFinite(v) || !(length >= 1)) return null;
+    return Math.min(Math.max(Math.round(v), 1), length) - 1;
+}
+// Drop target after removal, or null for a no-op / stale drag (indices
+// from a render whose list has since shrunk).
+function queueDropTarget(from, n, below, length) {
+    if (!Number.isInteger(from) || !Number.isInteger(n)) return null;
+    if (from < 0 || n < 0 || from >= length || n >= length || from === n) return null;
+    let to = below ? (from < n ? n : n + 1) : (from < n ? n - 1 : n);
+    to = Math.min(Math.max(to, 0), length - 1);
+    return to === from ? null : to;
+}
 // ponytail: a locally stopped site stays server-active while its thread winds
 // down (in-flight awaits ignore stop_event) — suppress that ghost in the pill
 // until the server's real clear arrives
@@ -2368,7 +3043,21 @@ function renderQueueChip(data) {
     queuedCounts = Object.fromEntries(Object.keys(bySite).map(s => [s, bySite[s].length]));
     const actBySite = {};
     actives.forEach(a => (actBySite[a.site] = actBySite[a.site] || []).push(a));
-    if (openQueueSite && !bySite[openQueueSite]) openQueueSite = null;
+    if (openQueueSite && !bySite[openQueueSite] && !actBySite[openQueueSite]) openQueueSite = null;
+    // rebuild destroys the focused chip/pos/x on every queue update —
+    // remember identity and hand focus to its replacement below
+    const ae = document.activeElement;
+    const focusKey = ae && ae.closest && ae.closest(".queue-chip-row") ? {
+        site: ae.closest(".queue-chip")?.dataset.site,
+        kind: ae.classList.contains("queue-pos") && ae.dataset.committed ? "chip"
+            : ae.classList.contains("queue-pos") ? "pos"
+            : ae.classList.contains("queue-bump") ? "bump"
+            : ae.classList.contains("queue-cancel") ? "cancel"
+            : ae.classList.contains("queue-x") ? "x" : "chip",
+        idx: ae.closest(".queue-item")?.dataset.siteIdx,
+        val: ae.classList.contains("queue-pos") && !ae.dataset.committed ? ae.value : null,
+        sel: ae.classList.contains("queue-pos") ? ae.selectionStart : null,
+    } : null;
     // the pill lives inside the worker's own tab — clear all, rebuild per worker
     document.querySelectorAll(".queue-chip-row").forEach(r => {
         const t = r.closest(".tab-content");
@@ -2388,7 +3077,8 @@ function renderQueueChip(data) {
         const x = document.createElement("button");
         x.className = "queue-x";
         x.title = "Stop this download";
-        x.textContent = "✕";
+        x.setAttribute("aria-label", "Stop " + siteLabel(site) + " download");
+        x.innerHTML = ICON_X;
         x.onclick = e => { e.stopPropagation(); stoppedWorker[site] = true; socket.emit("stop_worker", { worker: site }); };
         return x;
     };
@@ -2409,16 +3099,42 @@ function renderQueueChip(data) {
         const chip = document.createElement("div");
         chip.className = "queue-chip";
         chip.dataset.site = site;
+        chip.tabIndex = 0;
+        chip.setAttribute("role", "button");
+        chip.setAttribute("aria-haspopup", "true");
+        chip.setAttribute("aria-expanded", String(openQueueSite === site));
+        chip.setAttribute("aria-label", `${siteLabel(site)} download queue`);
         chip.onclick = toggleQueueList;
+        chip.onkeydown = e => {
+            if (e.key === "Escape" && openQueueSite === site) {
+                e.preventDefault(); e.stopPropagation();
+                list.style.display = "none";
+                chip.setAttribute("aria-expanded", "false");
+                openQueueSite = null;
+                chip.focus();
+                return;
+            }
+            if (e.target !== chip || (e.key !== "Enter" && e.key !== " ")) return;
+            e.preventDefault(); toggleQueueList(e);
+        };
+        chip.addEventListener("focusout", e => {
+            if (openQueueSite === site && !chip.contains(e.relatedTarget)) {
+                list.style.display = "none";
+                chip.setAttribute("aria-expanded", "false");
+                openQueueSite = null;
+            }
+        });
         const text = document.createElement("span");
         if (acts.length) {
-            text.textContent = `▶ ${siteLabel(site)}: ${displayTagList(acts[0].tag, site)}`;
+            text.innerHTML = ICON_PLAY; text.append(document.createTextNode(` ${siteLabel(site)}: ${displayTagList(acts[0].tag, site)}`));
             text.title = `${acts[0].site}: ${acts[0].tag}`;
         } else {
             text.textContent = `${siteLabel(site)}: ${items.length} queued`;
         }
         const list = document.createElement("div");
         list.className = "queue-list";
+        list.id = "queueList-" + site;
+        chip.setAttribute("aria-controls", list.id);
         list.style.display = openQueueSite === site ? "block" : "none";
         // keep row clicks/dblclicks from toggling the pill open/closed
         list.onclick = e => e.stopPropagation();
@@ -2445,15 +3161,25 @@ function renderQueueChip(data) {
             pos.max = String(items.length);
             pos.value = String(n + 1);
             pos.title = "Priority position (press Enter to move)";
+            pos.setAttribute("aria-label", `Position for ${displayTagList(j.tag, j.site)}, currently ${n + 1} of ${items.length}`);
             pos.onclick = e => e.stopPropagation();
             pos.ondblclick = e => e.stopPropagation();
+            let posCommitted = false;
             const commitPos = () => {
-                const v = parseInt(pos.value, 10);
-                if (Number.isNaN(v) || v === n + 1) { pos.value = String(n + 1); return; }
-                socket.emit("queue_move", { site: j.site, from: n, to: Math.min(Math.max(v, 1), items.length) - 1 });
+                if (posCommitted) return;
+                const to = queueClampTarget(pos.value, items.length);
+                // invalid, or clamped back onto itself (0 on first, 999 on
+                // last): reset the display, emit nothing
+                if (to === null || to === n) { pos.value = String(n + 1); return; }
+                posCommitted = true; pos.dataset.committed = "1";
+                pos.value = String(to + 1); // display the clamped target
+                socket.emit("queue_move", { site: j.site, from: n, to });
             };
             pos.onchange = commitPos;
-            pos.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); commitPos(); pos.blur(); } };
+            pos.onkeydown = e => {
+                if (e.key === "Enter") { e.preventDefault(); commitPos(); chip.focus(); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); pos.value = String(n + 1); chip.focus(); }
+            };
 
             const label = document.createElement("span");
             label.className = "queue-label";
@@ -2461,12 +3187,19 @@ function renderQueueChip(data) {
             label.title = `${j.site}: ${j.tag}`;
 
             const x = document.createElement("button");
-            x.className = "queue-x";
+            x.className = "queue-x queue-cancel";
             x.title = "Cancel this request";
-            x.textContent = "✕";
+            x.setAttribute("aria-label", "Cancel " + displayTagList(j.tag, j.site));
+            x.innerHTML = ICON_X;
             x.onclick = e => { e.stopPropagation(); socket.emit("queue_cancel", { site: j.site, index: n }); };
 
-            row.append(pos, label, x);
+            const bump = document.createElement("button");
+            bump.className = "queue-x queue-bump";
+            bump.title = "Start this one now (holds the running job)";
+            bump.innerHTML = ICON_PLAY;
+            bump.setAttribute("aria-label", "Start " + displayTagList(j.tag, j.site) + " now");
+            bump.onclick = e => { e.stopPropagation(); socket.emit("queue_bump", { site: j.site, index: n }); };
+            row.append(pos, label, bump, x);
 
             // double-click anywhere on the row (not on its controls) → hold the
             // running job of this worker and start this one now
@@ -2498,10 +3231,9 @@ function renderQueueChip(data) {
                 const d = drag;
                 const below = row.dataset.side === "below";
                 cleanDragMarkers();
-                if (!d || d.site !== j.site || d.from === n) return;
-                // convert original-list drop spot to final index after removal
-                let to = below ? (d.from < n ? n : n + 1) : (d.from < n ? n - 1 : n);
-                if (to < 0) to = 0;
+                if (!d || d.site !== j.site) return;
+                const to = queueDropTarget(d.from, n, below, items.length);
+                if (to === null) return;
                 socket.emit("queue_move", { site: d.site, from: d.from, to });
             };
             row.ondragend = cleanDragMarkers;
@@ -2521,7 +3253,7 @@ function renderQueueChip(data) {
             e.preventDefault();
             const d = drag;
             cleanDragMarkers();
-            if (d && d.site === site) socket.emit("queue_bump", { site: d.site, index: d.from });
+            if (d && d.site === site && d.from >= 0 && d.from < items.length) socket.emit("queue_bump", { site: d.site, index: d.from });
         };
         pillRow.appendChild(chip);
         const h2 = tab.querySelector("h2");
@@ -2529,6 +3261,23 @@ function renderQueueChip(data) {
         else tab.prepend(pillRow);
         tab.classList.add("has-queue");
     });
+    if (focusKey && focusKey.site) {
+        const chip = document.querySelector(`.queue-chip[data-site="${CSS.escape(focusKey.site)}"]`);
+        let target = chip;
+        if (chip && focusKey.kind !== "chip" && focusKey.idx !== undefined) {
+            const row = chip.querySelector(`.queue-item[data-site-idx="${focusKey.idx}"]`);
+            target = (row && row.querySelector(focusKey.kind === "pos" ? ".queue-pos"
+                : focusKey.kind === "bump" ? ".queue-bump" : ".queue-cancel")) || chip;
+        }
+        if (target) {
+            target.focus();
+            // a half-typed priority must survive the rebuild too
+            if (focusKey.kind === "pos" && focusKey.val !== null && target.value !== focusKey.val) {
+                target.value = focusKey.val;
+                try { target.setSelectionRange(focusKey.sel, focusKey.sel); } catch { /* number input */ }
+            }
+        }
+    }
 }
 
 function toggleQueueList(ev) {
@@ -2538,10 +3287,13 @@ function toggleQueueList(ev) {
     const opening = list.style.display === "none";
     document.querySelectorAll(".queue-chip-row .queue-list").forEach(l => l.style.display = "none");
     list.style.display = opening ? "block" : "none";
+    document.querySelectorAll(".queue-chip").forEach(c => c.setAttribute("aria-expanded", "false"));
+    chip.setAttribute("aria-expanded", String(opening));
     openQueueSite = opening ? chip.dataset.site : null;
 }
 document.addEventListener("click", function () {
     document.querySelectorAll(".queue-chip-row .queue-list").forEach(l => l.style.display = "none");
+    document.querySelectorAll(".queue-chip").forEach(c => c.setAttribute("aria-expanded", "false"));
     openQueueSite = null;
 });
 
@@ -2596,7 +3348,12 @@ window.onload = async function () {
             document.getElementById("retryWait").value = config.retry_wait || 5;
             document.getElementById("antiBanPause").value = config.anti_ban_pause || 3;
             document.getElementById("downloadRetries").value = config.download_retries || 3;
-            document.getElementById("reqRateLimit").value = config.req_rate_limit || 4;
+            // show the stored limit faithfully; an invalid stored
+            // value falls back to the default 4 (never a hidden 0 =
+            // pacing off — the backend refuses non-positive limits)
+            const _rrl = Number(config.req_rate_limit);
+            document.getElementById("reqRateLimit").value =
+                (Number.isFinite(_rrl) && _rrl > 0) ? Math.min(_rrl, 10000) : 4;
             if (document.getElementById("dedupEnabled")) document.getElementById("dedupEnabled").checked = config.dedup_enabled !== false;
             if (document.getElementById("autoJxlEnabled")) {
                 document.getElementById("autoJxlEnabled").checked = config.auto_convert_jxl === true;
@@ -2627,7 +3384,7 @@ window.onload = async function () {
     // ponytail: Gallery is display:none at startup (default tab is MAIN), so clientWidth/clientHeight
     // are 0 and per_page comes from a window-width guess — openTab refetches when Gallery is
     // actually shown, so the startup fetch only wastes work; skip it unless the tab is visible.
-    if (document.getElementById("Gallery").style.display !== "none") {
+    if (displayOf(document.getElementById("Gallery")) !== "none") {
         loadGallery();
         populateGallerySiteFilter();
     }
@@ -2681,8 +3438,8 @@ function updateNekoDropdown() {
     const menu = document.getElementById("nekoCatDropdown");
     if (!menu) return;
     const items = nekoVisibleCats();
-    menu.innerHTML = '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>' +
-        items.map(c => '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>' + escapeHtml(cleanTagDisplay(c)) + '</span><input type="checkbox" value="' + escapeHtml(c) + '"></div>').join('');
+    menu.innerHTML = '<div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>' +
+        items.map(c => '<div class="dd-item" data-action="dropdown-check"><span>' + escapeHtml(cleanTagDisplay(c)) + '</span><input type="checkbox" value="' + escapeHtml(c) + '"></div>').join('');
     onNekoCatChange();
 }
 
@@ -2697,7 +3454,7 @@ function onNekoCatChange() {
     // "All" spells out every category of the current format so the payload
     // always carries an explicit list the worker can loop over
     hidden.value = ((allCheck && allCheck.checked) ? itemChecks : checked).map(c => c.value).join(' ');
-    const btn = document.querySelector('[onclick="toggleDropdown(\'nekoCatDropdown\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="nekoCatDropdown"]');
     if (btn) btn.textContent = getMultiLabel('nekoCatDropdown', 'All Categories');
 }
 
@@ -2717,14 +3474,14 @@ function updatePixivMode() {
         setVisible(rankingDropdown, true);
         // ranking API has no rating param
         setVisible(ratingDropdown, false);
-        ratingDropdown.value = "";
+        setSelectValue(ratingDropdown, "");
         tagInput.placeholder = "Ranking mode ignores value field";
         tagInput.style.display = "none";
     } else {
         setVisible(rankingDropdown, false);
         // search mode has no rating filter
         setVisible(ratingDropdown, mode !== "search");
-        if (mode === "search") ratingDropdown.value = "";
+        if (mode === "search") setSelectValue(ratingDropdown, "");
         tagInput.style.display = "inline-block";
         if (mode === "search") tagInput.placeholder = "tag name (e.g. blue_hair)";
         else tagInput.placeholder = "user ID";
@@ -2787,6 +3544,8 @@ async function browseFolder() {
             if (postData.folder) {
                 document.getElementById("folderDisplay").innerText = postData.folder;
                 showToast("Master folder updated", { icon: CHECK_ICON });
+            } else {
+                showToast("Folder not updated: " + (postData.error || "rejected by server"), { warn: true, icon: WARN_ICON });
             }
             return;
         }
@@ -2803,6 +3562,8 @@ async function browseFolder() {
                 if (postData.folder) {
                     document.getElementById("folderDisplay").innerText = postData.folder;
                     showToast("Master folder updated", { icon: CHECK_ICON });
+                } else {
+                    showToast("Folder not updated: " + (postData.error || "rejected by server"), { warn: true, icon: WARN_ICON });
                 }
             } catch (err) {
                 showToast("Failed to update folder: " + (err.message || err), { warn: true, icon: WARN_ICON });
@@ -2816,16 +3577,22 @@ function openTab(tabName, btn) {
     let contents = document.getElementsByClassName("tab-content");
     for (let i = 0; i < contents.length; i++) contents[i].style.display = "none";
     let buttons = document.getElementsByClassName("tab-btn");
-    for (let i = 0; i < buttons.length; i++) buttons[i].classList.remove("active");
+    for (let i = 0; i < buttons.length; i++) {
+        buttons[i].classList.remove("active");
+        buttons[i].removeAttribute("aria-current");
+    }
 
     // btn is optional: programmatic jumps (e.g. notifications -> Pixiv) find it
-    if (!btn) btn = Array.from(buttons).find(b => (b.getAttribute("onclick") || "").includes("'" + tabName + "'"));
+    if (!btn) btn = Array.from(buttons).find(b => b.dataset.arg === tabName);
     document.getElementById(tabName).style.display = "flex";
-    if (btn) btn.classList.add("active");
+    if (btn) { btn.classList.add("active"); btn.setAttribute("aria-current", "page"); }
     updateBackground(tabName);
     if (tabName === "Gallery") {
         const blurBtn = document.getElementById("galleryBlurBtn");
-        if (blurBtn) blurBtn.classList.toggle("active", galleryBlurNsfw);
+        if (blurBtn) {
+            blurBtn.classList.toggle("active", galleryBlurNsfw);
+            blurBtn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+        }
         // Opening and resize share one frame so they cannot launch duplicate
         // requests while the tab's flex box is becoming visible.
         settleGalleryLayout(true);
@@ -2852,6 +3619,8 @@ function openTab(tabName, btn) {
     if (tabName === "Notifications") loadNotifications();
     if (tabName === "TagExcludes") loadTagExcludes();
     if (tabName === "Planning") loadPlanning();
+    if (tabName === "Library") loadLibraryTab();
+    if (tabName === "Options") loadExtensions();
 }
 
 // --- Multi-source notifications ---
@@ -2968,15 +3737,25 @@ const NOTIF_SOURCES = {
 function setNotifDot(n) {
     const d = document.getElementById("notifDot");
     if (d) d.style.display = n > 0 ? "inline-block" : "none";
+    const btn = d && d.closest("button");
+    if (btn) btn.setAttribute("aria-label", n > 0 ? `Notifications (${n} unread)` : "Notifications");
 }
-// startup: show the dot for unread that arrived before this page load
-fetch("/api/notifications").then(r => r.json()).then(d => setNotifDot((d && d.unread) || 0)).catch(() => {});
+let _notifSeq = 0;
+// startup: show the dot for unread that arrived before this page load.
+// Sequenced with loadNotifications: a slow startup response landing
+// after the page was viewed (and marked read) relit the dot.
+fetch("/api/notifications").then(r => r.json()).then(d => { if (_notifSeq === 0) setNotifDot((d && d.unread) || 0); }).catch(() => {});
 
 async function loadNotifications() {
+    // Sequenced: overlapping loads could land out of order, and a
+    // stale load must not render old items, relight the dot, or
+    // mark-read notifications it never showed.
+    const seq = ++_notifSeq;
     try {
         // one general list: every source mixed, newest first
         const resp = await fetch("/api/notifications?source=all");
         const data = await resp.json();
+        if (seq !== _notifSeq) return;
         notifItems = data.items || [];
         renderNotifications();
         setNotifDot(data.unread || 0);
@@ -2988,7 +3767,7 @@ async function loadNotifications() {
         if (notifItems.some(i => !i.read)) {
             const r = await fetch("/api/notifications/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: "all" }) });
             const rd = await r.json();
-            setNotifDot((rd && rd.unread) || 0);
+            if (seq === _notifSeq) setNotifDot((rd && rd.unread) || 0);
         }
     } catch (e) { console.error("Notifications load failed", e); }
 }
@@ -2997,17 +3776,35 @@ function updateNotifStatus(d) {
     const el = document.getElementById("notifStatus");
     if (!el) return;
     const parts = [];
-    if (d.error) parts.push("⚠ " + d.error);
-    if (d.last_check) parts.push("Last check: " + new Date(d.last_check * 1000).toLocaleString());
+    if (d.error) parts.push(WARN_ICON + " " + escapeHtml(d.error));
+    if (d.last_check) parts.push(escapeHtml("Last check: " + new Date(d.last_check * 1000).toLocaleString()));
     if (!d.error && d.due_in > 0) parts.push("next check in " + Math.max(1, Math.round(d.due_in / 60)) + " min");
-    el.textContent = parts.join("  ·  ");
+    el.innerHTML = parts.join("  ·  ");
+}
+
+// canonical blur rating for a notification card. Stored ratings use
+// each source vocabulary (moebooru s = safe, danbooru s = sensitive,
+// gelbooru words, pixiv letters/canonical); rule34 is all-explicit.
+// Unknown/missing on a source that can carry explicit content blurs
+// as explicit (fail closed); safe-only sources stay unblurred.
+function notifRatingCanon(n) {
+    const src = String((n && n.source) || "").toLowerCase();
+    if (src === "rule34") return "explicit";
+    const r = String((n && n.rating) || "").trim().toLowerCase();
+    const moe = ["konachan", "yande", "sankaku"].includes(src);
+    const map = moe
+        ? { s: "safe", safe: "safe", g: "safe", general: "safe", q: "questionable", questionable: "questionable", e: "explicit", explicit: "explicit" }
+        : { g: "safe", general: "safe", safe: "safe", s: "sensitive", sensitive: "sensitive", suggestive: "sensitive", q: "questionable", questionable: "questionable", e: "explicit", explicit: "explicit" };
+    if (map[r]) return map[r];
+    return ["safebooru", "zerochan", "eshuushuu"].includes(src) ? "safe" : "explicit";
 }
 
 function notifCardShell(n, idx, body, flashTitle) {
+    const canon = notifRatingCanon(n);
     return `
-        <div class="image-card-log" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
+        <div class="image-card-log${ratingBlurred(canon) ? " is-nsfw" : ""}" data-rating="${canon}" style="position: relative; align-items: stretch; ">
             ${body}
-            <button onclick="flashNotif(${idx})" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
+            <button data-action="flash-notif" data-arg="${idx}" title="${flashTitle}" style="position: absolute; top: 10px; right: 10px; padding: 5px 8px; background: transparent; border: 1px solid var(--border-color); color: var(--text-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button>
         </div>`;
 }
 
@@ -3016,15 +3813,15 @@ function pixivNotifCard(n, idx) {
     const artist = escapeHtml(n.artist_name || "Unknown artist");
     const artistId = String(n.artist_id || "").replace(/[^0-9]/g, "");
     const date = String(n.create_date || "").replace("T", " ").slice(0, 16);
-    const thumb = n.thumb ? `/api/pixiv/notif_thumb?url=${encodeURIComponent(n.thumb)}` : "";
+    const thumb = n.thumb ? withBase(`/api/pixiv/notif_thumb?url=${encodeURIComponent(n.thumb)}`) : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" onerror="this.onerror=null; this.src=this.dataset.fb;" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
+                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
-                <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
-                <div>${artistId ? `<span onclick="pixivGotoArtist('${escJs(artistId)}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
-                <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + date : ""}</div>
+                <div class="img-card-title" style="font-size: 14px; color: var(--text-color); font-weight: bold;">${title}</div>
+                <div>${artistId ? `<span data-action="pixiv-artist" data-arg="${escapeHtml(artistId)}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid rgba(255,140,0,0.4);">${artist}</span>` : artist}</div>
+                <div style="font-size: 12px; opacity: 0.75;">${date ? " · " + escapeHtml(date) : ""}</div>
             </div>`, "Open this artist in the Pixiv downloader");
 }
 
@@ -3039,7 +3836,7 @@ function notifTagRow(m, titleClean) {
         .filter(t => !titleBits.has(cleanTagDisplay(t).toLowerCase()));
     if (!tags.length) return "";
     const pills = tags.map(t =>
-        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" onclick="searchGalleryTag('${escJs(t)}')" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
+        `<span class="g-tag-pill ${getTagCategoryClass(categorizeTag(t))}" aria-pressed="false" data-action="search-tag" data-arg="${escapeHtml(t)}" data-sel-tag="${escapeHtml(t)}" data-sel-site="">${escapeHtml(cleanTagDisplay(t))}</span>`
     ).join(' ');
     return `<div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 60px; overflow: hidden;">${pills}</div>`;
 }
@@ -3053,13 +3850,13 @@ function booruNotifCard(n, idx, key) {
     const title = escapeHtml(titleClean || "New matching " + src.name + " post");
     const rating = GEL_RATING_LABEL[n.rating] || (n.rating ? escapeHtml(n.rating) : "any rating");
     const date = n.created_at ? new Date(n.created_at * 1000).toLocaleString() : "";
-    const thumb = n.thumb ? (src.thumbRoute ? src.thumbRoute + "?url=" + encodeURIComponent(n.thumb) : escapeHtml(n.thumb)) : "";
+    const thumb = n.thumb ? (src.thumbRoute ? withBase(src.thumbRoute + "?url=" + encodeURIComponent(n.thumb)) : escapeHtml(n.thumb)) : "";
     return notifCardShell(n, idx, `
             <div class="img-card-left" style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" onerror="this.onerror=null; this.src=this.dataset.fb;" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
+                <img src="${thumb}" loading="lazy" decoding="async" data-fb="${NOTIF_FALLBACK}" data-img="fb" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px;">
             </div>
             <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 40px;">
-                <div class="img-card-title" style="font-size: 14px; color: #fff; font-weight: bold;">${title}</div>
+                <div class="img-card-title" style="font-size: 14px; color: var(--text-color); font-weight: bold;">${title}</div>
                 ${notifTagRow(m, titleClean)}
                 <div style="font-size: 12px; opacity: 0.75;">New matching ${escapeHtml(src.name)} post · ${rating}${date ? " · " + date : ""}</div>
             </div>`, "Populate the " + escapeHtml(src.name) + " downloader with this watcher's tags");
@@ -3122,18 +3919,15 @@ async function clearNotifications() {
 function toggleMenu(groupId) {
     const group = document.getElementById(groupId);
     const title = group.previousElementSibling;
-    if (group.classList.contains('collapsed')) {
-        group.classList.remove('collapsed');
-        title.classList.remove('collapsed');
-    } else {
-        group.classList.add('collapsed');
-        title.classList.add('collapsed');
-    }
+    const collapsed = group.classList.toggle('collapsed');
+    title.classList.toggle('collapsed', collapsed);
+    title.setAttribute('aria-expanded', String(!collapsed));
+    title.setAttribute('aria-controls', groupId);
 }
 
 function clearLog(tabID) {
     let boxMap = CONSOLE_BOX_MAP;
-    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "consoleLog_main");
+    let cb = document.getElementById(boxMap[tabID.toLowerCase()] || "");
     if (cb) cb.innerHTML = "";
 }
 
@@ -3147,7 +3941,7 @@ function showToast(msg, opts) {
     let toast = document.createElement("div");
     toast.className = "toast-item" + (opts.warn ? " warn" : "");
     if (opts.key) toast.dataset.toastKey = opts.key;
-    toast.innerHTML = `<div class="toast-icon">${opts.icon || '<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z"/></svg>'}</div><div class="toast-body"><span class="toast-title">${escapeHtml(msg)}</span></div><button class="toast-dismiss" aria-label="Dismiss notification" onclick="this.parentElement.remove()">✕</button>`;
+    toast.innerHTML = `<div class="toast-icon">${opts.icon || '<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z"/></svg>'}</div><div class="toast-body"><span class="toast-title">${escapeHtml(msg)}</span></div><button class="toast-dismiss" aria-label="Dismiss notification" data-action="toast-dismiss">${ICON_X}</button>`;
     container.appendChild(toast);
     // ponytail: warnings (e.g. copy fallback) stay until dismissed; info toasts fade
     if (!opts.sticky) setTimeout(() => { if (!toast.parentElement) return; toast.classList.add("fade-out"); setTimeout(() => toast.remove(), 350); }, 4000);
@@ -3155,11 +3949,11 @@ function showToast(msg, opts) {
 
 // ponytail: silent JS failures are undebuggable in the desktop window — surface them
 window.addEventListener("unhandledrejection", function (e) { console.error("Unhandled promise rejection:", e.reason); });
-const WARN_ICON = `<svg width="1em" height="1em" viewBox="0 0 14 14" fill="none" style="vertical-align:-0.125em;"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.89003 1.0499C7.80611 0.886097 7.67861 0.748632 7.52158 0.652642 7.36455 0.556651 7.18407 0.505859 7.00003 0.505859c-0.18405 0 -0.36453 0.050792 -0.52156 0.146783 -0.15703 0.09599 -0.28453 0.233455 -0.36844 0.397258l-5.500004 11c-0.07671 0.1522 -0.113232 0.3215 -0.106098 0.4919 0.007134 0.1703 0.057688 0.3359 0.146861 0.4812 0.089172 0.1453 0.214003 0.2654 0.362641 0.3488 0.14863 0.0835 0.31613 0.1276 0.4866 0.1281H12.5c0.1705 -0.0005 0.338 -0.0446 0.4866 -0.1281 0.1487 -0.0834 0.2735 -0.2035 0.3627 -0.3488 0.0891 -0.1453 0.1397 -0.3109 0.1468 -0.4812 0.0072 -0.1704 -0.0294 -0.3397 -0.1061 -0.4919l-5.49997 -11Z"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 5v3.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c-0.13807 0 -0.25 -0.1119 -0.25 -0.25s0.11193 -0.25 0.25 -0.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c0.13807 0 0.25 -0.1119 0.25 -0.25s-0.11193 -0.25 -0.25 -0.25"/></svg>`;
+const WARN_ICON = `<svg class="icon" viewBox="0 0 14 14" data-grid="14" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.89003 1.0499C7.80611 0.886097 7.67861 0.748632 7.52158 0.652642 7.36455 0.556651 7.18407 0.505859 7.00003 0.505859c-0.18405 0 -0.36453 0.050792 -0.52156 0.146783 -0.15703 0.09599 -0.28453 0.233455 -0.36844 0.397258l-5.500004 11c-0.07671 0.1522 -0.113232 0.3215 -0.106098 0.4919 0.007134 0.1703 0.057688 0.3359 0.146861 0.4812 0.089172 0.1453 0.214003 0.2654 0.362641 0.3488 0.14863 0.0835 0.31613 0.1276 0.4866 0.1281H12.5c0.1705 -0.0005 0.338 -0.0446 0.4866 -0.1281 0.1487 -0.0834 0.2735 -0.2035 0.3627 -0.3488 0.0891 -0.1453 0.1397 -0.3109 0.1468 -0.4812 0.0072 -0.1704 -0.0294 -0.3397 -0.1061 -0.4919l-5.49997 -11Z"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 5v3.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c-0.13807 0 -0.25 -0.1119 -0.25 -0.25s0.11193 -0.25 0.25 -0.25"/><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7 11c0.13807 0 0.25 -0.1119 0.25 -0.25s-0.11193 -0.25 -0.25 -0.25"/></svg>`;
 const CHECK_ICON = ZERO_CHECK_ICON;
-const TRASH_ICON = `<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="display:block;"><path fill="currentColor" d="M15.2188 0c0.2229 0.0000058603 0.4394 0.0747674 0.6152 0.211914 0.1757 0.137143 0.3013 0.328695 0.3555 0.544922L16.6182 3H24v2h-3v16c0 0.7957 -0.3163 1.5585 -0.8789 2.1211S18.7957 24 18 24H6c-0.79565 0 -1.55849 -0.3163 -2.12109 -0.8789C3.3163 22.5585 3 21.7957 3 21V5H0V3h7.38184L7.81055 0.756836c0.05418 -0.216227 0.17973 -0.407779 0.35547 -0.544922C8.34176 0.0747674 8.55833 0.0000058603 8.78125 0zM8 19h2V8H8zm6 -11v11h2V8z"></path></svg>`;
-const COPY_ICON = `<svg width="1em" height="1em" viewBox="0 0 48 48" fill="none" style="display:block;"><path fill="currentColor" fill-rule="evenodd" d="M17.5535 0.678504C19.0646 0.585621 21.2133 0.5 23.9996 0.5c2.7865 0 4.9354 0.085632 6.4467 0.178522 0.9153 0.056262 1.7297 0.431898 2.3401 1.013578 0.0486 -0.00131 0.0976 -0.00087 0.1469 0.00138 1.9679 0.08977 3.6262 0.20096 4.975 0.31121 3.5231 0.288 6.2657 3.00338 6.5533 6.54187C44.7266 11.8067 45 16.9901 45 24.501c0 7.5109 -0.2734 12.6943 -0.5384 15.9544 -0.2876 3.5385 -3.0302 6.2539 -6.5533 6.5419 -3.0518 0.2494 -7.6879 0.5037 -13.9083 0.5037 -6.2204 0 -10.8565 -0.2543 -13.9083 -0.5037 -3.52314 -0.288 -6.26573 -3.0034 -6.55333 -6.5419C3.2734 37.1953 3 32.0119 3 24.501c0 -7.5109 0.2734 -12.6943 0.53837 -15.95444 0.2876 -3.53848 3.03019 -6.25387 6.55333 -6.54187 1.3488 -0.11025 3.0071 -0.22144 4.9748 -0.3112 0.0494 -0.00225 0.0983 -0.00269 0.1469 -0.00139 0.6104 -0.58168 1.4247 -0.957331 2.3401 -1.013596ZM14.1563 5.74299c-1.4462 0.07621 -2.6925 0.16289 -3.7387 0.24841 -1.58575 0.12962 -2.76472 1.30856 -2.89238 2.8792C7.26992 12.0117 7 17.0863 7 24.501c0 7.4146 0.26992 12.4892 0.52522 15.6304 0.12766 1.5706 1.30663 2.7496 2.89238 2.8792 2.9437 0.2406 7.4711 0.4904 13.5824 0.4904s10.6387 -0.2498 13.5824 -0.4904c1.5858 -0.1296 2.7647 -1.3086 2.8924 -2.8792 0.2553 -3.1412 0.5252 -8.2158 0.5252 -15.6304 0 -7.4147 -0.2699 -12.4893 -0.5252 -15.6304 -0.1277 -1.57064 -1.3067 -2.74958 -2.8924 -2.8792 -1.0463 -0.08553 -2.2925 -0.1722 -3.7389 -0.24841 -0.0339 0.44693 -0.0705 0.86533 -0.1069 1.24504 -0.1654 1.72545 -1.4854 3.11107 -3.2524 3.26737 -1.4089 0.1246 -3.5319 0.2446 -6.4846 0.2446 -2.9525 0 -5.0753 -0.1199 -6.4841 -0.2446 -1.7669 -0.1563 -3.0868 -1.54188 -3.2522 -3.26725 -0.0364 -0.37974 -0.073 -0.79818 -0.107 -1.24516Z" clip-rule="evenodd"></path></svg>`;
-const DL_ICON = `<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="margin-left:5px; vertical-align:-0.15em; color:#2ecc71;"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5v11m0 0 4-4m-4 4-4-4M4.5 20h15"/></svg>`;
+const TRASH_ICON = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15.2188 0c0.2229 0.0000058603 0.4394 0.0747674 0.6152 0.211914 0.1757 0.137143 0.3013 0.328695 0.3555 0.544922L16.6182 3H24v2h-3v16c0 0.7957 -0.3163 1.5585 -0.8789 2.1211S18.7957 24 18 24H6c-0.79565 0 -1.55849 -0.3163 -2.12109 -0.8789C3.3163 22.5585 3 21.7957 3 21V5H0V3h7.38184L7.81055 0.756836c0.05418 -0.216227 0.17973 -0.407779 0.35547 -0.544922C8.34176 0.0747674 8.55833 0.0000058603 8.78125 0zM8 19h2V8H8zm6 -11v11h2V8z"></path></svg>`;
+const COPY_ICON = `<svg class="icon" viewBox="0 0 48 48" data-grid="48" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M17.5535 0.678504C19.0646 0.585621 21.2133 0.5 23.9996 0.5c2.7865 0 4.9354 0.085632 6.4467 0.178522 0.9153 0.056262 1.7297 0.431898 2.3401 1.013578 0.0486 -0.00131 0.0976 -0.00087 0.1469 0.00138 1.9679 0.08977 3.6262 0.20096 4.975 0.31121 3.5231 0.288 6.2657 3.00338 6.5533 6.54187C44.7266 11.8067 45 16.9901 45 24.501c0 7.5109 -0.2734 12.6943 -0.5384 15.9544 -0.2876 3.5385 -3.0302 6.2539 -6.5533 6.5419 -3.0518 0.2494 -7.6879 0.5037 -13.9083 0.5037 -6.2204 0 -10.8565 -0.2543 -13.9083 -0.5037 -3.52314 -0.288 -6.26573 -3.0034 -6.55333 -6.5419C3.2734 37.1953 3 32.0119 3 24.501c0 -7.5109 0.2734 -12.6943 0.53837 -15.95444 0.2876 -3.53848 3.03019 -6.25387 6.55333 -6.54187 1.3488 -0.11025 3.0071 -0.22144 4.9748 -0.3112 0.0494 -0.00225 0.0983 -0.00269 0.1469 -0.00139 0.6104 -0.58168 1.4247 -0.957331 2.3401 -1.013596ZM14.1563 5.74299c-1.4462 0.07621 -2.6925 0.16289 -3.7387 0.24841 -1.58575 0.12962 -2.76472 1.30856 -2.89238 2.8792C7.26992 12.0117 7 17.0863 7 24.501c0 7.4146 0.26992 12.4892 0.52522 15.6304 0.12766 1.5706 1.30663 2.7496 2.89238 2.8792 2.9437 0.2406 7.4711 0.4904 13.5824 0.4904s10.6387 -0.2498 13.5824 -0.4904c1.5858 -0.1296 2.7647 -1.3086 2.8924 -2.8792 0.2553 -3.1412 0.5252 -8.2158 0.5252 -15.6304 0 -7.4147 -0.2699 -12.4893 -0.5252 -15.6304 -0.1277 -1.57064 -1.3067 -2.74958 -2.8924 -2.8792 -1.0463 -0.08553 -2.2925 -0.1722 -3.7389 -0.24841 -0.0339 0.44693 -0.0705 0.86533 -0.1069 1.24504 -0.1654 1.72545 -1.4854 3.11107 -3.2524 3.26737 -1.4089 0.1246 -3.5319 0.2446 -6.4846 0.2446 -2.9525 0 -5.0753 -0.1199 -6.4841 -0.2446 -1.7669 -0.1563 -3.0868 -1.54188 -3.2522 -3.26725 -0.0364 -0.37974 -0.073 -0.79818 -0.107 -1.24516Z" clip-rule="evenodd"></path></svg>`;
+const DL_ICON = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5v11m0 0 4-4m-4 4-4-4M4.5 20h15"/></svg>`;
 window.addEventListener("error", function(e) {
     try {
         const stack = (e.error && e.error.stack ? String(e.error.stack) : "").split("\n").slice(0, 3).join(" | ");
@@ -3172,7 +3966,7 @@ window.addEventListener("error", function(e) {
 function renderWorkerNavIcon(workerName) {
     const tab = (siteMap[workerName] || {}).tab;
     if (!tab) return;
-    const btn = Array.from(document.querySelectorAll('#group-downloaders .tab-btn')).find(el => (el.getAttribute('onclick') || '').includes("'" + tab + "'"));
+    const btn = Array.from(document.querySelectorAll('#group-downloaders .tab-btn')).find(el => el.dataset.arg === tab);
     if (!btn) return;
     let icon = btn.querySelector('.nav-dl-icon');
     if (workerRunning[workerName]) {
@@ -3193,6 +3987,7 @@ function renderRunBtn(workerName) {
     if (!btn) return;
     const running = !!workerRunning[workerName];
     btn.textContent = running ? "STOP" : "START";
+    btn.setAttribute("aria-label", (running ? "Stop " : "Start ") + siteLabel(workerName) + " download");
     btn.classList.toggle("stop-btn", running);
     // busy: "add to queue" appears just before this worker's Limit/Amount box
     let add = document.getElementById("queueAdd_" + workerName);
@@ -3225,7 +4020,7 @@ function buildWorkerPayload(workerName, allowEmpty) {
     else if (workerName === 'gelbooru') { payload.tag = gelbooruChips.tags.join(' '); payload.limit = document.getElementById('gelbooruLimit').value; payload.rating = document.getElementById('gelbooruRating').value; let format = document.getElementById('gelFormat').value; let ex = []; if (format === 'images') ex.push('-video'); else if (format === 'videos') { ex.push('-image'); payload.tag += " video"; } payload.exclusions = ex; if (document.getElementById('gelNoAI').checked && !gelbooruChips.tags.includes('-ai_generated')) payload.tag += " -ai_generated"; }
     else if (workerName === 'gsbooru') { payload.tag = gsbooruChips.tags.join(' '); payload.limit = document.getElementById('gsbooruLimit').value; payload.rating = document.getElementById('gsbooruRating').value; }
     else if (workerName === 'yande') { payload.tag = yandeChips.tags.join(' '); payload.limit = document.getElementById('yandeLimit').value; payload.rating = document.getElementById('yandeRating').value; }
-    else if (workerName === 'dan') { payload.tag = currentDanTags.join(' '); payload.limit = document.getElementById('danLimit').value; payload.rating = document.getElementById('danRating').value; let format = document.getElementById('danFormat').value; let ex = []; if (format === 'images') ex.push('-video'); else if (format === 'videos') { ex.push('-image'); payload.tag += " video"; } if (document.getElementById('danExGif').checked) ex.push('-gif'); payload.exclusions = ex; }
+    else if (workerName === 'dan') { const _typed=document.getElementById('danTag').value.trim(); if(_typed){addDanTagName(_typed);document.getElementById('danTag').value='';} payload.tag = currentDanTags.join(' '); payload.limit = document.getElementById('danLimit').value; payload.rating = document.getElementById('danRating').value; let format = document.getElementById('danFormat').value; let ex = []; if (format === 'images') ex.push('-video'); else if (format === 'videos') { ex.push('-image'); payload.tag += " video"; } if (document.getElementById('danExGif').checked) ex.push('-gif'); payload.exclusions = ex; }
     else if (workerName === 'kona') { payload.tag = konaChips.tags.join(' '); payload.limit = document.getElementById('konaLimit').value; payload.rating = document.getElementById('konaRating').value; let format = document.getElementById('konaFormat').value; let ex = []; if (format === 'images') ex.push('-video'); else if (format === 'videos') { ex.push('-image'); payload.tag += " video"; } if (document.getElementById('konaExGif').checked) ex.push('-gif'); payload.exclusions = ex; }
     else if (workerName === 'rule34') { payload.tag = currentRule34Tags.join(' '); payload.limit = document.getElementById('rule34Limit').value; payload.method = document.getElementById('rule34Method').value; payload.sort_type = document.getElementById('rule34SortType').value; payload.sort_order = document.getElementById('rule34SortOrder').value; let format = document.getElementById('rule34Format').value; let ex = []; if (format === 'images') ex.push('-video'); else if (format === 'gifs') { ex.push('-video'); ex.push('-image'); } else if (format === 'videos') { ex.push('-image'); payload.tag += " video"; } if (document.getElementById('exGif').checked) ex.push('-gif'); if (document.getElementById('exComic').checked) ex.push('-comic'); if (document.getElementById('ex3D').checked) ex.push('-3d'); payload.exclusions = ex; payload.exclude_ai = document.getElementById('rule34-exclude-ai').checked; }
     else if (workerName === 'sankaku') { payload.tag = sankakuChips.tags.join(' '); payload.limit = document.getElementById('sankakuLimit').value; payload.rating = document.getElementById('sankakuRating').value; payload.exclusions = []; payload.net_config.hide_pools = document.getElementById('sankakuHideBooks').checked; if (document.getElementById('sankakuExcludeAi').checked && !sankakuChips.tags.includes('-ai-created')) payload.tag += " -ai-created"; }
@@ -3270,7 +4065,8 @@ function buildWorkerPayload(workerName, allowEmpty) {
     // (allowEmpty = settings-only START with a waiting queue: the chips were
     // cleared at enqueue, only limit/rating/... travel with this payload)
     const TAG_REQUIRED = ['zero', 'safe', 'gelbooru', 'gsbooru', 'yande', 'dan', 'kona', 'rule34', 'sankaku', 'anime_dl', 'nekosapi', 'nekosia', 'x'];
-    if (!allowEmpty && TAG_REQUIRED.includes(workerName) && !(payload.tag || '').trim()) {
+    const _bareTag = (payload.tag || '').replace(/(^|\s)(video|-ai_generated|-ai-created)(?=\s|$)/g, ' ').trim();
+    if (!allowEmpty && TAG_REQUIRED.includes(workerName) && !_bareTag) {
         showToast("Enter a tag first");
         logToConsole(workerName, "Error: tag is empty - nothing to search");
         return null;
@@ -3296,6 +4092,7 @@ function clearSubmittedTags(workerName) {
     if (workerName === 'kona') { konaChips.tags = []; konaChips.subTags.clear(); konaChips.render(); document.getElementById('konaTag').value = ''; }
     if (workerName === 'nekosia') { nekosiaChips.tags = []; nekosiaChips.subTags.clear(); nekosiaChips.render(); document.getElementById('nekosiaTag').value = ''; }
     if (workerName === 'safe') { safeChips.tags = []; safeChips.subTags.clear(); safeChips.render(); document.getElementById('safeTag').value = ''; }
+    if (workerName === 'rule34') { currentRule34Tags = []; renderRule34Tags(); document.getElementById('rule34TagInput').value = ''; }
     if (workerName === 'sankaku') { sankakuChips.tags = []; sankakuChips.subTags.clear(); sankakuChips.render(); document.getElementById('sankakuTag').value = ''; }
     if (workerName === 'yande') { yandeChips.tags = []; yandeChips.subTags.clear(); yandeChips.render(); document.getElementById('yandeTag').value = ''; }
     // plain-text boxes (no tag-chip state): empty the field that was queued
@@ -3303,40 +4100,116 @@ function clearSubmittedTags(workerName) {
     if (workerName === 'x') document.getElementById('xTag').value = '';
 }
 
+// START/Add-to-queue are ack-gated: Socket.IO buffers emits while offline
+// and would replay a stale START on reconnect, and clearing staged tags
+// before the server accepts loses them on any rejection/disconnect.
+const _pendingWorkerSubmits = new Set();
+function _setWorkerSubmitPending(workerName, pending) {
+    // visible pending state while the ack is in flight: a second click was
+    // already ignored by the guard, but silently — button still read START
+    for (const id of ["runBtn_" + workerName, "queueAdd_" + workerName]) {
+        const btn = document.getElementById(id);
+        if (!btn) continue;
+        btn.disabled = pending;
+        if (pending) btn.setAttribute("aria-busy", "true");
+        else btn.removeAttribute("aria-busy");
+    }
+    const run = document.getElementById("runBtn_" + workerName);
+    if (run && pending) run.textContent = "START\u2026";
+    const add = document.getElementById("queueAdd_" + workerName);
+    if (add) add.textContent = pending ? "Adding\u2026" : "Add to queue";
+    if (!pending) renderRunBtn(workerName);
+}
+function _submittedFormStamp(workerName) {
+    const payload = buildWorkerPayload(workerName, true) || {};
+    const btn = document.getElementById("runBtn_" + workerName);
+    const tab = btn ? btn.closest(".tab-content") : null;
+    const texts = tab ? [...tab.querySelectorAll('input[type="text"], textarea')].map(el => el.value) : [];
+    return JSON.stringify([payload.tag || "", payload.category || "", payload.user_id || "", texts]);
+}
+function emitWorkerJob(event, payload, workerName, opts) {
+    opts = opts || {};
+    // per-worker, not per-event: START and Add-to-queue carry the same
+    // staged tags, so letting both fly duplicates the job
+    const pendingKey = workerName;
+    if (_pendingWorkerSubmits.has(pendingKey)) return false;
+    if (!socket.connected) {
+        showToast("Not connected — your tags were kept", { warn: true, icon: WARN_ICON });
+        logToConsole(workerName, "Error: not connected - nothing was sent, tags kept");
+        return false;
+    }
+    _pendingWorkerSubmits.add(pendingKey);
+    _setWorkerSubmitPending(workerName, true);
+    const stamp = opts.clearTags ? _submittedFormStamp(workerName) : null;
+    let settled = false;
+    const fail = message => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        _pendingWorkerSubmits.delete(pendingKey);
+        _setWorkerSubmitPending(workerName, false);
+        showToast(message, { warn: true, icon: WARN_ICON });
+        logToConsole(workerName, "Error: " + message);
+    };
+    const timer = setTimeout(
+        () => fail("No server acknowledgement — tags kept; check the queue before retrying"), 10000);
+    socket.emit(event, payload, ack => {
+        if (settled) return;
+        if (!ack || !ack.success) {
+            fail("Server did not accept the job — your tags were kept");
+            return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        _pendingWorkerSubmits.delete(pendingKey);
+        _setWorkerSubmitPending(workerName, false);
+        // only clear the exact form that was submitted — tags typed while
+        // the ack was in flight are not part of this job
+        if (opts.clearTags && _submittedFormStamp(workerName) === stamp) {
+            clearSubmittedTags(workerName);
+        }
+        if (opts.onAccepted) opts.onAccepted();
+    });
+    return true;
+}
+
 function startWorker(workerName) {
     delete stoppedWorker[workerName];
+    let payload;
+    let clearTags = false;
     if (queuedCounts[workerName]) {
         // jobs are already waiting — START kicks the head and stamps this
         // form's limit/rating/... onto every waiting job (settings_only: the
         // chips were cleared at enqueue, so no new job is appended)
-        const payload = buildWorkerPayload(workerName, true);
-        if (payload) {
-            payload.settings_only = true;
-            socket.emit("start_worker", payload);
-        } else {
-            socket.emit("start_worker", { worker: workerName });
-        }
+        payload = buildWorkerPayload(workerName, true);
+        if (payload) payload.settings_only = true;
+        else payload = { worker: workerName };
     } else {
-        const payload = buildWorkerPayload(workerName);
+        // a tag typed but never committed with Enter must still run
+        const addFn = window[PENDING_TAG_ADD[workerName]];
+        if (addFn) addFn();
+        payload = buildWorkerPayload(workerName);
         if (!payload) return false;
-        socket.emit("start_worker", payload);
-        clearSubmittedTags(workerName);
+        clearTags = true;
     }
-    workerRunning[workerName] = true; renderRunBtn(workerName);
-    let key = WORKER_TO_TAB[workerName];
-    if (key) {
-        let container = document.getElementById("dualProgress_" + key);
-        let dlBar = document.getElementById("dlBar_" + key);
-        let dlText = document.getElementById("dlText_" + key);
-
-        if (container && dlBar && dlText) {
-            container.style.display = "flex";
-            dlBar.style.width = "0%";
-            dlText.textContent = "0%";
-        }
-    }
-    setTimeout(loadTagsData, 1000);
-    return true;
+    return emitWorkerJob("start_worker", payload, workerName, {
+        clearTags,
+        onAccepted: () => {
+            workerRunning[workerName] = true; renderRunBtn(workerName);
+            let key = WORKER_TO_TAB[workerName];
+            if (key) {
+                let container = document.getElementById("dualProgress_" + key);
+                let dlBar = document.getElementById("dlBar_" + key);
+                let dlText = document.getElementById("dlText_" + key);
+                if (container && dlBar && dlText) {
+                    container.style.display = "flex";
+                    setProgressFill(dlBar, 0);
+                    dlText.textContent = "0%";
+                }
+            }
+            setTimeout(loadTagsData, 1000);
+        },
+    });
 }
 
 const PENDING_TAG_ADD = { zero:'addZerochanTag', anime_dl:'addAnimeDlTag', dan:'addDanTag', gelbooru:'addGelbooruTag', eshuushuu:'addEshuushuuTag', gsbooru:'addGsbooruTag', kona:'addKonaTag', nekosia:'addNekosiaTag', safe:'addSafeTag', sankaku:'addSankakuTag', yande:'addYandeTag', rule34:'addRule34Tag' };
@@ -3347,9 +4220,7 @@ function addWorkerToQueue(workerName) {
     const payload = buildWorkerPayload(workerName);
     if (!payload) return false;
     delete stoppedWorker[workerName];
-    socket.emit("queue_add", payload);
-    clearSubmittedTags(workerName);
-    return true;
+    return emitWorkerJob("queue_add", payload, workerName, { clearTags: true });
 }
 
 function stopWorker(workerName) {
@@ -3363,9 +4234,12 @@ function stopWorker(workerName) {
     }
 }
 
+let _apiSettingsLoaded = false;
 async function loadApiSettings() {
     let resp = await fetch("/api/api-settings");
+    if (!resp.ok) throw new Error("api-settings load " + resp.status);
     let settings = await resp.json();
+    _apiSettingsLoaded = true;
     document.getElementById("r34Key").value = settings.rule34_api_key || "";
     document.getElementById("r34Uid").value = settings.rule34_user_id || "";
     document.getElementById("danLogin").value = settings.danbooru_login || "";
@@ -3386,6 +4260,8 @@ async function loadApiSettings() {
 }
 
 async function saveApiSettings() {
+    // never save blanks over stored credentials when the load failed
+    if (!_apiSettingsLoaded) return "API settings not loaded - reload before saving.";
     let payload = {
         rule34_api_key: document.getElementById("r34Key").value.trim(),
         rule34_user_id: document.getElementById("r34Uid").value.trim(),
@@ -3488,7 +4364,19 @@ async function saveDownloadSettings() {
     globalNetConfig.retry_wait = document.getElementById("retryWait").value;
     globalNetConfig.anti_ban_pause = document.getElementById("antiBanPause").value;
     globalNetConfig.download_retries = document.getElementById("downloadRetries").value;
-    globalNetConfig.req_rate_limit = document.getElementById("reqRateLimit").value;
+    // an invalid/non-positive entry must never store a value that
+    // disables pacing: keep the previous valid limit (default 4) and
+    // show what will actually be saved, capped like the backend
+    const _rrlInput = document.getElementById("reqRateLimit");
+    const _rrl = Number(_rrlInput.value);
+    if (Number.isFinite(_rrl) && _rrl > 0) {
+        globalNetConfig.req_rate_limit = Math.min(_rrl, 10000);
+    } else {
+        const _prev = Number(globalNetConfig.req_rate_limit);
+        globalNetConfig.req_rate_limit =
+            (Number.isFinite(_prev) && _prev > 0) ? Math.min(_prev, 10000) : 4;
+    }
+    _rrlInput.value = globalNetConfig.req_rate_limit;
     if (document.getElementById("dedupEnabled")) globalNetConfig.dedup_enabled = document.getElementById("dedupEnabled").checked;
     if (document.getElementById("autoJxlEnabled")) {
         globalNetConfig.auto_convert_jxl = document.getElementById("autoJxlEnabled").checked;
@@ -3500,6 +4388,10 @@ async function saveDownloadSettings() {
 }
 
 let _settingsSavePending = false;
+async function signOut() {
+    try { await fetch("/auth/logout", { method: "POST" }); } catch (e) { /* reload lands on login either way */ }
+    location.reload();
+}
 async function saveAllSettings() {
     if (_settingsSavePending) return;
     _settingsSavePending = true;
@@ -3509,10 +4401,18 @@ async function saveAllSettings() {
     if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
     if (st) st.textContent = 'Saving…';
     try {
-        for (const save of [saveApiSettings, saveDownloadSettings, saveBlurRatings]) {
-            const result = await save();
-            if (result !== 'Saved!') throw new Error(result || 'Could not save settings.');
+        // SaveAllHelper policy (Gwenview app/saveallhelper.cpp): attempt
+        // every section even when one fails, then report the failures by
+        // name — fail-fast left later sections silently unsaved.
+        const failures = [];
+        for (const [name, save] of [["API", saveApiSettings],
+                ["Download", saveDownloadSettings], ["Blur ratings", saveBlurRatings]]) {
+            try {
+                const result = await save();
+                if (result !== 'Saved!') failures.push(name + ": " + (result || 'Could not save settings.'));
+            } catch (e) { failures.push(name + ": " + (e && e.message || e)); }
         }
+        if (failures.length) throw new Error(failures.join("; "));
         if (window.RemUX) window.RemUX.settingsSaved(started);
         else if (st) st.textContent = 'All changes saved';
         showToast(window.RemUX && window.RemUX.hasUnsavedChanges() ? 'Settings saved. New edits remain unsaved.' : 'Settings saved');
@@ -3524,6 +4424,168 @@ async function saveAllSettings() {
         _settingsSavePending = false;
         if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
     }
+}
+
+// --- Extensions panel (cycle29): catalog + quarantine surfacing ---
+// Backend fields integrity/verified/quarantined/allow_unverified may be
+// absent on older servers: only render a badge when the field is present,
+// never guess "unverified" from absence. Contributions/manifest markup is
+// extension-supplied and is deliberately never rendered as HTML here.
+let extensionsCatalog = [];
+let _extensionsSeq = 0;
+const _extensionBusy = new Set();
+// Panel hidden by default: the server only stamps this meta when
+// REMS_ALLOW_LOCAL_EXT=1, so normal users never see an Extensions UI
+// (and loadExtensions never calls the API for them).
+const extensionsUiEnabled =
+    document.querySelector('meta[name="rems-extensions-ui"]')?.content === '1';
+if (extensionsUiEnabled) {
+    const panel = document.getElementById('extensionsPanel');
+    if (panel) panel.hidden = false;
+}
+
+function extensionBadges(ext) {
+    const badges = [];
+    const badge = (cls, text) => badges.push(`<span class="v-tag ${cls}">${escapeHtml(text)}</span>`);
+    if (!ext.installed) { badge('neutral', 'Not installed'); return badges.join(''); }
+    if (ext.is_active) badge('neutral', 'Active');
+    else if (ext.enabled) badge('warning', 'Enabled, not active');
+    else badge('neutral', 'Disabled');
+    if (ext.quarantined) badge('warning', 'Quarantined');
+    if (ext.integrity === 'mismatch') badge('warning', 'Integrity mismatch');
+    else if (ext.integrity === 'missing') badge('warning', 'No integrity record');
+    else if (ext.integrity === 'ok' && ext.verified) badge('neutral', 'Verified');
+    else if (ext.verified === false && !ext.quarantined) badge('warning', 'Unverified');
+    if (ext.allow_unverified) badge('warning', 'Unverified allowed');
+    return badges.join('');
+}
+
+function renderExtensions() {
+    const list = document.getElementById('extensionsList');
+    if (!list) return;
+    if (!extensionsCatalog.length) {
+        list.innerHTML = '<div class="extension-empty">No extensions in the catalog.</div>';
+        return;
+    }
+    list.innerHTML = extensionsCatalog.map(ext => {
+        const id = escapeHtml(ext.id ?? '');
+        const name = escapeHtml(ext.name || ext.id || 'Extension');
+        const busy = _extensionBusy.has(ext.id) ? ' disabled aria-busy="true"' : '';
+        const sub = [ext.author, ext.version ? 'v' + ext.version : '', ext.repository]
+            .filter(Boolean).map(v => escapeHtml(v)).join(' · ');
+        let actions = '';
+        if (!ext.installed) {
+            actions = `<button class="action-btn" type="button" data-action="extension-install" data-arg="${id}" aria-label="Install ${name}"${busy}>Install</button>`;
+        } else {
+            const enableBlocked = ext.quarantined && !ext.allow_unverified && !ext.enabled;
+            actions =
+                `<button class="action-btn" type="button" data-action="extension-toggle" data-arg="${id}" data-arg2="${String(!ext.enabled)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${name}"${busy}${enableBlocked ? ' disabled title="Quarantined: no verified integrity record"' : ''}>${ext.enabled ? 'Disable' : 'Enable'}</button>` +
+                (ext.repository ? `<button class="action-btn" type="button" data-action="extension-check-update" data-arg="${id}" aria-label="Check updates for ${name}"${busy}>Check updates</button>` : '') +
+                `<button class="action-btn stop-btn" type="button" data-action="extension-uninstall" data-arg="${id}" aria-label="Uninstall ${name}"${busy}>Uninstall</button>`;
+        }
+        return `<div class="extension-row"><div class="extension-meta">` +
+            `<div class="extension-name">${name}</div>` +
+            (sub ? `<div class="extension-sub">${sub}</div>` : '') +
+            (ext.description ? `<div class="extension-desc">${escapeHtml(ext.description)}</div>` : '') +
+            `<div class="extension-badges">${extensionBadges(ext)}</div></div>` +
+            `<div class="extension-actions">${actions}</div></div>`;
+    }).join('');
+}
+
+async function loadExtensions() {
+    if (!extensionsUiEnabled) return;
+    const seq = ++_extensionsSeq;
+    const status = document.getElementById('extensionsStatus');
+    try {
+        const r = await fetch('/api/extensions', { cache: 'no-store' });
+        const d = await r.json().catch(() => ({}));
+        if (seq !== _extensionsSeq) return;
+        if (!r.ok || !d.success || !Array.isArray(d.extensions)) throw new Error(d.error || 'Extension catalog failed');
+        extensionsCatalog = d.extensions;
+        renderExtensions();
+        const quarantined = extensionsCatalog.filter(e => e.quarantined).length;
+        if (status) status.textContent = quarantined
+            ? `${quarantined} extension${quarantined === 1 ? ' is' : 's are'} quarantined and will not load.`
+            : '';
+    } catch (e) {
+        if (seq !== _extensionsSeq) return;
+        // keep the last render on transient failure; Refresh is the retry
+        if (status) status.textContent = 'Could not load extensions: ' + (e.message || e);
+        if (!extensionsCatalog.length) {
+            const list = document.getElementById('extensionsList');
+            if (list) list.innerHTML = '<div class="extension-empty">Extensions unavailable. Use Refresh to retry.</div>';
+        }
+    }
+}
+
+async function extensionPost(path, body, failMsg) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.success) throw new Error(d.error || d.message || failMsg);
+    return d;
+}
+
+async function withExtensionBusy(id, fn) {
+    if (_extensionBusy.has(id)) return;
+    _extensionBusy.add(id); renderExtensions();
+    try { await fn(); }
+    catch (e) { showToast(e.message || 'Extension action failed', { warn: true, icon: WARN_ICON, key: 'extensions' }); }
+    finally { _extensionBusy.delete(id); await loadExtensions(); }
+}
+
+function findExtension(id) { return extensionsCatalog.find(e => e.id === id); }
+
+async function installExtension(id) {
+    const ext = findExtension(id);
+    if (!ext || !ext.repository) { showToast('No repository known for this extension', { warn: true, icon: WARN_ICON }); return; }
+    if (!await customConfirm(`Install ${ext.name || id} from ${ext.repository}? It will run third-party code inside Rems Dl.`, 'Install')) return;
+    await withExtensionBusy(id, async () => {
+        const d = await extensionPost('/api/extensions/install', { repo: ext.repository, id }, 'Install failed');
+        showToast(d.message || 'Extension installed', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function installExtensionFromForm() {
+    const input = document.getElementById('extensionRepo');
+    const repo = (input?.value || '').trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { showToast('Enter a repository as owner/repo', { warn: true, icon: WARN_ICON }); return; }
+    if (!await customConfirm(`Install extension from ${repo}? It will run third-party code inside Rems Dl.`, 'Install')) return;
+    await withExtensionBusy(repo, async () => {
+        const d = await extensionPost('/api/extensions/install', { repo }, 'Install failed');
+        if (input) input.value = '';
+        showToast(d.message || 'Extension installed', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function toggleExtension(id, enabled) {
+    const ext = findExtension(id);
+    if (enabled && ext && (ext.quarantined || ext.verified === false) &&
+        !await customConfirm(`${ext.name || id} has no verified integrity record. Enable it anyway? It will run third-party code inside Rems Dl.`, 'Enable')) return;
+    await withExtensionBusy(id, async () => {
+        await extensionPost('/api/extensions/toggle', { id, enabled }, enabled ? 'Enable failed' : 'Disable failed');
+        showToast(enabled ? 'Extension enabled' : 'Extension disabled', { icon: CHECK_ICON, key: 'extensions' });
+    });
+}
+
+async function uninstallExtension(id) {
+    const ext = findExtension(id);
+    if (!await customConfirm(`Uninstall ${ext?.name || id}? Its files will be removed.`, 'Uninstall')) return;
+    await withExtensionBusy(id, async () => {
+        await extensionPost('/api/extensions/uninstall', { id }, 'Uninstall failed');
+        showToast('Extension uninstalled', { icon: TRASH_ICON, key: 'extensions' });
+    });
+}
+
+async function checkExtensionUpdate(id) {
+    const ext = findExtension(id);
+    if (!ext || !ext.repository) return;
+    await withExtensionBusy(id, async () => {
+        const d = await extensionPost('/api/extensions/check_update', { id, repo: ext.repository }, 'Update check failed');
+        const info = d.update_info || {};
+        showToast(info.has_update
+            ? `Update available: ${info.installed_version || '?'} → ${info.latest_version || '?'}`
+            : 'Extension is up to date', { icon: CHECK_ICON, key: 'extensions' });
+    });
 }
 
 let historyTags = [];
@@ -3554,10 +4616,12 @@ function historyRatingLabel(site, rating) {
 }
 function selectHistorySort(el, value) {
     historySort = value;
-    const btn = document.querySelector('[onclick="toggleDropdown(\'histSortDropdown\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histSortDropdown"]');
     if (btn) btn.textContent = el.textContent.trim();
     const menu = document.getElementById("histSortDropdown");
     if (menu) menu.classList.remove("open");
+    if (window._syncDropdownAria) window._syncDropdownAria();
+    if (btn) btn.focus();
     renderHistory();
 }
 function populateHistSourceDropdown() {
@@ -3569,8 +4633,8 @@ function populateHistSourceDropdown() {
     menu.dataset.sites = key;
     const prev = getMultiSelectValues("histSourceDropdown");
     const prevSet = prev && prev !== "__none__" ? prev.split(",") : [];
-    menu.innerHTML = `<div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>All</span><input type="checkbox" value="" checked></div>` +
-        sites.map(s => `<div class="dd-item" onclick="toggleDropdownCheck(this, event); renderHistory()"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" value="${escapeHtml(s)}"></div>`).join("");
+    menu.innerHTML = `<div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>All</span><input type="checkbox" value="" checked></div>` +
+        sites.map(s => `<div class="dd-item" data-action="dropdown-check" data-then="renderHistory"><span>${escapeHtml(siteLabel(s))}</span><input type="checkbox" value="${escapeHtml(s)}"></div>`).join("");
     if (prevSet.length) {
         menu.querySelectorAll('input[type="checkbox"]').forEach(c => { if (prevSet.includes(c.value)) c.checked = true; });
         const all = menu.querySelector('input[value=""]');
@@ -3669,17 +4733,32 @@ const HP_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 let hp = null;
 function historyPickerClose() {
     if (!hp) return;
+    const btn = hp.btn, target = hp.target, hadFocus = hp.el.contains(document.activeElement);
+    if (btn) btn.setAttribute("aria-expanded", "false");
     hp.el.remove();
     document.removeEventListener("mousedown", hp.onDoc, true);
     document.removeEventListener("keydown", hp.onKey, true);
     window.removeEventListener("resize", hp.onResize);
     hp = null;
+    if (hadFocus && btn && btn.isConnected) {
+        // opener may sit in a hidden tab (gallery vs history share the
+        // picker) — fall back to the visible picker button for this target
+        const visible = btn.offsetParent !== null ? btn
+            : document.querySelector(`[data-action="open-history-picker"][data-target="${target}"]`);
+        (visible && visible.offsetParent !== null ? visible : btn).focus();
+    }
 }
 function openHistoryPicker(btn) {
     if (hp) { historyPickerClose(); return; }
     const target = btn.dataset.target || "history";
     const now = new Date();
     const el = document.createElement("div");
+    el.className = "hp-picker";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Date and time filter");
+    btn.setAttribute("aria-haspopup", "dialog");
+    btn.setAttribute("aria-expanded", "true");
     el.style.cssText = "position: fixed; z-index: 9999; width: 232px; padding: 10px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); color: var(--text-color); font-size: 13px;";
     document.body.appendChild(el);
     // anchor to the button; re-run on resize so maximizing mid-open keeps it placed
@@ -3703,7 +4782,20 @@ function openHistoryPicker(btn) {
         btn, el, onDoc: null, onKey: null, onResize: null,
     };
     hp.onDoc = (e) => { if (!el.contains(e.target) && !btn.contains(e.target)) historyPickerClose(); };
-    hp.onKey = (e) => { if (e.key === "Escape") historyPickerClose(); };
+    hp.onKey = (e) => {
+        if (e.key === "Escape") { if (_escBail(e)) return; if (_escAnyOpen('confirm', 'ctx', 'customSelect', 'galleryDropdown', 'colorPop', 'jxlModal', 'autosuggest')) return; e.preventDefault(); e.stopImmediatePropagation(); historyPickerClose(); }
+        else if (e.key === "Tab") {
+            // trap Tab inside the picker; i===-1 recaptures focus that a
+            // re-render stranded on <body>
+            const items = [...el.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+                .filter(n => n.offsetParent !== null);
+            if (!items.length) { e.preventDefault(); return; }
+            const i = items.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+            else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+        }
+        else if (e.key === "Enter" && e.target.matches?.("[data-action^='hp-live']")) { e.preventDefault(); hpApply(); }
+    };
     hp.onResize = place;
     document.addEventListener("mousedown", hp.onDoc, true);
     document.addEventListener("keydown", hp.onKey, true);
@@ -3711,9 +4803,13 @@ function openHistoryPicker(btn) {
     renderHistoryPicker();
     // re-clamp with the real measured height (renderHistoryPicker sized el)
     place();
+    // keyboard users land on the selected day, not back on the button
+    el.querySelector('[data-action="hp-day"][aria-pressed="true"]')?.focus();
 }
 function renderHistoryPicker() {
     const s = hp;
+    const focusAct = s.el.contains(document.activeElement)
+        ? { a: document.activeElement.dataset.action, arg: document.activeElement.dataset.arg } : null;
     const active = s.target === "gallery" ? galleryDateFilter : historyDateFilter;
     const first = new Date(s.vy, s.vm, 1).getDay();
     const n = new Date(s.vy, s.vm + 1, 0).getDate();
@@ -3721,53 +4817,64 @@ function renderHistoryPicker() {
     let days = "";
     const isFutureDay = (d) => s.vy > now.getFullYear() || (s.vy === now.getFullYear() && (s.vm > now.getMonth() || (s.vm === now.getMonth() && d > now.getDate())));
     for (let i = 0; i < first; i++) days += "<span></span>";
+    // roving tabindex: one Tab stop for the grid (selected, else today,
+    // else first enabled) — every cell used to be a Tab stop
+    const rovingDay = (s.sel && s.sel.y === s.vy && s.sel.mo === s.vm) ? s.sel.d
+        : (s.vm === now.getMonth() && s.vy === now.getFullYear()) ? now.getDate() : 1;
     for (let d = 1; d <= n; d++) {
         const sel = s.sel && s.sel.y === s.vy && s.sel.mo === s.vm && s.sel.d === d;
         const today = d === now.getDate() && s.vm === now.getMonth() && s.vy === now.getFullYear();
         const future = isFutureDay(d);
-        days += `<span ${future ? "" : `onclick="hpPickDay(${d})"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
+        days += `<span ${future ? `aria-disabled="true"` : `data-action="hp-day" data-arg="${d}" tabindex="${d === rovingDay ? 0 : -1}" role="button" aria-pressed="${sel}" aria-label="${HP_MONTHS[s.vm]} ${d}, ${s.vy}"`} style="text-align:center; padding:4px 0; border-radius:4px; cursor:${future ? "default" : "pointer"}; ${sel ? "background: var(--accent-color); color: #fff; font-weight: 600;" : today ? "box-shadow: inset 0 0 0 1px var(--accent-color);" : ""}${future ? " opacity:.3;" : ""}">${d}</span>`;
     }
-    const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
     const navBtn = "background: transparent; border: 1px solid var(--border-color); color: inherit; border-radius: 4px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; line-height: 1;";
     const selStyle = "appearance: none; -webkit-appearance: none; min-width: 0; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 3px 2px; font-size: 12px; width: 44px; text-align: center; flex: none;";
     let body = `<div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 11px; opacity: .6; margin-bottom: 4px;">${HP_DAYS.map(x => `<span>${x}</span>`).join("")}</div><div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px;">${days}</div>`;
-    const pickCell = (label, cls, onpick, cur, future) =>
-        `<span ${future ? "" : `onclick="${onpick}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
+    const pickCell = (label, pickAction, pickArg, cur, future) =>
+        `<span ${future ? `aria-disabled="true"` : `data-action="${pickAction}" data-arg="${pickArg}" tabindex="${cur ? 0 : -1}" role="button" aria-pressed="${cur}" aria-label="${label}"`} style="text-align:center; padding:6px 0; border-radius:4px; font-size:11px; cursor:${future ? "default" : "pointer"}; ${cur ? "background: var(--accent-color); color: #fff; font-weight: 600;" : future ? "opacity:.3;" : ""}">${label}</span>`;
     if (s.view === "months") {
         body = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;">` +
-            HP_MONTHS.map((name, m) => pickCell(name, null, `hpPickMonth(${m})`, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
+            HP_MONTHS.map((name, m) => pickCell(name, 'hp-month', m, m === s.vm, s.vy === now.getFullYear() && m > now.getMonth())).join("") + `</div>`;
     } else if (s.view === "years") {
         body = `<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;">` +
-            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, null, `hpPickYear(${y})`, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
+            Array.from({ length: 16 }, (_, i) => { const y = s.vy - 8 + i; return pickCell(y, 'hp-year', y, y === s.vy, y > now.getFullYear()); }).join("") + `</div>`;
     }
     s.el.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-            <button onclick="hpNavYear(-1)" style="${navBtn}">&laquo;</button>
-            <b onclick="hpToggleView('years')" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
-            <button onclick="hpNavYear(1)" style="${navBtn}">&raquo;</button>
+            <button data-action="hp-nav-year" data-arg="-1" aria-label="Previous year" style="${navBtn}">&laquo;</button>
+            <b data-action="hp-view" data-arg="years" tabindex="0" role="button" aria-label="Pick year, currently ${s.vy}" style="font-weight: 600; cursor: pointer;">${s.vy}</b>
+            <button data-action="hp-nav-year" data-arg="1" aria-label="Next year" style="${navBtn}">&raquo;</button>
         </div>
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-            <button onclick="hpNav(-1)" style="${navBtn}">&lsaquo;</button>
-            <span onclick="hpToggleView('months')" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
-            <button onclick="hpNav(1)" style="${navBtn}">&rsaquo;</button>
+            <button data-action="hp-nav" data-arg="-1" aria-label="Previous month" style="${navBtn}">&lsaquo;</button>
+            <span data-action="hp-view" data-arg="months" tabindex="0" role="button" aria-label="Pick month, currently ${HP_MONTHS[s.vm]}" style="font-weight: 600; cursor: pointer;">${HP_MONTHS[s.vm]}</span>
+            <button data-action="hp-nav" data-arg="1" aria-label="Next month" style="${navBtn}">&rsaquo;</button>
         </div>
         ${body}
         <div style="display: flex; align-items: center; gap: 6px; margin-top: 10px;">
             <span style="opacity: .7;">Time</span>
-            <input type="text" value="${esc(s.hi)}" oninput="hpLiveHour(this)" onchange="hpSetHour(this.value)" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Hour" value="${escapeHtml(s.hi)}" data-action="hp-live-hour" style="${selStyle}">
             <span style="opacity: .7;">:</span>
-            <input type="text" value="${esc(s.mi)}" oninput="hpLiveMin(this)" onchange="hpSetMin(this.value)" style="${selStyle}">
+            <input type="text" inputmode="numeric" aria-label="Minute" value="${escapeHtml(s.mi)}" data-action="hp-live-min" style="${selStyle}">
         </div>
         <div style=" display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px;">
-            ${active ? `<button onclick="hpClear()" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
-            <button onclick="hpApply()" ${s.sel ? "" : "disabled"} style="background: var(--accent-color); color: #fff; border: none; border-radius: 5px; padding: 5px 14px; font-size: 12px; cursor: ${s.sel ? "pointer" : "default"}; opacity: ${s.sel ? 1 : .4};">Search</button>
+            ${active ? `<button data-action="hp-clear" style="background: transparent; color: inherit; border: 1px solid var(--border-color); border-radius: 5px; padding: 5px 12px; font-size: 12px; cursor: pointer;">Clear</button>` : ""}
+            <button data-action="hp-apply" ${s.sel ? "" : "disabled"} style="background: var(--accent-color); color: #fff; border: none; border-radius: 5px; padding: 5px 14px; font-size: 12px; cursor: ${s.sel ? "pointer" : "default"}; opacity: ${s.sel ? 1 : .4};">Search</button>
         </div>`;
+    if (focusAct && focusAct.a) {
+        // same control if it still exists (day picked, month nav), else
+        // the selected day — re-render must not strand focus on <body>
+        const same = focusAct.arg !== undefined
+            ? s.el.querySelector(`[data-action="${focusAct.a}"][data-arg="${focusAct.arg}"]`)
+            : s.el.querySelector(`[data-action="${focusAct.a}"]`);
+        (same || s.el.querySelector('[data-action="hp-day"][aria-pressed="true"]')
+            || s.el.querySelector('[data-action="hp-view"][data-arg="months"]'))?.focus();
+    }
 }
 function hpNav(dir) {
     const s = hp, now = new Date();
     // never navigate into the future — no future month/year is pickable
-    if (dir > 0 && (s.vm > now.getMonth() || s.vy > now.getFullYear())) return;
-    if (dir > 0 && s.vy === now.getFullYear() && s.vm === now.getMonth()) return;
+    if (dir > 0 && (s.vy > now.getFullYear() || (s.vy === now.getFullYear() && s.vm >= now.getMonth()))) return;
     s.vm += dir;
     if (s.vm < 0) { s.vm = 11; s.vy--; }
     if (s.vm > 11) { s.vm = 0; s.vy++; }
@@ -3887,23 +4994,25 @@ function dateBtnState(btn, active) {
 }
 
 async function loadTagsData(includeImageHistory = false) {
+    const favSeqAtIssue = _favoriteSeq;
     try {
         // ponytail: independent reads — never serialize round trips
         let [hist, favs] = await Promise.all([
-            fetch("/api/history").then(r => r.json()),
-            fetch("/api/favorites").then(r => r.json())
+            fetch("/api/history").then(r => { if (!r.ok) throw new Error("history " + r.status); return r.json(); }),
+            fetch("/api/favorites").then(r => { if (!r.ok) throw new Error("favorites " + r.status); return r.json(); })
         ]);
+        if (!Array.isArray(hist) || !Array.isArray(favs)) throw new Error("bad tags payload");
         // refetch on tab open is only for staleness (favs toggled elsewhere) —
         // rebuild only the sections whose data actually changed, or the archive
         // replays its slide-in animation every time and looks like it reloaded
         const h = JSON.stringify(hist) !== JSON.stringify(historyTags);
         const f = JSON.stringify(favs) !== JSON.stringify(favoriteTags);
         if (h) historyTags = hist;
-        if (f) favoriteTags = favs;
+        if (f && favSeqAtIssue === _favoriteSeq) favoriteTags = favs; // toggle during GET owns favs
         if (h || f) renderHistory();
         if (f) renderFavorites();
         const histTab = document.getElementById("History");
-        const histVisible = !!(histTab && histTab.style.display !== "none");
+        const histVisible = !!(histTab && displayOf(histTab) !== "none");
         if (includeImageHistory || histVisible) {
             // image history is paged (300 rows) — refresh page 0 only when
             // History is visible or explicitly requested
@@ -3941,14 +5050,14 @@ function renderHistory() {
         return terms.every(t => hay.includes(t));
     });
     if (historySort === "oldest") filtered.reverse();
-    const srcBtn = document.querySelector('[onclick="toggleDropdown(\'histSourceDropdown\')"]');
+    const srcBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histSourceDropdown"]');
     if (srcBtn) srcBtn.textContent = getMultiLabel("histSourceDropdown", "All Sources");
-    const ratBtn = document.querySelector('[onclick="toggleDropdown(\'histRatingDropdown\')"]');
+    const ratBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="histRatingDropdown"]');
     if (ratBtn) ratBtn.textContent = getMultiLabel("histRatingDropdown", "All Ratings");
     const list = historyExpanded ? filtered : filtered.slice(0, 10);
     const wrap = document.getElementById("historyExpandWrap");
     if (wrap) wrap.innerHTML = filtered.length > 10
-        ? `<button class="action-btn" style="padding: 4px 10px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); color: var(--title-color);" onclick="toggleHistoryExpanded()">${historyExpanded ? "Show Less" : `Show All (${filtered.length})`}</button>`
+        ? `<button class="action-btn" style="padding: 4px 10px; font-size: 12px; background: transparent; border: 1px solid var(--title-color); color: var(--title-color);" data-action="toggle-history-expanded">${historyExpanded ? "Show Less" : `Show All (${filtered.length})`}</button>`
         : "";
     let htmlStr = "";
     if (historyTags.length === 0) {
@@ -3961,17 +5070,19 @@ function renderHistory() {
             let heartColor = isFav ? "#ff6b6b" : "var(--text-color)";
             let heartBg = isFav ? "rgba(255, 107, 107, 0.2)" : "transparent";
             const _lab = historyRatingLabel(item.site, item.rating);
-            let ratingBadge = _lab ? `<span style="color: #2dd4bf; font-size: 11px; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.4); padding: 2px 5px; border-radius: 4px; margin-left: 10px;">${_lab}</span>` : "";
+            let ratingBadge = _lab ? `<span style="color: #2dd4bf; font-size: 11px; border: 1px solid rgba(45, 212, 191, 0.4); padding: 2px 5px; border-radius: 4px; margin-left: 10px;">${_lab}</span>` : "";
             let timeSpan = "";
             if (item.searched_at) {
                 const d = new Date(item.searched_at * 1000);
                 const when = d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
                 timeSpan = `<span class="hist-time" title="${when}" style="font-size: 11px; color: var(--text-color); margin-left: 10px; white-space: nowrap;">${when}</span>`;
             }
-            htmlStr += `<div class="hist-item" oncontextmenu="tagContextMenu(event,'${escJs(item.tag)}','${escJs(item.site)}')" data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site || '')}" style="display: flex; justify-content: space-between; align-items: center; background: var(--input-bg); padding: 8px 12px; border-radius: 6px; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color);"><div><span style="color: var(--accent-color); font-size: 11px; text-transform: uppercase; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--accent-color); padding: 2px 5px; border-radius: 4px; margin-right: 10px;">${escapeHtml(siteLabel(item.site))}</span><span class="hist-tag" style="font-size: 14px; color: var(--text-color);">${escapeHtml(displayTagList(item.tag.replace(/^[a-z_]+:/i, "").replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim(), item.site))}</span>${ratingBadge}${timeSpan}</div><div class="hist-actions" style="display: flex; gap: 8px;"><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: transparent; border: 1px solid transparent; box-shadow: 0 0 0 1px var(--border-color); color: var(--text-color);" onclick="queueHistoryEntry('${escJs(item.site)}', '${escJs(item.tag)}', '${escJs(item.rating || '')}', ${item.exclude_ai ? "true" : "false"}${(item.filters && Object.keys(item.filters).length) ? `, '${escJs(JSON.stringify(item.filters))}'` : ""})"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" style="vertical-align:-0.125em;"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: ${heartBg}; border: 1px solid transparent; box-shadow: 0 0 0 1px ${heartColor}; color: ${heartColor};" onclick="toggleFavorite('${escJs(item.site)}', '${escJs(item.tag)}')">${heartBtn}</button><button class="action-btn stop-btn" style="padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;" onclick="removeFromHistory('${escJs(item.site)}', '${escJs(item.tag)}', '${escJs(item.rating || '')}')"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
+            htmlStr += `<div class="hist-item" data-ctx="tag-ctx" data-arg="${escapeHtml(item.tag)}" data-arg2="${escapeHtml(item.site)}" data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site || '')}" style="display: flex; justify-content: space-between; align-items: center; background: var(--input-bg); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-color);"><div><span style="color: var(--accent-color); font-size: 11px; text-transform: uppercase; border: 1px solid var(--accent-color); padding: 2px 5px; border-radius: 4px; margin-right: 10px;">${escapeHtml(siteLabel(item.site))}</span><span class="hist-tag" style="font-size: 14px; color: var(--text-color);">${escapeHtml(displayTagList(item.tag.replace(/^[a-z_]+:/i, "").replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim(), item.site))}</span>${ratingBadge}${timeSpan}</div><div class="hist-actions" style="display: flex; gap: 8px;"><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: transparent; border: 1px solid var(--border-color); color: var(--text-color);" data-action="queue-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}" data-arg4="${item.exclude_ai ? "true" : "false"}" data-arg5="${escapeHtml((item.filters && Object.keys(item.filters).length) ? JSON.stringify(item.filters) : '')}"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path fill="currentColor" d="M23.987 12a2.411 2.411 0 0 0 -0.814 -1.8L11.994 0.361a1.44 1.44 0 0 0 -1.9 2.162l8.637 7.6a0.25 0.25 0 0 1 -0.165 0.437H1.452a1.44 1.44 0 0 0 0 2.88h17.111a0.251 0.251 0 0 1 0.165 0.438l-8.637 7.6a1.44 1.44 0 1 0 1.9 2.161L23.172 13.8a2.409 2.409 0 0 0 0.815 -1.8Z"/></svg></button><button class="action-btn" style="padding: 4px 8px; font-size: 12px; background: ${heartBg}; border: 1px solid ${heartColor}; color: ${heartColor};" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}">${heartBtn}</button><button class="action-btn stop-btn" style="padding: 4px 8px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center;" data-action="remove-history" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" data-arg3="${escapeHtml(item.rating || '')}"><svg class="icon" viewBox="0 0 24 24" data-grid="24" fill="none" aria-hidden="true" focusable="false"><path stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>`;
         });
     }
+    const _fs = _focusSnapshot(ui);
     ui.innerHTML = htmlStr;
+    _focusRestore(ui, _fs);
     jumpScroll(ui.parentElement, currentScroll);
 }
 
@@ -3982,24 +5093,36 @@ function renderFavorites() {
         ui.innerHTML = "<p style='color: var(--text-color); opacity: 0.7; font-size: 12px;'>Click the heart icon in the History tab to add favorites.</p>";
         return;
     }
+    const _fs = _focusSnapshot(ui);
     // array + one innerHTML: `ui.innerHTML +=` in a loop re-parses the whole list per item
     ui.innerHTML = favoriteTags.map(item =>
-        `<div data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site)}" style="background: var(--tab-active-bg); border: 1px solid transparent; box-shadow: 0 0 0 1px var(--title-color); padding: 5px 10px; border-radius: 20px; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: 0.2s;"><span onclick="jumpToSite('${escJs(item.site)}', '${escJs(item.tag)}')" style="cursor: pointer; display: flex; align-items: center; gap: 5px; flex: 1; color: var(--text-color);"><span>${heartIcon(true)}</span><span style="color: var(--title-color); font-weight: bold; font-size: 10px; text-transform: uppercase;">[${escapeHtml(siteLabel(item.site))}]</span><span>${escapeHtml(cleanTagDisplay(item.tag.replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim()))}</span></span><button onclick="event.stopPropagation(); toggleFavorite('${escJs(item.site)}', '${escJs(item.tag)}')" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 12px; padding: 0 0 0 5px; line-height: 1;">✕</button></div>`
+        `<div data-sel-tag="${escapeHtml(item.tag)}" data-sel-site="${escapeHtml(item.site)}" style="background: var(--tab-active-bg); border: 1px solid var(--title-color); padding: 5px 10px; border-radius: 20px; font-size: 13px; display: flex; align-items: center; gap: 5px; transition: 0.2s;"><span data-action="jump-site" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="cursor: pointer; display: flex; align-items: center; gap: 5px; flex: 1; color: var(--text-color);"><span>${heartIcon(true)}</span><span style="color: var(--title-color); font-weight: bold; font-size: 10px; text-transform: uppercase;">[${escapeHtml(siteLabel(item.site))}]</span><span>${escapeHtml(cleanTagDisplay(item.tag.replace(/\s*-ai[-_ ](?:generated|created)\b/gi, "").replace(/\s{2,}/g, " ").trim()))}</span></span><button data-stop="1" data-action="toggle-favorite" data-arg="${escapeHtml(item.site)}" data-arg2="${escapeHtml(item.tag)}" style="background: transparent; border: none; color: #ff6b6b; cursor: pointer; font-size: 12px; padding: 0 0 0 5px; line-height: 1;">${ICON_X}</button></div>`
     ).join("");
+    _focusRestore(ui, _fs);
 }
 
+let _favoriteSeq = 0;
+const _queueFavoriteSave = _promiseChain();
 async function toggleFavorite(site, tag) {
+    const seq = ++_favoriteSeq;
+    const prevFavorites = favoriteTags.slice();
     let action = isFavorite(site, tag) ? "remove" : "add";
     if (action === "add") { favoriteTags.push({ site, tag }); } else { favoriteTags = favoriteTags.filter(x => !(x.site === site && x.tag === tag)); }
     renderHistory();
     renderFavorites();
     try {
-        let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
-        let data = await resp.json();
+        // serialized: concurrent add/remove POSTs could land reversed
+        let data = await _queueFavoriteSave(async () => {
+            let resp = await fetch("/api/favorites", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, action: action }) });
+            let d = await resp.json();
+            if (!resp.ok || !Array.isArray(d.favorites)) throw new Error("favorites save failed");
+            return d;
+        });
+        if (seq !== _favoriteSeq) return; // a newer toggle owns the state
         favoriteTags = data.favorites;
         renderHistory();
         renderFavorites();
-    } catch(e) { console.error("favorites save failed:", e); }
+    } catch(e) { if (seq === _favoriteSeq) { favoriteTags = prevFavorites; renderHistory(); renderFavorites(); } console.error("favorites save failed:", e); }
 }
 
 async function removeFromHistory(site, tag, rating) { await fetch("/api/history/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: site, tag: tag, rating: rating || "" }) }); await loadTagsData(); }
@@ -4016,6 +5139,20 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
         const v = f.exclusions.includes("-video"), i = f.exclusions.includes("-image");
         if (v && !i) histFmt = "images"; else if (v && i) histFmt = "gifs"; else if (i && !v) histFmt = "videos"; else histFmt = "all";
         if (histFmt === "videos") tag = String(tag || "").replace(/\s+video\b/i, "").trim();
+    }
+    // a typed-but-uncommitted tag (and its raw stash / subtag marks) from
+    // the tab's previous state must not merge into the history job when
+    // queueHistoryEntry's pending-add runs
+    const _chipSites = ["zero", "dan", "rule34", "gelbooru", "eshuushuu", "gsbooru", "kona", "nekosia", "safe", "sankaku", "yande", "anime_dl"];
+    if (_chipSites.includes(site)) {
+        const _in = document.getElementById((siteMap[site] || {}).input || "");
+        if (_in) { _in.value = ""; delete _in.dataset.raw; }
+        const _subs = { zero: zerochanSubTags, anime_dl: animeDlSubTags, dan: danSubTags,
+            gelbooru: gelbooruChips.subTags, eshuushuu: eshuushuuChips.subTags,
+            gsbooru: gsbooruChips.subTags, kona: konaChips.subTags,
+            nekosia: nekosiaChips.subTags, safe: safeChips.subTags,
+            sankaku: sankakuChips.subTags, yande: yandeChips.subTags }[site];
+        if (_subs) _subs.clear();
     }
     // ponytail: pill-based tabs take separate tags, not one joined string
     if (site === "zero") {
@@ -4040,6 +5177,8 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
         // e-shuushuu tags contain spaces ("fire keeper") — comma only, like zero
         eshuushuuChips.tags = String(tag || "").split(",").map(t => t.trim()).filter(Boolean);
         eshuushuuChips.render();
+        const eshuUser = document.getElementById('eshuushuuUser');
+        if (eshuUser) eshuUser.value = "";
     } else if (site === "gsbooru") {
         gsbooruChips.tags = String(tag || "").split(/\s+/).filter(Boolean);
         gsbooruChips.render();
@@ -4105,25 +5244,51 @@ function jumpToSite(site, tag, rating, excludeAI, filters) {
             }
         }
     }
+    else if (site === "nekos_life") {
+        // history tag is the category; restore it (and the format bucket
+        // that contains it) instead of queueing the tab's current pick
+        const cat = String(tag || "").trim();
+        const catSel = document.getElementById("nekosLifeCat");
+        const fmtSel = document.getElementById("nekosLifeFormat");
+        if (cat && catSel && fmtSel) {
+            const all = catSel.dataset.all ? JSON.parse(catSel.dataset.all)
+                : [...catSel.options].map(o => ({ v: o.value, g: (o.parentNode && o.parentNode.label) || "" }));
+            const found = all.find(o => o.v === cat);
+            if (found) {
+                setSelectValue(fmtSel, { "GIF Only": "gif", "Static Only": "image" }[found.g] || "both");
+                updateNekosLifeFormat();
+                setSelectValue(catSel, cat);
+            }
+        }
+    }
     let mapping = siteMap[site] || { tab: "Safe", input: "safeTag" };
-    // ponytail: match the button's openTab target, not its label —
+    // ponytail: match the button's open-tab data-arg, not its label —
     // labels like "e-shuushuu" never contain the key "eshuushuu"
-    let btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => (el.getAttribute('onclick') || '').includes("'" + mapping.tab + "'"));
+    let btn = Array.from(document.querySelectorAll('.tab-btn')).find(el => el.dataset.arg === mapping.tab);
     if(btn) openTab(mapping.tab, btn);
     if(mapping.input && site !== "zero" && site !== "rule34" && site !== "anime_dl" && site !== "dan" && site !== "gelbooru" && site !== "eshuushuu" && site !== "gsbooru" && site !== "kona" && site !== "nekosia" && site !== "safe" && site !== "sankaku" && site !== "yande" && site !== "pixiv") { let inputEl = document.getElementById(mapping.input); if(inputEl) inputEl.value = tag; }
-    if ("hide_pools" in f) { const el = document.getElementById("sankakuHideBooks"); if (el) el.checked = !!f.hide_pools; }
-    if (f.method) setSelectValue(document.getElementById("rule34Method"), f.method);
-    if (f.sort_type) setSelectValue(document.getElementById("rule34SortType"), f.sort_type);
-    if (f.sort_order) setSelectValue(document.getElementById("rule34SortOrder"), f.sort_order);
-    const fmtSelId = { rule34: "rule34Format", gelbooru: "gelFormat", dan: "danFormat", kona: "konaFormat" }[site];
-    if (fmtSelId && histFmt) setSelectValue(document.getElementById(fmtSelId), histFmt);
-    const exChecks = { rule34: [["exGif", "-gif"], ["exComic", "-comic"], ["ex3D", "-3d"]], dan: [["danExGif", "-gif"]], kona: [["konaExGif", "-gif"]] }[site];
-    if (exChecks && Array.isArray(f.exclusions)) {
-        exChecks.forEach(([id, flag]) => { const el = document.getElementById(id); if (el) el.checked = f.exclusions.includes(flag); });
+    // filters reset to defaults when the entry carries none — a legacy
+    // no-filter entry must not inherit the tab's stale format/exclusions
+    if (site === "sankaku") { const el = document.getElementById("sankakuHideBooks"); if (el) el.checked = !!f.hide_pools; }
+    if (site === "rule34") {
+        setSelectValue(document.getElementById("rule34Method"), f.method || "and");
+        setSelectValue(document.getElementById("rule34SortType"), f.sort_type || "id");
+        setSelectValue(document.getElementById("rule34SortOrder"), f.sort_order || "desc");
     }
-    if (rating) {
-        const rsId = RATING_INPUT_BY_WORKER[site];
-        if (rsId) { const rsEl = document.getElementById(rsId); if (rsEl) setSelectValue(rsEl, rating); }
+    const fmtSelId = { rule34: "rule34Format", gelbooru: "gelFormat", dan: "danFormat", kona: "konaFormat" }[site];
+    if (fmtSelId) setSelectValue(document.getElementById(fmtSelId), histFmt || "images");
+    const exChecks = { rule34: [["exGif", "-gif"], ["exComic", "-comic"], ["ex3D", "-3d"]], dan: [["danExGif", "-gif"]], kona: [["konaExGif", "-gif"]] }[site];
+    if (exChecks) {
+        const ex = Array.isArray(f.exclusions) ? f.exclusions : [];
+        exChecks.forEach(([id, flag]) => { const el = document.getElementById(id); if (el) el.checked = ex.includes(flag); });
+    }
+    // always write the rating, even when the history entry has none:
+    // otherwise the tab's stale filter silently rides along on the queued
+    // job. Empty = All Ratings (nekosia's select defaults to Safe).
+    const rsId = RATING_INPUT_BY_WORKER[site];
+    if (rsId) {
+        const rsEl = document.getElementById(rsId);
+        if (rsEl) setSelectValue(rsEl, rating || (site === "nekosia" ? "safe" : ""));
     }
 }
 
@@ -4230,26 +5395,26 @@ function historyRowHtml(img) {
     }
 
     let thumbUrl = getSafeThumbUrl(img.filepath, img.filename);
-    let safeFn = escJs(img.filename || "");
+    let safeFn = escapeHtml(img.filename || "");
     let fallbackSrc = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%231a1c29' rx='8'/><g transform='translate(31,31) scale(2.714)'><path fill='%23888888' fill-rule='evenodd' clip-rule='evenodd' d='M3.05245 2.51408C4.03771 1.6911 5.49493 1.25 7.00004 1.25c1.5051 0 2.96232 0.4411 3.94756 1.26408 1.0842 0.9056 1.706 2.44224 1.7926 4.09343 0.0866 1.6505 -0.3692 3.29207 -1.2845 4.36679 -0.98 1.1509 -2.67952 1.7757 -4.45566 1.7757 -1.77614 0 -3.47564 -0.6248 -4.45569 -1.7757 -0.91524 -1.07472 -1.37107 -2.71629 -1.28451 -4.36679 0.08659 -1.65119 0.70844 -3.18783 1.79261 -4.09343Zm8.69655 -0.95935C10.4845 0.498503 8.71831 0 7.00004 0 5.28177 0 3.51561 0.498503 2.25111 1.55473 0.823564 2.74715 0.11037 4.65779 0.0115513 6.54204 -0.0873029 8.42697 0.42108 10.409 1.59266 11.7848 2.87827 13.2945 4.97748 14 7.00004 14s4.12176 -0.7055 5.40736 -2.2152c1.1716 -1.3758 1.68 -3.35783 1.5811 -5.24276 -0.0988 -1.88425 -0.812 -3.79489 -2.2395 -4.98731ZM7.87691 3.7829c0 -0.34518 -0.27982 -0.625 -0.625 -0.625 -0.34517 0 -0.625 0.27982 -0.625 0.625v0.31657c0 0.34518 0.27983 0.625 0.625 0.625 0.34518 0 0.625 -0.27982 0.625 -0.625V3.7829ZM5.14498 6.01923c0 -0.34518 0.27982 -0.625 0.625 -0.625h0.48689c0.88685 0 1.60579 0.71894 1.60577 1.6058v1.88259c0.33235 0.03652 0.66758 0.10241 1.01035 0.19769 0.33257 0.09243 0.52723 0.43697 0.4348 0.76954 -0.09244 0.33255 -0.43698 0.52725 -0.76955 0.43485 -0.89263 -0.2482 -1.69361 -0.2482 -2.58624 0 -0.33257 0.0924 -0.67711 -0.1023 -0.76954 -0.43485 -0.09244 -0.33257 0.10223 -0.67711 0.4348 -0.76954 0.33762 -0.09384 0.66793 -0.15919 0.99538 -0.19603V7.00003c0.00001 -0.19649 -0.15928 -0.3558 -0.35577 -0.3558h-0.48689c-0.34518 0 -0.625 -0.27983 -0.625 -0.625Z'/></g></svg>`;
     let safeFp = (img.filepath || "").replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/'/g, "%27");
     let siteBadge = `<span style="background: #ff9ff3; color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase;">${escapeHtml(siteLabel(img.site))}</span>`;
     let artistName = (img.tags?.artist || [])[0] || "";
-    let artistHtml = artistName ? `<span onclick="searchGalleryTag('${escJs(artistName)}')" oncontextmenu="tagContextMenu(event,'${escJs(artistName)}','${escJs(img.site || "")}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
+    let artistHtml = artistName ? `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(artistName)}" data-arg2="${escapeHtml(img.site || "")}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
 
     const hExt = (img.filename || '').split('.').pop().toLowerCase();
     const hHoverKind = ['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(hExt) ? 'video' : (hExt === 'gif' ? 'gif' : '');
     const hHoverSrc = hHoverKind === 'video' ? previewImageUrl(safeFp, img.filename) : fullImageUrl(safeFp, img.filename);
-    const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
+    const hHoverAttr = hHoverKind ? ` data-hover="${hHoverKind}" data-hover-src="${hHoverSrc}" data-thumb="${thumbUrl}"` : '';
     return `
-    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-rating="${histRating}" style="position: relative; align-items: stretch; background: rgba(15, 15, 20, 0.75);">
-    <button onclick="removeImageHistory(${Number(img.history_id) || 0})" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid transparent; box-shadow: 0 0 0 1px #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
-    <button onclick="toggleImageHistoryFav('${escJs(img.filepath || "")}', this)" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
+    <div class="image-card-log${ratingBlurred(histRating) ? ' is-nsfw' : ''}${_histAnimated.has(histRowKey(img)) ? ' no-anim' : ''}" data-history-id="${Number(img.history_id) || 0}" data-rating="${histRating}" style="position: relative; align-items: stretch; ">
+    <button data-action="remove-image-history" data-arg="${Number(img.history_id) || 0}" class="img-card-btn" title="Delete from History" style="position: absolute; top: 10px; right: 10px; background: rgba(255,107,107,0.2); border: 1px solid #ff6b6b; color: #ff6b6b; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; font-weight: bold; transition: 0.2s; line-height: 1;">×</button>
+    <button data-action="toggle-image-history-fav" data-arg="${escapeHtml(img.filepath || "")}" class="img-card-btn" title="Favourite" style="position: absolute; top: 10px; right: 42px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,64,128,0.5); color: #ff4080; border-radius: 50%; width: 24px; height: 24px; display:flex; align-items:center; justify-content:center; cursor: pointer; z-index: 5; font-size: 14px; transition: 0.2s; line-height: 1;">${heartIcon(img.favourite)}</button>
     <div class="img-card-left"${hHoverAttr} style="width: 100px; display: flex; flex-direction: column; gap: 6px;">
-    <img src="${thumbUrl}" loading="lazy" decoding="async" data-fb="${fallbackSrc}" data-ofi="${safeFp}" onerror="this.onerror=null; this.src=this.dataset.fb;" oncontextmenu="historyImageContextMenu(event,'${safeFp}')" onclick="openFullImage('${safeFp}', '${safeFn}', this)" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer;">${hHoverKind === 'video' ? '<span class="gallery-card-play"></span>' : ''}
+    <img src="${thumbUrl}" loading="lazy" decoding="async" data-fb="${fallbackSrc}" data-ofi="${safeFp}" data-img="fb" data-ctx="history-image-ctx" data-action="open-full" data-arg="${safeFp}" data-arg2="${safeFn}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer;">${hHoverKind === 'video' ? '<span class="gallery-card-play"></span>' : ''}
     </div>
     <div class="img-card-right" style="justify-content: flex-start; gap: 8px; flex: 1; padding-right: 25px;">
-    <div class="img-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: 14px; color: #fff; font-weight: bold; padding: 2px; opacity:1;">${artistHtml} ${siteBadge} ${ratingHtml}</div>
+    <div class="img-card-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: 14px; color: var(--text-color); font-weight: bold; padding: 2px; opacity:1;">${artistHtml} ${siteBadge} ${ratingHtml}</div>
     <div class="hist-tags" style="display:flex; flex-wrap:wrap; gap:6px; max-height: 62px; overflow-y:auto; padding: 3px 4px 3px 2px; align-content:flex-start;">
     ${tagsStr}
     </div>
@@ -4267,7 +5432,7 @@ function renderImageHistory() {
         scroller.addEventListener("scroll", () => {
             if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 400) {
                 if (imageHistoryVisible >= imgHistFiltered.length) {
-                    if (imgHistHasMore()) fetchImgHistPage(imageHistory.length).then(() => { appendHistoryRows(IMG_HIST_PAGE); });
+                    if (imgHistHasMore()) fetchImgHistPage(imageHistory.length).then(() => { imgHistFiltered = filteredImageHistory(); appendHistoryRows(IMG_HIST_PAGE); });
                     return;
                 }
                 appendHistoryRows(30);
@@ -4290,7 +5455,9 @@ function renderImageHistory() {
         // ponytail: render in pages — full DOM + 100 thumb requests froze the tab
         imgHistFiltered.slice(0, imageHistoryVisible).forEach(img => { htmlStr += historyRowHtml(img); });
     }
+    const _fs = _focusSnapshot(ui);
     ui.innerHTML = htmlStr;
+    _focusRestore(ui, _fs);
     if (imgHistFiltered.length) markHistRowsAnimated(imgHistFiltered.slice(0, imageHistoryVisible));
     if (scroller) jumpScroll(scroller, currentScroll);
     // if the rendered list still doesn't fill the view, keep loading —
@@ -4348,8 +5515,7 @@ let galleryBlurNsfw = storeGet('gallery_blur_nsfw') !== 'false';
 if (document.body) document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
 async function persistUiConfig() {
     try {
-        const response = await fetch("/api/ui_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(uiConfig) });
-        if (!response.ok) throw new Error('Save failed');
+        await saveUiConfigPatch({gallery_blur_nsfw: uiConfig.gallery_blur_nsfw, blur_ratings: uiConfig.blur_ratings});
         return true;
     } catch (_) {
         showToast('Could not save display preferences. Try again.', {warn:true});
@@ -4361,17 +5527,39 @@ function toggleGalleryBlur() {
     uiConfig.gallery_blur_nsfw = galleryBlurNsfw ? 'true' : 'false';
     persistUiConfig();
     const btn = document.getElementById("galleryBlurBtn");
-    if (btn) btn.classList.toggle("active", galleryBlurNsfw);
+    if (btn) {
+        btn.classList.toggle("active", galleryBlurNsfw);
+        btn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
     document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
     if (galleryBlurNsfw) {
         const viewer = document.getElementById("galleryViewer");
         if (viewer) viewer.classList.remove("viewer-unblurred");
+        // cards rendered before the config loaded may carry stale marks;
+        // re-render so the toggle always has visible effect
+        if (typeof galleryState !== "undefined" && galleryState.images && galleryState.images.length) renderGallery();
+        if (typeof refreshViewerBlur === "function") refreshViewerBlur();
     }
 }
 // which ratings get blurred — picked in Settings; default = old explicit+questionable behavior
 function getBlurRatings() {
     const v = uiConfig.blur_ratings !== undefined ? uiConfig.blur_ratings : storeGet('blur_ratings');
-    return (v === null || v === undefined ? 'questionable explicit' : String(v)).split(/\s+/).filter(Boolean);
+    // accept every shape a config may carry (array, comma- or space-joined,
+    // mixed case, legacy single-letter codes g/s/q/e — the server
+    // validator accepts those, so ignoring them here silently replaced
+    // the user's choice with the default pair); an empty/invalid value
+    // must not silently kill blur while the toggle is on — fall back to
+    // the default pair instead, and any unknown token adds the default
+    // pair back (fail closed: blur more, never less)
+    const codes = { g: 'safe', s: 'sensitive', q: 'questionable', e: 'explicit' };
+    const parts = (Array.isArray(v) ? v.join(' ') : String(v == null ? '' : v))
+        .toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const known = [...new Set(parts.map(p => codes[p] || p)
+        .filter(p => ['safe', 'sensitive', 'questionable', 'explicit'].includes(p)))];
+    const hasUnknown = parts.some(p => !codes[p]
+        && !['safe', 'sensitive', 'questionable', 'explicit'].includes(p));
+    if (!known.length) return ['questionable', 'explicit'];
+    return hasUnknown ? [...new Set([...known, 'questionable', 'explicit'])] : known;
 }
 function ratingBlurred(canon) {
     return ['safe', 'sensitive', 'questionable', 'explicit'].includes(canon) && getBlurRatings().includes(canon);
@@ -4393,12 +5581,19 @@ async function saveBlurRatings() {
 // re-apply everything once the server config has loaded
 async function syncBlurSettings() {
     const gv = uiConfig.gallery_blur_nsfw !== undefined ? uiConfig.gallery_blur_nsfw : storeGet('gallery_blur_nsfw');
-    galleryBlurNsfw = gv !== 'false';
+    galleryBlurNsfw = gv !== 'false' && gv !== false;
     document.body.classList.toggle("blur-nsfw", galleryBlurNsfw);
     const btn = document.getElementById("galleryBlurBtn");
-    if (btn) btn.classList.toggle("active", galleryBlurNsfw);
+    if (btn) {
+        btn.classList.toggle("active", galleryBlurNsfw);
+        btn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
     document.querySelectorAll('.blur-rating-box').forEach(cb => { cb.checked = getBlurRatings().includes(cb.value); });
     applyBlurMarks();
+    // gallery cards/viewer rendered before the config arrived used default
+    // marks; re-apply the loaded ratings to them too, not just log cards
+    if (typeof galleryState !== "undefined" && galleryState.images && galleryState.images.length) renderGallery();
+    if (typeof refreshViewerBlur === "function") refreshViewerBlur();
 }
 document.querySelectorAll('.blur-rating-box').forEach(cb => { cb.checked = getBlurRatings().includes(cb.value); });
 
@@ -4454,10 +5649,10 @@ function getGalleryImageRating(img) {
 
 function selectAllCurrentPage() {
     if (!galleryState.images) return;
-    const idSet = new Set(galleryState.images.map(img => img.id));
+    const idSet = new Set(galleryState.images.map(img => String(img.id)));
     const allSel = idSet.size > 0 && [...idSet].every(id => gallerySelected.has(id));
     if (allSel) idSet.forEach(id => gallerySelected.delete(id));
-    else galleryState.images.forEach(img => gallerySelected.set(img.id, img.filepath || ""));
+    else galleryState.images.forEach(img => gallerySelected.set(String(img.id), img.filepath || ""));
     document.querySelectorAll('#galleryGrid .gallery-card').forEach(card => {
         const on = allSel ? false : idSet.has(card.dataset.id);
         card.classList.toggle("selected", on);
@@ -4526,7 +5721,7 @@ function snapAloneMenu(menuId, defaultLabel) {
         menu.querySelectorAll('input[type="checkbox"]').forEach(c => { c.checked = (c === cb); });
     }
     // the label has to follow: with All hidden, that one checked item IS the filter
-    const btn = document.querySelector('[onclick="toggleDropdown(\'' + menuId + '\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + CSS.escape(menuId) + '"]');
     if (btn) btn.textContent = getMultiLabel(menuId, defaultLabel);
 }
 
@@ -4563,19 +5758,13 @@ function toggleDropdownCheck(el, event) {
     if (menu.id === 'sourceDropdown') onSourceChange();
     else if (menu.id === 'ratingDropdown') onRatingChange();
     else if (menu.id === 'typeDropdown') onTypeChange();
-    else if (menu.id === 'gelRatingDropdown') onGelRatingChange();
-    else if (menu.id === 'watcherRatingDropdown') onWatcherRatingChange();
-    else if (menu.id === 'danRatingDropdown') onDanRatingChange();
-    else if (menu.id === 'gsRatingDropdown') onGsRatingChange();
-    else if (menu.id === 'konaRatingDropdown') onKonaRatingChange();
-    else if (menu.id === 'nekosapiRatingDropdown') onNekosapiRatingChange();
-    else if (menu.id === 'yandeRatingDropdown') onYandeRatingChange();
-    else if (menu.id === 'sankakuRatingDropdown') onSankakuRatingChange();
+    else if (Object.hasOwn(MULTI_RATING_MENUS, menu.id))
+        onMultiRatingChange(menu.id, MULTI_RATING_MENUS[menu.id]);
     else if (menu.id === 'nekoCatDropdown') onNekoCatChange();
 }
 
 function updateMultiRatingBtn(menuId) {
-    const btn = document.querySelector('[onclick="toggleDropdown(\'' + menuId + '\')"]');
+    const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + CSS.escape(menuId) + '"]');
     if (btn) btn.textContent = getMultiLabel(menuId, 'All Ratings');
 }
 
@@ -4592,28 +5781,29 @@ function onMultiRatingChange(menuId, hiddenId) {
     updateMultiRatingBtn(menuId);
 }
 
-function onGelRatingChange() { onMultiRatingChange('gelRatingDropdown', 'gelbooruRating'); }
-function onDanRatingChange() { onMultiRatingChange('danRatingDropdown', 'danRating'); }
-function onGsRatingChange() { onMultiRatingChange('gsRatingDropdown', 'gsbooruRating'); }
-function onKonaRatingChange() { onMultiRatingChange('konaRatingDropdown', 'konaRating'); }
-function onNekosapiRatingChange() { onMultiRatingChange('nekosapiRatingDropdown', 'nekosapiRating'); }
-function onYandeRatingChange() { onMultiRatingChange('yandeRatingDropdown', 'yandeRating'); }
-function onSankakuRatingChange() { onMultiRatingChange('sankakuRatingDropdown', 'sankakuRating'); }
+// menu id -> hidden input id; the single source for rating dispatch and
+// the history-restore sync below (was 8 wrappers + a reversed pairs list)
+const MULTI_RATING_MENUS = {
+    gelRatingDropdown: 'gelbooruRating', watcherRatingDropdown: 'watcherGelRating',
+    danRatingDropdown: 'danRating', gsRatingDropdown: 'gsbooruRating',
+    konaRatingDropdown: 'konaRating', nekosapiRatingDropdown: 'nekosapiRating',
+    yandeRatingDropdown: 'yandeRating', sankakuRatingDropdown: 'sankakuRating',
+};
 
 // jumpToSite writes the hidden input's value directly for history restores;
 // keep the checkboxes and button label in sync with it
 document.addEventListener('DOMContentLoaded', function () {
-    [['gelbooruRating', 'gelRatingDropdown'], ['watcherGelRating', 'watcherRatingDropdown'], ['danRating', 'danRatingDropdown'], ['gsbooruRating', 'gsRatingDropdown'], ['konaRating', 'konaRatingDropdown'], ['nekosapiRating', 'nekosapiRatingDropdown'], ['yandeRating', 'yandeRatingDropdown'], ['sankakuRating', 'sankakuRatingDropdown']].forEach(function (pair) {
-        const hidden = document.getElementById(pair[0]);
+    Object.entries(MULTI_RATING_MENUS).forEach(function ([menuId, hiddenId]) {
+        const hidden = document.getElementById(hiddenId);
         if (!hidden) return;
         hidden.addEventListener('change', function () {
-            const menu = document.getElementById(pair[1]);
+            const menu = document.getElementById(menuId);
             if (!menu) return;
             const vals = this.value.split(/\s+/).filter(Boolean);
             menu.querySelectorAll('input[type="checkbox"]').forEach(c => {
                 c.checked = c.value === '' ? vals.length === 0 : vals.includes(c.value);
             });
-            updateMultiRatingBtn(pair[1]);
+            updateMultiRatingBtn(menuId);
         });
     });
 });
@@ -4640,6 +5830,7 @@ function updateRatingDropdown() {
         if (!cb) return;
         const show = common.has(cb.value);
         el.style.display = show ? '' : 'none';
+        if (!show) cb.checked = false;
     });
     snapAloneMenu('ratingDropdown', 'All Ratings');
 }
@@ -4661,6 +5852,7 @@ function updateSourceDropdown() {
         const ratings = SOURCE_RATINGS[cb.value.toLowerCase()];
         const show = ratings && selectedRatings.some(r => ratings.includes(r));
         el.style.display = show ? '' : 'none';
+        if (!show) cb.checked = false;
     });
     snapAloneMenu('sourceDropdown', 'All Sources');
 }
@@ -4753,7 +5945,7 @@ function settleGalleryLayout(refresh = false) {
         _galleryRefreshOnFrame = false;
         const tab = document.getElementById("Gallery");
         const grid = document.getElementById("galleryGrid");
-        if (!tab || tab.style.display === "none" || !grid ||
+        if (!tab || displayOf(tab) === "none" || !grid ||
             grid.clientWidth <= 0 || grid.clientHeight <= 0) return;
         const layout = measureGalleryLayout();
         applyGalleryLayout(layout);
@@ -4764,27 +5956,33 @@ function settleGalleryLayout(refresh = false) {
 // layout rather than geometry captured when an earlier fetch began.
 function measureGalleryLayout() {
     const grid = document.getElementById("galleryGrid");
-    const availW = getGridEstimatedWidth(grid);
     const targetW = getGalleryTargetTileWidth();
-    const cols = Math.max(2, Math.floor(availW / targetW));
     try {
-        const w = window.innerWidth;
-        const gap = w >= 3840 ? 14 : w >= 2560 ? 12 : w >= 1920 ? 10 : 8;
+        // Measure the grid as CSS actually lays it out. Guessing the gap
+        // from window width (8/10px) while shell.css sets 12px made every
+        // page a few px taller than the panel — a scrollbar inside the
+        // gallery, which must never scroll (Hanekawa, 2026-12-30).
+        const cs = grid ? getComputedStyle(grid) : null;
+        const gap = cs ? (parseFloat(cs.rowGap) || 0) : 12;
+        const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
+        const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
+        const availW = Math.max(60, getGridEstimatedWidth(grid) - padX);
+        const cols = Math.max(2, Math.floor(availW / targetW));
         // ponytail: grid is flex:1, so its box is a real measured height — guessing (-120)
         // overshoots on wrapped toolbars and forces a scroll
-        const cs = grid ? getComputedStyle(grid) : null;
-        const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
         const availH = (grid && grid.clientHeight > 80) ? grid.clientHeight - padY : getGridEstimatedHeight();
         const tile = Math.max(60, (availW - (cols - 1) * gap) / cols);
         const floorR = Math.max(1, Math.floor((availH + gap) / (tile + gap)));
-        const rowHFor = r => (availH - (r - 1) * gap) / r;
+        // floor to whole px: a fractional track height rounds up per row
+        // in the compositor and the last row spills past the panel
+        const rowHFor = r => Math.floor((availH - (r - 1) * gap) / r);
         // ponytail: square tiles always leave <1 row of dead space — try floor and floor+1
         // rows and take the one whose natural height stays within ±15% of square: that
         // fills the panel exactly; past that we'd rather keep cards near-square
         const cands = [floorR, floorR + 1]
             .map(r => ({ r: r, rh: rowHFor(r) }))
             .filter(c => c.rh >= tile * 0.85 && c.rh <= tile * 1.15);
-        let rows = floorR, rowH = Math.min(rowHFor(floorR), tile * 1.15);
+        let rows = floorR, rowH = Math.floor(Math.min(rowHFor(floorR), tile * 1.15));
         if (cands.length) {
             cands.sort((a, b) => Math.abs(a.rh - tile) - Math.abs(b.rh - tile));
             rows = cands[0].r;
@@ -4793,6 +5991,7 @@ function measureGalleryLayout() {
         // ponytail: no 24-item floor — it added a row the grid can't show, i.e. a scrollbar
         return { cols, rowH, perPage: Math.min(400, cols * rows) };
     } catch (e) {
+        const cols = Math.max(2, Math.floor(getGridEstimatedWidth(grid) / targetW));
         return { cols, rowH: null, perPage: Math.min(400, cols * Math.max(1, Math.floor((window.innerHeight - 240) / (targetW + 10)))) };
     }
 }
@@ -4934,7 +6133,6 @@ document.addEventListener('error', e => {
     card.dataset.thumbRetry = n;
     setTimeout(() => {
         if (card.classList.contains('thumb-muted')) return;
-        card.dataset.thumbRetry = 0;
         if (_viewerLease) { card.classList.add('thumb-muted'); return; }
         // restore a hiding onerror: the inline one was consumed on the first
         // failure, so without this a failed retry paints the ?-glyph
@@ -4953,7 +6151,7 @@ function pumpGalleryThumbnails() {
         galleryThumbActive++;
         const image = new Image();
         image.decoding = 'async';
-        image.fetchPriority = 'low';
+        try { image.fetchPriority = 'low'; } catch (e) {}
         const done = ok => {
             image.onload = image.onerror = null;
             if (ok) {
@@ -5022,7 +6220,7 @@ function preloadGalleryPage(params) {
                 // Opening may have raced the preload. Fill the live grid from
                 // this response immediately instead of waiting on a second fetch.
                 const tab = document.getElementById('Gallery');
-                if (tab && tab.style.display !== 'none' && galleryBufferKey(galleryRequestParams(currentGalleryPage, perPage)) === galleryBufferKey(query)) {
+                if (tab && displayOf(tab) !== 'none' && galleryBufferKey(galleryRequestParams(currentGalleryPage, perPage)) === galleryBufferKey(query)) {
                     const layout = measureGalleryLayout();
                     const ready = bufferedGalleryPage(galleryRequestParams(currentGalleryPage, layout.perPage));
                     if (ready && (!galleryState.images.length || galleryState.per_page !== layout.perPage)) {
@@ -5058,6 +6256,7 @@ function _abortGalleryFetch() {
     return _galleryFetchAbort.signal;
 }
 async function loadGallery(page, remeasured, reuseBuffered = false) {
+    const prevPage = currentGalleryPage, prevPending = galleryPendingPage;
     if (!reuseBuffered) invalidateGalleryBuffer();
     const reqId = ++galleryReqId;
     if (page) currentGalleryPage = page;
@@ -5078,6 +6277,7 @@ async function loadGallery(page, remeasured, reuseBuffered = false) {
     }
     try {
         let resp = await fetch(`/api/gallery?${params}`, { signal: _abortGalleryFetch() });
+        if (!resp.ok) throw new Error('gallery HTTP ' + resp.status);
         const data = await resp.json();
         if (reqId !== galleryReqId) return;
         // A size change only needs new data when the page capacity changed.
@@ -5105,7 +6305,7 @@ async function loadGallery(page, remeasured, reuseBuffered = false) {
         if (!remeasured && galleryPerPage() !== perPage) return loadGallery(page, true);
         populateGallerySiteFilter();
         preloadGalleryPage(params);
-    } catch (e) { if (e && e.name !== "AbortError") console.error("loadGallery failed:", e); }
+    } catch (e) { if (e && e.name !== "AbortError" && reqId === galleryReqId) { currentGalleryPage = prevPage; galleryPendingPage = prevPending; renderGallery(); showToast("Gallery failed to load", {warn:true}); console.error("loadGallery failed:", e); } }
 }
 async function loadGalleryPage(page, callback) {
     const reqId = ++galleryReqId;
@@ -5125,6 +6325,7 @@ async function loadGalleryPage(page, callback) {
     applyDateParams(params, galleryDateFilter);
     try {
         let resp = await fetch(`/api/gallery?${params}`, { signal: _abortGalleryFetch() });
+        if (!resp.ok) throw new Error('gallery HTTP ' + resp.status);
         const data = await resp.json();
         if (reqId !== galleryReqId) return;
         const liveLayout = measureGalleryLayout();
@@ -5139,7 +6340,7 @@ async function loadGalleryPage(page, callback) {
         if (galleryPendingPage && currentGalleryPage === galleryPendingPage) galleryPendingPage = 0;
         reanchorGalleryViewer(prevViewId);
         if (callback) callback();
-    } catch (e) { if (e && e.name !== "AbortError") console.error("loadGalleryPage failed:", e); }
+    } catch (e) { if (e && e.name !== "AbortError" && reqId === galleryReqId) { showToast("Gallery failed to load", {warn:true}); console.error("loadGalleryPage failed:", e); } }
 }
 function resetGalleryFilters() {
     const s = document.getElementById("gallerySearch");
@@ -5148,7 +6349,7 @@ function resetGalleryFilters() {
     galleryDateFilter = null;
     dateBtnState(document.getElementById("galleryDateWrap"), false);
     const favBtn = document.getElementById("galleryFavBtn");
-    if (favBtn) favBtn.classList.remove("active");
+    if (favBtn) { favBtn.classList.remove("active"); favBtn.setAttribute("aria-pressed", "false"); }
 
     ['sourceDropdown', 'typeDropdown', 'ratingDropdown'].forEach(id => {
         const menu = document.getElementById(id);
@@ -5159,11 +6360,11 @@ function resetGalleryFilters() {
     // restore any "All" item a snap hid (All is checked everywhere now → not alone)
     updateSourceDropdown();
     updateRatingDropdown();
-    const srcBtn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+    const srcBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
     if (srcBtn) srcBtn.textContent = 'All Sources';
-    const typeBtn = document.querySelector('[onclick="toggleDropdown(\'typeDropdown\')"]');
+    const typeBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="typeDropdown"]');
     if (typeBtn) typeBtn.textContent = 'All Types';
-    const ratingBtn = document.querySelector('[onclick="toggleDropdown(\'ratingDropdown\')"]');
+    const ratingBtn = document.querySelector('[data-action="toggle-dropdown"][data-arg="ratingDropdown"]');
     if (ratingBtn) ratingBtn.textContent = 'All Ratings';
 
     loadGallery(1);
@@ -5237,7 +6438,7 @@ function galleryHoverPreview(card, on) {
             card.appendChild(c);
             scheduleDraw();
             v.play().catch(() => {});
-        }).catch(() => { card._hoverCtl = null; });
+        }).catch(() => { if (card._hoverCtl === ctl) card._hoverCtl = null; });
     } else {
         if (card._hoverCtl) { card._hoverCtl.abort(); card._hoverCtl = null; }
         card.querySelectorAll('.gallery-hover-media').forEach(el => {
@@ -5255,6 +6456,11 @@ function galleryHoverPreview(card, on) {
 }
 function commitGalleryMarkup(grid, html) {
     if (grid._galleryMarkup === html) return;
+    if (typeof mountCardsChunked === 'function') {
+        mountCardsChunked(grid, html);
+        return;
+    }
+    grid.querySelectorAll('[data-hover-src]').forEach(card => galleryHoverPreview(card, false));
     grid.innerHTML = html;
     grid._galleryMarkup = html;
 }
@@ -5271,7 +6477,10 @@ function renderGallery() {
     const jumpFocused = document.activeElement && document.activeElement.classList
         && document.activeElement.classList.contains('gallery-page-jump');
     const blurBtn = document.getElementById("galleryBlurBtn");
-    if (blurBtn) blurBtn.classList.toggle("active", galleryBlurNsfw);
+    if (blurBtn) {
+        blurBtn.classList.toggle("active", galleryBlurNsfw);
+        blurBtn.setAttribute("aria-pressed", String(galleryBlurNsfw));
+    }
 
     const { images, total, page, total_pages, per_page } = galleryState;
     if (images.length === 0) {
@@ -5300,10 +6509,10 @@ function renderGallery() {
         grid.style.removeProperty('--gal-row-h');
         grid._galleryMarkup = null;
         grid.innerHTML = `<div class="gallery-empty-state" style="grid-column: 1 / -1; width: 100%; padding: 60px 20px; text-align: center; color: var(--text-color); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;">
-            <div style="font-size: 36px; opacity: 0.6;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.5;"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg></div>
+            <div style="font-size: 36px; opacity: 0.6;"><svg class="icon" viewBox="0 0 24 24" data-grid="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg></div>
             <div style="font-size: 16px; font-weight: 600; opacity: 0.95;">${safeHint}</div>
             <div style="font-size: 13px; opacity: 0.65; max-width: 480px; line-height: 1.5;">${safeDetail}</div>
-            <button class="action-btn" onclick="resetGalleryFilters()" style="margin-top: 8px; padding: 6px 18px; font-size: 13px; cursor: pointer;">Reset All Filters</button>
+            <button class="action-btn" data-action="reset-gallery-filters" style="margin-top: 8px; padding: 6px 18px; font-size: 13px; cursor: pointer;">Reset All Filters</button>
         </div>`;
         if (!jumpFocused) pagination.innerHTML = '';
         return;
@@ -5329,7 +6538,10 @@ function renderGallery() {
                 warmTimer = 0;
                 if (warmCard !== c || !c.isConnected || c.dataset.warm) return;
                 c.dataset.warm = '1';
-                const preview = displayImageUrl(c.dataset.full);
+                // filename+dims: the same inputs open uses, so a small
+                // direct-raster warms /file/ (what open fetches), not a
+                // /display/ copy open will never request
+                const preview = viewerStageUrl(c.dataset.full, c.dataset.filename, c.dataset.width, c.dataset.height);
                 if (preview) preloadViewerRaster(preview);
             }, 350);
         });
@@ -5351,38 +6563,35 @@ function renderGallery() {
         // decoding a raw path corrupts filenames that literally contain %XX
         // (gelbooru saves URL-encoded titles) — hover then 404s and never plays
         const fullU = fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename);
-        const imgTag = `<img src="${galleryPagingFast ? 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' : src}" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.display='none'">`;
+        const imgTag = `<img src="${galleryPagingFast ? 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' : src}" loading="lazy" decoding="async" data-img="hide">`;
         const playOverlay = isVideo ? '<span class="gallery-card-play"></span>'  : '';
         const hoverKind = isVideo ? 'video' : (ext === 'gif' ? 'gif' : '');
         const hoverU = hoverKind === 'video' ? previewImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename) : fullU;
-        const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}" onmouseenter="galleryHoverPreview(this,1)" onmouseleave="galleryHoverPreview(this,0)"` : '';
-        const prefetchAttr = isVideo ? '' : ` data-full="${fullU}"`;
-        const selCls = gallerySelected.has(img.id) ? ' selected' : '';
+        const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}"` : '';
+        const prefetchAttr = isVideo ? '' : ` data-full="${fullU}" data-filename="${escapeHtml(img.filename || '')}" data-width="${escapeHtml(img.width ?? '')}" data-height="${escapeHtml(img.height ?? '')}"`;
+        const selCls = gallerySelected.has(String(img.id)) ? ' selected' : '';
 
         const rating = getGalleryImageRating(img);
-        const isExplicit = rating === "explicit";
-        const isSensitive = rating === "sensitive";
-        const isQuestionable = rating === "questionable";
-
-        let ratingBadge = "";
-        if (isExplicit) ratingBadge = '<span class="gallery-card-badge rating nsfw">NSFW</span>';
-        else if (isSensitive) ratingBadge = '<span class="gallery-card-badge rating sensitive">SENSITIVE</span>';
-        else if (isQuestionable) ratingBadge = '<span class="gallery-card-badge rating questionable">16+</span>';
 
         const siteBadge = ''; // User requested: do not show site name on cards
         // which ratings blur is user-chosen in Settings (default explicit + questionable)
         const isBlurTarget = ratingBlurred(rating);
         const nsfwClass = isBlurTarget ? ' is-nsfw' : '';
         const favCls = img.favourite ? ' is-fav' : '';
-        const selBox = `<input type="checkbox" class="gallery-card-select" ${gallerySelected.has(img.id) ? 'checked' : ''} onclick="event.stopPropagation(); galleryCardSelectClick('${escJs(img.id)}', this.checked)">`;
+        const selBox = `<input type="checkbox" class="gallery-card-select" aria-label="Select ${escapeHtml(img.filename || 'image')}" ${gallerySelected.has(String(img.id)) ? 'checked' : ''} data-stop="1" data-action="gallery-card-select" data-arg="${escapeHtml(img.id)}">`;
 
-        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}" data-id="${escapeHtml(img.id)}" onclick="openGalleryViewer('${escJs(img.id)}')" oncontextmenu="galleryCardContextmenu(event,'${escJs(img.id)}')"${prefetchAttr}${hoverAttr}>${playOverlay}${ratingBadge}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" onclick="event.stopPropagation();toggleGalleryFav('${escJs(img.id)}')">${heartIcon(img.favourite)}</button></div>`;
+        const ph = (typeof thumbhashDataUrl === 'function' && img.thumbhash)
+            ? thumbhashDataUrl(img.thumbhash) : '';
+        const phStyle = ph ? ` style="background-image:url(${ph});background-size:cover;"` : '';
+        html += `<div class="gallery-card${selCls}${nsfwClass}${favCls}"${phStyle} aria-label="Open ${escapeHtml(img.filename || 'image')}" data-id="${escapeHtml(img.id)}" data-action="open-gallery-viewer" data-ctx="gallery-card-ctx" data-arg="${escapeHtml(img.id)}"${prefetchAttr}${hoverAttr}>${playOverlay}${siteBadge}${selBox}${imgTag}<button class="gallery-card-heart" aria-label="Favourite ${escapeHtml(img.filename || 'image')}" aria-pressed="${img.favourite ? 'true' : 'false'}" data-stop="1" data-action="gallery-fav" data-arg="${escapeHtml(img.id)}">${heartIcon(img.favourite)}</button></div>`;
     });
     // pin the column count so the last row is always full
     grid.style.gridTemplateColumns = `repeat(${galleryCols}, minmax(0, 1fr))`;
     // Tab returns and unchanged background refreshes keep decoded thumbnail
     // nodes alive rather than tearing them down and re-triggering lazy loads.
+    const _fs = _focusSnapshot(grid);
     commitGalleryMarkup(grid, html);
+    _focusRestore(grid, _fs);
     applyGalleryLayout(galleryState.layout);
     renderGalleryPagination(page);
 }
@@ -5394,20 +6603,20 @@ function renderGalleryPagination(page) {
     const jumpFocused = document.activeElement && document.activeElement.classList
         && document.activeElement.classList.contains('gallery-page-jump');
     const { total, total_pages } = galleryState;
-    const countPill = `<span class="gallery-count-pill"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg>${total}</span>`;
+    const countPill = `<span class="gallery-count-pill"><svg class="icon" viewBox="0 0 24 24" data-grid="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg>${total}</span>`;
     if (total_pages <= 1) { if (!jumpFocused) pagination.innerHTML = countPill; updateSelectBar(); return; }
     let pHtml = '';
     // ponytail: reuseBuffered — page turns render the prefetched block
     // instantly instead of wiping it first; filters/search still invalidate
-    if (page > 2) pHtml += '<button onclick="loadGallery(1, false, true)">«</button>';
-    if (page > 1) pHtml += '<button onclick="loadGallery('+(page-1)+', false, true)">‹</button>';
+    if (page > 2) pHtml += '<button data-action="load-gallery" data-arg="1" aria-label="First page">' + ICON_CHEVS_L + '</button>';
+    if (page > 1) pHtml += '<button data-action="load-gallery" data-arg="'+(page-1)+'" aria-label="Previous page">' + ICON_CHEV_L + '</button>';
     const range = paginationRange(page, total_pages);
     range.forEach(p => {
-        if (p === 0 || p === -1) { pHtml += `<button onclick="pageJumpInput(this)" title="Go to page…">…</button>`; return; }
-        pHtml += `<button onclick="loadGallery(${p}, false, true)" ${p===page?'class="active"':''}>${p}</button>`;
+        if (p === 0 || p === -1) { pHtml += `<button data-action="page-jump" title="Go to page…">…</button>`; return; }
+        pHtml += `<button data-action="load-gallery" data-arg="${p}" ${p===page?'class="active"':''}>${p}</button>`;
     });
-    if (page < total_pages) pHtml += '<button onclick="loadGallery('+(page+1)+', false, true)">›</button>';
-    if (page < total_pages - 1) pHtml += '<button onclick="loadGallery('+total_pages+', false, true)">»</button>';
+    if (page < total_pages) pHtml += '<button data-action="load-gallery" data-arg="'+(page+1)+'" aria-label="Next page">' + ICON_CHEV_R + '</button>';
+    if (page < total_pages - 1) pHtml += '<button data-action="load-gallery" data-arg="'+total_pages+'" aria-label="Last page">' + ICON_CHEVS_R + '</button>';
     pHtml += countPill;
     if (!jumpFocused) pagination.innerHTML = pHtml;
     updateSelectBar();
@@ -5453,27 +6662,43 @@ function pageJumpInput(btn) {
     input.addEventListener('keydown', e => {
         e.stopPropagation();
         if (e.key === 'Enter') go();
-        else if (e.key === 'Escape') { done = true; input.blur(); renderGallery(); }
+        else if (e.key === 'Escape') { done = true; input.blur(); renderGallery(); document.querySelector('[data-action="page-jump"]')?.focus({ preventScroll: true }); }
     });
     input.addEventListener('blur', go);
 }
-function toggleFavFilter() { galleryFavFilter = !galleryFavFilter; document.getElementById("galleryFavBtn").classList.toggle("active", galleryFavFilter); loadGallery(1); }
+function toggleFavFilter() {
+    galleryFavFilter = !galleryFavFilter;
+    const btn = document.getElementById("galleryFavBtn");
+    btn.classList.toggle("active", galleryFavFilter);
+    btn.setAttribute("aria-pressed", String(galleryFavFilter));
+    loadGallery(1);
+}
 function onGalleryFavBtn() {
     if (gallerySelectMode) favouriteSelected();
     else toggleFavFilter();
 }
-// edit mode: heart toggles the favourite flag on every selected image in one
-// batch request — same as pressing each card's heart; selection survives pages
+// edit mode: heart SETS favourite=true on every selected image in one
+// batch request — a mixed selection must not un-favourite the ones already
+// favourited (the old toggle contract did exactly that); selection
+// survives pages
 async function favouriteSelected() {
     const ids = [...gallerySelected.keys()];
     if (!ids.length) return;
     try {
-        await fetch("/api/gallery/favourite_batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
-    } catch (e) { console.error("favourite batch save failed:", e); }
+        const resp = await fetch("/api/gallery/favourite_batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids, favourite: true }) });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.success) throw new Error("favourite batch " + resp.status);
+    } catch (e) {
+        console.error("favourite batch save failed:", e);
+        showToast("Could not favourite the selected images", { warn: true, icon: WARN_ICON });
+    }
     loadGallery();
 }
 async function toggleGalleryFav(id) { try { let resp = await fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id}) }); if (resp.ok) loadGallery(); } catch (e) { console.error("favourite save failed:", e); } }
 let viewerIndex = -1;
+// boundary page-flips resolve async; a close (or newer nav) during the
+// load must retire the pending callback or it reopens the viewer
+let _viewerNavGen = 0;
 // background refetches (new download, delete, resize) replace galleryState.images
 // and shift every index — re-find the open image by id so viewerIndex keeps
 // pointing at it, otherwise Next lands on whatever slid into the old slot
@@ -5488,33 +6713,73 @@ function reanchorGalleryViewer(prevId) {
 // or the next viewer open right after (±3 was the pre-display-cache count
 // when neighbors were just HTTP bytes). closeGalleryViewer stops the queue
 // behind an aborted generation, so ±1 keeps ←/→ feeling instant.
+let _neighborPrefetchGen = 0;
 function prefetchViewerNeighbors() {
-    if (viewerSingle) {
-        for (let i = Math.max(0, viewerSingleIdx - 1); i <= Math.min(viewerSingleList.length - 1, viewerSingleIdx + 1); i++) {
-            if (i === viewerSingleIdx) continue;
+    // current image first: neighbors wait for idle time, run low-priority,
+    // and a newer navigation/close cancels the pending schedule
+    const gen = ++_neighborPrefetchGen;
+    const run = () => { if (gen === _neighborPrefetchGen) _prefetchViewerNeighborsNow(); };
+    if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1200 });
+    else setTimeout(run, 350);
+}
+let _neighborPreloadUrls = new Set();
+function _prefetchViewerNeighborsNow() {
+    // Priority/cancellation scheduling (Gwenview app/preloader.cpp:
+    // preload only what the next navigation needs, downsampled to fit;
+    // a newer preload supersedes the old one): the neighbor in the
+    // direction of travel first, then behind, then two ahead (full UI
+    // only — lite's preload budget is current+display+two neighbors).
+    // Pending preloads that fell out of the neighbor set are cancelled
+    // instead of finishing a decode nobody will look at; completed
+    // ones stay in the bounded cache for a flip back.
+    const offsets = [_viewerNavDir, -_viewerNavDir];
+    if (!(typeof lightweightUI === 'function' && lightweightUI()))
+        offsets.push(2 * _viewerNavDir);
+    const urls = [];
+    const urlAt = i => {
+        if (viewerSingle) {
             const p = viewerSingleList[i];
+            if (p === undefined) return null;
             const clean = (() => { try { return decodeURIComponent(p); } catch (e) { return p; } })();
             const ext = ((clean.split('/').pop() || '').split('.').pop() || '').toLowerCase();
-            if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) continue;
-            // display copies decode across server request threads in parallel —
-            // warm those; the neighbor's original bakes into the cache when
-            // the user actually opens it
-            const du = displayImageUrl(fullImageUrl(p, clean.split('/').pop() || "image"));
-            if (du) preloadViewerRaster(du);
+            if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
+            return viewerStageUrl(fullImageUrl(p, clean.split('/').pop() || "image"), clean.split('/').pop());
         }
-        return;
-    }
-    if (viewerIndex < 0 || !galleryState.images) return;
-    for (let i = Math.max(0, viewerIndex - 1); i <= Math.min(galleryState.images.length - 1, viewerIndex + 1); i++) {
-        if (i === viewerIndex) continue;
-        const img = galleryState.images[i];
+        const img = galleryState.images && galleryState.images[i];
+        if (!img) return null;
         const ext = ((img.filename || '').split('.').pop() || '').toLowerCase();
-        if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) continue;
+        if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) return null;
         const fp = (img.filepath || '').replace(/\\/g, '/');
-        if (!fp) continue;
-        const du = displayImageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename));
-        if (du) preloadViewerRaster(du);
+        if (!fp) return null;
+        return viewerStageUrl(fullImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename), img.filename, img.width, img.height);
+    };
+    const idx = viewerSingle ? viewerSingleIdx : viewerIndex;
+    if (idx < 0) return;
+    for (const off of offsets) {
+        const du = urlAt(idx + off);
+        if (du && !urls.includes(du)) urls.push(du);
     }
+    const desired = new Set(urls);
+    for (const url of _neighborPreloadUrls) {
+        if (desired.has(url)) continue;
+        const record = _viewerPreloadRecords.get(url);
+        if (!record || !record.pending) continue;
+        if (url === viewerResource.url
+                || (viewerDisplayPinned && url === viewerStageUrl(viewerResource.url, viewerResource.filename))
+                || record.image === viewerStageImage) continue;
+        _viewerPreloadCache.delete(url);
+        _viewerPreloadRecords.delete(url);
+        if (record.image) {
+            record.image.onload = record.image.onerror = null;
+            record.image.src = '';
+        }
+        if (record.cancel) record.cancel();
+    }
+    _neighborPreloadUrls = desired;
+    // display copies decode across server request threads in parallel —
+    // warm those; the neighbor's original bakes into the cache when
+    // the user actually opens it
+    for (const du of urls) preloadViewerRaster(du, true);
 }
 // viewerZoom is a multiplier relative to fit-to-window (1 = fit).
 // The displayed percentage is viewerFitScale * viewerZoom.
@@ -5526,721 +6791,74 @@ let viewerNaturalWidth = 0;
 let viewerNaturalHeight = 0;
 let viewerPanX = 0;
 let viewerPanY = 0;
-// Image the canvas currently paints: the display copy at stage 1, the
-// original at stage 2. Painting goes through the canvas, never the <img>.
-let viewerStageImage = null;
-// animated rasters (gif/apng) can't go through the canvas painter — it freezes
-// them on frame 0 — so they render via the live <img> fallback path instead
-let viewerAnimatedRaster = false;
-
-// Gwenview-style multiresolution raster (lib/documentview/rasterimageitem):
-// the original plus 1/3 and 1/6 samples; paint picks the coarsest sample
-// still above the zoom threshold so a huge bitmap is never resampled whole.
-const VIEWER_SAMPLE_THIRD = 1 / 3;
-const VIEWER_SAMPLE_SIXTH = 1 / 6;
-const viewerDetailCache = new Map(); // url -> {img, third, sixth}
-function viewerDetailFor(url) {
-    const hit = viewerDetailCache.get(url);
-    if (hit) { viewerDetailCache.delete(url); viewerDetailCache.set(url, hit); }
-    return hit;
+// Zoom persistence (Gwenview ZoomMode Autofit/KeepSame/Individual,
+// lib/zoommode.h + app/viewmainpage.cpp openUrls): the setting was saved
+// but never consumed. State is absolute zoom (fitScale * viewerZoom, so
+// KeepSame keeps the same magnification across differently-sized images,
+// not the same fit-relative ratio) plus the image fraction at the
+// viewport centre, so pan survives viewport/image size changes.
+let _viewerZoomKey = null;
+let _zoomKeepState = null;
+let _viewerNavDir = 1;
+function _viewerZoomMode() {
+    return ["keep", "per-image"].includes(uiConfig.zoom_persistence)
+        ? uiConfig.zoom_persistence : "autofit";
 }
-function viewerRasterBytes(image) {
-    return image ? (image.naturalWidth || image.width || 0) * (image.naturalHeight || image.height || 0) * 4 : 0;
-}
-function viewerRetainedBytes() {
-    const images = new Set();
-    for (const record of _viewerPreloadRecords.values()) if (!record.pending && record.image) images.add(record.image);
-    for (const detail of viewerDetailCache.values()) {
-        if (detail.img) images.add(detail.img);
-        if (detail.third) images.add(detail.third);
-        if (detail.sixth) images.add(detail.sixth);
-    }
-    let bytes = 0;
-    for (const image of images) bytes += viewerRasterBytes(image);
-    return bytes;
-}
-function trimViewerCaches() {
-    const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
-    const lite = typeof lightweightUI === 'function' && lightweightUI();
-    const budget = (lite ? (lowMemory ? 24 : 32) : (lowMemory ? 48 : 64)) * 1024 * 1024;
-    const maxDetails = lite ? 2 : 3;
-    const maxPreloads = lite ? 3 : 5;
-    const pinned = url => url === viewerResource.url || url === displayImageUrl(viewerResource.url);
-    const dropDetail = () => {
-        for (const [url, detail] of viewerDetailCache) {
-            if (detail.img === viewerStageImage || pinned(url)) continue;
-            viewerDetailCache.delete(url);
-            for (const sample of [detail.third, detail.sixth]) {
-                if (sample && sample.close) { try { sample.close(); } catch (e) {} }
-                else if (sample && sample.getContext) sample.width = sample.height = 1;
-            }
-            return true;
-        }
-        return false;
+function captureViewerZoom() {
+    // A video owns the stage: natural dims/fit are the previous raster's,
+    // capturing them would clobber the kept zoom with a fake autofit state.
+    if (document.getElementById('galleryViewerVideo')) return;
+    if (!_viewerZoomKey || !(viewerNaturalWidth > 0) || !(viewerNaturalHeight > 0)
+            || !(viewerFitScale > 0) || !isFinite(viewerZoom)) return;
+    const viewer = document.getElementById("galleryViewer");
+    const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+    const vh = (viewer && viewer.clientHeight) || window.innerHeight;
+    const dispW = viewerNaturalWidth * viewerFitScale * viewerZoom;
+    const dispH = viewerNaturalHeight * viewerFitScale * viewerZoom;
+    if (!(dispW > 0) || !(dispH > 0)) return;
+    const clamp01 = v => Math.min(1, Math.max(0, v));
+    const state = {
+        absZoom: viewerFitScale * viewerZoom,
+        cx: clamp01((vw / 2 - ((vw - dispW) / 2 + viewerPanX)) / dispW),
+        cy: clamp01((vh / 2 - ((vh - dispH) / 2 + viewerPanY)) / dispH),
     };
-    const dropPreload = () => {
-        for (const [url] of _viewerPreloadCache) {
-            const record = _viewerPreloadRecords.get(url);
-            if (pinned(url) || (record && record.image === viewerStageImage)) continue;
-            _viewerPreloadCache.delete(url);
-            _viewerPreloadRecords.delete(url);
-            if (record && record.image) {
-                record.image.onload = record.image.onerror = null;
-                record.image.src = '';
-                if (record.pending && record.cancel) record.cancel();
-            }
-            return true;
-        }
-        return false;
-    };
-    while (viewerDetailCache.size > maxDetails && dropDetail()) {}
-    while (_viewerPreloadCache.size > maxPreloads && dropPreload()) {}
-    // The active image is always usable, even when that image alone exceeds
-    // the reusable-cache budget. This is not a cap on total browser memory.
-    while (viewerRetainedBytes() > budget) {
-        if (!dropDetail() && !dropPreload()) break;
+    _zoomKeepState = state;
+    if (typeof _zoomMemory !== "undefined") {
+        _zoomMemory.delete(_viewerZoomKey);
+        _zoomMemory.set(_viewerZoomKey, state);
+        while (_zoomMemory.size > 200) _zoomMemory.delete(_zoomMemory.keys().next().value);
     }
 }
-
-function releaseViewerCaches() {
-    for (const detail of viewerDetailCache.values()) {
-        for (const sample of [detail.third, detail.sixth]) {
-            if (sample && sample.close) { try { sample.close(); } catch (e) {} }
-            else if (sample && sample.getContext) sample.width = sample.height = 1;
+function applyViewerZoomPersistence() {
+    // Called from revealViewer once the new fit scale is known.
+    const mode = _viewerZoomMode();
+    const state = mode === "keep" ? _zoomKeepState
+        : mode === "per-image" && typeof _zoomMemory !== "undefined"
+            ? _zoomMemory.get(_viewerZoomKey) : null;
+    if (!state || !(state.absZoom > 0) || !(viewerFitScale > 0)) {
+        viewerZoom = 1; viewerPanX = 0; viewerPanY = 0;
+    } else {
+        // Same clamps as manual zoom: floor is actual size when fit
+        // upscales, else fit; ceiling 10x fit-relative.
+        const abs = Math.min(10 * viewerFitScale,
+            Math.max(Math.min(viewerFitScale, 1), state.absZoom));
+        viewerZoom = abs / viewerFitScale;
+        if (viewerZoom <= 1.001) { viewerPanX = 0; viewerPanY = 0; }
+        else {
+            const viewer = document.getElementById("galleryViewer");
+            const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+            const vh = (viewer && viewer.clientHeight) || window.innerHeight;
+            const dispW = viewerNaturalWidth * abs;
+            const dispH = viewerNaturalHeight * abs;
+            viewerPanX = vw / 2 - state.cx * dispW - (vw - dispW) / 2;
+            viewerPanY = vh / 2 - state.cy * dispH - (vh - dispH) / 2;
         }
     }
-    viewerDetailCache.clear();
-    for (const record of _viewerPreloadRecords.values()) {
-        if (record && record.image) {
-            record.image.onload = record.image.onerror = null;
-            record.image.src = '';
-            if (record.pending && record.cancel) record.cancel();
-        }
-    }
-    _viewerPreloadRecords.clear();
-    _viewerPreloadCache.clear();
+    updateViewerZoomPct();
 }
-// Fit uses the software filter; only manual zoom needs reduced samples.
-function ensureViewerSample(detail, scale) {
-    if (!detail || viewerZoom === 1 || scale > VIEWER_SAMPLE_THIRD) return;
-    const name = scale <= VIEWER_SAMPLE_SIXTH ? 'sixth' : 'third';
-    if (detail[name] || detail[name + 'Pending']) return;
-    detail[name + 'Pending'] = true;
-    const image = detail.img;
-    buildViewerSample(image, name === 'sixth' ? VIEWER_SAMPLE_SIXTH : VIEWER_SAMPLE_THIRD).then(sample => {
-        detail[name + 'Pending'] = false;
-        if (!sample) return;
-        if (viewerDetailCache.get(viewerResource.url) === detail && viewerStageImage === image) {
-            detail[name] = sample;
-            trimViewerCaches();
-            paintViewer();
-        } else if (sample.close) { try { sample.close(); } catch (e) {} }
-        else if (sample.getContext) sample.width = sample.height = 1;
-    }).catch(() => { detail[name + 'Pending'] = false; });
-}
-function buildViewerSample(image, scaleFactor) {
-    const w = Math.max(1, Math.round(image.naturalWidth * scaleFactor));
-    const h = Math.max(1, Math.round(image.naturalHeight * scaleFactor));
-    if (w >= image.naturalWidth || h >= image.naturalHeight) return Promise.resolve(null);
-    if (typeof createImageBitmap === 'function') {
-        return createImageBitmap(image, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
-            .catch(() => viewerSampleFallback(image, w, h));
-    }
-    return Promise.resolve(viewerSampleFallback(image, w, h));
-}
-function viewerSampleFallback(image, w, h) {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const g = c.getContext('2d');
-    if (!g) { c.width = c.height = 1; return null; }
-    g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(image, 0, 0, w, h);
-    return c;
-}
-
-// Pooled offscreen WebGL2 2-pass separable Linear-Light Lanczos3 renderer.
-// Runs horizontal (sRGB -> Linear RGBA16F FBO, premultiplied alpha, negative
-// lobes preserved) and vertical (RGBA16F -> Linear -> sRGB, clamped safe
-// un-premultiplication) entirely on the GPU without touching #galleryViewerCanvas's
-// 2D context or calling getImageData(). Falls back cleanly to the CPU worker.
-const viewerGpuLanczos = (() => {
-    const MAX_TAPS = 128;
-    const VS_SRC = `#version 300 es
-void main() {
-    vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
-    gl_Position = vec4(p, 0.0, 1.0);
-}`;
-    const FS_H_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 srgbToLinear(vec3 c) {
-    vec3 lo = c / 12.92;
-    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4));
-    return mix(lo, hi, step(vec3(0.04045), c));
-}
-void main() {
-    int px = int(gl_FragCoord.x);
-    int py = clamp(int(gl_FragCoord.y), 0, uSrcSize.y - 1);
-    float ratio = float(uSrcSize.x) / float(uDstSize.x);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(px) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.x - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int ix = first + k;
-        if (ix > last) break;
-        float t = abs((float(ix) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(ix, py), 0);
-        vec3 lin = srgbToLinear(s.rgb) * s.a;
-        acc += vec4(lin, s.a) * w;
-        weightSum += w;
-    }
-    fragColor = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-}`;
-    const FS_V_SRC = `#version 300 es
-precision highp float;
-uniform sampler2D uTex;
-uniform ivec2 uSrcSize;
-uniform ivec2 uDstSize;
-out vec4 fragColor;
-const float PI = 3.14159265358979323846;
-float lanczos3(float t) {
-    if (t < 1e-6) return 1.0;
-    if (t >= 3.0) return 0.0;
-    float p = PI * t;
-    float p3 = p / 3.0;
-    return (sin(p) / p) * (sin(p3) / p3);
-}
-vec3 linearToSrgb(vec3 c) {
-    c = clamp(c, 0.0, 1.0);
-    vec3 lo = 12.92 * c;
-    vec3 hi = 1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055;
-    return mix(lo, hi, step(vec3(0.0031308), c));
-}
-void main() {
-    int px = clamp(int(gl_FragCoord.x), 0, uSrcSize.x - 1);
-    int dstY = uDstSize.y - 1 - int(gl_FragCoord.y);
-    float ratio = float(uSrcSize.y) / float(uDstSize.y);
-    float scale = max(1.0, ratio);
-    float radius = 3.0 * scale;
-    float center = (float(dstY) + 0.5) * ratio - 0.5;
-    int first = max(0, int(ceil(center - radius)));
-    int last = min(uSrcSize.y - 1, int(floor(center + radius)));
-    vec4 acc = vec4(0.0);
-    float weightSum = 0.0;
-    for (int k = 0; k < 128; k++) {
-        int iy = first + k;
-        if (iy > last) break;
-        float t = abs((float(iy) - center) / scale);
-        float w = lanczos3(t);
-        vec4 s = texelFetch(uTex, ivec2(px, iy), 0);
-        acc += s * w;
-        weightSum += w;
-    }
-    vec4 norm = weightSum > 1e-8 ? (acc / weightSum) : vec4(0.0);
-    float a = clamp(norm.a, 0.0, 1.0);
-    vec3 lin = (a > 1e-5) ? clamp(norm.rgb / a, 0.0, 1.0) : vec3(0.0);
-    fragColor = vec4(linearToSrgb(lin), a);
-}`;
-
-    let supported = null;
-    let canvas = null;
-    let gl = null;
-    let maxTex = 0;
-    let progH = null;
-    let progV = null;
-    let vao = null;
-    let uH = null;
-    let uV = null;
-    let fbo = null;
-    let fboTex = null;
-    let fboW = 0;
-    let fboH = 0;
-    let srcTex = null;
-    let srcImage = null;
-    let srcW = 0;
-    let srcH = 0;
-    let lastImage = null;
-    let lastDw = 0;
-    let lastDh = 0;
-
-    function resetState() {
-        progH = progV = vao = fbo = fboTex = srcTex = uH = uV = null;
-        srcImage = lastImage = null;
-        srcW = srcH = fboW = fboH = lastDw = lastDh = 0;
-    }
-
-    function compile(ctx, type, src) {
-        const s = ctx.createShader(type);
-        if (!s) return null;
-        ctx.shaderSource(s, src);
-        ctx.compileShader(s);
-        if (!ctx.getShaderParameter(s, ctx.COMPILE_STATUS)) {
-            ctx.deleteShader(s);
-            return null;
-        }
-        return s;
-    }
-
-    function link(ctx, fsSrc) {
-        const vs = compile(ctx, ctx.VERTEX_SHADER, VS_SRC);
-        const fs = compile(ctx, ctx.FRAGMENT_SHADER, fsSrc);
-        if (!vs || !fs) {
-            if (vs) ctx.deleteShader(vs);
-            if (fs) ctx.deleteShader(fs);
-            return null;
-        }
-        const p = ctx.createProgram();
-        ctx.attachShader(p, vs);
-        ctx.attachShader(p, fs);
-        ctx.linkProgram(p);
-        ctx.deleteShader(vs);
-        ctx.deleteShader(fs);
-        if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
-            ctx.deleteProgram(p);
-            return null;
-        }
-        return p;
-    }
-
-    function init() {
-        if (supported === false) return false;
-        if (gl && !gl.isContextLost() && progH && progV && vao && fbo) return true;
-        try {
-            if (!canvas) {
-                canvas = document.createElement('canvas');
-                canvas.width = canvas.height = 1;
-                canvas.addEventListener('webglcontextlost', e => {
-                    e.preventDefault();
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-                canvas.addEventListener('webglcontextrestored', () => {
-                    resetState();
-                    gl = null;
-                    supported = null;
-                });
-            }
-            const ctx = canvas.getContext('webgl2', {
-                alpha: true,
-                antialias: false,
-                depth: false,
-                stencil: false,
-                premultipliedAlpha: false,
-                preserveDrawingBuffer: true
-            });
-            if (!ctx || ctx.isContextLost()) {
-                if (!ctx) supported = false;
-                return false;
-            }
-            const ext = ctx.getExtension('EXT_color_buffer_float') || ctx.getExtension('EXT_color_buffer_half_float');
-            if (!ext) {
-                supported = false;
-                return false;
-            }
-            const pH = link(ctx, FS_H_SRC);
-            const pV = link(ctx, FS_V_SRC);
-            if (!pH || !pV) {
-                if (pH) ctx.deleteProgram(pH);
-                if (pV) ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            const testFbo = ctx.createFramebuffer();
-            const testTex = ctx.createTexture();
-            ctx.bindTexture(ctx.TEXTURE_2D, testTex);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.NEAREST);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
-            ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
-            ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA16F, 4, 4, 0, ctx.RGBA, ctx.HALF_FLOAT, null);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, testFbo);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, testTex, 0);
-            const status = ctx.checkFramebufferStatus(ctx.FRAMEBUFFER);
-            ctx.framebufferTexture2D(ctx.FRAMEBUFFER, ctx.COLOR_ATTACHMENT0, ctx.TEXTURE_2D, null, 0);
-            ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
-            ctx.bindTexture(ctx.TEXTURE_2D, null);
-            ctx.deleteTexture(testTex);
-            if (status !== ctx.FRAMEBUFFER_COMPLETE) {
-                ctx.deleteFramebuffer(testFbo);
-                ctx.deleteProgram(pH);
-                ctx.deleteProgram(pV);
-                supported = false;
-                return false;
-            }
-            gl = ctx;
-            progH = pH;
-            progV = pV;
-            fbo = testFbo;
-            vao = ctx.createVertexArray();
-            uH = {
-                uTex: ctx.getUniformLocation(pH, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pH, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pH, 'uDstSize')
-            };
-            uV = {
-                uTex: ctx.getUniformLocation(pV, 'uTex'),
-                uSrcSize: ctx.getUniformLocation(pV, 'uSrcSize'),
-                uDstSize: ctx.getUniformLocation(pV, 'uDstSize')
-            };
-            maxTex = ctx.getParameter(ctx.MAX_TEXTURE_SIZE) || 4096;
-            supported = true;
-            return true;
-        } catch (e) {
-            supported = false;
-            return false;
-        }
-    }
-
-    function release() {
-        lastImage = null;
-        lastDw = lastDh = 0;
-        srcImage = null;
-        srcW = srcH = fboW = fboH = 0;
-        if (gl && !gl.isContextLost()) {
-            try {
-                if (fbo) {
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-                }
-                if (srcTex) gl.deleteTexture(srcTex);
-                if (fboTex) gl.deleteTexture(fboTex);
-            } catch (e) {}
-        }
-        srcTex = null;
-        fboTex = null;
-        if (canvas) { canvas.width = canvas.height = 1; }
-    }
-
-    function render(image, dw, dh) {
-        if (!image || dw < 1 || dh < 1) return null;
-        const sw = image.naturalWidth || image.width || 0;
-        const sh = image.naturalHeight || image.height || 0;
-        if (sw < 1 || sh < 1) return null;
-        if (!init()) return null;
-        if (sw > maxTex || sh > maxTex || dw > maxTex || dh > maxTex) return null;
-        if (Math.ceil(6 * Math.max(1, sw / dw)) + 2 > MAX_TAPS ||
-            Math.ceil(6 * Math.max(1, sh / dh)) + 2 > MAX_TAPS) return null;
-        if (lastImage === image && lastDw === dw && lastDh === dh &&
-            srcTex && canvas && canvas.width === dw && canvas.height === dh) {
-            return canvas;
-        }
-        try {
-            if (srcImage !== image || !srcTex || srcW !== sw || srcH !== sh) {
-                if (!srcTex) srcTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, srcTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
-                srcImage = image;
-                srcW = sw;
-                srcH = sh;
-            }
-            if (!fboTex || fboW !== dw || fboH !== sh) {
-                if (!fboTex) fboTex = gl.createTexture();
-                gl.activeTexture(gl.TEXTURE0);
-                gl.bindTexture(gl.TEXTURE_2D, fboTex);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, dw, sh, 0, gl.RGBA, gl.HALF_FLOAT, null);
-                gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-                gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
-                fboW = dw;
-                fboH = sh;
-            }
-            if (canvas.width !== dw || canvas.height !== dh) {
-                canvas.width = dw;
-                canvas.height = dh;
-            }
-            gl.disable(gl.BLEND);
-            gl.colorMask(true, true, true, true);
-            gl.bindVertexArray(vao);
-
-            // Pass 1 (Horizontal): source RGBA8 -> intermediate RGBA16F FBO (dw x sh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-            gl.viewport(0, 0, dw, sh);
-            gl.useProgram(progH);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, srcTex);
-            gl.uniform1i(uH.uTex, 0);
-            gl.uniform2i(uH.uSrcSize, sw, sh);
-            gl.uniform2i(uH.uDstSize, dw, sh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            // Pass 2 (Vertical): intermediate RGBA16F FBO -> output canvas (dw x dh)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            gl.viewport(0, 0, dw, dh);
-            gl.useProgram(progV);
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, fboTex);
-            gl.uniform1i(uV.uTex, 0);
-            gl.uniform2i(uV.uSrcSize, dw, sh);
-            gl.uniform2i(uV.uDstSize, dw, dh);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-            gl.bindTexture(gl.TEXTURE_2D, null);
-            gl.bindVertexArray(null);
-            lastImage = image;
-            lastDw = dw;
-            lastDh = dh;
-            return canvas;
-        } catch (e) {
-            release();
-            return null;
-        }
-    }
-
-    return { render, release };
-})();
-
-// Scale-aware Linear-Light Lanczos3 low-pass filter (CPU fallback).
-// Converts sRGB -> Linear Light (IEC 61966-2-1), premultiplies alpha, keeps
-// negative lobes across passes, safely un-premultiplies, and converts back.
-function viewerLanczosResize(pixels, sw, sh, dw, dh) {
-    let srgbToLin = viewerLanczosResize._srgbToLin;
-    let linToSrgb = viewerLanczosResize._linToSrgb;
-    if (!srgbToLin) {
-        srgbToLin = new Float32Array(256);
-        for (let i = 0; i < 256; i++) {
-            const c = i / 255;
-            srgbToLin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-        }
-        linToSrgb = new Uint8ClampedArray(4096);
-        for (let i = 0; i < 4096; i++) {
-            const c = i / 4095;
-            const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-            linToSrgb[i] = Math.round(s * 255);
-        }
-        viewerLanczosResize._srgbToLin = srgbToLin;
-        viewerLanczosResize._linToSrgb = linToSrgb;
-    }
-    function taps(sourceSize, targetSize) {
-        const ratio = sourceSize / targetSize;
-        const scale = Math.max(1, ratio), radius = 3 * scale;
-        const rows = new Array(targetSize);
-        for (let x = 0; x < targetSize; x++) {
-            const center = (x + 0.5) * ratio - 0.5;
-            const first = Math.max(0, Math.ceil(center - radius));
-            const last = Math.min(sourceSize - 1, Math.floor(center + radius));
-            const weights = new Float32Array(last - first + 1);
-            let sum = 0;
-            for (let i = first; i <= last; i++) {
-                const t = Math.abs((i - center) / scale);
-                const p = Math.PI * t;
-                const weight = t < 1e-8 ? 1 : t < 3 ? Math.sin(p) * Math.sin(p / 3) / (p * p / 3) : 0;
-                weights[i - first] = weight;
-                sum += weight;
-            }
-            for (let i = 0; i < weights.length; i++) weights[i] /= sum;
-            rows[x] = { first, weights };
-        }
-        return rows;
-    }
-    const horizontal = new Map();
-    const freeRows = [];
-    const xTaps = taps(sw, dw), yTaps = taps(sh, dh);
-    function horizontalRow(y) {
-        if (horizontal.has(y)) return horizontal.get(y);
-        const row = freeRows.pop() || new Float32Array(dw * 4);
-        for (let x = 0; x < dw; x++) {
-            const { first, weights } = xTaps[x];
-            let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = (y * sw + first + j) * 4;
-                const weight = weights[j], opacity = pixels[i + 3] / 255;
-                const ow = opacity * weight;
-                r += srgbToLin[pixels[i]] * ow;
-                g += srgbToLin[pixels[i + 1]] * ow;
-                b += srgbToLin[pixels[i + 2]] * ow;
-                alpha += opacity * weight;
-            }
-            const o = x * 4;
-            row[o] = r; row[o + 1] = g;
-            row[o + 2] = b; row[o + 3] = alpha;
-        }
-        horizontal.set(y, row);
-        return row;
-    }
-    const out = new Uint8ClampedArray(dw * dh * 4);
-    for (let y = 0; y < dh; y++) {
-        const { first, weights } = yTaps[y];
-        for (const [sourceY, row] of horizontal) {
-            if (sourceY < first) { horizontal.delete(sourceY); freeRows.push(row); }
-        }
-        const rows = Array.from({length: weights.length}, (_, j) => horizontalRow(first + j));
-        for (let x = 0; x < dw; x++) {
-            let r = 0, g = 0, b = 0, alpha = 0;
-            for (let j = 0; j < weights.length; j++) {
-                const i = x * 4, weight = weights[j], row = rows[j];
-                r += row[i] * weight;
-                g += row[i + 1] * weight;
-                b += row[i + 2] * weight;
-                alpha += row[i + 3] * weight;
-            }
-            const o = (y * dw + x) * 4;
-            const a = alpha < 0 ? 0 : (alpha > 1 ? 1 : alpha);
-            if (a > 1e-5) {
-                const inv = 1 / a;
-                let lr = r * inv; if (lr < 0) lr = 0; else if (lr > 1) lr = 1;
-                let lg = g * inv; if (lg < 0) lg = 0; else if (lg > 1) lg = 1;
-                let lb = b * inv; if (lb < 0) lb = 0; else if (lb > 1) lb = 1;
-                out[o] = linToSrgb[Math.round(lr * 4095)];
-                out[o + 1] = linToSrgb[Math.round(lg * 4095)];
-                out[o + 2] = linToSrgb[Math.round(lb * 4095)];
-                out[o + 3] = Math.round(a * 255);
-            }
-        }
-    }
-    return out;
-}
-let viewerFitRaster = null;
-// Zoom changes the raster size, so a wheel gesture would start (and cancel)
-// a full-image extraction per tick. Start one only after the zoom settles;
-// the browser draw covers the gesture itself.
-let viewerRasterKey = '';
-let viewerRasterSettle = 0;
-let _viewerLanczosWorker = null;
-let _viewerLanczosWorkerUrl = null;
-let _viewerLanczosJobId = 0;
-let _viewerLanczosWorkerBlocked = false;
-function terminateViewerLanczosWorker() {
-    _viewerLanczosJobId++;
-    if (_viewerLanczosWorker) {
-        try { _viewerLanczosWorker.terminate(); } catch (e) {}
-        _viewerLanczosWorker = null;
-    }
-    if (_viewerLanczosWorkerUrl) {
-        try { URL.revokeObjectURL(_viewerLanczosWorkerUrl); } catch (e) {}
-        _viewerLanczosWorkerUrl = null;
-    }
-}
-function ensureViewerLanczosWorker() {
-    if (_viewerLanczosWorkerBlocked || typeof Worker !== 'function') return null;
-    if (_viewerLanczosWorker) return _viewerLanczosWorker;
-    const body = viewerLanczosResize.toString() + '\nonmessage = function(e) {' +
-        'const d=e.data; const p=viewerLanczosResize(new Uint8ClampedArray(d.pixels),d.sw,d.sh,d.dw,d.dh);' +
-        'postMessage({jobId:d.jobId, pixels:p.buffer},[p.buffer]); };';
-    const url = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
-    try {
-        _viewerLanczosWorker = new Worker(url);
-        _viewerLanczosWorkerUrl = url;
-        return _viewerLanczosWorker;
-    } catch (error) {
-        URL.revokeObjectURL(url);
-        _viewerLanczosWorkerBlocked = true;
-        return null;
-    }
-}
-function clearViewerFitRaster() {
-    _viewerLanczosJobId++;
-    if (viewerFitRaster && viewerFitRaster.canvas) viewerFitRaster.canvas.width = viewerFitRaster.canvas.height = 1;
-    viewerFitRaster = null;
-    viewerGpuLanczos.release();
-}
-function viewerPrepareFitRaster(image, width, height) {
-    const generation = viewerResource.generation;
-    if (viewerFitRaster && viewerFitRaster.image === image &&
-        viewerFitRaster.width === width && viewerFitRaster.height === height &&
-        viewerFitRaster.generation === generation) return viewerFitRaster.canvas;
-    clearViewerFitRaster();
-    const jobId = ++_viewerLanczosJobId;
-    const job = { image, width, height, generation, jobId, canvas: null, failed: false };
-    viewerFitRaster = job;
-    const sw = image.naturalWidth, sh = image.naturalHeight;
-    const finish = pixels => {
-        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        const c = document.createElement('canvas');
-        c.width = width; c.height = height;
-        const g = c.getContext('2d');
-        if (!g) { c.width = c.height = 1; throw new Error('Viewer fit canvas unavailable'); }
-        const data = g.createImageData(width, height);
-        data.data.set(pixels);
-        g.putImageData(data, 0, 0);
-        job.canvas = c;
-        paintViewer();
-    };
-    const fail = error => {
-        if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-        job.failed = true;
-        console.warn('Viewer fit raster failed; using regular draw', error);
-        scheduleViewerPaint();
-    };
-    try {
-        // Extract native pixels with a 1:1 draw, never a browser resize.
-        const input = document.createElement('canvas');
-        input.width = sw; input.height = sh;
-        const g = input.getContext('2d', { willReadFrequently: true });
-        g.drawImage(image, 0, 0);
-        const pixels = g.getImageData(0, 0, sw, sh).data;
-        input.width = input.height = 1;
-        const worker = ensureViewerLanczosWorker();
-        if (worker) {
-            worker.onmessage = e => {
-                if (!e.data || e.data.jobId !== jobId) return;
-                try { finish(new Uint8ClampedArray(e.data.pixels)); }
-                catch (error) { fail(error); }
-            };
-            worker.onerror = () => {
-                // Async worker failure (blocked blob worker, load race): tear down
-                // the broken worker and fall back to main-thread linear Lanczos3.
-                terminateViewerLanczosWorker();
-                _viewerLanczosWorkerBlocked = true;
-                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                setTimeout(() => {
-                    if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                    try {
-                        const c = document.createElement('canvas');
-                        c.width = sw; c.height = sh;
-                        const g2 = c.getContext('2d', { willReadFrequently: true });
-                        g2.drawImage(image, 0, 0);
-                        const px = g2.getImageData(0, 0, sw, sh).data;
-                        c.width = c.height = 1;
-                        finish(viewerLanczosResize(px, sw, sh, width, height));
-                    } catch (fallbackError) { fail(fallbackError); }
-                }, 0);
-            };
-            worker.postMessage({ jobId, pixels: pixels.buffer, sw, sh, dw: width, dh: height }, [pixels.buffer]);
-        } else {
-            // Engines without blob workers still get Linear-Light Lanczos3 outside paint.
-            setTimeout(() => {
-                if (viewerFitRaster !== job || viewerResource.generation !== generation) return;
-                try { finish(viewerLanczosResize(pixels, sw, sh, width, height)); }
-                catch (error) { fail(error); }
-            }, 0);
-        }
-    } catch (error) { fail(error); }
-    return null;
-}
-
 // The pill shows the user-applied zoom offset from fit-to-window (0 = fit).
 // Only values above 0% show the pill; the % glyph is an SVG, not text.
-const VIEWER_ZOOM_PCT_ICON = `<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-0.15em;display:inline-block;"><path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>`;
+const VIEWER_ZOOM_PCT_ICON = `<svg class="icon" viewBox="0 0 24 24" data-grid="24" stroke="currentColor" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M19 5 5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>`;
 function updateViewerZoomPct() {
     const label = document.getElementById("galleryViewerZoom");
     if (!label) return;
@@ -6262,7 +6880,6 @@ function openGalleryViewer(id, force) {
     // ponytail: while an image is open, server-side thumb/preview generation
     // holds — paused before this fetch can even race the display request
     _viewerOpen();
-    viewerZoom = 1;
     // the viewer may page forward while browsing (boundary → next page);
     // on close we restore the page the user actually opened the viewer on,
     // otherwise the tab-switch reload surprises them with a different page
@@ -6270,6 +6887,7 @@ function openGalleryViewer(id, force) {
     const mp = document.getElementById("galleryViewerMeta");
     if (mp) mp.style.minWidth = "";
     showViewerImage(true);
+    _viewerFocusIn();
 }
 
 // card checkbox: checking it (from anywhere) enters edit/select mode
@@ -6284,32 +6902,37 @@ function updateSelectBar() {
     // so the grid never re-measures, resizes or repaints on select
     const bar = document.getElementById("gallerySelectBar");
     if (bar) bar.style.display = gallerySelectMode ? "flex" : "none";
+    ["selectCopy", "selectDelete", "clearSelection"].forEach(fn => {
+        const b = document.querySelector(`[data-arg="${fn}"]`);
+        if (b) b.disabled = gallerySelected.size === 0;
+    });
     const countEl = document.getElementById("gallerySelectCount");
     if (countEl) countEl.textContent = gallerySelected.size + " selected";
     // page button reflects state: whole page selected → it deselects
     const spBtn = document.getElementById("gallerySelectPageBtn");
     if (spBtn && galleryState.images) {
-        const ids = galleryState.images.map(i => i.id);
+        const ids = galleryState.images.map(i => String(i.id));
         spBtn.textContent = (ids.length > 0 && ids.every(id => gallerySelected.has(id))) ? "Deselect Page" : "Select Page";
     }
     // heart = favourite-only filter normally, bulk "favourite selected" in edit mode
     const favBtn = document.getElementById("galleryFavBtn");
-    if (favBtn) favBtn.title = gallerySelectMode ? "Favorite selected" : "Favorites only";
+    if (favBtn) { favBtn.title = gallerySelectMode ? "Favorite selected" : "Favorites only"; favBtn.setAttribute("aria-label", favBtn.title); }
     const grid = document.getElementById("galleryGrid");
     if (grid) grid.classList.toggle("select-mode", gallerySelectMode);
 }
 
 function setGallerySelected(id, on) {
+    id = String(id); // dataset ids are strings, API ids numeric: one key type
     if (on) {
         if (gallerySelected.has(id)) return;
-        const img = galleryState.images.find(i => i.id === id);
+        const img = galleryState.images.find(i => String(i.id) === id);
         if (!img) return;
         gallerySelected.set(id, img.filepath || "");
     } else {
         if (!gallerySelected.has(id)) return;
         gallerySelected.delete(id);
     }
-    const card = document.querySelector(`.gallery-card[data-id="${id}"]`);
+    const card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(id))}"]`);
     if (card) {
         card.classList.toggle("selected", on);
         const box = card.querySelector(".gallery-card-select");
@@ -6318,7 +6941,7 @@ function setGallerySelected(id, on) {
     updateSelectBar();
 }
 
-function toggleGallerySelected(id) { setGallerySelected(id, !gallerySelected.has(id)); }
+function toggleGallerySelected(id) { setGallerySelected(id, !gallerySelected.has(String(id))); }
 
 function galleryCardContextmenu(e, id) {
     const img = galleryState.images.find(i => String(i.id) === String(id));
@@ -6374,30 +6997,75 @@ async function selectCopy() {
     showToast(`Copied ${paths.length} server path${paths.length > 1 ? "s" : ""} as text`, { icon: COPY_ICON });
 }
 
+let _selectDeleting = false;
 async function selectDelete() {
-    const ids = [...gallerySelected.keys()];
-    if (!ids.length) return;
-    if (!await customConfirm(`Delete ${ids.length} image${ids.length > 1 ? "s" : ""}? This removes them from disk.`, "Delete")) return;
+    if (_selectDeleting) return;
+    // snapshot id->path now: the selection can change while the confirm is
+    // up or deletes are in flight, and markDeleted must use the path that
+    // belonged to the id we actually deleted
+    const snapshot = [...gallerySelected.entries()];
+    if (!snapshot.length) return;
+    _selectDeleting = true;
+    try {
+    if (!await customConfirm(`Delete ${snapshot.length} image${snapshot.length > 1 ? "s" : ""}? This removes them from disk.`, "Delete")) return;
     let ok = 0, dedup = false;
-    for (const id of ids) {
+    const failed = [];
+    async function deleteOne(entry, isRetry) {
+        const [id, path] = entry;
         try {
             const r = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ id }) });
             const d = await r.json().catch(() => ({}));
-            if (r.ok) { ok++; if (d.dedup_warning) dedup = true; markDeleted(gallerySelected.get(id)); }
-        } catch (e) { console.error("Delete error", e); }
+            // a retry 404 means the first attempt landed but its response
+            // was lost — the image is gone either way
+            if (r.ok || (isRetry && r.status === 404)) {
+                ok++; if (d.dedup_warning) dedup = true; markDeleted(path);
+                return true;
+            }
+            if (r.status >= 500 && !isRetry) return false;  // retryable
+        } catch (e) {
+            console.error("Delete error", e);
+            if (!isRetry) return false;  // network loss: retryable
+        }
+        failed.push(entry);
+        return true;
     }
-    exitSelectMode();
+    async function runPass(entries, isRetry) {
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(6, entries.length) }, async () => {
+            while (next < entries.length) {
+                const entry = entries[next++];
+                if (!await deleteOne(entry, isRetry)) retryQueue.push(entry);
+            }
+        }));
+    }
+    const retryQueue = [];
+    await runPass(snapshot, false);
+    if (retryQueue.length) await runPass(retryQueue.splice(0), true);
+    if (failed.length) {
+        // keep the failures selected so Delete can be pressed again;
+        // everything else leaves select mode as before
+        gallerySelected.clear();
+        failed.forEach(([id, path]) => gallerySelected.set(id, path));
+        updateSelectBar();
+    } else {
+        exitSelectMode();
+    }
     loadGallery();
     if (dedup) showToast(`Deleted ${ok} — duplicate-cleanup pending; Refresh will finish it`, { warn: true, icon: WARN_ICON });
-    else showToast(`Deleted ${ok} of ${ids.length} image${ids.length > 1 ? "s" : ""}`, { icon: TRASH_ICON });
+    else if (failed.length) showToast(`Deleted ${ok} of ${snapshot.length} — ${failed.length} failed and stayed selected`, { warn: true, icon: WARN_ICON });
+    else showToast(`Deleted ${ok} of ${snapshot.length} image${snapshot.length > 1 ? "s" : ""}`, { icon: TRASH_ICON });
+    } finally { _selectDeleting = false; }
 }
 
 document.addEventListener('keydown', function(e) {
-    if (e.key !== 'Escape' || !gallerySelectMode) return;
+    if (e.key !== 'Escape' || !gallerySelectMode || _escBail(e)) return;
+    if (capturingFullscreenKey) return;
+    if (e.target.closest && e.target.closest('.gallery-page-jump, #navFilter')) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
-    e.preventDefault();
+    if (viewer && displayOf(viewer) === 'flex') return;
+    if (_escAnyOpen('confirm', 'ctx')) return;
+    if (_topEscLayerOpen()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
     exitSelectMode();
 }, true);
 
@@ -6416,10 +7084,11 @@ function isTypingTarget(t) {
 // nothing to scroll when focus sits on the page body — drive it explicitly
 document.addEventListener('keydown', function(e) {
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
+    if (viewer && displayOf(viewer) === 'flex') return;
+    if (e.defaultPrevented) return;
+    if (_escAnyOpen('galleryDropdown', 'confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'jxlModal')) return;
     if (isTypingTarget(e.target)) return;
     const grid = document.getElementById('galleryGrid');
     if (!grid) return;
@@ -6431,7 +7100,7 @@ document.addEventListener('keydown', function(e) {
     else if (e.key === 'PageUp') delta = -page;
     if (delta === null) return;
     e.preventDefault();
-    grid.scrollBy({ top: delta, behavior: 'smooth' });
+    grid.scrollBy({ top: delta, behavior: scrollBehavior() });
 });
 
 // gallery pagination: ←/→ (and a/d) turn pages when nothing else owns the keys
@@ -6463,15 +7132,33 @@ function galleryPageNav(page) {
 // frozen repaint — swallow paging keys until the held key is released
 let _viewerKeyCooldown = false;
 let _viewerOpenedPage = null;
+let _viewerInvoker = null;
+// keyboard entry/exit for the viewer dialog: capture the opener on first
+// open, focus the container (not Close — Space must stay play/pause),
+// restore the opener on close
+function _viewerFocusIn() {
+    const viewer = document.getElementById("galleryViewer");
+    if (!viewer) return;
+    if (!viewer.contains(document.activeElement)) {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body) _viewerInvoker = ae;
+    }
+    viewer.focus({ preventScroll: true });
+}
 const _pageKeys = new Set(['ArrowLeft', 'ArrowRight', 'a', 'd']);
 document.addEventListener('keydown', function(e) {
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
-    if (document.querySelector('.gallery-dropdown-menu.open, .custom-confirm-overlay')) return;
+    if (viewer && displayOf(viewer) === 'flex') return;
+    if (e.defaultPrevented) return;
+    if (_escAnyOpen('galleryDropdown', 'confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'jxlModal')) return;
     if (isTypingTarget(e.target)) return;
-    if (_viewerKeyCooldown && _pageKeys.has(e.key)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (_viewerKeyCooldown && _pageKeys.has(e.key)) {
+        if (e.repeat) return;
+        _viewerKeyCooldown = false;  // fresh press after close: not a repeat
+    }
     let page = null;
     const k = e.key.toLowerCase();
     if (e.key === 'ArrowRight' || k === 'd') page = currentGalleryPage + 1;
@@ -6535,20 +7222,20 @@ document.addEventListener('keydown', function(e) {
     // e.code first: WebKit can report empty/wrong e.key while Ctrl is held
     if (!((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || e.key === 'a' || e.key === 'A' || e.key === '\x01'))) return;
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
+    if (viewer && displayOf(viewer) === 'flex') return;
+    if (_escAnyOpen('confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'galleryDropdown', 'jxlModal')) return;
     e.preventDefault();
     gallerySelectMode = true;
-    const ids = galleryState.images.map(i => i.id);
+    const ids = galleryState.images.map(i => String(i.id));
     const allSelected = ids.length > 0 && ids.every(id => gallerySelected.has(id));
-    if (allSelected) gallerySelected.clear();
+    if (allSelected) ids.forEach(id => gallerySelected.delete(id));
     else {
         ids.forEach(id => {
             if (gallerySelected.has(id)) return;
-            const img = galleryState.images.find(i => i.id === id);
+            const img = galleryState.images.find(i => String(i.id) === id);
             if (img) gallerySelected.set(id, img.filepath || "");
         });
     }
@@ -6561,11 +7248,11 @@ document.addEventListener('keydown', function(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key !== 'Delete') return;
     const gal = document.getElementById('Gallery');
-    if (!gal || gal.style.display === 'none') return;
+    if (!gal || displayOf(gal) === 'none') return;
     if (isTypingTarget(e.target)) return;
     const viewer = document.getElementById('galleryViewer');
-    if (viewer && viewer.style.display === 'flex') return;
-    if (document.querySelector('.custom-confirm-overlay')) return;
+    if (viewer && displayOf(viewer) === 'flex') return;
+    if (_escAnyOpen('confirm', 'datePicker', 'ctx', 'colorPop', 'customSelect', 'galleryDropdown', 'jxlModal')) return;
     if (!gallerySelectMode || !gallerySelected.size) return;
     e.preventDefault();
     selectDelete();
@@ -6624,6 +7311,27 @@ function displayImageUrl(fullUrl) {
         ? withBase(u.replace('/api/gallery/file/', '/api/gallery/display/'))
         : '';
 }
+// Stage-1 URL. Direct-original for every JPEG/WebP/AVIF regressed
+// loading on Hanekawa's KDE/WebKitGTK machine (2026-12-31): neighbor
+// preloads decoded full originals and fought the current image, and
+// a warm 2560px display copy decodes ~2.5x faster than a 4000px+
+// original (benchmarked headless Chromium: 6000x4000 median 923ms
+// original vs 362ms display copy; 1920x1080 direct wins, no copy
+// needed). So: direct only when the image is known to fit the
+// display size anyway; large or unknown dims take the display copy
+// (hover/neighbor warms keep that cache hot, stage 2 swaps in the
+// original for zoom). PNG/JXL always display copy.
+function viewerDirectRaster(url, filename) {
+    return /\.(jpe?g|webp|avif)(\?|#|$)/i.test(url || '')
+        || /\.(jpe?g|webp|avif)$/i.test(filename || '');
+}
+function viewerStageUrl(fullUrl, filename, width, height) {
+    if (!fullUrl) return '';
+    const fits = Number(width) > 0 && Number(height) > 0
+        && Math.max(Number(width), Number(height)) <= 2560;
+    return (fits && viewerDirectRaster(fullUrl, filename))
+        ? fullUrl : (displayImageUrl(fullUrl) || fullUrl);
+}
 function galleryThumbUrl(fp) {
     return fp ? withBase(`/api/gallery/thumb/${String(fp).replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`) : '';
 }
@@ -6672,6 +7380,14 @@ let viewerSingleFilename = "";
 // log/history box the viewer was opened from — lets steps re-read the live
 // DOM so images downloaded after open stay reachable
 let viewerSingleBoxId = null;
+// removing a <video> from the DOM does not stop it: a detached element
+// keeps decoding/playing (invisible audio) and its canplay can start it
+function teardownGalleryVideo(wrap) {
+    if (!wrap) return;
+    const v = wrap.querySelector('video');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+    wrap.remove();
+}
 let viewerPendingBlur = null;
 let viewerStageFresh = false;
 function queueViewerBlur(rating, revealDirect) {
@@ -6708,7 +7424,7 @@ function viewerSingleRating(entry, boxId) {
 }
 function refreshViewerBlur() {
     const viewer = document.getElementById("galleryViewer");
-    if (!viewer || viewer.style.display === "none") return;
+    if (!viewer || displayOf(viewer) === "none") return;
     if (viewerSingle) {
         applyViewerBlur(viewerSingleRating(viewerSingleList[viewerSingleIdx], viewerSingleBoxId));
     } else {
@@ -6717,11 +7433,9 @@ function refreshViewerBlur() {
     viewerPendingBlur = null;
 }
 // Viewer resource: tracks the in-flight raster load (URL, generation, abort).
-// Display swaps in the preloaded image; Copy fetches its Blob on demand.
 let viewerResource = {
     url: null,
     filename: null,
-    blob: null,
     objectUrl: null,
     loadPromise: null,
     abortController: null,
@@ -6736,12 +7450,12 @@ function clearViewerResource() {
     }
     clearViewerFitRaster();
     viewerAnimatedRaster = false;
+    viewerDisplayPinned = false;
     const r = viewerResource;
     if (r.abortController) { try { r.abortController.abort(); } catch (e) {} r.abortController = null; }
     r.generation++;
     r.loadPromise = null;
     if (r.objectUrl) { try { URL.revokeObjectURL(r.objectUrl); } catch (e) {} r.objectUrl = null; }
-    r.blob = null;
     r.url = null;
     r.filename = null;
 }
@@ -6750,24 +7464,29 @@ function clearViewerResource() {
 // don't retain every image)
 const _viewerPreloadCache = new Map();
 const _viewerPreloadRecords = new Map();
-function preloadViewerRaster(url) {
+function preloadViewerRaster(url, lowPriority) {
     if (!url) return Promise.resolve(null);
     const hit = _viewerPreloadCache.get(url);
     if (hit) {
         _viewerPreloadCache.delete(url); _viewerPreloadCache.set(url, hit);
         return hit;
     }
-    const record = { image: null, pending: true };
+    const record = { image: null, pending: true, cancelled: false };
     const p = new Promise(resolve => {
         const image = new Image();
-        record.cancel = () => resolve(null);
+        // cancelled flag: eviction resolves null even if load/decode
+        // completes afterwards — a cancelled entry never hands back a bitmap
+        record.cancel = () => { if (!record.cancelled) { record.cancelled = true; resolve(null); } };
         record.image = image;
-        image.onload = () => resolve(image);
+        if (lowPriority) { try { image.fetchPriority = 'low'; } catch (e) {} image.decoding = 'async'; }
+        image.onload = () => { if (!record.cancelled) resolve(image); };
         image.onerror = () => resolve(null);
         image.src = url;
     }).then(async image => {
+        if (record.cancelled) { record.pending = false; return null; }
         if (image && image.decode) { try { await image.decode(); } catch (e) {} }
         record.pending = false;
+        if (record.cancelled) return null;
         if (_viewerPreloadRecords.get(url) === record) {
             if (!image) { _viewerPreloadCache.delete(url); _viewerPreloadRecords.delete(url); }
             trimViewerCaches();
@@ -6776,18 +7495,20 @@ function preloadViewerRaster(url) {
     });
     _viewerPreloadRecords.set(url, record);
     _viewerPreloadCache.set(url, p);
-    trimViewerCaches();
+    trimViewerCaches(url); // never evict the just-inserted pending entry
     return p;
 }
-function loadViewerRaster(url, filename) {
+function loadViewerRaster(url, filename, width, height) {
     const viewerImg = document.getElementById("galleryViewerImg");
+    if (viewerImg) viewerImg.alt = filename || "image";
     // ponytail: single owner — abort the previous load, drop its Blob, revoke its URL
     clearViewerResource();
     viewerStageFresh = false;
     const generation = viewerResource.generation;
     viewerResource.url = url;
     viewerResource.filename = filename || "image";
-    viewerAnimatedRaster = /\.(gif|apng)(\?|#|$)/i.test(url) || /\.(gif|apng)$/i.test(filename || "");
+    viewerAnimatedRaster = viewerAnimatedByExt(url, filename);
+    viewerDisplayPinned = true;
     const controller = new AbortController();
     viewerResource.abortController = controller;
     // the display img (video/fallback shell) and the canvas both stay hidden
@@ -6800,11 +7521,11 @@ function loadViewerRaster(url, filename) {
     // copy; stage 2 swaps in the original for full-res zooming. Same aspect
     // ratio and the same uncapped fit → the box never moves.
     let painted = false;
-    const revealViewer = async (src, keepZoom) => {
-        const image = await preloadViewerRaster(src);
+    const revealViewer = async (src, keepZoom, prebuilt) => {
+        const image = prebuilt || await preloadViewerRaster(src);
         if (generation !== viewerResource.generation || controller.signal.aborted) return;
         if (!image || !image.naturalWidth) throw new Error("Image load failed");
-        viewerStageImage = image;
+        viewerStageImage = image; window.viewerStageImage = image;
         viewerStageFresh = true;
         painted = true;
         viewerNaturalWidth = image.naturalWidth;
@@ -6814,25 +7535,17 @@ function loadViewerRaster(url, filename) {
         const availableWidth = fitViewer?.clientWidth || window.innerWidth;
         const availableHeight = fitViewer?.clientHeight || window.innerHeight;
 
-        // Gwenview fit-to-window: uniform scale; small images are shown at
-        // 100% instead of being enlarged past their native size
+        // Fit-to-window: uniform scale filling the viewport on one axis.
+        // No 1x cap: capping at native/display-copy pixels left smaller
+        // images floating small in a big window (user report).
         viewerFitScale = viewerNaturalWidth && viewerNaturalHeight
-            ? Math.min(1, availableWidth / viewerNaturalWidth, availableHeight / viewerNaturalHeight)
+            ? Math.min(availableWidth / viewerNaturalWidth, availableHeight / viewerNaturalHeight)
             : 1;
 
         viewerFitWidth = viewerNaturalWidth * viewerFitScale;
         viewerFitHeight = viewerNaturalHeight * viewerFitScale;
 
-        if (!keepZoom) {
-            viewerZoom = 1;
-            viewerPanX = 0;
-            viewerPanY = 0;
-            const zoomLabel = document.getElementById("galleryViewerZoom");
-            if (zoomLabel) {
-                zoomLabel.innerHTML = `0${VIEWER_ZOOM_PCT_ICON}`;
-                zoomLabel.classList.remove('show');
-            }
-        }
+        if (!keepZoom) applyViewerZoomPersistence();
 
         if (keepZoom) {
             // Register before painting; manual zoom builds only its needed sample.
@@ -6846,21 +7559,101 @@ function loadViewerRaster(url, filename) {
         setViewerTransform(viewerPanX, viewerPanY);
     };
     const p = (async () => {
-        // stage 1: small display copy — ships and decodes fast even for
-        // 100MB originals; if the server couldn't shrink it, it serves the
-        // original bytes under the same URL and this is just the full load
-        const dispUrl = displayImageUrl(url);
-        const first = await preloadViewerRaster(dispUrl || url);
+        // Probes and first paint race in parallel (Gwenview starts the
+        // decode immediately; serial sniff -> pixels -> display stacked
+        // two round-trips before any byte of the image was requested).
+        // Reveal still waits for the animated/deep verdicts, so an
+        // animated or HDR image never paints the wrong path — the
+        // speculative decode just lands in the shared cache.
+        const stageUrl = viewerStageUrl(url, filename, width, height);
+        const firstPromise = preloadViewerRaster(stageUrl);
+        const sniffPromise = viewerAnimatedRaster
+            ? Promise.resolve(true) : sniffViewerAnimated(url, filename);
+        const pixelsPromise = fetchViewerPixels(url, 2560, controller.signal)
+            .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
+        // animated WebP/APNG behind .webp/.png names: sniff header bytes
+        // before any reveal, or the canvas freezes them on frame 0.
+        // Generation guard: a flip during the probe retires this load.
+        const animated = await sniffPromise;
+        if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+        viewerAnimatedRaster = animated;
+        if (animated) {
+            // original only, live <img> path; no display copy, no stage 2
+            viewerDisplayPinned = false;
+            const full = await preloadViewerRaster(url);
+            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+            if (!full) throw new Error("Image load failed");
+            await revealViewer(url, false);
+            return null;
+        }
+        // Deep/wide/HDR stills: server-decoded float pixels, never the
+        // browser's truncating <img> decode. 204 (plain sRGB 8-bit)
+        // falls through to the display-copy flow below, unchanged.
+        const pxStage = await pixelsPromise;
+        if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+        if (pxStage) {
+            await revealViewer(url, false, pxStage);
+            if (!pxStage._pixelMeta.full) {
+                // settle before the full-size float fetch, same as stage 2
+                await new Promise(res => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        if (viewerStage2Trigger === trigger) viewerStage2Trigger = null;
+                        res();
+                    };
+                    const timer = setTimeout(done, 650);
+                    const trigger = () => done();
+                    trigger.cancel = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        res();
+                    };
+                    viewerStage2Trigger = trigger;
+                });
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                const pxFull = await fetchViewerPixels(url, 0, controller.signal)
+                    .catch(e => { if (e && e.name === 'AbortError') throw e; return null; });
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                if (pxFull) {
+                    await revealViewer(url, true, pxFull);
+                } else {
+                    // Over the 64 MP float cap: tiled <img> deep zoom.
+                    const full = await preloadViewerRaster(url);
+                    if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                    if (full) await revealViewer(url, true);
+                }
+            }
+            viewerDisplayPinned = false;
+            trimViewerCaches();
+            return null;
+        }
+        // stage 1: direct original for browser-native formats, small
+        // display copy otherwise — already decoding since the probes
+        // started above.
+        const dispUrl = stageUrl === url ? '' : stageUrl;
+        const first = await firstPromise;
         if (generation !== viewerResource.generation || controller.signal.aborted) return null;
         if (!first) throw new Error("Image load failed");
-        await revealViewer(dispUrl || url, false);
+        await revealViewer(stageUrl, false);
         // stage 2: the original, so zooming uses true pixels. Wait briefly
         // first: a fast flip would otherwise start a multi-second main-thread
         // decode per visited image — those pile up and freeze the gallery
         // after the viewer closes. Only the image the user actually settles
         // on decodes; abort/generation checks skip the rest.
         if (dispUrl && dispUrl !== url) {
-            await new Promise(res => {
+            // Server flags display copies that ARE the full-size original
+            // (identical bytes to stage 2): skip the second full decode.
+            let displayFull = false;
+            try {
+                const headResp = await fetch(dispUrl, { method: 'HEAD', signal: controller.signal });
+                displayFull = headResp.headers.get('x-rems-display-full') === '1';
+            } catch (e) { /* fall through to stage 2 */ }
+            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+            if (!displayFull) await new Promise(res => {
                 let settled = false;
                 const done = () => {
                     if (settled) return;
@@ -6879,11 +7672,17 @@ function loadViewerRaster(url, filename) {
                 };
                 viewerStage2Trigger = trigger;
             });
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            const full = await preloadViewerRaster(url);
-            if (generation !== viewerResource.generation || controller.signal.aborted) return null;
-            if (!full) throw new Error("Image load failed");
-            await revealViewer(url, true);
+            if (!displayFull) {
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                const full = await preloadViewerRaster(url);
+                if (generation !== viewerResource.generation || controller.signal.aborted) return null;
+                if (!full) throw new Error("Image load failed");
+                await revealViewer(url, true);
+            }
+            // stage 2 landed (or display WAS the original): the display
+            // copy is no longer pinned and can be evicted for neighbors
+            viewerDisplayPinned = false;
+            trimViewerCaches();
         }
         return null;
     })().catch((err) => {
@@ -6923,9 +7722,11 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // frame and the ±1 preload cache — full teardown would blank the canvas
     // and drop the neighbor warm right before it's needed. Gallery mode has
     // always switched without tearing down (showViewerImage); this matches it.
-    const reSwitch = viewerSingle && viewer.style.display !== 'none';
+    const reSwitch = viewerSingle && displayOf(viewer) !== 'none';
+    const _invoker = !reSwitch && document.activeElement !== document.body ? document.activeElement : null;
     if (!reSwitch) {
         closeGalleryViewer();
+        if (_invoker) _viewerInvoker = _invoker;
         _viewerOpen();  // single-log opens own the decode cores too
     }
     viewerSingle = true;
@@ -6939,9 +7740,10 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(rating, !reSwitch);
     // leftovers a skipped teardown would strand (same as showViewerImage)
-    const oldWrap = viewer.querySelector('.gallery-video-wrap');
-    if (oldWrap) oldWrap.remove();
+    teardownGalleryVideo(viewer.querySelector('.gallery-video-wrap'));
     viewerDrag.active = false;
+    captureViewerZoom();
+    _viewerZoomKey = galleryPathFromUrl(url) || url;
     viewerZoom = 1;
     const ext = ((filename || "").split('.').pop() || "").toLowerCase();
     if (['mp4', 'webm', 'mov', 'avi', 'mkv'].includes(ext)) {
@@ -6955,6 +7757,7 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
         const wrap = document.createElement('div');
         wrap.className = 'gallery-video-wrap';
         const video = document.createElement('video');
+        video.id = 'galleryViewerVideo';
         video.src = url;
         video.controls = true;
         // no autoplay: WebKit kickstarts playback during the initial buffer
@@ -7020,6 +7823,8 @@ function openViewerSingle(url, filename, list, idx, boxId, rating) {
     viewer.style.display = 'flex';
     updateViewerNav();
     prefetchViewerNeighbors();
+    if (typeof filmstripSync === 'function') filmstripSync();
+    if (!reSwitch) _viewerFocusIn();
 }
 function viewerMetaHtml(img, tagsClickable) {
     let tagsHtml = renderCategorizedTags(img.tags || {}, tagsClickable, img);
@@ -7037,16 +7842,16 @@ function viewerMetaHtml(img, tagsClickable) {
         .filter(Boolean).map(siteLabel);
     let siteBadge;
     if (_srcLabels.length > 1) {
-        siteBadge = `<span data-collapsed="${_srcLabels.length} sources" data-list="${escapeHtml(_srcLabels.join(', '))}" data-open="0" onclick="toggleSourceBox(this)" title="Click to show all sources" style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; cursor: pointer;">${_srcLabels.length} sources</span>`;
+        siteBadge = `<span data-collapsed="${_srcLabels.length} sources" data-list="${escapeHtml(_srcLabels.join(', '))}" data-open="0" data-action="toggle-source-box" title="Click to show all sources" style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase; cursor: pointer;">${_srcLabels.length} sources</span>`;
     } else {
         siteBadge = `<span style="background: var(--accent-color); color: #000; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; text-transform: uppercase;">${escapeHtml(_srcLabels[0] || siteLabel(img.site))}</span>`;
     }
     let artistName = (img.tags?.artist || [])[0] || "";
-    let artistHtml = artistName ? `<span onclick="searchGalleryTag('${escJs(artistName)}')" oncontextmenu="tagContextMenu(event,'${escJs(artistName)}','${escJs(img.site || "")}')" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid transparent; box-shadow: 0 0 0 1px rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
+    let artistHtml = artistName ? `<span data-action="search-tag" data-ctx="tag-ctx" data-arg="${escapeHtml(artistName)}" data-arg2="${escapeHtml(img.site || "")}" style="background:rgba(255,140,0,0.15); color:#e67e00; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; cursor: pointer; border: 1px solid rgba(255,140,0,0.4);">${escapeHtml(cleanTagDisplay(artistName))}</span>` : "";
 
     return `
     <div class="g-meta-header">
-    <div class="g-meta-title"><span class="g-expand-hint" style="margin-left:0;">Hover to see tags ▼</span></div>
+    <div class="g-meta-title"><span class="g-expand-hint" style="margin-left:0;">Hover to see tags ${ICON_CHEV_D}</span></div>
     <div class="g-meta-badges">${artistHtml} ${siteBadge} ${ratingHtml}</div>
     </div>
     <div class="g-meta-tags">${tagsHtml}</div>
@@ -7072,7 +7877,7 @@ function renderViewerMeta(entry, filepath) {
         // a shorter title cannot snap the panel narrower mid-browse
         const prevW = mp.getBoundingClientRect().width;
         mp.innerHTML = viewerMetaHtml(Object.assign({}, entry, { site: site }), true);
-        if (prevW) mp.style.minWidth = prevW + "px";
+        if (prevW) mp.style.minWidth = Math.min(prevW, 560, window.innerWidth * 0.92) + "px"; // cap at collapsed-capsule width: ratcheting an expanded panel's width would keep the capsule huge
         if (fav) fav.innerHTML = heartIcon(!!entry.favourite);
     };
     const ext = ((filepath || "").split('.').pop() || "").toLowerCase();
@@ -7089,12 +7894,14 @@ function showViewerImage(revealDirect) {
     const viewerImg = document.getElementById("galleryViewerImg");
     const img = galleryState.images[viewerIndex];
     if (!img) return closeGalleryViewer();
+    captureViewerZoom();
+    _viewerZoomKey = (img.filepath || img.id || img.filename || "") + "";
+    viewerImg.alt = img.filename || "image";
     // hold the previous frame's blur state until this image actually paints
     queueViewerBlur(getGalleryImageRating(img), revealDirect);
-    let vw = document.querySelector('.gallery-video-wrap');
-    if (vw) { vw.remove(); }
+    teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
     const safeFp = (img.filepath || '').replace(/\\/g, '/');
-    const fullSrc = safeFp ? `/api/gallery/file/${safeFp.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : '';
+    const fullSrc = safeFp ? withBase(`/api/gallery/file/${safeFp.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}`) : '';
     const ext = ((img.filename || '').split('.').pop() || '').toLowerCase();
     const isVideo = ['mp4','webm','mov','avi','mkv'].includes(ext);
     viewerImg.className = '';
@@ -7120,8 +7927,7 @@ function showViewerImage(revealDirect) {
         viewerImg.style.display = 'none';
         const _vc = document.getElementById("galleryViewerCanvas");
         if (_vc) _vc.style.display = 'none';
-        const old = document.querySelector('.gallery-video-wrap');
-        if (old) old.remove();
+        teardownGalleryVideo(document.querySelector('.gallery-video-wrap'));
         const wrap = document.createElement('div');
         wrap.className = 'gallery-video-wrap';
         const video = document.createElement('video');
@@ -7130,7 +7936,7 @@ function showViewerImage(revealDirect) {
         video.src = fullSrc;
         const ctrls = document.createElement('div');
         ctrls.className = 'gallery-video-ctrls';
-        ctrls.innerHTML = `<button class="gv-play-btn" title="Play/Pause (Space)">&#9654;</button><div class="gv-progress-wrap" title="Seek"><div class="gv-progress"><div class="gv-progress-fill"></div><div class="gv-progress-thumb"></div></div></div><span class="gv-time">0:00 / 0:00</span><button class="gv-vol-btn" title="Mute (click)">&#9835;</button><input type="range" class="gv-vol-slider" min="0" max="1" step="0.05" value="1" title="Volume">`;
+        ctrls.innerHTML = `<button class="gv-play-btn" title="Play/Pause (Space)" aria-label="Play or pause">${ICON_PLAY}</button><div class="gv-progress-wrap" title="Seek (arrow keys, J/L)" tabindex="0" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 of 0:00"><div class="gv-progress"><div class="gv-progress-fill"></div><div class="gv-progress-thumb"></div></div></div><span class="gv-time">0:00 / 0:00</span><button class="gv-vol-btn" title="Mute (click)" aria-label="Mute or unmute">${ICON_VOL_2}</button><input type="range" class="gv-vol-slider" min="0" max="1" step="0.05" value="1" title="Volume" aria-label="Volume">`;
         wrap.append(video, ctrls);
         viewer.insertBefore(wrap, viewerImg.nextSibling);
         commitViewerBlur(true);
@@ -7142,11 +7948,16 @@ function showViewerImage(revealDirect) {
         const volBtn = ctrls.querySelector('.gv-vol-btn');
         const volSlider = ctrls.querySelector('.gv-vol-slider');
         function fmt(t) { if (!isFinite(t) || t < 0) t = 0; const m = Math.floor(t/60); const s = Math.floor(t%60); return m+':'+(s<10?'0':'')+s; }
-        video.addEventListener('loadedmetadata', () => { timeEl.textContent = '0:00 / '+fmt(video.duration); });
-        video.addEventListener('timeupdate', () => { const pct = video.duration ? (video.currentTime/video.duration*100) : 0; progressFill.style.width = pct+'%'; progressThumb.style.left = pct+'%'; timeEl.textContent = fmt(video.currentTime)+' / '+fmt(video.duration); });
+        function syncSeekAria() {
+            const pct = video.duration && isFinite(video.duration) ? Math.round(video.currentTime / video.duration * 100) : 0;
+            progressWrap.setAttribute('aria-valuenow', String(pct));
+            progressWrap.setAttribute('aria-valuetext', fmt(video.currentTime) + ' of ' + fmt(video.duration));
+        }
+        video.addEventListener('loadedmetadata', () => { timeEl.textContent = '0:00 / '+fmt(video.duration); syncSeekAria(); });
+        video.addEventListener('timeupdate', () => { const pct = video.duration ? (video.currentTime/video.duration*100) : 0; progressFill.style.width = pct+'%'; progressThumb.style.left = pct+'%'; timeEl.textContent = fmt(video.currentTime)+' / '+fmt(video.duration); syncSeekAria(); });
         function togglePlay() { if (video.paused || video.ended) video.play(); else video.pause(); }
         // icon follows the element state (play/pause events), not a manual write
-        function syncPlayIcon() { playBtn.innerHTML = (video.paused || video.ended) ? '&#9654;' : '&#9646;&#9646;'; }
+        function syncPlayIcon() { playBtn.innerHTML = (video.paused || video.ended) ? ICON_PLAY : ICON_PAUSE; }
         playBtn.onclick = togglePlay;
         video.onclick = () => { togglePlay(); showCtrls(); };
         video.addEventListener('play', syncPlayIcon);
@@ -7157,9 +7968,13 @@ function showViewerImage(revealDirect) {
         function showCtrls() {
             ctrls.classList.add('gv-show');
             clearTimeout(gvHideTimer);
-            if (!video.paused && !video.ended) gvHideTimer = setTimeout(() => ctrls.classList.remove('gv-show'), 2500);
+            if (!video.paused && !video.ended) gvHideTimer = setTimeout(() => {
+                // keyboard users tabbing through the bar must not lose it
+                if (!ctrls.contains(document.activeElement)) ctrls.classList.remove('gv-show');
+            }, 2500);
         }
         wrap.addEventListener('mousemove', showCtrls);
+        ctrls.addEventListener('focusin', showCtrls);
         video.addEventListener('play', showCtrls);
         video.addEventListener('pause', () => { clearTimeout(gvHideTimer); ctrls.classList.add('gv-show'); });
         showCtrls();
@@ -7217,7 +8032,24 @@ function showViewerImage(revealDirect) {
         // playback flowing = real frames on screen — never strand the overlay
         video.addEventListener('play', () => { if (!video.seeking) gvHoldOff(); });
         progressWrap.onclick = (e) => { const r = progressWrap.getBoundingClientRect(); seekTo((e.clientX - r.left) / r.width); };
-        function syncVolIcon() { volBtn.textContent = (video.muted || video.volume == 0) ? 'X' : video.volume < 0.5 ? '♪' : '♫'; }
+        // keyboard seek: arrows step 5s (Shift 30s), Home/End jump to the
+        // ends. The viewer's global arrow handler yields to this control.
+        progressWrap.addEventListener('keydown', (e) => {
+            if (!isFinite(video.duration) || video.duration <= 0) return;
+            const step = e.shiftKey ? 30 : 5;
+            let target = null;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') target = video.currentTime + step;
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') target = video.currentTime - step;
+            else if (e.key === 'PageUp') target = video.currentTime + 30;
+            else if (e.key === 'PageDown') target = video.currentTime - 30;
+            else if (e.key === 'Home') target = 0;
+            else if (e.key === 'End') target = video.duration;
+            if (target === null) return;
+            e.preventDefault(); e.stopPropagation();
+            seekTo(target / video.duration);
+            showCtrls();
+        });
+        function syncVolIcon() { volBtn.innerHTML = (video.muted || video.volume == 0) ? ICON_VOL_X : video.volume < 0.5 ? ICON_VOL_1 : ICON_VOL_2; }
         volBtn.onclick = () => { video.muted = !video.muted; };
         volSlider.oninput = () => { video.muted = false; video.volume = Number(volSlider.value); };
         video.addEventListener('volumechange', () => { volSlider.value = video.volume; syncVolIcon(); });
@@ -7225,11 +8057,11 @@ function showViewerImage(revealDirect) {
         // start only once there is enough data — play() straight after setting
         // src is what wedges WebKitGTK in `waiting`
         video.preload = 'auto';
-        video.addEventListener('canplay', () => { if (video.paused && !video.ended) video.play().catch(() => {}); }, { once: true });
+        video.addEventListener('canplay', () => { if (video.isConnected && video.paused && !video.ended) video.play().catch(() => {}); }, { once: true });
         attachVideoStallRecovery(video);
-    } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename); }
+    } else if (fullSrc) { loadViewerRaster(fullSrc, img.filename, img.width, img.height); }
     else { clearViewerResource(); viewerImg.removeAttribute('src'); viewerImg.style.display = 'none'; commitViewerBlur(true); }
-    document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite);
+    { const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(img.favourite); f.setAttribute("aria-pressed", String(!!img.favourite)); }
 
     // === پنل اطلاعات و تگ‌ها پایین صفحه ===
     const metaPanel = document.getElementById("galleryViewerMeta");
@@ -7240,36 +8072,71 @@ function showViewerImage(revealDirect) {
     viewer.style.display = 'flex';
     updateViewerNav();
     prefetchViewerNeighbors();
+    if (typeof filmstripSync === 'function') filmstripSync();
 }
-let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false;
+let _viewerLease = null, _viewerLeaseTimer = null, _viewerClosing = false, _viewerLeaseGen = 0;
+// open/close POSTs are serialized: a close is authoritative server-side
+// (close-all), so an open landing after it would birth an orphan lease
+// that mutes thumbs until expiry; the chain makes issue order = wire order
+const _queueViewerLease = _promiseChain();
+let _viewerLeaseServer = null;  // latest lease the server handed us, adopted or not
+function _viewerLeasePost(body) {
+    return fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), keepalive: true });
+}
 const _thumbDeferred = new Set();  // thumbs that 503'd while viewing, retried on close
 const _thumbRetryN = new Map();   // post-close 503 races: bounded second chances
 function _viewerOpen() {
     // the server mutes background thumb/preview generation for this image:
     // the request owns the cores until close or lease expiry
     _viewerClosing = false;
-    fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: 1 }) }).then(r => r.ok ? r.json() : null).then(d => {
-        // the open can resolve after a quick exit: a lease born then is orphaned —
-        // the server already cleared leases, so never adopt or heartbeat it
-        if (_viewerClosing) return;
-        if (d && d.ok && d.lease) {
-            _viewerLease = d.lease;
-            clearInterval(_viewerLeaseTimer);
-            _viewerLeaseTimer = setInterval(() => {
-                if (!_viewerLease) return;
-                fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ state: 1, lease: _viewerLease }), keepalive: true }).catch(() => {});
-            }, 15000);
+    const gen = ++_viewerLeaseGen;
+    _queueViewerLease(async () => {
+        if (gen !== _viewerLeaseGen) return;  // superseded before it ran
+        if (_viewerLeaseServer) {  // re-open without close: revoke the old lease
+            const old = _viewerLeaseServer; _viewerLeaseServer = null;
+            try { await _viewerLeasePost({ state: 0, lease: old }); } catch (e) {}
+            if (gen !== _viewerLeaseGen) return;
         }
-    }).catch(() => {});
+        let d = null;
+        try {
+            const r = await _viewerLeasePost({ state: 1 });
+            d = r.ok ? await r.json() : null;
+        } catch (e) { return; }
+        if (!d || !d.ok || !d.lease) return;
+        _viewerLeaseServer = d.lease;
+        // a quick exit queued its close behind this open: the close revokes
+        // _viewerLeaseServer, so never adopt or heartbeat the lease here
+        if (_viewerClosing || gen !== _viewerLeaseGen) return;
+        _viewerLease = d.lease;
+        clearInterval(_viewerLeaseTimer);
+        _viewerLeaseTimer = setInterval(() => {
+            const lease = _viewerLease;
+            if (!lease) return;
+            _viewerLeasePost({ state: 1, lease: lease }).then(r => {
+                // 410: lease already gone (expiry / authoritative close) —
+                // stop heartbeating a corpse and unmute thumb logic
+                if (r.status === 410 && _viewerLease === lease) {
+                    _viewerLease = null;
+                    if (_viewerLeaseServer === lease) _viewerLeaseServer = null;
+                    clearInterval(_viewerLeaseTimer); _viewerLeaseTimer = null;
+                }
+            }).catch(() => {});
+        }, 15000);
+    });
 }
 function _viewerClose() {
     _viewerClosing = true;
+    _viewerLeaseGen++;
     clearInterval(_viewerLeaseTimer); _viewerLeaseTimer = null;
-    const lease = _viewerLease; _viewerLease = null;
-    if (lease) fetch('/api/gallery/viewing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: 0, lease: lease }), keepalive: true }).catch(() => {});
+    _viewerLease = null;
+    // queued behind any in-flight open, so it revokes that lease too;
+    // state 0 with no lease is still authoritative (server close-all)
+    _queueViewerLease(async () => {
+        const lease = _viewerLeaseServer; _viewerLeaseServer = null;
+        try { await _viewerLeasePost(lease ? { state: 0, lease: lease } : { state: 0 }); }
+        catch (e) {}
+    });
     // 503-held thumbs can generate now: requeue the deferred ones once
     for (const url of _thumbDeferred) {
         if (!galleryThumbQueued.has(url) && galleryThumbQueue.length < 128) {
@@ -7287,7 +8154,7 @@ function _viewerClose() {
 function revokeMutedThumbs() {
     document.querySelectorAll('.gallery-card').forEach(card => {
         const im = card.querySelector('img');
-        if (!im || im.style.display !== 'none') return;
+        if (!im || displayOf(im) !== 'none') return;
         const u = im.getAttribute('src');
         if (!u || !u.includes('/api/gallery/thumb/')) return;
         card.classList.remove('thumb-muted');
@@ -7302,6 +8169,13 @@ function revokeMutedThumbs() {
 }
 
 function closeGalleryViewer() {
+    const _wasOpen = displayOf(document.getElementById("galleryViewer")) === 'flex';
+    const _invoker = _viewerInvoker;
+    _viewerNavGen++;
+    captureViewerZoom();
+    _viewerZoomKey = null;
+    _neighborPrefetchGen++; // cancel a scheduled neighbor warm
+    if (typeof stopSlideshow === 'function') stopSlideshow();
     _viewerClose();
     // a paging key still held when the viewer was closed (its ←/→ repeats)
     // must not page the gallery until the key is released
@@ -7316,7 +8190,13 @@ function closeGalleryViewer() {
         loadGalleryPage(currentGalleryPage);
     }
     _viewerOpenedPage = null;
-    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } const vw = document.querySelector('.gallery-video-wrap'); if (vw) { vw.remove(); } const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; viewerGpuLanczos.release(); terminateViewerLanczosWorker(); releaseViewerCaches(); }
+    clearViewerResource(); flushPendingThumbs(); document.getElementById("galleryViewer").classList.remove("single", "has-list", "at-start", "at-end", "is-nsfw", "viewer-unblurred"); viewerSingle = false; viewerSingleList = []; viewerSingleIdx = -1; viewerSingleUrl = ""; viewerSingleFilename = ""; viewerSingleBoxId = null; viewerPendingBlur = null; viewerStageFresh = false; document.getElementById("galleryViewer").style.display = 'none'; document.getElementById("galleryViewerImg").className = ''; document.getElementById("galleryViewerImg").style.transform = ''; document.getElementById("galleryViewerImg").style.transformOrigin = ''; const _closeImg = document.getElementById("galleryViewerImg"); if (_closeImg) { _closeImg.removeAttribute('src'); _closeImg.style.display = 'none'; _closeImg.style.position = ''; _closeImg.style.left = ''; _closeImg.style.top = ''; _closeImg.style.width = ''; _closeImg.style.height = ''; _closeImg.style.maxWidth = ''; _closeImg.style.maxHeight = ''; _closeImg.style.pointerEvents = ''; } teardownGalleryVideo(document.querySelector('.gallery-video-wrap')); const _closeCanvas = document.getElementById("galleryViewerCanvas"); if (_closeCanvas) { delete _closeCanvas._safeRatio; delete _closeCanvas._failedSize; _closeCanvas.width = _closeCanvas.height = 1; _closeCanvas.style.visibility = ''; _closeCanvas.style.opacity = ''; _closeCanvas.style.display = 'none'; _closeCanvas.classList.remove('zoomed', 'dragging'); } viewerStageImage = null; viewerZoom = 1; viewerFitScale = 1; viewerFitWidth = 0; viewerFitHeight = 0; viewerPanX = 0; viewerPanY = 0; viewerIndex = -1; viewerDrag.active = false; if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release(); terminateViewerLanczosWorker(); releaseViewerCaches();
+    if (_wasOpen) {
+        _viewerInvoker = null;
+        if (_invoker && _invoker.isConnected && !_invoker.closest('#galleryViewer')) _invoker.focus({ preventScroll: true });
+    }
+    if (typeof filmstripSync === 'function') filmstripSync();
+}
 function updateViewerNav() {
     // boundary buttons: no prev on the first image, no next on the last one
     const v = document.getElementById("galleryViewer");
@@ -7348,14 +8228,20 @@ function refreshViewerSingleList() {
     updateViewerNav();
 }
 let _viewerNavLast = 0;
-function viewerNav(dir) {
+function viewerNav(dir, opts) {
     // auto-repeat flood: ~30 repeats/s each starting a server-side display
     // generation + original preload; repeats also keep arriving for a moment
     // after release when threads catch up, so a held key must not queue a
     // load per event. ~70ms = ~14 flips/s held; fresh presses never wait.
     const now = performance.now();
-    if (now - _viewerNavLast < 70) return;
+    if (now - _viewerNavLast < 70) return false;
     _viewerNavLast = now;
+    _viewerNavDir = dir < 0 ? -1 : 1;
+    // Gwenview SlideShow::setCurrentUrl restarts the timer on manual
+    // navigation so the new image gets a full interval.
+    if (!(opts && opts.slideshow) && typeof slideshowRestart === 'function')
+        slideshowRestart();
+    const navGen = ++_viewerNavGen;
     if (viewerSingle) {
         // log previews carry their sibling list — walk it like the gallery
         refreshViewerSingleList();
@@ -7368,37 +8254,47 @@ function viewerNav(dir) {
                     renderImageHistory();
                     refreshViewerSingleList();
                 });
-                return;
+                return true;
             }
             imageHistoryVisible += 30;
             renderImageHistory();
             refreshViewerSingleList();
         }
-        if (!viewerSingleList.length) return;
+        if (!viewerSingleList.length) return false;
         const n = viewerSingleIdx + dir;
-        if (n < 0) return;
-        if (n >= viewerSingleList.length) { showToast("Last image"); return; }
+        if (n < 0) return false;
+        if (n >= viewerSingleList.length) {
+            if (!(opts && opts.slideshow)) showToast("Last image");
+            return false;
+        }
         const p = viewerSingleList[n];
         let clean = p; try { clean = decodeURIComponent(p); } catch (e) {}
         const fn = (clean.split('/').pop() || "image");
         openViewerSingle(fullImageUrl(p, fn), fn, viewerSingleList, n, viewerSingleBoxId, viewerSingleRating(p, viewerSingleBoxId));
-        return;
+        return true;
     }
-    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { viewerIndex = 0; showViewerImage(); }); return; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { showToast("Last image"); return; } if (newIdx < 0 && currentGalleryPage <= 1) { return; } viewerIndex = newIdx; viewerZoom = 1; showViewerImage(); }
+    const total = galleryState.images.length; const newIdx = viewerIndex + dir; if (newIdx < 0 && currentGalleryPage > 1) { loadGalleryPage(currentGalleryPage - 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = galleryState.images.length - 1; showViewerImage(); }); return true; } if (newIdx >= total && currentGalleryPage < galleryState.total_pages) { loadGalleryPage(currentGalleryPage + 1, () => { if (navGen !== _viewerNavGen) return; viewerIndex = 0; showViewerImage(); }); return true; } if (newIdx >= total && currentGalleryPage >= galleryState.total_pages) { if (!(opts && opts.slideshow)) showToast("Last image"); return false; } if (newIdx < 0 && currentGalleryPage <= 1) { return false; } viewerIndex = newIdx; showViewerImage(); return true; }
+window.viewerNext = () => viewerNav(1, { slideshow: true });
 function toggleViewerFav() {
     if (viewerSingle) {
         fetch("/api/gallery/favourite_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) })
-        .then(r => r.json()).then(data => {
+        .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; }).then(data => {
             if (data.success) {
-                document.getElementById("galleryViewerFav").innerHTML = heartIcon(data.favourite);
+                { const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(data.favourite); f.setAttribute("aria-pressed", String(!!data.favourite)); }
                 const viewerPath = galleryPathFromUrl(viewerSingleUrl);
                 const h = typeof imageHistory !== "undefined" ? imageHistory.find(i => i.filepath === viewerPath) : null;
                 if (h) h.favourite = data.favourite;
             }
-        }).catch(e => console.error("Fav toggle error:", e));
+        }).catch(e => { console.error("Fav toggle error:", e); showToast("Could not save favourite", { warn: true, icon: WARN_ICON }); });
         return;
     }
-    const img = galleryState.images[viewerIndex]; if (!img) return; img.favourite = !img.favourite; document.getElementById("galleryViewerFav").innerHTML = heartIcon(img.favourite); fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) }).catch(e => console.error("Fav toggle error:", e)); }
+    const img = galleryState.images[viewerIndex]; if (!img) return;
+    // adopt the server value — an optimistic flip desyncs on 404/500
+    fetch("/api/gallery/favourite", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) })
+        .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok || !data.success) throw new Error("favourite " + r.status); return data; })
+        .then(data => { img.favourite = data.favourite; const f = document.getElementById("galleryViewerFav"); f.innerHTML = heartIcon(img.favourite); f.setAttribute("aria-pressed", String(!!img.favourite)); })
+        .catch(e => { console.error("Fav toggle error:", e); showToast("Could not save favourite", { warn: true, icon: WARN_ICON }); });
+}
     let _copyBusy = false;
     async function writeClipboardPath(path) {
         const r = await fetch("/api/clipboard?uri=1", { method: "POST", body: path });
@@ -7443,19 +8339,28 @@ function toggleViewerFav() {
             }
         }
 
+        // browser clipboard path: use the fit-to-screen display copy, not the
+        // original — a 64MB PNG takes seconds to fetch/decode for no visible gain
+        const blobUrl = (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") ? "" : displayImageUrl(url)) || url;
+        let blob = null;
+        const getBlob = async () => {
+            if (!blob) {
+                const r = await fetch(blobUrl);
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                blob = await r.blob();
+            }
+            return blob;
+        };
         // 2. Try standard browser clipboard API
         try {
-            let blob = (viewerResource && viewerResource.blob) || await (await fetch(url)).blob();
-            await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+            const b = await getBlob();
+            await navigator.clipboard.write([new ClipboardItem({ [b.type || 'image/png']: b })]);
             showToast("Image copied to clipboard", { icon: COPY_ICON });
         } catch (webErr) {
             // 3. insecure context (remote over plain HTTP): legacy canvas copy
             try {
-                let blob = (viewerResource && viewerResource.blob) || await fetch(url).then(r => {
-                    if (!r.ok) throw new Error("HTTP " + r.status);
-                    return r.blob();
-                });
-                const bmp = await createImageBitmap(blob);
+                const b = await getBlob();
+                const bmp = await createImageBitmap(b);
                 const canvas = document.createElement('canvas');
                 canvas.width = bmp.width;
                 canvas.height = bmp.height;
@@ -7499,21 +8404,8 @@ function toggleViewerFav() {
                 url = rel ? `/api/gallery/file/${rel.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/')}` : `/api/thumb_by_name/${encodeURIComponent(img.filename || '')}`;
                 filename = img.filename;
             }
-            if (/\.(mp4|webm|mov|avi|mkv)$/i.test(filename || "") || (!viewerResource.blob && !viewerResource.loadPromise)) {
-                await copyToClipboard(url, filename);
-                return;
-            }
-            const generation = viewerResource.generation;
-            if (!viewerResource.blob && viewerResource.loadPromise) {
-                try {
-                    await viewerResource.loadPromise;
-                } catch (err) {
-                    if (generation !== viewerResource.generation) showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON });
-                    else showToast("Copy failed: image did not load", { warn: true, icon: WARN_ICON });
-                    return;
-                }
-            }
-            if (generation !== viewerResource.generation) { showToast("Image changed - press Copy again", { warn: true, icon: WARN_ICON }); return; }
+            // no image load wait: localhost copies the path immediately, remote
+            // clients fetch the small display copy on demand inside copyToClipboard
             await copyToClipboard(url, filename);
         } catch (e) { showToast("Copy failed: " + (e && e.message || e), { warn: true, icon: WARN_ICON }); }
         finally { _copyBusy = false; }
@@ -7539,7 +8431,10 @@ function toggleViewerFav() {
             const bw = Math.max(1, Math.round(width * dpr)), bh = Math.max(1, Math.round(height * dpr));
             try {
                 if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-                const ctx = canvas.getContext('2d');
+                // first context fixes format: Display-P3/float16/HDR
+                // extended when genuinely supported (viewer.js probe)
+                const ctx = typeof viewerCanvasContext === 'function'
+                    ? viewerCanvasContext(canvas) : canvas.getContext('2d');
                 if (ctx && !(ctx.isContextLost && ctx.isContextLost())) {
                     // Remember allocation failures; panning must not repeat them.
                     if (attempt) canvas._safeRatio = dpr;
@@ -7558,6 +8453,7 @@ function toggleViewerFav() {
         if (image.src !== viewerStageImage.src) image.src = viewerStageImage.src;
         Object.assign(image.style, {display:'block', position:'absolute', left:(layout.offX - sx)+'px', top:(layout.offY - sy)+'px',
             width:layout.dispW+'px', height:layout.dispH+'px', maxWidth:'none', maxHeight:'none', transform:'none', pointerEvents:'none'});
+        image.classList.add('viewer-alpha-checker');
         // Keep the invisible canvas hit-testable so zoom, drag and fit-click
         // semantics work identically through the image fallback.
         canvas.style.opacity = '0';
@@ -7611,7 +8507,7 @@ function toggleViewerFav() {
     // rect (+margin) into image space, draw the chosen representation once
     function paintViewer() {
         const canvas = document.getElementById("galleryViewerCanvas");
-        if (!canvas || canvas.style.display === 'none') return;
+        if (!canvas || displayOf(canvas) === 'none') return;
         const L = viewerLayoutState();
         if (L.vw < 1 || L.vh < 1 || L.zoom <= 0 || viewerNaturalWidth <= 0) return;
         // animated rasters reuse the image-fallback painter: a live <img>
@@ -7623,45 +8519,107 @@ function toggleViewerFav() {
         canvas.style.visibility = '';
         canvas.style.opacity = '';
         const fallback = document.getElementById('galleryViewerImg');
-        if (fallback && fallback !== canvas) fallback.style.display = 'none';
+        if (fallback && fallback !== canvas) { fallback.style.display = 'none'; fallback.classList.remove('viewer-alpha-checker'); }
         try {
-        // Linear-Light Lanczos3 filter for every downscaled view (GPU WebGL2
-        // primary, upgraded Linear-Light CPU worker fallback). The raster is
-        // prepared at the current display size and the visible crop blitted 1:1.
-        if (viewerStageImage && L.zoom * dpr < 1) {
+        // Linear-light filter for every scaled view: Lanczos3 downscale
+        // (GPU WebGL2 primary, CPU worker fallback), Mitchell upscale on
+        // GPU (Lanczos3 haloes on upscale; browser bilinear is softer).
+        // The raster is prepared at display size, visible crop blitted 1:1.
+        // Exact 1:1 stays on the browser path below (snapped, unfiltered):
+        // Mitchell at aligned 1:1 would blur. >=400% is nearest there.
+        const stageW = viewerStageImage && (viewerStageImage.naturalWidth || viewerStageImage.width);
+        const stageH = viewerStageImage && (viewerStageImage.naturalHeight || viewerStageImage.height);
+        if (viewerStageImage && L.zoom * dpr < 4 &&
+            !(Math.round(L.dispW * dpr) === stageW && Math.round(L.dispH * dpr) === stageH)) {
             const fw = Math.max(1, Math.round(L.dispW * dpr));
             const fh = Math.max(1, Math.round(L.dispH * dpr));
-            // Past ~2x the viewport area the browser's minification is mild
-            // enough and a near-native raster would stall the settle.
-            if (fw * fh <= bw * bh * 2) {
-                const key = fw + 'x' + fh;
-                if (viewerZoom === 1 || key === viewerRasterKey) {
-                    const gpuCanvas = viewerGpuLanczos.render(viewerStageImage, fw, fh);
+            const mitchell = L.zoom * dpr >= 1;
+            // Post-sharpening: Settings toggle, off by default,
+            // downscale only (never 1:1/nearest/upscale).
+            const sharpen = !mitchell && uiConfig.viewer_post_sharpen === true;
+            const blitRaster = (raster, blitX, blitY, label) => {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.clearRect(0, 0, bw, bh);
+                // Alpha checkerboard under the image rect only;
+                // opaque images cover it completely.
+                viewerCheckerFill(ctx, blitX, blitY, raster.width, raster.height,
+                    Math.max(8, Math.round(12 * dpr)));
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(raster, blitX, blitY);
+                canvas.dataset.viewerRaster = label;
+                commitViewerBlur();
+            };
+            // Past ~4x the viewport area a full-size raster would stall
+            // the settle, so deep zoom renders only the visible crop
+            // (plus margin) on the GPU instead of browser-smooth.
+            if (fw * fh > bw * bh * 4 && window.viewerGpuLanczosTiled) {
+                const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                const imgX = Math.round((L.offX - sx) * dpr);
+                const imgY = Math.round((L.offY - sy) * dpr);
+                // Crop origin quantized to a 128px grid in raster
+                // space: small pans reuse the cached crop and just
+                // blit it shifted; zoom changes re-render on settle.
+                const margin = 128;
+                const cropDestX = Math.max(0, Math.min(fw - 1,
+                    Math.floor((Math.max(0, -imgX) - margin) / margin) * margin));
+                const cropDestY = Math.max(0, Math.min(fh - 1,
+                    Math.floor((Math.max(0, -imgY) - margin) / margin) * margin));
+                const cropDestW = Math.min(fw - cropDestX, bw + margin * 2);
+                const cropDestH = Math.min(fh - cropDestY, bh + margin * 2);
+                const crop = {
+                    x: Math.floor(cropDestX * stageW / fw),
+                    y: Math.floor(cropDestY * stageH / fh),
+                    w: Math.ceil(cropDestW * stageW / fw),
+                    h: Math.ceil(cropDestH * stageH / fh)
+                };
+                const outW = Math.max(1, Math.round(crop.w * fw / stageW));
+                const outH = Math.max(1, Math.round(crop.h * fh / stageH));
+                const key = ['crop', fw, fh, crop.x, crop.y, crop.w, crop.h,
+                    mitchell ? 'm' : 'l', sharpen ? 's' : '-'].join(':');
+                if (key === viewerRasterKey) {
+                    const gpuCanvas = window.viewerGpuLanczosTiled.render(
+                        viewerStageImage, outW, outH, mitchell, {crop, sharpen});
                     if (gpuCanvas) {
-                        const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
-                        ctx.setTransform(1, 0, 0, 1, 0, 0);
-                        ctx.clearRect(0, 0, bw, bh);
-                        ctx.imageSmoothingEnabled = false;
-                        ctx.drawImage(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'webgl2-linear-lanczos3';
-                        commitViewerBlur();
+                        blitRaster(gpuCanvas,
+                            imgX + Math.round(crop.x * fw / stageW),
+                            imgY + Math.round(crop.y * fh / stageH),
+                            mitchell ? 'webgl2-crop-mitchell' : 'webgl2-crop-lanczos3');
                         return;
                     }
-                    const fitted = viewerPrepareFitRaster(viewerStageImage, fw, fh);
+                } else {
+                    viewerRasterKey = key;
+                    clearTimeout(viewerRasterSettle);
+                    viewerRasterSettle = setTimeout(() => { viewerRasterSettle = 0; paintViewer(); }, 120);
+                }
+            }
+            if (fw * fh <= bw * bh * 4) {
+                const key = fw + 'x' + fh + (sharpen ? ':s' : '');
+                if (viewerZoom === 1 || key === viewerRasterKey) {
+                    // Tiled GPU (separate file, removable); null when the
+                    // stack lacks WebGL2 or its probe fails -> CPU worker.
+                    const gpuCanvas = window.viewerGpuLanczosTiled && window.viewerGpuLanczosTiled.render(viewerStageImage, fw, fh, mitchell, {sharpen});
+                    if (gpuCanvas) {
+                        const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
+                        blitRaster(gpuCanvas, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr),
+                            mitchell ? 'webgl2-tiled-mitchell' : 'webgl2-tiled-lanczos3');
+                        return;
+                    }
+                    // CPU worker raster is downscale-only: an upscale raster
+                    // at display size costs more than the browser smooth draw
+                    // it would replace.
+                    const fitted = mitchell ? null : viewerPrepareFitRaster(viewerStageImage, fw, fh, sharpen);
                     if (fitted) {
                         const [sx, sy] = viewerPanToScroll(L, viewerPanX, viewerPanY);
-                        ctx.setTransform(1, 0, 0, 1, 0, 0);
-                        ctx.clearRect(0, 0, bw, bh);
-                        ctx.imageSmoothingEnabled = false;
-                        ctx.drawImage(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr));
-                        canvas.dataset.viewerRaster = 'software-linear-lanczos3-v3';
-                        commitViewerBlur();
+                        blitRaster(fitted, Math.round((L.offX - sx) * dpr), Math.round((L.offY - sy) * dpr),
+                            'software-linear-lanczos3-v3');
                         return;
                     }
                     // At fit, hold the previous frame while the filter runs so
                     // an aliased browser resize never flashes. Zoomed views
-                    // fall through: holding would freeze the gesture.
-                    if (viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) return;
+                    // fall through: holding would freeze the gesture. Commit
+                    // the pending blur first: the held frame must not stay
+                    // unblurred under the new image's rating.
+                    if (!mitchell && viewerZoom === 1 && (!viewerFitRaster || !viewerFitRaster.failed)) { commitViewerBlur(); return; }
                 } else {
                     viewerRasterKey = key;
                     clearTimeout(viewerRasterSettle);
@@ -7685,9 +8643,10 @@ function toggleViewerFav() {
         let rep = null, repScale = 1;
         const cachedDetail = viewerResource.url ? viewerDetailFor(viewerResource.url) : null;
         const detail = cachedDetail && cachedDetail.img === viewerStageImage ? cachedDetail : null;
-        ensureViewerSample(detail, L.zoom);
-        if (L.zoom <= VIEWER_SAMPLE_SIXTH && detail && detail.sixth) { rep = detail.sixth; repScale = VIEWER_SAMPLE_SIXTH; }
-        else if (L.zoom <= VIEWER_SAMPLE_THIRD && detail && detail.third) { rep = detail.third; repScale = VIEWER_SAMPLE_THIRD; }
+        const deviceZoom = L.zoom * dpr;
+        ensureViewerSample(detail, deviceZoom);
+        if (deviceZoom <= VIEWER_SAMPLE_SIXTH && detail && detail.sixth) { rep = detail.sixth; repScale = VIEWER_SAMPLE_SIXTH; }
+        else if (deviceZoom <= VIEWER_SAMPLE_THIRD && detail && detail.third) { rep = detail.third; repScale = VIEWER_SAMPLE_THIRD; }
         else rep = viewerStageImage;
         if (!rep) return;
         // Gwenview: smooth below ~400%, nearest above (pixel peeping)
@@ -7700,9 +8659,18 @@ function toggleViewerFav() {
         const rw = Math.min(rep.width, Math.ceil(ix1 * repScale)) - rx;
         const rh = Math.min(rep.height, Math.ceil(iy1 * repScale)) - ry;
         if (rw <= 0 || rh <= 0) return;
-        ctx.drawImage(rep, rx, ry, rw, rh,
-            L.offX - sx + rx / repScale * L.zoom,
-            L.offY - sy + ry / repScale * L.zoom,
+        // Alpha checkerboard under the image rect (device px, since
+        // the pattern is anchored in the current transform's space
+        // scaled by dpr via the cell size).
+        viewerCheckerFill(ctx,
+            Math.round((L.offX - sx + rx / repScale * L.zoom) * dpr) / dpr,
+            Math.round((L.offY - sy + ry / repScale * L.zoom) * dpr) / dpr,
+            rw / repScale * L.zoom, rh / repScale * L.zoom, 12);
+        // Snap the dest origin to the device-pixel grid: a fractional
+        // origin bilinear-blurs even an exact 1:1 view.
+        viewerDrawScaled(ctx, rep, rx, ry, rw, rh,
+            Math.round((L.offX - sx + rx / repScale * L.zoom) * dpr) / dpr,
+            Math.round((L.offY - sy + ry / repScale * L.zoom) * dpr) / dpr,
             rw / repScale * L.zoom,
             rh / repScale * L.zoom);
         commitViewerBlur();
@@ -7738,12 +8706,15 @@ function toggleViewerFav() {
         const viewer = document.getElementById("galleryViewer");
         const canvas = document.getElementById("galleryViewerCanvas");
 
-        if (!viewer || !canvas || canvas.style.display === 'none') return;
+        if (!viewer || !canvas || displayOf(canvas) === 'none') return;
         if (viewerNaturalWidth <= 0 || !viewerFitWidth || !viewerFitHeight) return;
 
+        if (!isFinite(delta)) return;
         const oldZoom = viewerZoom;
-        // no zoom below fit-to-window: the pill/offset never goes negative
-        const newZoom = Math.max(1, Math.min(10, oldZoom + delta));
+        // floor is actual size when fit upscales a small image
+        // (viewerZoom < 1), else fit-to-window
+        const floor = Math.min(1, 1 / viewerFitScale);
+        const newZoom = Math.max(floor, Math.min(10, oldZoom + delta));
 
         if (Math.abs(newZoom - oldZoom) < 0.0001) return;
 
@@ -7768,7 +8739,8 @@ function toggleViewerFav() {
         }
 
         if (viewerZoom <= 1) {
-            // At or below fit-to-window, center the image.
+            // At or below fit-to-window, center the image (actual-size
+            // of a small image lands here too).
             viewerPanX = 0;
             viewerPanY = 0;
             stopViewerDrag();
@@ -7782,11 +8754,53 @@ function toggleViewerFav() {
         updateViewerZoomPct();
         scheduleViewerPaint();
     }
+    // Absolute zoom targets (Gwenview fit-width / actual-size):
+    // viewerZoom is relative to fit scale, so target/fitScale.
+    function viewerZoomToScale(scale) {
+        const viewer = document.getElementById("galleryViewer");
+        const canvas = document.getElementById("galleryViewerCanvas");
+        if (!viewer || !canvas || displayOf(canvas) === 'none') return;
+        if (viewerNaturalWidth <= 0 || !(viewerFitScale > 0) || !(scale > 0)
+                || !isFinite(scale)) return;
+        // Floor must not block exact 1:1 for tiny images: fitScale 200
+        // needs relative zoom 0.005, below the old flat 0.01 clamp.
+        viewerZoom = Math.max(Math.min(0.01, 1 / viewerFitScale),
+            Math.min(10, scale / viewerFitScale));
+        if (viewerZoom > 1.001 && typeof viewerStage2Trigger === 'function')
+            viewerStage2Trigger();
+        viewerPanX = 0; viewerPanY = 0;
+        stopViewerDrag();
+        setViewerTransform(0, 0);
+        updateViewerZoomPct();
+        scheduleViewerPaint();
+    }
+    function viewerZoomFitWindow() { viewerZoomToScale(viewerFitScale); }
+    function viewerZoomFitWidth() {
+        const viewer = document.getElementById("galleryViewer");
+        const vw = (viewer && viewer.clientWidth) || window.innerWidth;
+        if (viewerNaturalWidth > 0) viewerZoomToScale(vw / viewerNaturalWidth);
+    }
+    function viewerZoomActualSize() { viewerZoomToScale(1); }
+    window.viewerZoomFitWindow = viewerZoomFitWindow;
+    window.viewerZoomFitWidth = viewerZoomFitWidth;
+    window.viewerZoomActualSize = viewerZoomActualSize;
     document.addEventListener('keydown', function(e) {
         const viewer = document.getElementById("galleryViewer");
-        if (viewer.style.display !== 'flex' || document.querySelector('.custom-confirm-overlay')) return;
+        if (displayOf(viewer) !== 'flex' || _escLayerOpen('confirm')) return;
+        if (_escAnyOpen('ctx', 'jxlModal')) return; // overlay above owns keys
+        if (e.key === 'Escape' && (_escBail(e) || _topEscLayerOpen())) return;
 
-        if (e.key === 'Escape') {
+        if (e.key === 'Tab') {
+            // trap Tab inside the dialog: visible controls only
+            const items = [...viewer.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), a[href], video[controls], [tabindex]:not([tabindex="-1"])')]
+                .filter(el => el.offsetParent !== null || el === document.activeElement);
+            if (!items.length) { e.preventDefault(); viewer.focus({ preventScroll: true }); return; }
+            const i = items.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+            else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+        }
+        else if (e.key === 'Escape') {
+            e.preventDefault(); e.stopImmediatePropagation();
             if (viewer.classList.contains("focus")) {
                 viewer.classList.remove("focus");
                 syncFocusCursor();
@@ -7811,8 +8825,30 @@ function toggleViewerFav() {
             e.preventDefault();
             if (v.paused || v.ended) v.play(); else v.pause();
         }
-        else if (e.key === 'ArrowLeft') viewerNav(-1);
-        else if (e.key === 'ArrowRight') viewerNav(1);
+        else if ((e.key === 'j' || e.key === 'J' || e.key === 'l' || e.key === 'L')
+                 && !e.ctrlKey && !e.metaKey && !e.altKey
+                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+            // j/l seek -/+10s in videos (arrows stay prev/next image)
+            const v = document.getElementById('galleryViewerVideo');
+            if (!v || !isFinite(v.duration) || v.duration <= 0) return;
+            e.preventDefault();
+            v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + (e.key.toLowerCase() === 'l' ? 10 : -10)));
+        }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            // a focused seek bar / volume slider owns its arrows
+            if (e.target && e.target.closest && e.target.closest('.gv-progress-wrap, .gv-vol-slider') || e.target.id === 'galleryViewerVideo') return;
+            viewerNav(e.key === 'ArrowLeft' ? -1 : 1);
+        }
+        else if (!e.ctrlKey && !e.metaKey && !e.altKey
+                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)
+                 && (e.key === '1' || e.key === '0' || e.code === 'KeyW'
+                     || e.key === 'w' || e.key === 'W')) {
+            // 1 = actual size (exact 1:1), w = fit width, 0 = fit window
+            e.preventDefault();
+            if (e.key === '1') viewerZoomActualSize();
+            else if (e.key === '0') viewerZoomFitWindow();
+            else viewerZoomFitWidth();
+        }
         else if (e.key === '+' || e.key === '=') zoomViewer(getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === '-') zoomViewer(-getViewerZoomStep(), window.innerWidth/2, window.innerHeight/2);
         else if (e.key === 'Delete') { deleteViewerImage(); }
@@ -7823,14 +8859,35 @@ function toggleViewerFav() {
         }
     }, true);
 
+    // OLED/QD-OLED burn-in: static bright chrome over the image
+    // auto-dims when idle; any pointer move wakes it instantly.
+    let _viewerIdleTimer = null;
+    document.addEventListener('mousemove', function(e) {
+        const viewer = document.getElementById("galleryViewer");
+        if (!viewer || displayOf(viewer) !== 'flex') return;
+        viewer.classList.remove('chrome-idle');
+        clearTimeout(_viewerIdleTimer);
+        _viewerIdleTimer = setTimeout(() => {
+            const v = document.getElementById("galleryViewer");
+            if (v && displayOf(v) === 'flex' &&
+                !v.querySelector(':hover .gallery-viewer-meta, .gallery-viewer-meta:hover'))
+                v.classList.add('chrome-idle');
+        }, 3500);
+    }, { passive: true });
     // focus mode hides the cursor; moving it brings it back for 5s of idle
     let _focusCursorTimer = null;
     function syncFocusCursor() {
         const viewer = document.getElementById("galleryViewer");
         if (!viewer) return;
         clearTimeout(_focusCursorTimer);
-        if (viewer.classList.contains("focus")) viewer.classList.add("cursor-hidden");
-        else viewer.classList.remove("cursor-hidden");
+        if (viewer.classList.contains("focus")) {
+            viewer.classList.add("cursor-hidden");
+            const ae = document.activeElement;
+            if (ae && viewer.contains(ae) && !ae.classList.contains('focus-mode')) {
+                const btn = viewer.querySelector('.gallery-viewer-top-btn.focus-mode');
+                if (btn) btn.focus({ preventScroll: true });
+            }
+        } else viewer.classList.remove("cursor-hidden");
     }
     document.addEventListener("mousemove", function() {
         const viewer = document.getElementById("galleryViewer");
@@ -7867,9 +8924,9 @@ function toggleViewerFav() {
         }
         _viewerFit.w = availableWidth;
         _viewerFit.h = availableHeight;
-        // Gwenview fit-to-window: uniform scale; small images are shown at
-        // 100% instead of being enlarged past their native size
-        viewerFitScale = Math.min(1,
+        // Fit-to-window, no 1x cap (see revealViewer): always fill the
+        // viewport on one axis instead of floating at native size.
+        viewerFitScale = Math.min(
             availableWidth / viewerNaturalWidth,
             availableHeight / viewerNaturalHeight);
         viewerFitWidth = viewerNaturalWidth * viewerFitScale;
@@ -7889,7 +8946,7 @@ function toggleViewerFav() {
     }
     window.addEventListener('resize', function() {
         const viewer = document.getElementById("galleryViewer");
-        if (viewer && viewer.style.display === 'flex') refitViewerImage();
+        if (viewer && displayOf(viewer) === 'flex') refitViewerImage();
         settleGalleryLayout();
     });
     const _contextCanvas = document.getElementById('galleryViewerCanvas');
@@ -7897,7 +8954,7 @@ function toggleViewerFav() {
         _contextCanvas.addEventListener('contextlost', event => {
             event.preventDefault();
             clearViewerFitRaster();
-            viewerGpuLanczos.release();
+            if (window.viewerGpuLanczosTiled) window.viewerGpuLanczosTiled.release();
             if (viewerStageImage) viewerImageFallback(_contextCanvas, viewerLayoutState());
         });
         _contextCanvas.addEventListener('contextrestored', () => {
@@ -7911,7 +8968,7 @@ function toggleViewerFav() {
         if (canvas) { delete canvas._safeRatio; delete canvas._failedSize; }
         clearViewerFitRaster();
         const viewer = document.getElementById('galleryViewer');
-        if (viewer && viewer.style.display === 'flex') refitViewerImage();
+        if (viewer && displayOf(viewer) === 'flex') refitViewerImage();
         settleGalleryLayout();
     });
     document.addEventListener('visibilitychange', () => {
@@ -7965,27 +9022,29 @@ function toggleViewerFav() {
     let zoomThrottle = 0;
 
 
+    let wheelNavThrottle = 0;
     document.getElementById("galleryViewer").addEventListener('wheel', function(e) {
         if (e.target.closest('.gallery-viewer-meta')) return;
+        if (e.target.closest('.viewer-filmstrip')) return; // strip scrolls itself
         e.preventDefault();
-
-
         const now = performance.now();
-
-
-        // Ignore duplicate/high-frequency wheel events.
-        if (now - zoomThrottle < 40) return;
-        zoomThrottle = now;
-
-
-        const delta = e.deltaY < 0 ? getViewerZoomStep() : -getViewerZoomStep();
-
-
-        zoomViewer(
-            delta,
-            e.clientX,
-            e.clientY
-        );
+        // Zoom ONLY with Ctrl held (trackpad pinch reports ctrlKey
+        // too) — plain scroll steps prev/next instead of zooming
+        // (Hanekawa 2026-12-31).
+        if (e.ctrlKey || e.metaKey) {
+            // Ignore duplicate/high-frequency wheel events.
+            if (now - zoomThrottle < 40) return;
+            zoomThrottle = now;
+            const delta = e.deltaY < 0 ? getViewerZoomStep() : -getViewerZoomStep();
+            zoomViewer(delta, e.clientX, e.clientY);
+            return;
+        }
+        // Plain wheel: one image per gesture tick, gated so a
+        // trackpad burst does not skip a dozen images.
+        if (now - wheelNavThrottle < 220) return;
+        if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+        wheelNavThrottle = now;
+        viewerNav((e.deltaY || e.deltaX) > 0 ? 1 : -1);
     }, { passive: false });
     function stopViewerDrag() { viewerDrag.active = false; const canvas = document.getElementById("galleryViewerCanvas"); if (canvas) canvas.classList.remove('dragging'); }
     document.getElementById("galleryViewerCanvas").addEventListener('mousedown', function(e) { if (viewerZoom <= 1.001 || e.button !== 0) return; e.preventDefault(); viewerDrag.active = true; viewerDrag.startX = e.clientX; viewerDrag.startY = e.clientY; const t = getViewerTransform(); viewerDrag.imgX = t[0]; viewerDrag.imgY = t[1]; this.classList.add('dragging'); });
@@ -8066,7 +9125,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
     let _siteFilterSeq = 0;
     let _lastSourceFilterKey = null;
     async function populateGallerySiteFilter(force) {
-        const seq = ++_siteFilterSeq;
+        if (force) _lastSourceFilterKey = null;
         const container = document.getElementById("sourceDropdown");
         if (!container) return;
         // rebuild wipes innerHTML, which would snap an open, scrolled menu to the top
@@ -8080,13 +9139,19 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         let key = params.toString();
         if (key === _lastSourceFilterKey) return;
         _lastSourceFilterKey = key;
+        const seq = ++_siteFilterSeq;
+        const focusedVal = container.contains(document.activeElement)
+            ? (document.activeElement.querySelector?.('input[type="checkbox"]')?.value
+               ?? document.activeElement.value) : undefined;
         try {
             let resp = await fetch(`/api/gallery/sources?${params}`);
+            if (!resp.ok) throw new Error("sources " + resp.status);
             const counts = await resp.json();
+            if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error("bad sources payload");
             if (seq !== _siteFilterSeq) return;
             // wipe only after the seq check — a stale or failed call used to
             // destroy a menu a newer call had already rebuilt
-            container.innerHTML = '<div class="dd-item" onclick="toggleDropdownCheck(this, event)"><span>All</span><input type="checkbox" value="" checked></div>';
+            container.innerHTML = '<div class="dd-item" data-action="dropdown-check"><span>All</span><input type="checkbox" value="" checked></div>';
             const sorted = Object.entries(counts).sort((a,b) => a[0].localeCompare(b[0]));
             
             const allSelectedBefore = !prevSelected || prevSelected === '';
@@ -8095,7 +9160,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             sorted.forEach(([site, count]) => {
                 const div = document.createElement("div");
                 div.className = "dd-item";
-                div.onclick = function(e) { toggleDropdownCheck(this, e); };
+                div.dataset.action = "dropdown-check";
                 const isChecked = !allSelectedBefore && selList.includes(site);
                 div.innerHTML = `<span>${escapeHtml(siteLabel(site))} (${Number(count) || 0})</span><input type="checkbox" value="${escapeHtml(site)}" ${isChecked ? 'checked' : ''}>`;
                 container.appendChild(div);
@@ -8115,32 +9180,52 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
                     if (allItems) itemCbs.forEach(c => c.checked = false);
                 }
             }
-        } catch (e) { _lastSourceFilterKey = null; console.error("site filter load failed:", e); }
-        const btn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+        } catch (e) { if (seq === _siteFilterSeq) _lastSourceFilterKey = null; console.error("site filter load failed:", e); }
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateSourceDropdown();
         container.scrollTop = prevScroll;
+            if (focusedVal !== undefined) {
+                const item = [...container.querySelectorAll('.dd-item')]
+                    .find(d => d.querySelector('input[type="checkbox"]')?.value === focusedVal);
+                if (item) item.focus();
+            }
     }
-    function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); }
+    function _syncDropdownAria() { document.querySelectorAll('[data-action="toggle-dropdown"]').forEach(b => { const m = document.getElementById(b.dataset.arg); b.setAttribute('aria-haspopup', 'true'); b.setAttribute('aria-expanded', m && m.classList.contains('open') ? 'true' : 'false'); if (m) b.setAttribute('aria-controls', m.id); }); const pb = document.getElementById('planSrcBtn'); if (pb) { const pm = document.getElementById('planSrcDropdown'); pb.setAttribute('aria-haspopup', 'true'); pb.setAttribute('aria-controls', 'planSrcDropdown'); pb.setAttribute('aria-expanded', pm && pm.classList.contains('open') ? 'true' : 'false'); } }
+    window._syncDropdownAria = _syncDropdownAria;
+    _syncDropdownAria();
+    function toggleDropdown(id) { const menu = document.getElementById(id); document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => { if (m.id !== id) m.classList.remove('open'); }); menu.classList.toggle('open'); _syncDropdownAria(); }
     function onSourceChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'sourceDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sourceDropdown"]');
         if (btn) btn.textContent = getMultiLabel('sourceDropdown', 'All Sources');
         updateRatingDropdown();
         loadGallery(1);
     }
     function onRatingChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'ratingDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="ratingDropdown"]');
         if (btn) btn.textContent = getMultiLabel('ratingDropdown', 'All Ratings');
         updateSourceDropdown();
         loadGallery(1);
     }
     function onTypeChange() {
-        const btn = document.querySelector('[onclick="toggleDropdown(\'typeDropdown\')"]');
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="typeDropdown"]');
         if (btn) btn.textContent = getMultiLabel('typeDropdown', 'All Types');
         loadGallery(1);
     }
-    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[onclick="toggleDropdown(\'sortDropdown\')"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); loadGallery(1); }
-    document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); } });
+    function selectSort(el, value) { document.getElementById("sortDropdown").dataset.sort = value; const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="sortDropdown"]'); btn.textContent = el.textContent.trim(); document.getElementById("sortDropdown").classList.remove('open'); _syncDropdownAria(); btn.focus(); loadGallery(1); }
+    document.addEventListener('click', function(e) { if (!e.target.closest('.gallery-dropdown')) { document.querySelectorAll('.gallery-dropdown-menu.open').forEach(m => m.classList.remove('open')); _syncDropdownAria(); } });
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape' || _escBail(e)) return;
+        const open = document.querySelector('.gallery-dropdown-menu.open');
+        if (!open) return;
+        e.preventDefault();
+        const focusInside = open.contains(document.activeElement) || document.activeElement === document.body;
+        open.classList.remove('open'); _syncDropdownAria();
+        const btn = document.querySelector('[data-action="toggle-dropdown"][data-arg="' + open.id + '"]')
+            || (open.id === 'planSrcDropdown' ? document.getElementById('planSrcBtn') : null);
+        if (btn && focusInside) btn.focus();
+        e.stopPropagation();
+    });
 
     // themed replacement for native confirm() (which ignores dark mode)
     function customConfirm(message, okLabel) {
@@ -8167,7 +9252,7 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
             ov.querySelector("#cfCancel").onclick = () => done(false);
             ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
             const esc = (e) => {
-                if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
+                if (e.key === "Escape") { if (_escBail(e)) return; e.preventDefault(); e.stopImmediatePropagation(); done(false); }
                 else if (e.key === "Tab") {
                     e.preventDefault();
                     const next = document.activeElement === ov.querySelector('#cfOk') ? '#cfCancel' : '#cfOk';
@@ -8179,52 +9264,74 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
         });
     }
     // تابع حذف تصویر خراب
+    let _viewerDeleteBusy = false;
     async function deleteViewerImage() {
-        if (viewerSingle) {
+        if (_viewerDeleteBusy) return;
+        // capture identity NOW: confirm + fetch are awaits, and navigating
+        // (or closing) during them must not retarget the delete or the
+        // post-delete splice/viewer update at whatever is shown then
+        const single = viewerSingle;
+        const singleFilename = viewerSingleFilename;
+        const singlePath = galleryPathFromUrl(viewerSingleUrl);
+        const img = single ? null : galleryState.images[viewerIndex];
+        if (!single && !img) return;
+        _viewerDeleteBusy = true;
+        try {
             if (!await customConfirm("Are you sure you want to delete this image? It will be removed from disk.", "Delete")) return;
-            try {
-                let resp = await fetch("/api/gallery/delete_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: viewerSingleFilename, filepath: galleryPathFromUrl(viewerSingleUrl) }) });
+            if (single) {
+                let resp = await fetch("/api/gallery/delete_by_name", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ filename: singleFilename, filepath: singlePath }) });
                 let data = await resp.json().catch(() => ({}));
                 if (resp.ok) {
-                    markDeleted(galleryPathFromUrl(viewerSingleUrl), viewerSingleFilename);
+                    markDeleted(singlePath, singleFilename);
                     if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
                     else showToast("Image deleted completely!", { icon: TRASH_ICON });
-                    closeGalleryViewer();
+                    // only close if the viewer still shows the deleted file
+                    if (viewerSingle && viewerSingleFilename === singleFilename
+                            && galleryPathFromUrl(viewerSingleUrl) === singlePath) closeGalleryViewer();
                     loadGallery();
                 } else {
                     showToast("Delete failed: not found in gallery", { warn: true, icon: WARN_ICON });
                 }
-            } catch (e) { showToast("Delete failed: " + e.message, { warn: true, icon: WARN_ICON }); }
-            return;
-        }
-        const img = galleryState.images[viewerIndex];
-        if (!img) return;
-        if (!await customConfirm("Are you sure you want to delete this image? It will be removed from disk.", "Delete")) return;
-        try {
+                return;
+            }
             let resp = await fetch("/api/gallery/delete", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: img.id}) });
             let data = await resp.json().catch(() => ({}));
-            if (resp.ok) {
-                markDeleted(img.filepath, img.filename);
-                if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
-                else showToast("Image deleted completely!", { icon: TRASH_ICON });
-                let card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
-                if (card) card.remove();
-                galleryState.images.splice(viewerIndex, 1);
-                if (galleryState.images.length > 0) {
-                    if (viewerIndex >= galleryState.images.length) {
-                        viewerIndex = galleryState.images.length - 1;
-                    }
-                    showViewerImage();
-                } else {
-                    closeGalleryViewer();
-                }
-                // refetch the current page so the next page's first image
-                // slides in to fill the vacated slot (viewerIndex still lands
-                // on the same image after the shifted refetch)
-                loadGallery();
+            if (!resp.ok) {
+                showToast("Delete failed: not found in gallery", { warn: true, icon: WARN_ICON });
+                return;
             }
+            markDeleted(img.filepath, img.filename);
+            if (data.dedup_warning) showToast("Image deleted - duplicate-cleanup failed; it will finish on next Refresh", { warn: true, icon: WARN_ICON });
+            else showToast("Image deleted completely!", { icon: TRASH_ICON });
+            let card = document.querySelector(`.gallery-card[data-id="${CSS.escape(String(img.id))}"]`);
+            if (card) card.remove();
+            const at = galleryState.images.findIndex(i => i.id === img.id);
+            if (at >= 0) galleryState.images.splice(at, 1);
+            // viewer update only if it is still open on the deleted image;
+            // if the user navigated away, keep their place (index shifts
+            // left when the deleted slot was before them)
+            const viewerEl = document.getElementById("galleryViewer");
+            if (!viewerSingle && viewerIndex >= 0 && viewerEl && displayOf(viewerEl) !== 'none') {
+                if (at >= 0 && at < viewerIndex) viewerIndex--;
+                else if (at === viewerIndex) {
+                    if (galleryState.images.length > 0) {
+                        if (viewerIndex >= galleryState.images.length) {
+                            viewerIndex = galleryState.images.length - 1;
+                        }
+                        showViewerImage();
+                    } else {
+                        closeGalleryViewer();
+                    }
+                }
+            }
+            // refetch the current page so the next page's first image
+            // slides in to fill the vacated slot (viewerIndex still lands
+            // on the same image after the shifted refetch)
+            loadGallery();
         } catch (e) {
-            console.error("Delete error", e);
+            showToast("Delete failed: " + e.message, { warn: true, icon: WARN_ICON });
+        } finally {
+            _viewerDeleteBusy = false;
         }
     }
 
@@ -8237,22 +9344,33 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
 
     document.addEventListener("DOMContentLoaded", function() {
         // ponytail: Enter in any tag box starts its worker — but only inputs
-        // WITHOUT their own add-tag-on-Enter handler (those inputs' inline
-        // onkeydown already runs, so mapping them here would do both)
+        // WITHOUT their own add-tag-on-Enter handler (those carry
+        // data-action="enter", so mapping them here would do both)
+        // cycle27: zero/dan/anime_dl tag boxes add a chip on Enter via
+        // autosuggest — mapping them here also started the download.
         const ENTER_TO_WORKER = {
-            zeroTag: 'zero', danTag: 'dan',
-            animeDlTag: 'anime_dl', pixivTag: 'pixiv',
+            pixivTag: 'pixiv',
             eshuushuuUser: 'eshuushuu',
-            nekosapiTag: 'nekosapi', xTag: 'x'
+            xTag: 'x'
         };
         document.addEventListener("keydown", function(e) {
-            if (e.key !== "Enter") return;
+            if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
             const w = ENTER_TO_WORKER[e.target && e.target.id];
             if (w) { e.preventDefault(); startWorker(w); }
         });
         document.querySelectorAll('input[type="number"]').forEach(function(el) {
             el.addEventListener("input", function() {
-                this.value = this.value.replace(/[^0-9]/g, "");
+                // fractional-step inputs (Anti-Ban Pause 0.5) keep their dot;
+                // stripping it silently turned 0.5 into 5
+                const step = parseFloat(this.step);
+                if (step && step % 1 !== 0) {
+                    let v = this.value.replace(/[^0-9.]/g, "");
+                    const dot = v.indexOf(".");
+                    if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");
+                    this.value = v;
+                } else {
+                    this.value = this.value.replace(/[^0-9]/g, "");
+                }
             });
         });
     });
@@ -8265,10 +9383,10 @@ async function rescanGallery() { try { let resp = await fetch("/api/gallery/resc
 // dialog pass through.
 document.addEventListener("keydown", function (e) {
     const viewer = document.getElementById("galleryViewer");
-    if (!viewer || viewer.style.display !== "flex") return;
+    if (!viewer || displayOf(viewer) !== "flex") return;
     if (e.key && e.key.toLowerCase() === String(uiConfig.fullscreen_key || "F11").toLowerCase()) return;
     const t = e.target;
-    if (t && t.closest && (t.closest("#galleryViewer") || t.closest(".custom-confirm-overlay"))) return;
+    if (t && t.closest && (t.closest("#galleryViewer") || t.closest(".custom-confirm-overlay, .color-pop, .custom-select.open, .hp-picker, .ctx-menu"))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
 }, true);
@@ -8300,8 +9418,8 @@ document.addEventListener("keydown", function (e) {
         if (isTypingTarget(e.target)) return;
 
         const viewer = document.getElementById("galleryViewer");
-        if (viewer && viewer.style.display === "flex") return;
-        if (document.querySelector(".custom-confirm-overlay, .gallery-dropdown-menu.open")) return;
+        if (viewer && displayOf(viewer) === "flex") return;
+        if (_escAnyOpen('confirm', 'galleryDropdown', 'customSelect', 'datePicker', 'colorPop', 'ctx', 'jxlModal')) return;
 
         // Prefer the panel containing the focused control (e.g. the sidebar).
         // If focus is on the document body, use the currently visible tab.
@@ -8322,7 +9440,7 @@ document.addEventListener("keydown", function (e) {
         const step = e.key.startsWith("Arrow") ? 64 : Math.max(100, scroller.clientHeight * 0.85);
         const direction = (e.key === "ArrowDown" || e.key === "PageDown") ? 1 : -1;
         e.preventDefault();
-        scroller.scrollBy({ top: direction * step, behavior: "smooth" });
+        scroller.scrollBy({ top: direction * step, behavior: scrollBehavior() });
     });
 })();
 

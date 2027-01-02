@@ -40,7 +40,7 @@ def _mk_store(tmp_path, name="dedup.sqlite3"):
 
 def _mk_dl(tmp_path, monkeypatch, name="test_worker", site="Test:Site"):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
     dl = BaseDownloader(name, site, 10, {"anti_ban_pause": 0, "download_retries": 1})
@@ -573,7 +573,7 @@ class TestPreDownload:
             async def __aexit__(self, *a): pass
         class S:
             headers = {}
-            def get(self, url, headers=None, timeout=None): return R()
+            def get(self, url, headers=None, timeout=None, **kwargs): return R()
         dl.session = S()
 
     def test_success_persists_claimed_and_streamed_hashes(self, tmp_path, monkeypatch, _store):
@@ -620,8 +620,7 @@ class TestPreDownload:
         def _run():
             dl.is_scanning = False
             asyncio.run(dl._download_worker())
-        with pytest.raises(RuntimeError):
-            _run()
+        _run()  # worker survives the item failure (cycle 58 guard)
         assert _store.claimed_source_md5(fp) is None
 
     def test_run_end_releases_orphaned_claims(self, tmp_path, monkeypatch, _store):
@@ -678,7 +677,7 @@ class TestAdapters:
             "danbooru.py": 'source_md5=post.get("md5")',
             "rule34.py": 'source_md5=getattr(result, "hash", None)',
             "anime_dl.py": 'source_md5=detail.get("md5")',
-            "gsbooru.py": 'source_md5=post.get("md5")',
+            "gsbooru.py": 'source_md5=str_field(post, "md5")',
             "sankaku.py": 'source_md5=post.get("md5")',
         }
         base = os.path.join(os.path.dirname(__file__), "..", "..", "workers")
@@ -706,7 +705,7 @@ class TestAdapters:
         w.download_queue = asyncio.Queue()
 
         async def fake_download(url, filepath, filename, tags_list, artists, file_size=0,
-                                characters=None, copyrights=None, metadata_tags=None):
+                                characters=None, copyrights=None, metadata_tags=None, *_args, **_kw):  # outfits/groups/hair/eyes/rating/prefetched forwarded since cycle-7 contract fix
             # claim must still be held while the (immediate) download runs
             assert store.claimed_source_md5(filepath) is not None
             return True
@@ -726,7 +725,7 @@ class TestAdapters:
         store = _mk_store(tmp_path, "anime.sqlite3")
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
         # the custom path now ends in shared._finish_download — patch there
-        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)
@@ -780,7 +779,7 @@ class TestAdapters:
         monkeypatch.setattr("core.dedup_store.get_store", lambda: store)
         import workers.zerochan as zmod
         # the custom path now ends in shared._finish_download — patch there
-        monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+        monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
         monkeypatch.setattr("core.shared.save_history", lambda *a, **k: None)
@@ -806,7 +805,7 @@ class TestAdapters:
         class CS:
             def get(self, *a, **k): return Resp()
         monkeypatch.setattr(w, "_ensure_curl_session", lambda: CS())
-        monkeypatch.setattr(w, "_verify_flag", lambda: True)
+        monkeypatch.setattr(w, "_verify_tls", lambda: True)
 
         seen = []
         w._emit_progress = lambda: seen.append(dict(w._inflight))
@@ -848,3 +847,59 @@ class TestAdapters:
         pairs = _pairs(store, p1)
         for algo in ("md5", "sha1", "sha256"):
             assert ("site", algo, served[algo]) in pairs
+
+
+class TestAttachedHashDurability:
+    """Attached source hashes commit immediately: the duplicate file is
+    deleted, so nothing re-derives them after a crash, and a later
+    rollback must not discard them."""
+
+    def _seed(self, tmp_path):
+        store = _mk_store(tmp_path)
+        p1 = os.path.join(tmp_path, "seed.png")
+        _mk_img(p1, 60)
+        res = store.check_and_add(p1, site="s1", source_md5="aa" * 16)
+        assert not res.is_duplicate
+        return store, p1
+
+    def _visible_from_fresh_conn(self, store, digest):
+        # a second connection only sees committed rows
+        conn = sqlite3.connect(store.db_path)
+        try:
+            return conn.execute(
+                "SELECT COUNT(*) FROM source_hashes WHERE hash=?",
+                (digest,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_add_source_hash_commits_immediately(self, tmp_path):
+        store, p1 = self._seed(tmp_path)
+        row = store._conn.execute(
+            "SELECT id FROM image_hashes WHERE filepath=?", (p1,)).fetchone()
+        assert store.add_source_hash(row["id"], "s2", "bb" * 16) is True
+        assert self._visible_from_fresh_conn(store, "bb" * 16) == 1
+        assert store._pending_writes == 0
+
+    def test_duplicate_attach_commits_immediately(self, tmp_path):
+        store, p1 = self._seed(tmp_path)
+        p2 = os.path.join(tmp_path, "dup.png")
+        _mk_img(p2, 61)
+        # source-hash hit: p2's site hashes attach to the survivor
+        res = store.check_and_add(p2, site="s2", source_md5="aa" * 16,
+                                  generated_hashes={"sha1": "cc" * 20})
+        assert res.is_duplicate
+        assert self._visible_from_fresh_conn(store, "cc" * 20) == 1
+
+    def test_attach_survives_later_rollback(self, tmp_path):
+        store, p1 = self._seed(tmp_path)
+        row = store._conn.execute(
+            "SELECT id FROM image_hashes WHERE filepath=?", (p1,)).fetchone()
+        assert store.add_source_hash(row["id"], "s2", "dd" * 16) is True
+        # a later implicit transaction rolls back (keep-larger swap,
+        # remove_by_filepath): the committed attach must survive
+        store._conn.execute(
+            "INSERT INTO source_hashes (image_id, site, algo, hash, added_at) "
+            "VALUES (?, 's3', 'md5', ?, 0)", (row["id"], "ee" * 16))
+        store._conn.rollback()
+        assert self._visible_from_fresh_conn(store, "dd" * 16) == 1
+        assert self._visible_from_fresh_conn(store, "ee" * 16) == 0

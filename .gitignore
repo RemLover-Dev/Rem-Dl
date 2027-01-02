@@ -1,4 +1,4 @@
-﻿# ========================
+# ========================
 # Downloaded Content & User Data (NEVER UPLOAD)
 # ========================
 Rems Dl/
@@ -36,7 +36,10 @@ venv/
 .venv/
 env/
 .env
+.env.*
 !.env.example
+*.pem
+*.key
 
 # ========================
 # Build & Executable Files

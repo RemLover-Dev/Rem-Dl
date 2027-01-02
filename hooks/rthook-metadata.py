@@ -9,7 +9,8 @@ try:
     _orig_distribution = importlib.metadata.distribution
 
     class _SafeDistribution:
-        def __init__(self, name="rule34Py", ver="4.2.0"):
+        def __init__(self, name="rule34Py", ver=None):
+            ver = ver or ("4.2.0" if str(name).lower() == "rule34py" else "1.25.0")
             self.version = ver
             self.metadata = {"Version": ver, "Name": name}
 
@@ -20,7 +21,7 @@ try:
             if distribution_name and str(distribution_name).lower() in (
                 "rule34py", "gallery-dl", "gallery_dl"
             ):
-                return "4.2.0"
+                return "4.2.0" if str(distribution_name).lower() == "rule34py" else "1.25.0"
             raise
 
     def _safe_distribution(distribution_name):

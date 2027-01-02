@@ -1,0 +1,434 @@
+# Full-file coverage checklist
+
+Every tracked file, reviewed across marathon cycles. Check off with cycle + date when read and verified (tests/render/manual). Regenerate the list with: git ls-files
+
+Total: 428 files. Cycle 11 (2026-12-29): root/docs reviewed; completeness pinned by test/test_root_docs.py (checklist must equal git ls-files).
+
+- [x] `.dockerignore` (cycle 10, 2026-12-29)
+- [x] `.env.example` (cycle 10, 2026-12-29)
+- [x] `.github/workflows/build.yml` (cycle 11, 2026-12-29)
+- [x] `.github/workflows/codeql.yml` (cycle 11, 2026-12-29)
+- [x] `.github/workflows/pylint.yml` (cycle 11, 2026-12-29)
+- [x] `.github/workflows/tests.yml` (cycle 4, 2026-12-29)
+- [x] `.gitignore` (cycle 10, 2026-12-29)
+- [x] `.pylintrc` (cycle 10, 2026-12-29)
+- [x] `.specify/feature.json` (cycle 10, 2026-12-29)
+- [x] `AGENTS.md` — authored 2026-12-30 (Hanekawa request)
+- [x] `CHANGELOG.md` (cycle 11, 2026-12-29)
+- [x] `Dockerfile` (cycle 11, 2026-12-29)
+- [x] `LICENSE` (cycle 10, 2026-12-29)
+- [x] `README.md` (cycle 11, 2026-12-29)
+- [x] `README_fa.md` (cycle 11, 2026-12-29)
+- [x] `Rems_Dl.py` (cycle 5, 2026-12-29)
+- [x] `Rems_Dl.spec` (cycle 2/3, 2026-12-29)
+- [x] `core/__init__.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/atomic_io.py` — cycle 44 deep-read
+- [x] `core/color.py` — wide-gamut/HDR tranche deep-read (2026-12-31)
+- [x] `core/database.py` (deep-read, 2026-12-29)
+- [x] `core/dedup_store.py` (deep-read, 2026-12-29)
+- [x] `core/display_thumb.py` (deep-read, 2026-12-29)
+- [x] `core/extension_downloader.py` — cycle 49 deep-read (2026-12-30)
+- [x] `core/extensions.py` — cycle 49 deep-read (2026-12-30)
+- [x] `core/fastjson.py` — JSON speed lane deep-read (2026-12-30)
+- [x] `core/folder_policy.py`
+- [x] `core/gallery_order.py` (cycle 43, 2026-12-29)
+- [x] `core/gallery_store.py` (deep-read, 2026-12-29)
+- [x] `core/jobs.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/jxl/__init__.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/codec.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/cpu.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/highbit.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/metadata.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/progress.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/resources.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/routes.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/service.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl/worker.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/jxl_fast.py` (jxl-fast cycle, 2026-12-29)
+- [x] `core/md5_refetch.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/media_sandbox.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/media_worker.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/notifications.py`
+- [x] `core/pixiv_notify.py`
+- [x] `core/planning_import.py` — cycle 48 deep-read
+- [x] `core/preview_cache.py`
+- [x] `core/privacy.py` — cycle 43 deep-read (redaction gaps closed)
+- [x] `core/runtime_paths.py` — cycle 44 deep-read
+- [x] `core/shared.py` (deep-read, 2026-12-29)
+- [x] `core/tag_excludes.py` — cycle 48 deep-read
+- [x] `core/ui_config.py` — cycle 43 deep-read (type validation)
+- [x] `core/watchers/__init__.py` — cycle 51 deep-read (2026-12-30)
+- [x] `core/watchers/anime_dl.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/danbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/eshuushuu.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/gelbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/gsbooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/konachan.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/moe.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/net.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/pixiv.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/rule34.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/safebooru.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/sankaku.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/x_twitter.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/yande.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/watchers/zerochan.py` — cycle 50 deep-read (2026-12-30)
+- [x] `core/web_security.py` — cycle 43 deep-read; cycle 45 log-flood dedup + cookie Max-Age
+- [x] `database/tag_excludes.json` — cycle 43 structure check
+- [x] `docs/COVERAGE_CHECKLIST.md` (cycle 12, 2026-12-29)
+- [x] `docs/CSP_INLINE_PLAN.md` (cycle 20, 2026-12-29)
+- [x] `docs/MARATHON_PROTOCOL.md` (cycle 12, 2026-12-29)
+- [x] `docs/RELEASE_NOTES.md` (cycle 11, 2026-12-29)
+- [x] `docs/UI_CONVENTIONS.md` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/customize.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/downloader.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/gallery-selection.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/gallery.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/history.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/main.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/settings.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/viewer-tags.png` (cycle 9, 2026-12-29)
+- [x] `docs/screenshots/viewer.png` (cycle 9, 2026-12-29)
+- [x] `hooks/hook-rule34Py.py` (cycle 10, 2026-12-29)
+- [x] `hooks/rthook-metadata.py` (cycle 10, 2026-12-29)
+- [x] `icon/icon.ico` (cycle 9, 2026-12-29)
+- [x] `icon/icon.png` (cycle 9, 2026-12-29)
+- [x] `install-desktop.sh` (cycle 10, 2026-12-29)
+- [x] `installer/setup.iss` (cycle 11, 2026-12-29)
+- [x] `pytest.ini` (cycle 10, 2026-12-29)
+- [x] `requirements.docker.txt` (cycle 10, 2026-12-29)
+- [x] `requirements.txt` (cycle 10, 2026-12-29)
+- [x] `test/app/test_app_config.py`
+- [x] `test/app/test_database.py`
+- [x] `test/app/test_extensions.py` — cycle 49 deep-read (2026-12-30)
+- [x] `test/app/test_folder_policy.py`
+- [x] `test/app/test_folder_validation.py`
+- [x] `test/app/test_instance_lock.py`
+- [x] `test/app/test_planning_import.py` — cycle 48 deep-read
+- [x] `test/app/test_planning_store.py`
+- [x] `test/app/test_resource_fixes.py`
+- [x] `test/app/test_review_fixes.py`
+- [x] `test/app/test_settings.py`
+- [x] `test/app/test_store_corruption.py`
+- [x] `test/app/test_ui_config.py`
+- [x] `test/app/test_wallpaper_picker.py`
+- [x] `test/conftest.py`
+- [x] `test/dedup/test_dedup.py`
+- [x] `test/dedup/test_dedup_absorb.py`
+- [x] `test/dedup/test_dedup_remember.py`
+- [x] `test/dedup/test_dedup_replaced_cleanup.py`
+- [x] `test/dedup/test_source_md5_dedup.py`
+- [x] `test/download/test_download_queue.py`
+- [x] `test/download/test_download_resume.py`
+- [x] `test/download/test_exclude_tags.py`
+- [x] `test/download/test_finish_download.py`
+- [x] `test/download/test_md5_refetch.py`
+- [x] `test/download/test_media_subdir.py`
+- [x] `test/download/test_metadata_latency.py`
+- [x] `test/download/test_metadata_read.py`
+- [x] `test/download/test_path_sanitization.py`
+- [x] `test/download/test_queue_finish_report.py`
+- [x] `test/download/test_queue_settings.py`
+- [x] `test/download/test_site_metadata.py`
+- [x] `test/download/test_stop_join.py`
+- [x] `test/download/test_tag_cache_all.py`
+- [x] `test/download/test_tag_excludes.py` — cycle 48 deep-read
+- [x] `test/download/test_tag_recat.py`
+- [x] `test/download/test_tag_suggestions.py`
+- [x] `test/download/test_tags_dedupe.py`
+- [x] `test/frontend/js_escape_helpers.cjs` (cycle 9, 2026-12-29)
+- [x] `test/frontend/test_js_helpers.py` (cycle 9, 2026-12-29)
+- [x] `test/gallery/test_display_decode_threads.py`
+- [x] `test/gallery/test_display_thumb_extraction.py`
+- [x] `test/gallery/test_gallery_delete_identity.py`
+- [x] `test/gallery/test_gallery_dims.py`
+- [x] `test/gallery/test_gallery_exclude_search.py`
+- [x] `test/gallery/test_gallery_no_tag_loss.py`
+- [x] `test/gallery/test_gallery_rating_filter.py`
+- [x] `test/gallery/test_gallery_relocate.py`
+- [x] `test/gallery/test_gallery_roots.py`
+- [x] `test/gallery/test_gallery_select.py`
+- [x] `test/gallery/test_gallery_slim_rows.py`
+- [x] `test/gallery/test_gallery_store_exact_identity.py`
+- [x] `test/gallery/test_gallery_store_migration.py`
+- [x] `test/gallery/test_history_search_prefilter.py`
+- [x] `test/gallery/test_preview_cache.py`
+- [x] `test/gallery/test_prune_and_warm.py`
+- [x] `test/jxl/test_auto_jxl.py`
+- [x] `test/jxl/test_jxl_pipeline.py`
+- [x] `test/jxl/test_jxl_progress.py`
+- [x] `test/security/test_base_path.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_malformed_and_config_guards.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_security_config_examples.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/security/test_web_security.py` — cycle 52 deep-read (2026-12-30)
+- [x] `test/test_benchmarks_smoke.py` — cycle 52 (2026-12-30)
+- [x] `test/test_boundary_config_pins.py`
+- [x] `test/test_codeql_jxl_barriers.py`
+- [x] `test/test_conftest_isolation.py` — Rem cycle 33 takeover (2026-12-30)
+- [x] `test/test_cycle17_entry.py` (cycle 17, 2026-12-29)
+- [x] `test/test_cycle18_queue.py` (cycle 18, 2026-12-29)
+- [x] `test/test_cycle19_favorites_handler.py` (cycle 19, 2026-12-29)
+- [x] `test/test_cycle20_a11y_csp.py` (cycle 20, 2026-12-29)
+- [x] `test/test_cycle21_entry_guards.py` (deep cycle 21, 2026-12-29)
+- [x] `test/test_cycle22_codeql.py` (cycle 22, 2026-12-29)
+- [x] `test/test_cycle22_csp_tranche12.py` (cycle 22, 2026-12-29)
+- [x] `test/test_cycle22_viewer_planning_races.py` (cycle 22, 2026-12-29)
+- [x] `test/test_cycle23_csp_complete.py` (cycle 23, 2026-12-29)
+- [x] `test/test_cycle24_codeql_frontend.py` (cycle 24, 2026-12-29)
+- [x] `test/test_cycle25_frontend.py` (cycle 25, 2026-12-29)
+- [x] `test/test_cycle26_frontend.py` — deep cycle 26
+- [x] `test/test_cycle27_frontend.py` — deep cycle 27
+- [x] `test/test_cycle28_frontend.py` — deep cycle 28
+- [x] `test/test_cycle29_entry_frontend.py` (cycle 29, 2026-12-29)
+- [x] `test/test_cycle29_frontend.py` — deep cycle 29
+- [x] `test/test_cycle30_frontend.py` — deep cycle 30
+- [x] `test/test_cycle31_frontend.py` — deep cycle 31
+- [x] `test/test_cycle32_frontend.py` — deep cycle 32
+- [x] `test/test_cycle32b_entry_web.py` (cycle 32b, 2026-12-29)
+- [x] `test/test_cycle33_frontend.py` — deep cycle 33
+- [x] `test/test_cycle34_frontend.py` — deep cycle 34
+- [x] `test/test_cycle35_frontend.py` — deep cycle 35
+- [x] `test/test_cycle36_frontend.py` — deep cycle 36
+- [x] `test/test_cycle36b_frontend.py` — deep cycle 36b
+- [x] `test/test_cycle37_frontend.py` — deep cycle 37 (style/shell line-by-line re-audit)
+- [x] `test/test_cycle38_frontend.py` — cycle 38 (tag-pill roving tabindex, narrow video bar)
+- [x] `test/test_cycle40_screenshots.py`
+- [x] `test/test_cycle40_frontend.py`
+- [x] `test/test_cycle41_frontend.py` — cycle 41 (lite scroll/rollback, labelAll root, dropdown/planning focus, color-wheel cache, glass+lite)
+- [x] `test/test_cycle42_frontend.py` — cycle 42 (layered Escape, ctx focus, select activedescendant, date-picker trap)
+- [x] `test/test_cycle43_hardening.py` — cycle 43 (privacy/ui_config/web_security/tools/rating dedup)
+- [x] `test/test_cycle44_hardening.py` — cycle 44 (atomic_io/runtime_paths + JS pins)
+- [x] `test/test_cycle45_hardening.py` — cycle 45 (log-flood/Escape/index re-audit pins)
+- [x] `test/test_cycle46_hardening.py` — cycle 46 (notifications/folder_policy hardening)
+- [x] `test/test_cycle50_watcher_adapters.py` — cycle 50 (watcher adapter payload guards)
+- [x] `test/test_cycle51_core_guards.py` — cycle 51 (2026-12-30)
+- [x] `test/test_cycle55_app_conftest.py`
+- [x] `test/test_cycle57_dedup_download.py` — cycle 57 (2026-12-30)
+- [x] `test/test_cycle58_download_gallery.py` — cycle 58 (2026-12-30)
+- [x] `test/test_cycle59_gallery_jxl.py` — cycle 59 (2026-12-30)
+- [x] `test/test_cycle60_ssrf_settings.py` — cycle 60 (2026-12-30)
+- [x] `test/test_cycle62_deferred.py` — cycle 62 (2026-12-30)
+- [x] `test/test_cycle63_backfill.py` — cycle 63 (2026-12-30)
+- [x] `test/test_cycle64_ext_cache.py` — cycle 64 (2026-12-30)
+- [x] `test/test_cycle65_sessions.py` — cycle 65 (2026-12-30)
+- [x] `test/test_cycle66_focus.py` — cycle 66 (2026-12-30)
+- [x] `test/test_cycle67_hover_intent.py` — cycle 67 (2026-12-30)
+- [x] `test/test_cycle68_focus_ring.py` — cycle 68 (2026-12-30)
+- [x] `test/test_cycle69_escape_autosuggest.py` — cycle 69 (2026-12-30)
+- [x] `test/test_cycle70_planning_escape.py` — cycle 70 (2026-12-30)
+- [x] `test/test_cycle71_layer_guards.py` — cycle 71 (2026-12-30)
+- [x] `test/test_cycle72_deferred.py` — cycle 72 (2026-12-30)
+- [x] `test/test_cycle73_gallery_no_scroll.py` — cycle 73 (2026-12-30)
+- [x] `test/test_extensions_quarantine.py` — cycle 49 deep-read (2026-12-30)
+- [x] `test/test_extensions_panel_hidden.py` — authored + read (2026-12-30)
+- [x] `test/test_favorites_convert_window.py`
+- [x] `test/test_fastjson.py` — JSON speed lane (2026-12-30)
+- [x] `test/test_frost_tranche.py` — frost tranche pinning
+- [x] `test/test_glow_corners_glass_panel.py` — glow corner + glass panel pins (read line-by-line on creation, 2026-12-31)
+- [x] `test/test_gallery_display_guards.py`
+- [x] `test/test_gallery_order.py` (cycle 43, 2026-12-29)
+- [x] `test/test_hunt_batch_a_security.py` — hunt batch A (2026-12-30)
+- [x] `test/test_hunt_batch_b_rating.py` — hunt batch B (2026-12-30)
+- [x] `test/test_hunt_batch_c2.py` — hunt batch C2 deep-read (2026-12-30)
+- [x] `test/test_hunt_fixes.py`
+- [x] `test/test_icon_system.py` — icon system pinning
+- [x] `test/test_installer_setup.py` — Rem cycle 20 takeover (2026-12-30)
+- [x] `test/test_jobs_submit_shared.py` — Rem cycle 41 takeover (2026-12-30)
+- [x] `test/test_jxl_fast_decode.py` (jxl-fast cycle, 2026-12-29)
+- [x] `test/test_jxl_limits.py` — Rem cycle 26 takeover (2026-12-30)
+- [x] `test/test_media_preview_guards.py` (deep-read, cycle 40 takeover 2026-12-30)
+- [x] `test/test_media_sandbox_safety.py`
+- [x] `test/test_notifications_tag_privacy.py`
+- [x] `test/test_perf_tranche_lane_a.py` — authored + read whole (2027-01-02, perf lane A)
+- [x] `test/test_pixel_cap_settings_merge.py`
+- [x] `test/test_preview_cache_races.py` (deep-read, cycle 42 takeover 2026-12-30)
+- [x] `test/test_queue87_133_invented.py` — invented queue 87-133 equivalents (2027-01-02)
+- [x] `test/test_root_docs.py` (cycle 11, 2026-12-29)
+- [x] `test/test_shared_thread_claim_safety.py`
+- [x] `test/test_ssrf_redirect_auth.py`
+- [x] `test/test_watchers_scheduler_guard.py` (deep-read, cycle 28 takeover 2026-12-30)
+- [x] `test/test_wide_gamut_hdr_viewer.py` — wide-gamut/HDR tranche (2026-12-31)
+- [x] `test/test_worker_audit_fixes.py`
+- [x] `test/test_worker_contracts.py` (cycle 11, 2026-12-29)
+- [x] `test/watchers/test_danbooru_watcher.py`
+- [x] `test/watchers/test_gelbooru_watcher.py`
+- [x] `test/watchers/test_notif_prune.py`
+- [x] `test/watchers/test_pixiv_notifications.py`
+- [x] `test/watchers/test_watcher_adapters.py`
+- [x] `test/watchers/test_watcher_scheduler.py`
+- [x] `test/watchers/test_watchers_pixiv_x.py`
+- [x] `test/workers/test_anime_dl_rate.py`
+- [x] `test/workers/test_cycle53_workers.py` — cycle 53 (2026-12-30)
+- [x] `test/workers/test_cycle54_anime_eshuu.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle54_gsbooru_pixiv.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle54_x_zerochan.py` — cycle 54 (2026-12-30)
+- [x] `test/workers/test_cycle56_workers.py` — cycle 56 (2026-12-30)
+- [x] `test/workers/test_danbooru_rating.py`
+- [x] `test/workers/test_gelbooru_rating.py`
+- [x] `test/workers/test_gelbooru_tag_cache.py`
+- [x] `test/workers/test_gelbooru_tag_types.py`
+- [x] `test/workers/test_gsbooru_rating.py`
+- [x] `test/workers/test_konachan_rating.py`
+- [x] `test/workers/test_nekos_best.py`
+- [x] `test/workers/test_nekosapi_rating.py`
+- [x] `test/workers/test_nekosapi_tags_endpoint.py`
+- [x] `test/workers/test_nekosbest_endpoints.py`
+- [x] `test/workers/test_queue118_122_127_equivalents.py` — queue 118/122-127 equivalents (2027-01-02)
+- [x] `test/workers/test_sankaku_rating.py`
+- [x] `test/workers/test_ugoira.py`
+- [x] `test/workers/test_x_stitch.py`
+- [x] `test/workers/test_worker_contract.py` — unified worker contract (2026-12-30)
+- [x] `test/workers/test_x_twitter.py`
+- [x] `test/workers/test_yande_rating.py`
+- [x] `test/workers/test_zerochan_enumerate.py`
+- [x] `tools/backfill_tags.py` — cycle 43 deep-read (union/argparse/partial save)
+- [x] `tools/benchmarks/benchmark_display_jobs.py` — cycle 52 deep-read (2026-12-30)
+- [x] `tools/benchmarks/benchmark_search.py` — cycle 52 deep-read (2026-12-30)
+- [x] `tools/benchmarks/benchmark_thumbnail_cache.py` — cycle 52 deep-read (2026-12-30)
+- [x] `tools/check_environment.py` — cycle 43 deep-read (deps/assets/webview optional)
+- [x] `web/css/jxl.css` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/css/shell.css` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/css/style.css` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/icons/18-Plus--Streamline-Unicons.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/Floppy-Disk--Streamline-Core.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/arrow-right.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/check.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/clipboard.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/eye.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/gear.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/heart.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/icon.ico` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/icon.png` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/information-circle.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/key.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/party.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/refresh.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/rocket.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/star.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/trash.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/icons/warning.svg` (cycles 2-8, 2026-12-29)
+- [x] `web/index.html` — cycle 45 full re-audit (1250 lines; aria/hygiene/siteMap)
+- [x] `web/js/appearance.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/contextmenu.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/gpu-lanczos.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/jxl.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/planning.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/script.js` (cycle 12 deep line-by-line, 2026-12-29)
+- [x] `web/js/selection.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/ux.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/js/viewer.js` (cycle 15 deep line-by-line, 2026-12-29)
+- [x] `web/vendor/fonts.css` — cycle 45 (unicode-range; latin-ext was shadowed)
+- [x] `web/vendor/fonts/AppSymbols.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/Inter-latin-1.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/Inter-latin-ext-0.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/SourceCodePro-latin-3.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/fonts/SourceCodePro-latin-ext-2.woff2` (cycles 2-8, 2026-12-29)
+- [x] `web/vendor/socket.io.min.js` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/CREDITS.md` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_AnimeDl_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_AnimeDl_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_EShuushuu_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_EShuushuu_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gallery_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gallery_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gsbooru_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Gsbooru_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Kona_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Kona_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_NekosAPI_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_NekosAPI_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Nekosia_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Nekosia_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Pixiv_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Pixiv_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Sankaku_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_Sankaku_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_custom_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_custom_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_danbooru_d.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_danbooru_l.jpg` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_gelbooru_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_gelbooru_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_history_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_history_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_main_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_main_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_neko_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_neko_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_nekolife_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_nekolife_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_option_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_option_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_rule34_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_rule34_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_safe_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_safe_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_yande_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_yande_l.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_zero_d.png` (cycles 2-8, 2026-12-29)
+- [x] `web/wallpaper/Rem_zero_l.png` (cycles 2-8, 2026-12-29)
+- [x] `workers/__init__.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/contract.py` — unified worker contract (2026-12-30)
+- [x] `workers/anime_dl.py` — cycle 54 deep-read (2026-12-30)
+- [x] `workers/danbooru.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/eshuushuu.py` — cycle 54 deep-read (2026-12-30)
+- [x] `workers/gelbooru.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/gsbooru.py` — cycle 54 deep-read (2026-12-30)
+- [x] `workers/konachan.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekos_best.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekos_life.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekosapi.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/nekosia.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/pixiv.py` — cycle 54 deep-read (2026-12-30)
+- [x] `workers/rule34.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/safebooru.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/sankaku.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/x_twitter.py` — cycle 54 deep-read (2026-12-30)
+- [x] `workers/yande.py` — cycle 53 deep-read (2026-12-30)
+- [x] `workers/zerochan.py` — cycle 54 deep-read (2026-12-30)
+- [x] `core/optional_engines.py` — authored + read whole (2026-12-31)
+- [x] `core/thumbhash.py` — authored + read whole (2026-12-31)
+- [x] `core/library_features.py` — authored + read whole (2026-12-31)
+- [x] `web/js/thumbhash.js` — authored + read whole (2026-12-31)
+- [x] `web/js/virtual-grid.js` — authored + read whole (2026-12-31)
+- [x] `web/js/webgpu-viewer.js` — authored + read whole (2026-12-31)
+- [x] `web/js/viewer-tools.js` — authored + read whole (2026-12-31)
+- [x] `web/js/filmstrip.js` — authored + read whole (2026-12-31)
+- [x] `test/test_filmstrip.py` — authored + read whole (2026-12-31)
+- [x] `web/js/jsquash-fallback.js` — authored + read whole (2026-12-31)
+- [x] `test/test_library_features.py` — authored + read whole (2026-12-31)
+- [x] `requirements-optional.txt` — authored (2026-12-31)
+- [x] `NOTICE.md` — authored (2026-12-31)
+- [x] `THIRD_PARTY_NOTICES.md` — authored + read whole (2026-12-31)
+- [x] `core/theme_packs.py` — authored + read whole (2026-12-31)
+- [x] `core/plugins.py` — authored + read whole (2026-12-31)
+- [x] `web/js/themes.js` — authored + read whole (2026-12-31)
+- [x] `web/css/themes.css` — authored + read whole (2026-12-31)
+- [x] `docs/theme-plugin-protocol.md` — authored + read whole (2026-12-31)
+- [x] `test/test_theme_packs_plugins.py` — authored + read whole (2026-12-31)
+- [x] `test/app/test_theme_plugin_routes.py` — authored + read whole (2026-12-31)
+- [x] `core/edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `web/js/edit-tools.js` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `test/test_edit_ops.py` — authored + read whole (2026-12-31, Lane C T3)
+- [x] `core/batch_ops.py` — authored + read whole (2026-12-31, Lane C T4)
+- [x] `web/js/batch-tools.js` — authored + read whole (2026-12-31, Lane C T4)
+- [x] `test/test_batch_ops.py` — authored + read whole (2026-12-31, Lane C T4)
+- [x] `web/js/glass-shader.js` — authored + read whole (2026-12-31)
+- [x] `test/test_glass_shader_port.py` — authored + read whole (2026-12-31)
+- [x] `core/adjust_ops.py` — authored + read whole (2026-12-31, Lane N nomacs port)
+- [x] `test/test_adjust_ops.py` — authored + read whole (2026-12-31, Lane N)
+- [x] `test/test_gwenview_lane.py` — authored + read whole (2026-12-31)
+- [x] `core/psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)
+- [x] `test/test_psd_raw.py` — authored + read whole (2026-12-31, Lane C T5)
+- [x] `core/motion_photo.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/folder_watch.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/print_pdf.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `core/lossless.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `test/test_imageglass_lane.py` — authored + read whole (2026-12-31, ImageGlass lane)
+- [x] `test/test_thumb_races.py` — authored + read whole (2026-12-31, thumb race lane)
+- [x] `test/test_misc_race_fixes.py` — authored + read whole (2026-12-31, misc race lane)
+- [x] `test/test_db_race_fixes.py` — authored + read whole (2026-12-31, DB race lane)
+- [x] `test/test_shared_races.py` — authored + read whole (2026-12-31, shared race lane)
+- [x] `test/test_perf_media_lane.py` — authored + read whole (2027-01-02, perf tranche delta)
+- [x] `test/download/test_perf_lane_c.py` — authored + read whole (2027-01-02, perf tranche delta)
+- [x] `test/gallery/test_perf_lane_e_persistence.py` — authored + read whole (2027-01-02, perf tranche delta)

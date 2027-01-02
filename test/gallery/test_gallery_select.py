@@ -166,14 +166,14 @@ def test_favourite_batch_toggles_all_in_one_pass(client, monkeypatch):
     monkeypatch.setattr(shared, "_store", lambda: store)
 
     r = client.post("/api/gallery/favourite_batch", json={"ids": ["a", "b"]}, headers=H)
-    assert r.get_json() == {"success": True, "flipped": 2}
+    assert r.get_json() == {"success": True, "flipped": 2, "matched": 2, "missing": 0}
     assert [i["favourite"] for i in gal["images"]] == [True, False, False]
     # one targeted row update per id touched, nothing else
     assert store.writes == [("a", True), ("b", False)]
 
-    # unknown ids are a no-op — no writes at all
+    # unknown ids are a no-op — no writes at all, and missing says so
     r = client.post("/api/gallery/favourite_batch", json={"ids": ["nope"]}, headers=H)
-    assert r.get_json() == {"success": True, "flipped": 0}
+    assert r.get_json() == {"success": True, "flipped": 0, "matched": 0, "missing": 1}
     assert store.writes == [("a", True), ("b", False)]
 
 

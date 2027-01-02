@@ -1,5 +1,6 @@
 """REMS_BASE_PATH subpath deployments and proxy-aware host checks."""
 import json
+import os
 
 import pytest
 
@@ -17,6 +18,8 @@ def _app(environ, start_response):
 
 
 def _client(token="T" * 40, hosts=None, base_path=None, monkeypatch=None):
+    for var in ("REMS_ALLOWED_HOSTS", "REMS_BASE_PATH", "REMS_ACCESS_TOKEN"):
+        os.environ.pop(var, None)
     if base_path is not None and monkeypatch is not None:
         monkeypatch.setenv("REMS_BASE_PATH", base_path)
     guard = AccessGuard(_app, token=token, hosts=hosts)
@@ -93,9 +96,65 @@ def test_index_injects_base_path(monkeypatch, bypass_access_guard):
     Rems_Dl.app.config["TESTING"] = True
     with Rems_Dl.app.test_client() as client:
         html = client.get("/").data.decode()
-    assert 'window.REMS_BASE="/remdl"' in html
+    assert 'name="rems-base" content="/remdl"' in html  # meta: CSP blocks inline script
 
     monkeypatch.setattr(Rems_Dl.access_guard, "base_path", "")
     with Rems_Dl.app.test_client() as client:
         html = client.get("/").data.decode()
-    assert "window.REMS_BASE" not in html
+    assert "rems-base" not in html
+
+
+@pytest.mark.parametrize("bad", [
+    '/rem"dl', "/rem'dl", '/rem<dl>', '/rem dl', '/rem//dl', '/rem/../dl',
+    '/rem/./dl', '/rem?x=1', '/rem#x', '/rem\\dl" ; alert(1);//',
+])
+def test_normalize_base_path_rejects_unsafe(bad):
+    with pytest.raises(ValueError):
+        normalize_base_path(bad)
+
+
+def test_unstripped_prefix_routes_like_stripped(monkeypatch):
+    # Proxy that does NOT strip /remdl: login + auth still work.
+    guard, client = _client(base_path="/remdl", monkeypatch=monkeypatch)
+    assert 'const BASE = "/remdl"' in client.get("/remdl/").data.decode()
+    assert 'const BASE = "/remdl"' in client.get("/remdl").data.decode()
+    response = client.post("/remdl/auth", data=json.dumps({"token": "T" * 40}),
+                           content_type="application/json")
+    assert response.status_code == 204
+    assert "Path=/remdl" in response.headers.get("Set-Cookie", "")
+    # /remdlfoo is not under the base path
+    assert client.get("/remdlfoo").status_code == 401
+
+
+def test_origin_must_be_bare_https_for_hostname_trust(monkeypatch):
+    for origin in ("http://rems.example.com:8443",          # downgraded scheme
+                   "https://user:pass@rems.example.com",    # userinfo
+                   "https://rems.example.com/path",         # not a bare origin
+                   "ftp://rems.example.com"):
+        guard, client = _client(hosts=("rems.example.com",), base_path="",
+                                monkeypatch=monkeypatch)
+        response = client.post("/auth", data=json.dumps({"token": "T" * 40}),
+                               content_type="application/json",
+                               headers={"Origin": origin, "Host": "rems.example.com"})
+        assert response.status_code == 403, origin
+
+
+def test_unstripped_prefix_authenticated_app_route(monkeypatch):
+    """Unstripped mode must route app paths, not just login/auth."""
+    seen = {}
+
+    def app(environ, start_response):
+        seen["PATH_INFO"] = environ.get("PATH_INFO")
+        seen["SCRIPT_NAME"] = environ.get("SCRIPT_NAME")
+        body = b"protected"
+        start_response("200 OK", [("Content-Type", "text/plain"),
+                                  ("Content-Length", str(len(body)))])
+        return [body]
+
+    monkeypatch.setenv("REMS_BASE_PATH", "/remdl")
+    guard = AccessGuard(app, token="T" * 40)
+    client = Client(guard, Response)
+    r = client.get("/remdl/api/private",
+                   headers={"Authorization": "Bearer " + "T" * 40})
+    assert r.status_code == 200
+    assert seen == {"PATH_INFO": "/api/private", "SCRIPT_NAME": "/remdl"}

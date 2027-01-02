@@ -1,5 +1,6 @@
 """Regression tests for the WSGI access boundary (no bypass fixture)."""
 import json
+import os
 
 import pytest
 
@@ -17,6 +18,9 @@ def _app(environ, start_response):
 
 
 def _client(token="T" * 40, hosts=None):
+    # a developer shell's operator env must not widen the guard under test
+    for var in ("REMS_ALLOWED_HOSTS", "REMS_BASE_PATH", "REMS_ACCESS_TOKEN"):
+        os.environ.pop(var, None)
     guard = AccessGuard(_app, token=token, hosts=hosts)
     return guard, Client(guard, Response)
 
@@ -118,13 +122,22 @@ def test_backoff_never_blocks_a_correct_token():
     guard = AccessGuard(_app, token=token)
     client = Client(guard, Response)
     loopback = {"REMOTE_ADDR": "127.0.0.1"}
-    for _ in range(6):
+    for _ in range(5):
         r = client.post("/auth", data=json.dumps({"token": "wrong"}),
                         content_type="application/json", environ_overrides=loopback)
-        assert r.status_code in (401, 429)
+        assert r.status_code == 401
+    # the 6th rapid miss hits the backoff window: 429 + Retry-After
+    r = client.post("/auth", data=json.dumps({"token": "wrong"}),
+                    content_type="application/json", environ_overrides=loopback)
+    assert r.status_code == 429
+    assert int(r.headers["Retry-After"]) >= 1
     r = client.post("/auth", data=json.dumps({"token": token}),
                     content_type="application/json", environ_overrides=loopback)
     assert r.status_code == 204
+    # success resets the counter: the next miss is a plain 401 again
+    r = client.post("/auth", data=json.dumps({"token": "wrong"}),
+                    content_type="application/json", environ_overrides=loopback)
+    assert r.status_code == 401
 
 
 def test_generated_token_is_marked_but_explicit_token_is_not(monkeypatch):
@@ -143,7 +156,8 @@ def test_csp_restricts_to_self_with_inline_compat():
     r = client.get("/api/private", headers={"Authorization": f"Bearer {token}"})
     csp = r.headers.get("Content-Security-Policy", "")
     assert "default-src 'self'" in csp
-    assert "script-src 'self' 'unsafe-inline'" in csp  # inline onclick handlers remain
+    assert "script-src 'self' 'wasm-unsafe-eval' 'sha256-" in csp  # login script by hash only
+    assert "'unsafe-inline'" not in csp.split("style-src")[0]  # cycle 23: handlers delegated
     assert "frame-ancestors 'none'" in csp
     assert "img-src 'self' data: blob:" in csp
     assert "'unsafe-eval'" not in csp  # browsers stay strict
@@ -159,6 +173,11 @@ def test_csp_allows_eval_only_for_desktop_pywebview():
         "User-Agent": "RemsDlDesktopApp/1.0",
     })
     assert "'unsafe-eval'" in r.headers.get("Content-Security-Policy", "")
+
+    # the UA alone proves nothing: unauthenticated desktop UA stays strict
+    r = client.get("/api/private", headers={"User-Agent": "RemsDlDesktopApp/1.0"})
+    assert r.status_code == 401
+    assert "'unsafe-eval'" not in r.headers.get("Content-Security-Policy", "")
 
 
 def test_gallery_media_error_responses_are_not_cached():
@@ -180,11 +199,43 @@ def test_gallery_media_success_keeps_route_cache_header():
 
     def _media_app(environ, start_response):
         start_response("200 OK", [("Content-Type", "image/jpeg"),
-                                  ("Cache-Control", "private, no-cache")])
+                                  ("Cache-Control", "private, max-age=60")])
         return [b"\xff\xd8"]
 
     guard = AccessGuard(_media_app, token=token)
     client = Client(guard, Response)
     r = client.get("/api/gallery/file/x.jpg", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
-    assert r.headers.get("Cache-Control") == "private, no-cache"
+    assert r.headers.get("Cache-Control") == "private, max-age=60"
+
+
+def test_issued_cookie_authenticates_and_tampered_cookie_does_not():
+    """The cookie /auth issues must actually log the browser in.
+
+    Asserting only that Set-Cookie exists let a broken cookie comparison
+    loop browser login forever while bearer tests stayed green.
+    """
+    token = "T" * 40
+    guard, client = _client(token=token)
+    r = client.post("/auth", data=json.dumps({"token": token}),
+                    content_type="application/json")
+    assert r.status_code == 204
+    cookie = r.headers["Set-Cookie"].split(";")[0]
+    name, _, value = cookie.partition("=")
+    assert value and value != token  # cookie is not the raw token
+
+    # fresh Client per request: the issuing client's cookie jar would
+    # merge the good cookie into the tampered-cookie request below, and a
+    # manual Cookie header is overridden by the (empty) jar
+    fresh = Client(guard, Response)
+    fresh.set_cookie(name, value)
+    r = fresh.get("/api/private")
+    assert r.status_code == 200
+    assert r.data == b"protected"
+
+    tampered = value[:-1] + ("0" if value[-1] != "0" else "1")
+    fresh = Client(guard, Response)
+    fresh.set_cookie(name, tampered)
+    r = fresh.get("/api/private")
+    assert r.status_code == 401
+    assert Client(guard, Response).get("/api/private").status_code == 401

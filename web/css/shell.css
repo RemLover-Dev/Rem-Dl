@@ -1,0 +1,1301 @@
+/* App shell + surface styles (frost/glass/solid). Loaded after style.css;
+   overrides the legacy floating glass panel rules there. */
+/* =====================================================   2026 shell redesign
+   Flat app shell (sidebar left, content right) replacing the
+   floating glass panel. The per-tab wallpaper stays, but as a
+   dimmed backdrop behind solid surfaces instead of the thing
+   every control floats on — that, plus dropping the full-window
+   backdrop blur, is most of the "2017" look and a good chunk of
+   the compositor cost on WebKitGTK.
+   ============================================================ */
+:root {
+    --bg: #0b0e14;
+    --surface: #11151f;
+    --surface-2: #171c29;
+    --surface-3: #1e2536;
+    --line: rgba(255, 255, 255, 0.08);
+    --muted: #98a2b8;
+    --radius: 12px;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+[data-theme="light"] {
+    --bg: #eef0f4;
+    --surface: #f7f8fa;
+    --surface-2: #ffffff;
+    --surface-3: #eceef3;
+    --line: rgba(15, 23, 42, 0.1);
+    --muted: #5b6577;
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+body { background: var(--bg); font-size: 14px; }
+::selection { background: var(--title-color); color: #062a30; }
+/* Keyboard focus ring: subtle, theme-matched. Mouse/programmatic
+   focus gets no ring at all (the bright teal outline around every
+   clicked button was explicitly rejected). */
+:focus-visible { outline: 1px solid color-mix(in srgb, var(--title-color) 45%, transparent); outline-offset: 2px; }
+button:focus:not(:focus-visible), a:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible),
+input[type="checkbox"]:focus:not(:focus-visible),
+input[type="radio"]:focus:not(:focus-visible) { outline: none !important; }
+
+/* wallpaper: present, not in charge */
+
+/* ---- shell ---- */
+.glass-panel {
+    border-radius: 0; border: none; box-shadow: none;
+    background: transparent;
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    flex-direction: row; /* sidebar left */
+}
+.glass-panel-content { gap: 0; min-width: 0; }
+.tab-container { padding: 0; }
+
+/* ---- sidebar ---- */
+.tab-buttons { flex: none;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-left: none; border-right: 1px solid var(--line);
+    padding: 18px 14px 24px;
+    scrollbar-width: thin;
+}
+:root[data-effects="full"] .tab-buttons {
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 2px 8px 16px; }
+.brand-icon { width: 34px; height: 34px; border-radius: 9px; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-color); text-shadow: none; }
+.brand-text small { font-size: 11px; color: var(--muted); text-shadow: none; }
+.nav-filter { padding: 0 2px 12px; }
+.nav-filter input {
+    width: 100%; padding: 0 11px;
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--text-color); font-size: 13px; outline: none;
+}
+.nav-filter input::placeholder { color: var(--muted); }
+.nav-filter input:focus { border-color: color-mix(in srgb, var(--title-color) 55%, transparent); box-shadow: 0 0 16px -4px color-mix(in srgb, var(--title-color) 35%, transparent); }
+.tab-group-title {
+    font-size: 11px; font-weight: 650; letter-spacing: 0.09em;
+    color: var(--muted); margin: 16px 8px 6px; padding-right: 0;
+}
+.tab-group-content { gap: 2px; }
+.tab-btn {
+    padding: 8px 11px; margin-bottom: 0;
+    font-size: 13.5px; font-weight: 500; color: var(--tab-text);
+    text-shadow: none; letter-spacing: 0;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tab-btn:hover { background: var(--surface-3); }
+.tab-btn.active {
+    background: color-mix(in srgb, var(--title-color) 16%, transparent);
+    color: var(--title-color); font-weight: 650;
+    box-shadow: inset 2px 0 0 var(--title-color);
+}
+.tab-btn:active { transform: none; }
+.tab-btn[hidden] { display: none; }
+
+/* ---- content typography ---- */
+h2, label, span, button { text-shadow: none; letter-spacing: 0; }
+h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.tab-content > h2 { margin-bottom: 20px; }
+.tab-content.has-queue > h2 { margin-bottom: 4px; }
+label { color: var(--muted); font-size: 13px; }
+
+/* ---- controls ---- */
+input[type="text"], input[type="email"], input[type="number"],
+input[type="password"], input[type="search"], select, textarea { padding: 8px 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    box-shadow: none; color: var(--text-color); font-size: 13.5px;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+/* focus highlight is a blurred halo, never a zero-blur spread ring:
+   a hard 3px ring makes a second arc a few px outside the border and
+   both stair-step at the corners (Hanekawa 2026-12-30) */
+input:focus, select:focus, textarea:focus {
+    border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
+    box-shadow: 0 0 16px -4px color-mix(in srgb, var(--title-color) 35%, transparent) !important;
+}
+input[type="checkbox"] { accent-color: var(--title-color); }
+.action-btn { box-shadow: var(--shadow);
+    transition: filter 0.12s ease, background-color 0.12s ease;
+}
+.action-btn:hover { filter: brightness(1.08); transform: none; box-shadow: var(--shadow); }
+.action-btn:active { transform: none; filter: brightness(0.94); }
+
+/* ---- surfaces ---- */
+.settings-card, .dual-progress-container {
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+}
+.console-wrapper {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    border: 1px solid var(--line);
+}
+.console-wrapper .console-log { padding: 14px 16px; font-size: 12.5px; }
+.image-card-log {
+    background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    /* long logs/history: skip layout+paint for off-screen cards */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 132px;
+}
+.progress-bar-bg { height: 8px; border-radius: 99px; background: var(--surface-3); }
+.progress-bar-fill { border-radius: 99px; }
+.autosuggest-dropdown, .gallery-dropdown-menu {
+    background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* thin, quiet scrollbars everywhere */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 40%, transparent); border-radius: 99px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+@media (max-width: 640px) {
+    .tab-buttons { padding: 14px 8px; }
+    .brand-text, .nav-filter, .tab-group-title { display: none; }
+    .brand { justify-content: center; padding: 0 0 12px; }
+    .tab-btn { font-size: 0; text-align: center; padding: 10px 4px; }
+    .tab-btn::first-letter { font-weight: 700; }
+}
+
+/* =====================================================   Surface styles: frost (default) / glass / solid.
+   The wallpaper is meant to be seen now — surfaces sit on it
+   with a scrim for readability instead of burying it at 22%
+   opacity behind solid panels (the near-black blank look).
+   ============================================================ */
+.wp-bg { opacity: 0.82; }
+[data-theme="light"] .wp-bg { opacity: 0.72; }
+:root:not([data-effects="full"]) .wp-bg { opacity: 0.78; }
+.glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 30%, transparent),
+        color-mix(in srgb, var(--bg) 46%, transparent));
+}
+[data-theme="light"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 30%, transparent),
+        color-mix(in srgb, var(--bg) 45%, transparent));
+}
+
+/* ---- glass: clearer, more transparent, classic ---- */
+:root[data-surface="glass"] .wp-bg { opacity: 0.92; }
+:root[data-surface="glass"] .glass-panel-content {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--bg) 22%, transparent),
+        color-mix(in srgb, var(--bg) 38%, transparent));
+}
+:root[data-surface="glass"] .tab-buttons,
+:root[data-surface="glass"] .settings-card,
+:root[data-surface="glass"] .dual-progress-container,
+:root[data-surface="glass"] .console-wrapper,
+:root[data-surface="glass"] .image-card-log {
+    background: color-mix(in srgb, var(--surface) 38%, transparent);
+    border-color: color-mix(in srgb, #ffffff 10%, var(--line));
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
+}
+:root[data-surface="glass"] h2,
+:root[data-surface="glass"] .tab-btn { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); }
+[data-theme="light"]:root[data-surface="glass"] h2,
+[data-theme="light"]:root[data-surface="glass"] .tab-btn { text-shadow: 0 1px 8px rgba(255, 255, 255, 0.6); }
+
+/* ---- solid: flat, no blur, wallpaper quiet ---- */
+:root[data-surface="solid"] .wp-bg { opacity: 0.3; }
+:root[data-surface="solid"] .glass-panel-content { background: transparent; }
+:root[data-surface="solid"] .tab-buttons { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-surface="solid"] .settings-card,
+:root[data-surface="solid"] .dual-progress-container,
+:root[data-surface="solid"] .console-wrapper,
+:root[data-surface="solid"] .image-card-log {
+    background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
+:root[data-surface="frost"] .progress-bar-bg {
+    background: color-mix(in srgb, var(--text-color) 14%, transparent);
+}
+
+/* ---- one button system: same height, radius, padding, type ---- */
+.action-btn, .clear-log-btn, .gallery-dropdown-btn {
+    height: 38px; min-height: 38px; padding: 0 18px;
+    border-radius: 10px; font-size: 13.5px; font-weight: 650;
+    line-height: 1; display: inline-flex; align-items: center;
+    justify-content: center; gap: 8px;
+}
+/* Filter pills: tighter ends than action buttons (the reserved
+   chevron already adds right-side space); height/glow unchanged. */
+.gallery-dropdown-btn { padding: 0 10px; }
+.tab-btn { height: 36px; display: flex; align-items: center; border-radius: 10px; }
+input[type="text"], input[type="email"], input[type="number"],
+input[type="password"], input[type="search"], select, textarea,
+.nav-filter input {
+    height: 38px; min-height: 38px; border-radius: 10px;
+}
+textarea { height: auto; min-height: 76px; }
+label:has(> input[type="radio"]) {
+    height: 38px; padding: 0 16px; border-radius: 10px;
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13.5px; font-weight: 600;
+}
+
+/* ---- Customize tab redesign ---- */
+#Customize .options-scroll { margin: 0 auto; width: 100%; }
+#Customize h2 { color: var(--text-color) !important; font-size: 24px; margin-bottom: 4px !important; }
+#Customize .settings-cards-grid { gap: 18px; margin-top: 18px; align-items: start; }
+#Customize .settings-card { padding: 20px 22px; border-radius: 16px; gap: 14px; }
+#Customize .settings-card h3 {
+    color: var(--text-color); font-size: 15px; font-weight: 700;
+    border-bottom: none; padding-bottom: 0; margin-bottom: 2px;
+    letter-spacing: -0.01em;
+}
+#Customize .field-row { gap: 14px; flex-wrap: wrap; }
+#Customize .field-row > label { min-width: 118px; color: var(--muted); font-weight: 600; }
+#Customize .theme-mode-group { display: flex; gap: 8px; flex-wrap: wrap; }
+#Customize .theme-mode-group label {
+    background: color-mix(in srgb, #ffffff 8%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 8%, transparent);
+    cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+#Customize .theme-mode-group label:hover { background: color-mix(in srgb, #ffffff 14%, transparent); }
+#Customize .theme-mode-group label:has(input:checked) {
+    background: color-mix(in srgb, var(--title-color) 20%, transparent);
+    border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
+    color: var(--title-color);
+}
+#Customize .color-picker-wrapper {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 0; border-radius: 12px;
+    background: color-mix(in srgb, #ffffff 6%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 7%, transparent);
+}
+#Customize .color-picker-wrapper span { font-size: 13.5px; font-weight: 550; color: var(--text-color); }
+#Customize .color-circle { width: 34px; height: 34px; flex: none; }
+#Customize .color-circle::-webkit-color-swatch { border: 2px solid color-mix(in srgb, #ffffff 18%, transparent); }
+#Customize #wpGridUI { gap: 14px 18px !important; }
+#Customize .wp-box {
+    flex: 1; width: auto; border-radius: 12px;
+    border: 1.5px dashed color-mix(in srgb, #ffffff 16%, transparent);
+    background: color-mix(in srgb, #ffffff 7%, transparent);
+    color: var(--text-color); font-size: 12.5px; text-align: center;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+#Customize .wp-box.light-mode {
+    background: color-mix(in srgb, #ffffff 72%, transparent);
+    color: #2a3040; border-color: color-mix(in srgb, #000000 22%, transparent);
+}
+#Customize .wp-box:hover { transform: none; border-color: color-mix(in srgb, var(--title-color) 55%, transparent);
+    background: color-mix(in srgb, var(--title-color) 12%, transparent); }
+
+/* =====================================================   Modern UI pass: every surface/control follows the same
+   system — no legacy teal headings, solid boxes, or
+   mismatched controls left behind in Settings/Customize.
+   ============================================================ */
+h2, h3, h4 { color: var(--text-color) !important; text-shadow: none !important; }
+h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.settings-card h3 { border-bottom: none; padding-bottom: 0;}
+p { line-height: 1.55; }
+
+/* all cards, every tab */
+.settings-card, .dual-progress-container, .console-wrapper, .image-card-log {
+    border-radius: 16px;
+    padding: 20px 22px;
+}
+.console-wrapper { padding: 0; overflow: hidden;}
+.image-card-log { padding: 14px 16px; }
+
+/* checkboxes: modern, aligned, accent when checked */
+input[type="checkbox"] {
+    width: 18px; height: 18px; border-radius: 6px;
+    border: 1.5px solid color-mix(in srgb, var(--text-color) 30%, transparent);
+    box-shadow: none; background: color-mix(in srgb, var(--text-color) 8%, transparent);
+    vertical-align: middle; margin-right: 7px; cursor: pointer;
+}
+label:has(> input[type="checkbox"]), label[for] { font-size: 13.5px; }
+
+/* selects + inputs everywhere match buttons */
+select {
+    appearance: none; -webkit-appearance: none;
+    padding-right: 34px !important;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 18px) 55%, calc(100% - 12px) 55%;
+    background-size: 6px 6px; background-repeat: no-repeat;
+}
+.input-group { gap: 10px; align-items: center; flex-wrap: wrap; }
+.input-group > label { font-weight: 600; color: var(--muted); }
+
+/* console + logs */
+.console-log { font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; line-height: 1.6; }
+.clear-log-btn {
+    background: color-mix(in srgb, #ffffff 10%, transparent);
+    border: 1px solid color-mix(in srgb, #ffffff 9%, transparent);
+    color: var(--text-color);
+}
+.clear-log-btn:hover { background: color-mix(in srgb, #ffffff 18%, transparent) !important; }
+
+/* dropdowns */
+.gallery-dropdown-menu, .autosuggest-dropdown {
+    border-radius: 14px; padding: 6px;
+}
+.dd-item { border-radius: 9px; padding: 8px 10px; }
+
+/* gallery */
+.gallery-toolbar { gap: 10px; flex-wrap: wrap; }
+.gallery-card { border-radius: 14px; overflow: hidden; }
+
+/* tag chips */
+.tag-visualizer { gap: 6px; }
+.tag-visualizer > span {
+    border-radius: 99px; padding: 4px 11px; font-size: 12.5px;
+    background: color-mix(in srgb, var(--title-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--title-color) 32%, transparent);
+}
+
+/* progress */
+.dual-progress-container { gap: 8px; }
+.progress-bar-fill { background: var(--title-color); }
+
+/* settings/customize page rhythm */
+.options-scroll { width: 100%; }
+.settings-cards-grid { gap: 18px; align-items: start; }
+@media (max-width: 980px) { .settings-cards-grid { grid-template-columns: 1fr;}}
+
+:root[data-surface="glass"][data-effects="full"] .tab-buttons,
+:root[data-surface="glass"][data-effects="full"] .settings-card,
+:root[data-surface="glass"][data-effects="full"] .dual-progress-container,
+:root[data-surface="glass"][data-effects="full"] .image-card-log {
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+}
+/* worker-logs panel: backdrop blur is user-set (Hanekawa
+   2026-12-31, Customize slider like opacity), default 0px.
+   It is the largest glass surface and sits over the
+   already-blurred, debanded wallpaper; a second 8-bit backdrop
+   blur requantized that smooth gradient into contour bands
+   (Konachan tab), so the shipped default stays flat and
+   raising the slider is the user's choice. */
+:root[data-surface="glass"] .console-wrapper {
+    backdrop-filter: blur(var(--console-blur, 0px));
+    -webkit-backdrop-filter: blur(var(--console-blur, 0px));
+    /* flat tint restored to the old 20-30% range (Hanekawa
+       2026-12-31: 62% buried the wallpaper). Flat, not a
+       gradient, so no 8-bit requantize banding returns; the
+       blur slider is the readability control now. */
+    background: color-mix(in srgb, var(--surface) 25%, transparent);
+}
+
+/* glass wallpaper softening (frost's lives in the tranche below) */
+:root[data-surface="glass"] .wp-bg {
+    filter: blur(4px) brightness(0.85) saturate(1.15);
+}
+:root[data-surface="solid"] .wp-bg { filter: brightness(0.55); transform: none; }
+
+/* ---- Customize: use the whole window, no dead space ---- */
+#Customize .options-scroll { max-width: none; }
+#Customize .settings-cards-grid {
+    grid-template-columns: minmax(min(420px, 100%), 5fr) 7fr;
+}
+#Customize .settings-card:has(.color-picker-wrapper) {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    align-content: start;
+}
+#Customize .settings-card:has(.color-picker-wrapper) > h3,
+#Customize .settings-card:has(.color-picker-wrapper) > div:not(.color-picker-wrapper) {
+    grid-column: 1 / -1;
+}
+#Customize .color-picker-wrapper { padding: 8px 12px; }
+#Customize #wpGridUI {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    max-height: none !important; overflow: visible !important;
+}
+@media (max-width: 1100px) {
+    #Customize .settings-cards-grid { grid-template-columns: 1fr; }
+}
+
+/* every page uses the full window width, no centered column */
+.options-scroll { max-width: none; margin: 0;}
+.tab-content { max-width: none;}
+
+/* gallery fills the window: bigger thumbs, no dead margins */
+#galleryGrid { width: 100%; }
+.gallery-toolbar { width: 100%; }
+.gallery-toolbar input[type="text"], .gallery-toolbar input[type="search"] { flex: 1; }
+
+/* gallery: original thumb size, container box fills the window */
+#galleryGrid {
+    gap: 12px;
+}
+#Gallery, .gallery-tab {
+    width: 100%; max-width: none;
+    margin: 0; padding: 0;
+}
+
+/* no empty corners: content fills edge to edge */
+#Gallery { height: 100%; }
+#galleryGrid { align-content: start; }
+
+/* gallery covers all sides: no padding around it, padding inside instead */
+.glass-panel-content:has(#Gallery[style*="block"]),
+.glass-panel-content:has(.gallery-tab:not([style*="none"])) { padding: 0;}
+#Gallery.gallery-tab { margin: 0; width: 100%; height: 100%; border-radius: 0;}
+
+/* gallery box sticks to sidebar + top/bottom, no crop:
+   content area loses its padding, gallery flexes to fill */
+.tab-container { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#Gallery.gallery-tab { flex: 1; min-height: 0; }
+
+/* kill the old 95%/94vh panel cap everywhere, incl. media queries */
+.glass-panel {
+    max-width: none; max-height: none;
+    margin: 0;
+}
+body { margin: 0; padding: 0;}
+
+/* 100vw overflows past the scrollbar and crops the sidebar: use 100% */
+.glass-panel { width: 100%; height: 100%;}
+html, body { width: 100%; height: 100%; overflow: hidden; }
+
+/* all tabs edge-to-edge; sidebar buttons never cropped */
+.glass-panel-content { padding: 0;}
+.tab-content { height: 100%; overflow-y: auto; }
+#Gallery.gallery-tab { overflow: hidden; }
+.tab-buttons { width: 238px; max-width: 238px; min-width: 238px; box-sizing: border-box;}
+.tab-btn { width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) { .tab-buttons { width: 196px; max-width: 196px; min-width: 196px;}}
+@media (max-width: 640px) { .tab-buttons { width: 64px; max-width: 64px; min-width: 64px;}}
+
+/* buttons never touch/crop at edges: inner padding on every tab */
+.tab-content { padding: 18px 20px 16px; box-sizing: border-box;}
+#Gallery.gallery-tab { padding: 14px 16px;}
+.gallery-toolbar { padding: 2px 2px 12px; }
+.input-group { padding-right: 2px; }
+.action-btn, .gallery-dropdown-btn, .clear-log-btn { flex: none; }
+
+/* cycle 12 deep-audit fixes: compact controls keep their size, stop stays pink */
+.clear-log-btn { height: auto; min-height: 0; padding: 2px 10px; font-size: 11px; }
+input.queue-pos, .gallery-page-jump { height: auto; min-height: 0; }
+
+/* cycle13: hover-only controls must be keyboard/touch reachable */
+.plan-item:focus-within .plan-toggle{display:inline-flex}
+.plan-item:focus-within .plan-added,.hist-item:focus-within .hist-actions,.plan-item:focus-within .plan-actions,.image-card-log:focus-within .img-card-btn{visibility:visible;opacity:1}
+.hist-item:focus-within .hist-time{visibility:visible;opacity:.5}
+.gallery-card:focus-within .gallery-card-select,.gallery-card:focus-within .gallery-card-heart{opacity:1;pointer-events:auto}
+.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within{max-width:min(80%,1180px);max-height:min(46vh,520px);border-radius:16px}
+.gallery-viewer:not(.focus) .gallery-viewer-meta:focus-within .g-meta-tags{opacity:1}
+.custom-select .cs-trigger:focus-visible::after{opacity:1}
+.tab-group-content.collapsed{visibility:hidden}
+@media (hover:none),(pointer:coarse){
+ .plan-toggle{display:inline-flex}
+ .plan-added,.hist-time{visibility:visible;opacity:.7}
+ .hist-actions,.plan-actions,.image-card-log .img-card-btn,.gallery-card .gallery-card-select,.gallery-card-heart{visibility:visible;opacity:.85;pointer-events:auto}
+}
+@media (max-width:640px){
+ .tab-btn{min-height:44px}
+ .tab-btn::first-letter{font-size:0}
+ .tab-btn::before{content:attr(data-short);font-size:13px;font-weight:700}
+ .tab-btn svg{display:none} /* data-short label replaces icon+text on the rail */
+ .tab-group-content.collapsed{max-height:none;opacity:1;visibility:visible}
+}
+
+/* cycle26: light-theme dark islands + narrow overflow + touch targets */
+/* popovers/controls themed via surface vars (were hardcoded near-black
+   with light-theme dark text = unreadable) */
+.queue-list{background:var(--surface-2);border:1px solid var(--line);width:min(236px,calc(100vw - 88px));min-width:0}
+.custom-select .cs-trigger{background:var(--surface-2);color:var(--text-color)}
+.cs-menu{background:var(--surface-2);max-width:min(340px,92vw)}
+.custom-select .cs-item{color:var(--text-color)}
+.custom-select .cs-item:hover,.custom-select .cs-item.active{background:color-mix(in srgb,var(--title-color) 16%,transparent);color:var(--text-color)}
+.gallery-root-item{color:var(--text-color)}
+.toast-item{background:var(--surface-2);color:var(--text-color);border:1px solid var(--line)}
+/* gallery sits on solid black again (Hanekawa 2026-12-29); light theme keeps its surface */
+.gallery-tab{background:#000}
+[data-theme="light"] .gallery-tab{background:var(--surface-2)}
+.gallery-select-bar{background:var(--surface-2);color:var(--text-color)}
+[data-theme="light"] .log-item.system{color:#1565a8}
+[data-theme="light"] #settingsDirtyMark{color:#9a6200}
+.gallery-dropdown-menu{max-width:min(340px,92vw)}
+.gallery-dropdown-menu .dd-item{overflow:hidden;text-overflow:ellipsis}
+/* narrow: no grid/flex blowout, controls shrink instead of clipping */
+.settings-cards-grid>*{min-width:0}
+.field-row{flex-wrap:wrap}
+.field-row input{flex:1 1 140px;min-width:0}
+input,select,textarea{max-width:100%}
+.input-group>*,.input-group>div{min-width:0}
+.input-group input{min-width:0}
+#folderDisplay{min-width:0;overflow-wrap:anywhere}
+.custom-confirm-btns{flex-wrap:wrap}
+@media (max-width:640px){
+ #Customize #wpGridUI{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+}
+@media (max-width:560px){
+ .gallery-video-ctrls{gap:6px}
+ .gallery-video-ctrls .gv-vol-slider{display:none}
+ .gallery-video-ctrls .gv-progress-wrap{min-width:32px}
+}
+
+/* cycle27: utility layer replacing repeated static inline styles in
+   index.html (442 -> 261 style= attrs; display ones stay inline, JS
+   reads them as state). Triple-class selectors preserve the cascade
+   precedence the inline styles had over component/media rules;
+   !important rules still win, exactly as they did over inline. */
+.u-flex1.u-flex1.u-flex1{flex:1}
+.u-flex1-mr6.u-flex1-mr6.u-flex1-mr6{flex:1;margin-right:6px}
+.u-pt8.u-pt8.u-pt8{padding-top:8px}
+.u-pt9.u-pt9.u-pt9{padding-top:9px}
+.u-w80.u-w80.u-w80{width:80px}
+.u-w100.u-w100.u-w100{width:100%}
+.u-mt0.u-mt0.u-mt0{margin-top:0}
+.u-mt8.u-mt8.u-mt8{margin-top:8px}
+.u-mr6.u-mr6.u-mr6{margin-right:6px}
+.u-mr15.u-mr15.u-mr15{margin-right:15px}
+.u-ai-start.u-ai-start.u-ai-start{align-items:flex-start}
+.u-check18.u-check18.u-check18{width:18px;height:18px;cursor:pointer}
+.u-label-dim.u-label-dim.u-label-dim{min-width:unset;font-size:12px;opacity:0.8}
+.u-dim11.u-dim11.u-dim11{font-size:11px;opacity:0.8}
+.u-col-start4.u-col-start4.u-col-start4{flex-direction:column;align-items:flex-start;gap:4px}
+/* cycle28: display tranche — initial hidden/layout state in classes;
+   JS inline display writes still win over these (inline > class), and
+   visibility reads that can run before any JS write use computed style */
+.u-hidden.u-hidden.u-hidden{display:none}
+.u-right0.u-right0.u-right0{right:0}
+.u-w175.u-w175.u-w175{width:175px}
+.u-col-gap5-mt10.u-col-gap5-mt10.u-col-gap5-mt10{flex-direction:column;gap:5px;margin-top:10px}
+.u-row-between12.u-row-between12.u-row-between12{display:flex;justify-content:space-between;font-size:12px;margin-top:5px}
+.u-col-gap4.u-col-gap4.u-col-gap4{display:flex;flex-direction:column;gap:4px}
+.u-row-gap6-rel.u-row-gap6-rel.u-row-gap6-rel{display:flex;gap:6px;position:relative}
+.u-col-center5.u-col-center5.u-col-center5{display:flex;flex-direction:column;align-items:center;gap:5px}
+.u-row-center8-ptr.u-row-center8-ptr.u-row-center8-ptr{display:flex;align-items:center;gap:8px;cursor:pointer}
+.cs-item.kb-active{background:color-mix(in srgb,var(--title-color) 22%,transparent)}
+
+/* cycle27: disabled affordance + placeholder contrast both themes */
+.action-btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
+::placeholder{color:var(--muted);opacity:1}
+
+/* cycle29: extensions panel (quarantine surfacing) */
+.extensions-tools{grid-column:1/-1}
+.extensions-tools[hidden],#pluginsPanel[hidden]{display:none}
+.extensions-tools p{font-size:13px;opacity:.85;margin-bottom:12px}
+.extensions-status{font-size:12px;color:var(--muted);margin-top:8px;min-height:1em}
+.extension-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.extension-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface-2);padding:12px 14px}
+.extension-meta{flex:1;min-width:min(220px,100%)}
+.extension-name{font-weight:650;color:var(--text-color);overflow-wrap:anywhere}
+.extension-sub{font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.extension-desc{font-size:13px;margin-top:6px;overflow-wrap:anywhere}
+.extension-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.extension-actions{display:flex;flex-wrap:wrap;gap:8px}
+.extension-actions .action-btn{min-height:44px}
+.extension-empty{font-size:13px;color:var(--muted)}
+
+/* cycle29: remaining light islands, touch targets, narrow overflow */
+[data-theme="light"] .gallery-toolbar select,
+[data-theme="light"] .gallery-toolbar input{background:var(--surface-2);color:var(--text-color);border:1px solid var(--line);box-shadow:none}
+.gallery-dropdown-menu .dd-item{color:var(--text-color)}
+.gallery-dropdown-menu .dd-item:hover{color:var(--text-color)}
+@media (hover:none),(pointer:coarse){
+ .queue-x{min-width:44px;min-height:44px}
+ .queue-chip{min-height:44px}
+ input[type="number"].queue-pos{min-height:44px;width:44px}
+ .gallery-dropdown-menu .dd-item{min-height:44px}
+ .autosuggest-item{min-height:44px;display:flex;align-items:center}
+ .toast-dismiss{min-width:44px;min-height:44px}
+ .color-circle{width:44px;height:44px}
+}
+@media (max-width:640px){
+ .dl-params-grid{grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr))!important}
+ .extension-actions{width:100%}
+ .extension-actions .action-btn{flex:1}
+}
+
+/* cycle30: light selection/autosuggest contrast, popup height caps */
+[data-theme="light"] ::selection{color:#ffffff}
+[data-theme="light"] .autosuggest-item:hover,[data-theme="light"] .autosuggest-item.active{color:#ffffff}
+.gallery-dropdown-menu{max-height:min(70dvh,480px);overflow-y:auto}
+.cs-menu{max-height:min(250px,60dvh)}
+@media (pointer:coarse){
+ .tab-group-title{min-height:44px;display:flex;align-items:center}
+ .cs-item,.ctx-item{min-height:44px;display:flex;align-items:center}
+ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){min-height:44px}
+}
+
+/* cycle31: context-menu keyboard focus, video controls focus/touch */
+.ctx-item:focus{background:rgba(45,212,191,.12);color:#fff;outline:none}
+[data-theme="light"] .ctx-item:focus{background:rgba(0,210,211,.15);color:#000}
+.ctx-item.disabled:focus{background:transparent;color:inherit}
+.gallery-video-ctrls:focus-within{opacity:1;pointer-events:auto}
+.gv-progress-wrap:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px;border-radius:4px}
+.g-tag-pill[data-action]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px}
+@media (max-width:420px){
+ .gallery-video-ctrls{width:calc(100vw - 24px);gap:4px;padding:8px}
+ .gallery-video-ctrls .gv-progress-wrap{min-width:24px}
+ .gallery-video-ctrls .gv-time{font-size:11px}
+}
+@media (pointer:coarse){
+ .gallery-video-ctrls button{width:44px;height:44px}
+ .gv-progress-wrap{padding:16px 0}
+}
+
+/* =====================================================   Frost tranche (visible unification): ONE material everywhere.
+   Clearer dark tint + soft blur on large surfaces only; controls
+   share the tint without their own backdrop-filter (dozens of
+   per-control blurs were the compositor cost). One control
+   height/radius, one card radius, sidebar/cards/toolbar/popovers
+   all read as the same sheet of frosted glass.
+   ============================================================ */
+:root{
+ --frost:rgba(13,17,27,.48); --frost-soft:rgba(13,17,27,.34);
+ /* corner edge: 14% white border + 10% inset highlight traced a light
+    outline around rounded corners; halved so the edge reads as glass,
+    not a drawn ring (background/border/shadow share the same radius) */
+ --frost-line:rgba(255,255,255,.07); --frost-hi:inset 0 1px 1px rgba(255,255,255,.05);
+ --frost-shadow:0 12px 36px rgba(0,0,0,.28);
+ --ctl-h:40px; --ctl-r:12px; --card-r:18px;
+}
+[data-theme="light"]{--frost:rgba(255,255,255,.52);--frost-soft:rgba(255,255,255,.38);--frost-line:rgba(15,23,42,.16);--frost-hi:inset 0 1px 1px rgba(255,255,255,.7);--frost-shadow:0 12px 36px rgba(15,23,42,.16)}
+/* Smooth frost, no waves: ONE blur, at the wallpaper layer only.
+   The wavy/contour look came from stacking: wallpaper scaled 1.06x +
+   blur(10px) saturate(1.3), then every large surface backdrop-blurring
+   that again at saturate(150%) under a 150deg gradient — double
+   resampling plus double saturation quantizes smooth areas into
+   visible contour bands. Now the wallpaper layer is oversized with
+   negative inset instead of a transform (blur edges fade outside the
+   viewport, no dark frame), blurred once at low saturation, and large
+   surfaces are a flat tint with no backdrop-filter of their own.
+   A faint static noise dither breaks up any remaining 8-bit banding. */
+:root[data-surface="glass"] .wp-bg{inset:0;transform:none}
+/* wallpaper deband canvas (appearance.js): mpv-style deband shader
+   renders the wallpaper itself (Gaussian blur at the surface
+   sigma, threshold-gated
+   local-average replacement, grain=4, blue-noise final dither).
+   No grain overlay: the be471e7 per-pixel noise was visible grain.
+   When the canvas owns the layer the CSS filter/background must not
+   re-blur it; opacity/panel tint are baked into the shader (below). */
+.wp-bg .wp-deband{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* final-stage dither overlay (appearance.js _installFinalDither):
+   blue-noise threshold tile, +1 LSB on half the pixels, composited
+   after every tint/blur so no 8-bit pass can requantize it away.
+   Above the shell (sidebar/cards/panels), below the viewer
+   (z-index 1000) so the viewed image keeps exact pixels. This is
+   not the removed grain overlay: amplitude is 1 LSB peak, pattern
+   is 1px blue noise, invisible as grain. */
+.final-dither{position:fixed;inset:0;z-index:999;pointer-events:none;
+ mix-blend-mode:plus-lighter;opacity:calc(1/255);
+ background-repeat:repeat;image-rendering:pixelated}
+:root[data-surface] .wp-bg.wp-deband-on{filter:none!important;background-image:none!important}
+/* deband canvas bakes .wp-bg opacity + panel tint into its final
+   dither (appearance.js _wpStack): compositing them over the canvas
+   in 8-bit scaled the dither below final quantization and panel
+   banding returned, so CSS must not apply them a second time */
+:root[data-wp-deband="on"] .wp-bg{opacity:1!important}
+:root[data-wp-deband="on"] .glass-panel-content{background:transparent!important}
+:root[data-surface="frost"] .glass-panel-content{background:rgba(5,8,14,.14)}
+[data-theme="light"]:root[data-surface="frost"] .glass-panel-content{background:color-mix(in srgb,var(--bg) 22%,transparent)}
+/* light gallery on frost sits on the app bg, not a white slab (dark stays #000) */
+[data-theme="light"]:root[data-surface="frost"] .gallery-tab{background:var(--bg)}
+/* large surfaces: flat tint over the already-blurred wallpaper */
+:root[data-surface="frost"] .tab-buttons,
+:root[data-surface="frost"] .settings-card,
+:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .image-card-log,
+:root[data-surface="frost"] .gallery-toolbar{
+ background:var(--frost)!important;
+ border:1px solid var(--frost-line)!important;
+ box-shadow:var(--frost-hi),var(--frost-shadow)!important;
+ backdrop-filter:none!important;
+ -webkit-backdrop-filter:none!important;
+}
+/* worker panel: same frost frame, but backdrop blur is the
+   user slider (default 0px flat; background is the opacity
+   rule at the end of this file) */
+:root[data-surface="frost"] .console-wrapper{
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow)}
+:root[data-effects="full"][data-surface="frost"] .console-wrapper{
+ backdrop-filter:blur(var(--console-blur,0px));
+ -webkit-backdrop-filter:blur(var(--console-blur,0px))}
+/* popovers float over content (not just wallpaper): they keep a
+   backdrop blur, gentler saturation so colours do not band */
+:root[data-surface="frost"] .autosuggest-dropdown,
+:root[data-surface="frost"] .gallery-dropdown-menu,
+:root[data-surface="frost"] .cs-menu,
+:root[data-surface="frost"] .queue-list,
+:root[data-surface="frost"] .ctx-menu,
+:root[data-surface="frost"] .gallery-select-bar,
+:root[data-surface="frost"] .toast-item{
+ background:var(--frost);
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);
+ backdrop-filter:blur(14px) saturate(120%);
+ -webkit-backdrop-filter:blur(14px) saturate(120%);
+}
+/* lite effects: no backdrop blur anywhere (the static wallpaper blur
+   is one cached layer); popovers go more opaque so text stays readable */
+:root:not([data-effects="full"])[data-surface="frost"] .autosuggest-dropdown,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-dropdown-menu,
+:root:not([data-effects="full"])[data-surface="frost"] .cs-menu,
+:root:not([data-effects="full"])[data-surface="frost"] .queue-list,
+:root:not([data-effects="full"])[data-surface="frost"] .ctx-menu,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-select-bar,
+:root:not([data-effects="full"])[data-surface="frost"] .toast-item{
+ background:color-mix(in srgb,var(--surface) 88%,transparent);
+ backdrop-filter:none;
+ -webkit-backdrop-filter:none;
+}
+/* glass+lite: blur is full-only, so 38% cards over a 92% unblurred
+   wallpaper were unreadable — compensate like frost+lite popovers */
+:root:not([data-effects="full"])[data-surface="glass"] .tab-buttons,
+:root:not([data-effects="full"])[data-surface="glass"] .settings-card,
+:root:not([data-effects="full"])[data-surface="glass"] .dual-progress-container,
+:root:not([data-effects="full"])[data-surface="glass"] .console-wrapper,
+:root:not([data-effects="full"])[data-surface="glass"] .image-card-log{
+ background:color-mix(in srgb,var(--surface) 84%,transparent);
+}
+:root:not([data-effects="full"])[data-surface="glass"] .console-wrapper{
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root:not([data-effects="full"])[data-surface="glass"] .wp-bg{opacity:0.78}
+:root:not([data-effects="full"])[data-surface="glass"] .glass-panel-content{
+ background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 72%,transparent),color-mix(in srgb,var(--bg) 84%,transparent));
+}
+:root[data-surface="frost"] .tab-buttons{border-left:none!important;border-top:none!important;border-bottom:none!important;border-radius:0}
+:root[data-surface="frost"] .settings-card,:root[data-surface="frost"] .dual-progress-container,
+:root[data-surface="frost"] .console-wrapper,:root[data-surface="frost"] .image-card-log{border-radius:var(--card-r)!important}
+:root[data-surface="frost"] .gallery-toolbar{border-radius:16px;padding:10px 12px;margin-bottom:12px}
+:root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,
+:root[data-surface="frost"] .cs-menu,:root[data-surface="frost"] .queue-list,
+:root[data-surface="frost"] .ctx-menu{border-radius:14px}
+/* confirm box joins frost but carries no backdrop of its own (overlay blurs) */
+:root[data-surface="frost"] .custom-confirm-box{background:var(--frost);border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);backdrop-filter:none;-webkit-backdrop-filter:none}
+:root:not([data-effects="full"])[data-surface="frost"] .custom-confirm-box{
+ background:color-mix(in srgb,var(--surface) 92%,transparent)}
+/* controls: same tint, no private blur, one size/shape.
+   No padding-box background clip anywhere on frost surfaces/controls:
+   it hard-clips the tint inside the border and the corner stair-steps
+   (pixelated ring, Hanekawa 2026-12-30); tint paints under the faint
+   border and the radius anti-aliases as one boundary. Focus borders
+   are title-color at 55% for the same reason. */
+:root[data-surface="frost"] input[type="text"],:root[data-surface="frost"] input[type="email"],
+:root[data-surface="frost"] input[type="number"],:root[data-surface="frost"] input[type="password"],
+:root[data-surface="frost"] input[type="search"],:root[data-surface="frost"] select,
+:root[data-surface="frost"] textarea,:root[data-surface="frost"] .nav-filter input,
+:root[data-surface="frost"] .gallery-toolbar input,:root[data-surface="frost"] .gallery-toolbar select,
+:root[data-surface="frost"] .gallery-dropdown-btn,:root[data-surface="frost"] .custom-select .cs-trigger,
+:root[data-surface="frost"] .date-wrap{
+ background-color:var(--frost-soft)!important;
+ border:1px solid var(--frost-line)!important;
+ box-shadow:var(--frost-hi)!important;color:var(--text-color)!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+input[type="text"],input[type="email"],input[type="number"],input[type="password"],
+input[type="search"],select,.nav-filter input,.custom-select .cs-trigger,
+.action-btn,.gallery-dropdown-btn{height:var(--ctl-h);min-height:var(--ctl-h);border-radius:var(--ctl-r)}
+/* frost select chevron: background-color (not the shorthand) keeps the
+   chevron image; re-declare it so light gallery-toolbar shorthand
+   backgrounds cannot reset it away either */
+:root[data-surface="frost"] select{
+ background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),
+                  linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+ background-position:calc(100% - 18px) 55%,calc(100% - 12px) 55%;
+ background-size:6px 6px;background-repeat:no-repeat}
+textarea{border-radius:var(--ctl-r)}
+:root[data-surface="frost"] .action-btn{
+ background:linear-gradient(180deg,color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 88%,#fff),var(--btn-bg,var(--btn-start-bg)));
+ /* border/highlight same family as the fill (was 38% white mix + white
+    frost highlight = pale white ring around Add to queue/Start).
+    No padding-box clip: it hard-clips the fill inside the border, so the
+    fill/border boundary stair-steps (pixelated edge). Fill paints under
+    the translucent-dark border and the outer radius anti-aliases once. */
+ border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 82%,#000) 55%,transparent);color:var(--btn-start-text);
+ /* glow hover-only + symmetric (Hanekawa 2026-12-30): resting shadow was 0 8px offset, stronger below */
+ box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent);
+ backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+:root[data-surface="frost"] .action-btn:hover{filter:brightness(1.07);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--btn-bg,var(--title-color)) 55%,transparent)}
+.action-btn[aria-busy="true"]{cursor:progress;filter:saturate(.75) brightness(.92)}
+:root[data-surface="frost"] .clear-log-btn{background:var(--frost-soft);border:1px solid var(--frost-line);backdrop-filter:none}
+/* sidebar nav: same pill language as controls */
+.tab-btn{height:38px;border-radius:11px;padding:0 12px}
+:root[data-surface="frost"] .tab-btn:hover{background:color-mix(in srgb,var(--text-color) 9%,transparent)}
+:root[data-surface="frost"] .tab-btn.active{
+ background:color-mix(in srgb,var(--title-color) 20%,transparent);
+ border:1px solid color-mix(in srgb,var(--title-color) 42%,transparent);
+ box-shadow:var(--frost-hi);color:var(--title-color)}
+.brand-icon{border-radius:11px;box-shadow:var(--frost-hi),0 6px 16px rgba(0,0,0,.3)}
+/* headings + rhythm, every tab */
+.tab-content>h2{font-size:24px;letter-spacing:-.02em;margin:2px 0 18px}
+.settings-card h3{font-size:15.5px;margin-bottom:6px}
+/* Customize: segmented choices instead of giant radio ovals */
+#Customize .theme-mode-group label{height:var(--ctl-h);border-radius:var(--ctl-r);padding:0 18px;
+ background:var(--frost-soft);border:1px solid var(--frost-line);box-shadow:var(--frost-hi);
+ transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease,color .18s ease}
+#Customize .theme-mode-group input[type="radio"]{appearance:none;-webkit-appearance:none;width:16px;height:16px;flex:none;
+ border-radius:50%;border:2px solid var(--muted);box-shadow:none;margin:0;cursor:pointer;
+ /* Keep the dot-grow animation, fixed: the dot is a radial-gradient whose
+    background-size animates 0 -> full (background-size interpolates;
+    swapping gradient images under transition:all did not, so it looked
+    stuck at the last frame; a ::after dot does not render on radio inputs
+    in every engine). One ring (the border), one dot. */
+ background:radial-gradient(circle,var(--title-color) 0 5px,transparent 6px) center/0 0 no-repeat;
+ transition:border-color .18s ease,background-size .18s ease}
+#Customize .theme-mode-group input[type="radio"]:checked{border-color:var(--title-color);
+ background-size:100% 100%;box-shadow:none}
+#Customize .theme-mode-group label:has(input:checked){
+ box-shadow:var(--frost-hi),0 0 12px color-mix(in srgb,var(--title-color) 35%,transparent)}
+#Customize .theme-mode-group input[type="radio"]:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+ #Customize .theme-mode-group label,#Customize .theme-mode-group input[type="radio"]{transition:none}
+}
+#Customize .color-picker-wrapper,#Customize .wp-box{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
+#Customize .wp-box{height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 8px;line-height:1.25}
+#Customize .wp-box.light-mode{background:rgba(255,255,255,.78)}
+.extension-row{background:var(--frost-soft);border:1px solid var(--frost-line);border-radius:14px;box-shadow:var(--frost-hi)}
+/* gallery cards join the material; toolbar controls stop being black pills */
+.gallery-card{border-radius:16px;border:1px solid var(--frost-line);box-shadow:0 10px 28px rgba(0,0,0,.3);transform:translateZ(0)}
+.gallery-toolbar{gap:8px}
+@media (max-width:640px){
+ .tab-content{padding:14px 12px}
+ .tab-content>h2{font-size:21px}
+ :root[data-surface="frost"] .gallery-toolbar{padding:8px}
+ #Customize .theme-mode-group label{flex:1;justify-content:center;padding:0 10px}
+}
+
+/* ---- icon system (original glyphs; Streamline evaluated 2026-12-29: CC BY sets need in-app attribution, pro sets not redistributable — not adopted): every inline SVG is .icon
+   one optical size). Sized in em so it tracks its label; stroke width is
+   normalized per source grid so a 14-grid and a 48-grid icon draw the same
+   ~1.8px line at the same display size. currentColor everywhere: dark,
+   light, hover, active and disabled all come from the control's color. */
+.icon{width:1.125em;height:1.125em;display:inline-block;flex:none;
+ vertical-align:-.22em;shape-rendering:geometricPrecision;pointer-events:none}
+.icon[data-grid="14"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="14"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:1.4}
+.icon[data-grid="16"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="16"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:1.6}
+.icon[data-grid="24"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="24"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:2}
+.icon[data-grid="48"] :is(path,circle,rect,line,polyline)[stroke="currentColor"],
+.icon[data-grid="48"][stroke="currentColor"] :is(path,circle,rect,line,polyline){stroke-width:4}
+/* icon + label controls: one baseline, one gap, no per-button inline flex */
+button:has(>.icon),.tab-group-title:has(.icon),h3:has(>.icon){
+ display:inline-flex;align-items:center;gap:.45em}
+h3:has(>.icon){display:flex}
+button:has(>.icon){justify-content:center}
+.tab-btn:has(>.icon){justify-content:flex-start}
+.v-tag .icon{width:1em;height:1em;vertical-align:0}
+.queue-chip .icon,.queue-x .icon,.toast-dismiss .icon,.ctx-arrow .icon,
+.gallery-pagination .icon,.plan-toggle .icon{vertical-align:0}
+.queue-x,.toast-dismiss,.gv-vol-btn{display:inline-grid;place-items:center}
+.ctx-arrow{display:inline-flex;align-items:center}
+.chevron{display:inline-flex;align-items:center}
+.chevron .icon{width:14px;height:14px;vertical-align:0}
+.toast-icon{display:inline-flex;align-items:center}
+.toast-icon .icon{width:1.2em;height:1.2em;vertical-align:0}
+.gallery-viewer-top-btn .icon,.gallery-viewer-nav .icon{
+ width:1em;height:1em;vertical-align:0}
+button:disabled .icon,[aria-disabled="true"] .icon{opacity:.55}
+.brand-icon{object-fit:cover;flex:none}
+
+/* ---- credentials grid: equal rows, one label column, aligned actions.
+   Tall cards (Pixiv/X) sit in the same row in the DOM, short with short,
+   so no row is stretched by one tall neighbour leaving a void beside it. */
+#Options .settings-cards-grid{align-items:stretch}
+.cred-card{gap:12px;height:100%}
+.cred-card h3{margin:0 0 2px}
+.cred-card .field-row{flex-wrap:nowrap;gap:10px}
+.cred-card label{flex:0 0 118px;min-width:0;white-space:nowrap}
+.cred-card input[type="text"],.cred-card input[type="password"]{
+ flex:1 1 auto;min-width:0;height:var(--ctl-h,40px)}
+.cred-actions{padding-left:128px;flex-wrap:wrap}
+.cred-help{font-size:11.5px;line-height:1.55;opacity:.72;margin-top:auto}
+@media (max-width:640px){
+ .cred-card label{flex-basis:96px}
+ .cred-actions{padding-left:0}
+}
+
+/* ---- gallery / viewer / log / tag-exclude rhythm ---- */
+.date-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;
+ width:var(--ctl-h,40px);height:var(--ctl-h,40px);flex:none;cursor:pointer;
+ border:1px solid var(--border-color);border-radius:var(--ctl-r,12px);
+ background:var(--input-bg);color:var(--text-color)}
+.date-wrap:hover{color:var(--title-color)}
+.date-wrap .icon{width:18px;height:18px;vertical-align:0}
+.clear-log-btn{min-height:32px;padding:4px 12px;border-radius:8px}
+@media (max-width:640px){
+ /* viewer buttons were 36x44 ovals: keep them round, respaced */
+ .gallery-viewer-top-btn{width:44px;height:44px}
+ .gallery-viewer-top-btn.close{right:16px}
+ .gallery-viewer-top-btn.fav{right:68px}
+ .gallery-viewer-top-btn.copy{right:120px}
+ .gallery-viewer-top-btn.trash{right:172px}
+ .gallery-viewer-top-btn.focus-mode{right:224px}
+ .gallery-viewer-top-btn.fit-width{right:276px}
+ .gallery-viewer-top-btn.actual-size{right:328px}
+ .gallery-viewer-nav{width:44px;height:44px}
+}
+/* Customize cards: no dark drop shadow behind them (marked in review);
+   keep only the inset top highlight so the Frost edge still reads. */
+:root[data-surface="frost"] #Customize .settings-card{background:var(--frost)!important;border:1px solid var(--frost-line)!important;box-shadow:none!important}
+
+/* gallery/viewer fixes from surface audit */
+.gallery-viewer-nav .icon{width:1.4em;height:1.4em}
+.gallery-viewer-top-btn.close .icon{width:1.25em;height:1.25em}
+.gallery-pagination .icon{width:1.35em;height:1.35em;vertical-align:0}
+.gallery-viewer-top-btn,.gallery-viewer-nav{transition:transform .15s ease,background-color .15s ease,color .15s ease,opacity .2s ease}
+.tag-sel-on{outline:1px solid color-mix(in srgb,currentColor 45%,transparent);outline-offset:1px}
+.gallery-viewer-top-btn.zoom-label{gap:.35em}
+.g-expand-hint{display:inline-flex;align-items:center;gap:.3em}
+.gv-play-btn,.gv-vol-btn{display:inline-grid;place-items:center}
+@media (max-width:720px){
+ .gallery-viewer-top-btn.zoom-label{left:16px;right:auto;margin:0}
+ .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{top:20px;right:16px}
+}
+
+/* log cards + tag excludes fixes */
+.console-wrapper .console-log{padding-top:48px}
+.clear-log-btn{background:var(--surface-2);border:1px solid var(--line);color:var(--text-color)}
+.img-card-tags{max-height:calc(2*1.3em + 4px);overflow-wrap:anywhere;min-width:0}
+.tag-exclude-empty{background:none!important;border:none!important;padding:4px 2px!important;opacity:.6;font-size:12px}
+#tagExcludeChips{min-height:30px}
+.v-tag{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:.3em}
+.v-tag:hover{filter:brightness(1.15)}
+.v-tag:focus-visible{outline:1px solid color-mix(in srgb,var(--title-color) 45%,transparent);outline-offset:1px}
+@media (pointer:coarse){.v-tag{min-height:40px}}
+.custom-select .cs-trigger::after{opacity:.55}
+
+/* cycle37: deep re-audit of style.css/shell.css + a11y */
+.gallery-dropdown-btn{background:var(--surface-2);color:var(--text-color)}
+.gallery-select-bar .action-btn{height:auto;min-height:0}
+.tab-group-title:has(.icon){display:flex;width:100%}
+.brand-text h1{font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--text-color)}
+.u-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:root[data-surface="frost"] input:focus,:root[data-surface="frost"] select:focus,:root[data-surface="frost"] textarea:focus,
+[data-theme="light"] input:focus,[data-theme="light"] select:focus,[data-theme="light"] textarea:focus{
+ border-color:color-mix(in srgb,var(--title-color) 55%,transparent)!important;
+ box-shadow:0 0 16px -4px color-mix(in srgb,var(--title-color) 35%,transparent)!important}
+@media (max-width:640px){
+ button,.action-btn,.gallery-dropdown-btn{min-height:44px}
+ .clear-log-btn{min-height:44px}
+ .tab-btn{padding:10px 4px;justify-content:center}
+ .tab-group-title{display:none}
+}
+
+/* cycle40 screenshot fixes */
+.autosuggest-dropdown{padding:0;overflow-x:hidden}
+.autosuggest-item{width:100%;box-sizing:border-box;margin:0;border-radius:0}
+.autosuggest-item:hover,.autosuggest-item.active{width:100%}
+.nav-dl-icon{color:#22c55e;display:inline-flex;margin-left:auto}
+.nav-dl-icon .icon{color:#22c55e}
+.field-row input[type="checkbox"],.field-row input[type="radio"]{flex:none!important;width:18px!important;height:18px!important;min-height:18px}
+.u-col-start4 input{flex:none!important;height:var(--ctl-h)!important;min-height:var(--ctl-h)!important}
+.dl-params-grid input{height:var(--ctl-h)!important}
+input[type="checkbox"]:checked{background-color:#ff9ff3!important;border-color:#ff9ff3!important;box-shadow:0 0 8px -2px color-mix(in srgb,#ff9ff3 45%,transparent)}
+[data-theme="light"] input[type="checkbox"]:checked{background-color:#d6339e!important;border-color:#d6339e!important}
+/* deband, do not darken: full-brightness wallpaper at inset:0 (cover,
+   no crop/zoom from negative inset or scale); waves/banding are killed
+   by the mpv-style deband canvas inside .wp-bg (appearance.js, which
+   disables this filter while it owns the layer), not by dimming. */
+/* glitch specks: full-screen filter blur rasterizes in tiles; without
+   its own composited layer, stale/unblurred tile fragments show as
+   colored pixel specks over the frost. translateZ(0) promotes the
+   wallpaper to one layer rasterized once (no scale/zoom/darken). */
+:root[data-surface="frost"] .wp-bg{inset:0!important;transform:translateZ(0)!important;opacity:1!important;filter:blur(18px) brightness(1) saturate(1)!important;backface-visibility:hidden}
+:root[data-surface="frost"] .autosuggest-dropdown,:root[data-surface="frost"] .gallery-dropdown-menu,:root[data-surface="frost"] .cs-menu{backdrop-filter:blur(16px) saturate(100%);-webkit-backdrop-filter:blur(16px) saturate(100%)}
+/* All danger buttons are pink (Hanekawa 2026-12-30: every red button
+   pink like Reset): original --btn-stop-bg #ff9ff3 from main, pink
+   border/glow family, custom Stop BG setting still applies. */
+:root[data-surface="frost"] .action-btn.stop-btn,:root[data-surface="frost"] .action-btn.reset-btn{background:linear-gradient(180deg,color-mix(in srgb,var(--btn-stop-bg) 88%,#fff),var(--btn-stop-bg));color:var(--btn-stop-text);border:1px solid color-mix(in srgb,color-mix(in srgb,var(--btn-stop-bg) 82%,#000) 55%,transparent);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent)}
+:root[data-surface="frost"] .action-btn.stop-btn:hover,:root[data-surface="frost"] .action-btn.reset-btn:hover{box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-stop-bg) 45%,transparent),0 0 18px -4px color-mix(in srgb,var(--btn-stop-bg) 60%,transparent)}
+.color-wheel-btn{width:34px;height:34px;border-radius:50%;border:2px solid var(--frost-line,#888);cursor:pointer;flex:none;padding:0}
+.color-pop{position:fixed;z-index:10000;width:232px;padding:14px;border-radius:16px;background:var(--surface-2,#171c26);color:var(--text-color,#fff);border:1px solid var(--line,#333);box-shadow:0 18px 50px rgba(0,0,0,.5)}
+[data-theme="light"] .color-pop{background:#fff;color:#17202e}
+.color-pop canvas{display:block;margin:0 auto;cursor:crosshair;border-radius:50%}
+.color-pop input[type="range"]{width:100%}
+.color-pop .hexrow{display:flex;gap:8px;align-items:center;margin-top:10px}
+.color-pop .hexrow input{flex:1;min-width:0;height:36px;text-transform:uppercase}
+.color-pop .swatch{width:36px;height:36px;border-radius:10px;border:1px solid var(--line,#888);flex:none}
+/* cycle40: queue chip never blows out its row; list caps to viewport;
+   narrow queue rows wrap instead of clipping the label/controls */
+.queue-chip{max-width:min(100%,420px)}
+.queue-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.queue-list{max-height:min(260px,60dvh)}
+@media (max-width:640px){
+ .queue-item{flex-wrap:wrap}
+ .queue-label{flex:1 1 110px}
+ .queue-chip{max-width:100%}
+}
+
+.u-row-center8-mt10{flex-direction:row;align-items:center;gap:8px;margin-top:10px}
+.u-note12{font-size:12px;opacity:.8;margin:4px 0 0}
+.u-mt18{margin-top:18px}
+.u-w320{width:320px}
+@media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Rounded-corner glow (researched 2026-12-31): box-shadow follows
+ * border-radius, but a spread radius draws a second hard arc outside
+ * the border that stair-steps at corners. Glow = blur only, zero
+ * spread, on elements that carry their own radius; parents must not
+ * clip it (overflow visible + padding room in toolbar rows). */
+.action-btn,.gallery-dropdown-btn,.tab-btn,.gallery-card{border-radius:11px}
+.gallery-card{border-radius:16px}
+:root[data-surface="frost"] .action-btn:hover,
+.action-btn:hover,.gallery-dropdown-btn:hover{
+ box-shadow:inset 0 1px 1px color-mix(in srgb,var(--btn-bg,var(--btn-start-bg)) 45%,transparent),
+ 0 0 18px 0 color-mix(in srgb,var(--btn-bg,var(--title-color)) 45%,transparent)}
+input:focus,select:focus,textarea:focus{
+ box-shadow:0 0 16px 0 color-mix(in srgb,var(--title-color) 28%,transparent)!important}
+.gallery-toolbar,.gallery-filters{overflow:visible;padding:4px}
+/* Placeholder hides on focus, returns on blur when empty (pure CSS,
+ * keyboard focus included, typed text untouched). */
+input::placeholder,textarea::placeholder{transition:opacity .15s ease}
+input:focus::placeholder,textarea:focus::placeholder{color:transparent;opacity:0}
+/* ===== UI perfection tokens (2026-12-31 spec, P0/P1) ===== */
+:root{
+ --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
+ --radius-xs:4px;--radius-sm:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px;--radius-2xl:20px;--radius-full:999px;
+ --motion-instant:80ms;--motion-fast:140ms;--motion-base:200ms;--motion-slow:300ms;
+ --ease-enter:cubic-bezier(.2,0,0,1);--ease-exit:cubic-bezier(.4,0,1,1);
+ --accent-soft:color-mix(in srgb,var(--title-color) 16%,transparent);
+ --accent-hover:color-mix(in srgb,var(--title-color) 82%,#fff);
+ /* Glass recipe translated from kwin-effects-glass defaults
+    (github.com/4v3ngR/kwin-effects-glass, GPL-3.0; see NOTICE.md):
+    BlurStrength 6/15 in every region + BlurFinetune 3 (upsample offset
+    0.5+3*0.13=0.89) is a dual-Kawase chain (3 iterations, offset 3.2)
+    whose kernel sigma works out to ~15px, so CSS blur(15px) on all
+    tiers. Saturation compensation is on by default there:
+    1.18+0.13*0.89 = 1.30 (luma-gated in the shader; CSS saturate()
+    cannot gate, so dark areas get the same boost). Brightness and
+    contrast default to 1.0 — readability comes from the tint fill
+    alpha below, not from dimming the backdrop. */
+ --glass-chip:blur(15px) saturate(1.3);
+ --glass-dock:blur(15px) saturate(1.3);
+ --glass-panel:blur(15px) saturate(1.3);
+ --glass-fill:rgb(255 255 255/.05);
+ /* rim: kwin RimWidth 19 -> 1.9px band, specular corners top-right +
+    bottom-left by default, white; inset offsets put the bright edge on
+    those two corners, the 12px inset blur is the band falloff */
+ --glass-edge:inset -1px 1px 0 rgb(255 255 255/.22),inset 1px -1px 0 rgb(255 255 255/.12),
+  inset 0 -1px 0 rgb(0 0 0/.30),inset 0 0 12px rgb(255 255 255/.05),
+  inset 0 0 24px rgb(255 105 180/.06);
+ scrollbar-width:thin;scrollbar-color:rgb(255 95 162/.55) transparent;
+}
+/* Pill geometry: 32px, 12px text padding, chevron side tighter */
+.gallery-dropdown-btn{height:32px;min-height:32px;padding:0 12px;border-radius:var(--radius-full);
+ line-height:1;font-size:13.5px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.gallery-dropdown-btn::after{margin-left:2px}
+/* Glow recipe: tint + inset ring first, ambient blur negative spread */
+.action-btn,.gallery-dropdown-btn,.tab-btn{
+ transition:background-color var(--motion-fast) var(--ease-enter),
+ box-shadow var(--motion-fast) var(--ease-enter),filter var(--motion-fast) var(--ease-enter)}
+.action-btn:hover,.gallery-dropdown-btn:hover{
+ /* no accent fill: hover brightens the button's own colour and
+    glows in it (filter brightness in the base hover rule) */
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--btn-bg,var(--title-color)) 55%,transparent),
+ 0 0 14px -2px color-mix(in srgb,var(--btn-bg,var(--title-color)) 50%,transparent),
+ 0 6px 18px -10px rgb(0 0 0/.65)}
+.action-btn:active{transform:translateY(1px)}
+.gallery-card{position:relative}
+.gallery-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+ box-shadow:inset 0 0 0 2px var(--title-color);
+ opacity:0;transition:opacity 180ms var(--ease-enter)}
+.gallery-card:hover::after,.gallery-card.selected::after{opacity:1}
+/* Dual focus ring: white inner + pink outer, keyboard only */
+:focus-visible{outline:2px solid #fff;outline-offset:1px;
+ box-shadow:0 0 0 4px color-mix(in srgb,var(--title-color) 75%,transparent)}
+input:focus:not(:focus-visible),select:focus:not(:focus-visible),textarea:focus:not(:focus-visible){
+ outline:none}
+/* Glass tiers: viewer chrome dock, dialogs panel; letterbox/gallery solid.
+   Expanded tags panel is the same glass as the collapsed bar (Hanekawa
+   2026-12-31) — its hover/pin rule in style.css used to repaint it solid. */
+.gallery-viewer-top,.gallery-viewer-meta,
+.gallery-viewer-meta:hover,.gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{
+ background:var(--glass-fill),rgb(18 18 20/.66);
+ -webkit-backdrop-filter:var(--glass-dock);backdrop-filter:var(--glass-dock);
+ border:1px solid rgb(255 255 255/.13);box-shadow:var(--glass-edge),0 8px 32px rgb(0 0 0/.45);
+ border-radius:var(--radius-xl)}
+.modal,.dialog,[role="dialog"]{
+ -webkit-backdrop-filter:var(--glass-panel);backdrop-filter:var(--glass-panel)}
+#galleryGrid,.gallery-viewer{background:#000}
+@media (prefers-reduced-transparency:reduce){
+ .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
+ .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin,
+ .modal,.dialog,[role="dialog"]{
+  backdrop-filter:none;-webkit-backdrop-filter:none;background:rgb(16 16 18/.96)}}
+@supports not (backdrop-filter:blur(1px)){
+ .gallery-viewer-top,.gallery-viewer-meta,.gallery-viewer-meta:hover,
+ .gallery-viewer-meta.menu-pin,.gallery-viewer-meta.band-pin{background:rgb(16 16 18/.92)}}
+/* lite effects kill backdrop-filter globally: glass tint alone over a
+   bright image is unreadable, so the meta bar/panel go near-solid */
+:root:not([data-effects="full"]) .gallery-viewer-meta,
+:root:not([data-effects="full"]) .gallery-viewer-meta:hover,
+:root:not([data-effects="full"]) .gallery-viewer-meta.menu-pin,
+:root:not([data-effects="full"]) .gallery-viewer-meta.band-pin{background:rgb(16 16 18/.94)}
+@media (forced-colors:active){
+ .action-btn,.gallery-dropdown-btn{box-shadow:none}
+ :focus-visible{outline:2px solid Highlight;box-shadow:none}}
+/* Viewer top bar compact cluster (2026-12-31): 36px buttons, 40px
+ * pitch, trash separated; eye dims hard in focus mode. */
+.gallery-viewer-top-btn{width:36px;height:36px;top:16px}
+.gallery-viewer-top-btn.close{right:16px}
+.gallery-viewer-top-btn.fav{right:56px}
+.gallery-viewer-top-btn.trash{right:104px}
+.gallery-viewer-top-btn.focus-mode{right:144px}
+.gallery-viewer-top-btn.copy{right:184px}
+.gallery-viewer-top-btn.fit-width{right:224px}
+.gallery-viewer-top-btn.actual-size{right:264px}
+/* Focus eye slides right into the corner (144px -> 16px) instead of
+ * jumping there: `right` never changes, only the transform animates,
+ * so entering and leaving focus mode are the same motion reversed. */
+.gallery-viewer-top-btn.focus-mode{
+ transform:translateX(0);will-change:transform;
+ transition:transform .45s cubic-bezier(.4,0,.2,1),opacity .25s ease,
+  background-color .15s ease,color .15s ease!important}
+.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{
+ opacity:.16!important;top:16px!important;right:144px!important;
+ transform:translateX(128px)!important}
+.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:hover,
+.gallery-viewer.focus .gallery-viewer-top-btn.focus-mode:focus-visible{
+ opacity:1!important}
+@media (prefers-reduced-motion:reduce){
+ .gallery-viewer-top-btn.focus-mode{transition:none!important}}
+/* ===== WebGL2 glass shader (web/js/glass-shader.js) =====
+   Port of kwin-effects-glass (GPL-3.0, see NOTICE.md): dual-Kawase
+   blur + SDF refraction/rim/noise drawn on one canvas under the
+   viewer chrome. Only while data-glass-shader="on" (set after the
+   first successful render); otherwise the CSS backdrop-filter glass
+   above is the fallback and renders exactly as before. While on,
+   the CSS border/inset edge is dropped — the shader rim is the one
+   edge, so no double arc. No noise/grain on the tag box at all
+   (Hanekawa 2026-12-31) and no rim ring on the round buttons. */
+.gallery-viewer .glass-shader-canvas{display:block;position:absolute;inset:0;
+ width:100%;height:100%;pointer-events:none;z-index:10008}
+.gallery-viewer.chrome-idle .glass-shader-canvas{opacity:.12;transition:opacity .6s ease}
+.gallery-viewer.focus .glass-shader-canvas{opacity:0}
+:root[data-glass-shader="on"] .gallery-viewer-meta,
+:root[data-glass-shader="on"] .gallery-viewer-meta:hover,
+:root[data-glass-shader="on"] .gallery-viewer-meta.menu-pin,
+:root[data-glass-shader="on"] .gallery-viewer-meta.band-pin{
+ /* no CSS sheen over the shader: an 8-bit gradient composited over
+    the dithered canvas requantized it and tag-box banding returned
+    (Hanekawa 2026-12-31); the shader tint/rim is the whole surface */
+ background:transparent;
+ border-color:transparent;
+ box-shadow:0 8px 32px rgb(0 0 0/.45);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-glass-shader="on"] .gallery-viewer-top-btn,
+:root[data-glass-shader="on"] .gallery-viewer-nav{
+ background:rgb(15 15 20/.08);border-color:transparent;
+ box-shadow:none;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-glass-shader="on"] .viewer-filmstrip{
+ background:rgb(8 8 12/.14);border-color:transparent;
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+/* tag pills are shader surfaces too (chip glass in the expanded
+   panel): drop the CSS border so the shader rim is the single edge;
+   the category tint fill stays over it for colour identity */
+:root[data-glass-shader="on"] .g-tag-pill{border-color:transparent}
+/* Tag visibility on bright/white images (Hanekawa 2026-12-31):
+   pastel category text needs a dark chip under it on every
+   material, not only shader glass (pill tint 0.60 there). Dark
+   backing gradient over the category fill + a tight 1px shadow
+   (the old 4px global shadow smeared at 11px; this does not).
+   Light frost/solid keep dark text on light chips, no backing. */
+.g-tag-pill{background-image:linear-gradient(rgb(10 12 18/.34),rgb(10 12 18/.34));
+ text-shadow:0 1px 2px rgb(0 0 0/.55);font-weight:550}
+[data-theme="light"]:root[data-surface="frost"] .g-tag-pill,
+[data-theme="light"]:root[data-surface="solid"] .g-tag-pill{
+ background-image:none;text-shadow:none}
+/* clearer glass needs its own readability shadow (the fallback's
+   came from the near-solid tint): title/badges/zoom + icon buttons.
+   Pills keep text-shadow:none — it smears at 11px (style.css). */
+:root[data-glass-shader="on"] .g-meta-title,
+:root[data-glass-shader="on"] .g-meta-badges,
+:root[data-glass-shader="on"] .gallery-viewer-top-btn.zoom-label{
+ text-shadow:0 1px 8px rgb(0 0 0/.55),0 0 2px rgb(0 0 0/.45)}
+:root[data-glass-shader="on"] .gallery-viewer-top-btn svg,
+:root[data-glass-shader="on"] .gallery-viewer-nav svg{
+ filter:drop-shadow(0 1px 4px rgb(0 0 0/.5))}
+/* focus mode hides the canvas; the one surviving button keeps its
+   solid CSS glass so it never floats transparent over the image */
+:root[data-glass-shader="on"] .gallery-viewer.focus .gallery-viewer-top-btn.focus-mode{
+ background:rgb(15 15 20/.8);border-color:transparent}
+
+/* Tag box follows Customize material (Hanekawa 2026-12-31): the
+   meta/tags panel uses the same frost/glass/solid choice, theme
+   tokens and lite-effects rules as every other surface. Glass
+   keeps the kwin shader + adaptive tint above; frost is the frost
+   popover recipe; solid is flat var(--surface), no blur. The
+   shader only paints the meta/pills under glass (glass-shader.js
+   surfaces()), so these rules are the whole material otherwise. */
+:root[data-surface="frost"] .gallery-viewer-meta,
+:root[data-surface="frost"] .gallery-viewer-meta:hover,
+:root[data-surface="frost"] .gallery-viewer-meta.menu-pin,
+:root[data-surface="frost"] .gallery-viewer-meta.band-pin{
+ background:var(--frost);color:var(--text-color);
+ border:1px solid var(--frost-line);
+ box-shadow:var(--frost-hi),var(--frost-shadow);
+ backdrop-filter:blur(14px) saturate(120%);
+ -webkit-backdrop-filter:blur(14px) saturate(120%)}
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta:hover,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta.menu-pin,
+:root:not([data-effects="full"])[data-surface="frost"] .gallery-viewer-meta.band-pin{
+ background:color-mix(in srgb,var(--surface) 88%,transparent);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-surface="solid"] .gallery-viewer-meta,
+:root[data-surface="solid"] .gallery-viewer-meta:hover,
+:root[data-surface="solid"] .gallery-viewer-meta.menu-pin,
+:root[data-surface="solid"] .gallery-viewer-meta.band-pin{
+ background:var(--surface);color:var(--text-color);
+ border:1px solid var(--line);box-shadow:var(--frost-shadow);
+ backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-surface="frost"] .g-meta-title,
+:root[data-surface="solid"] .g-meta-title{color:var(--title-color);text-shadow:none}
+:root[data-surface="frost"] .g-meta-badges,
+:root[data-surface="solid"] .g-meta-badges{text-shadow:none}
+:root[data-surface="frost"] .g-tag-pill,
+:root[data-surface="solid"] .g-tag-pill{
+ border-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
+[data-theme="light"]:root[data-surface="frost"] .g-tag-pill,
+[data-theme="light"]:root[data-surface="solid"] .g-tag-pill{color:var(--text-color)}
+[data-theme="light"]:root[data-surface="frost"] .g-meta-tags,
+[data-theme="light"]:root[data-surface="solid"] .g-meta-tags{
+ border-top-color:color-mix(in srgb,var(--text-color) 18%,transparent)}
+/* Tag-box banding, frost + CSS-glass fallback (Hanekawa 2026-12-31):
+   backdrop blur + translucent tint compress the image gradient into
+   8-bit plateaus (measured 110px identical runs). A 1px checker at
+   1/255 opacity is ordered dither at ~+/-0.5 LSB -- it breaks the
+   plateaus (110px -> 2px measured) and is not visible grain; the
+   removed grain was 3% fractal noise, ~8x stronger and blotchy.
+   Shader glass dithers in glass-shader.js instead. */
+:root[data-surface="frost"] .gallery-viewer-meta::before,
+:root[data-surface="glass"]:not([data-glass-shader="on"]) .gallery-viewer-meta::before{
+ content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ pointer-events:none;opacity:.0039;
+ background:repeating-conic-gradient(#fff 0 25%,#000 0 50%) 0 0/2px 2px}
+
+/* Performance/Keybinds/Library: use the width, not the height. One
+   full-width card, three compact columns (Performance+Library |
+   Keybinds+HDR | Viewer/filmstrip) instead of a tall half-width stack. */
+.pk-card{grid-column:1/-1}
+.pk-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 28px;align-items:start}
+.pk-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pk-col h3{margin:6px 0 0}
+.pk-col h3:first-child{margin-top:0}
+.pk-col .field-row{flex-wrap:wrap;min-width:0}
+.pk-col label{min-width:0}
+.pk-col input[type="text"],.pk-col input[type="number"]{min-width:0}
+.pk-col #filenameTemplate{flex:1 1 180px;width:auto}
+@media (max-width:1180px){.pk-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.pk-columns{grid-template-columns:minmax(0,1fr)}}
+.pk-col #filmstripSize{flex:0 0 72px;width:72px}
+
+/* Worker panel flat tint fixed at 25% on frost (opacity slider
+   removed 2026-12-31: at 100% glass/frost just becomes solid —
+   blur is the user control; default restored to the old 20-30%
+   range the same day). Solid keeps its full surface. */
+:root[data-surface="frost"] .console-wrapper{
+ background:color-mix(in srgb,var(--surface) 25%,transparent)!important}
+/* Worker panel blur intensity (--console-blur, Customize slider)
+   lives with the frost/glass console rules above. */
+/* STOP keeps its colour on hover (Hanekawa 2026-12-31): the generic
+   action-btn hover brightness filter recoloured it. Glow stays. */
+.action-btn.stop-btn:hover{filter:none}

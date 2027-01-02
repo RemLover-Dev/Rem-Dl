@@ -34,7 +34,7 @@ Performance & Stability:
 
 import atexit
 import hashlib
-import json
+from core import fastjson as json
 import math
 import multiprocessing
 import os
@@ -44,11 +44,21 @@ import sys
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import cast
 
 from PIL import Image, ImageChops, ImageOps
+
+from core.privacy import print_redacted
+
+try:
+    import pillow_jxl  # noqa: F401  registers the JXL plugin for Image.open
+except ImportError:  # pragma: no cover - plugin is a hard requirement
+    # Without this, .jxl signatures silently fail (kept, never deduped)
+    # unless some other module happened to register the plugin first.
+    pass
 
 # --- paths, following the same convention as core/database.py -------------
 from core.runtime_paths import app_base_dir as _app_base_dir
@@ -72,9 +82,7 @@ def normalize_source_hash(algo, value) -> str | None:
     v = value.strip().lower()
     if len(v) != n:
         return None
-    try:
-        int(v, 16)
-    except ValueError:
+    if any(c not in "0123456789abcdef" for c in v):
         return None
     return v
 
@@ -126,9 +134,14 @@ def hash_file(filepath: str) -> dict:
 
 
 # --- hashing config (tuned so palette-swaps/recolors are NOT duplicates,
-#     while resizes/recompressions/minor crops ARE) -------------------------
+#     while resizes/recompressions ARE; crops beyond ~1% and flips/rotations
+#     are NOT caught — verified empirically 2026-12-30, see dedup tests) -----
 
 MAX_DIM = 512
+# in-process decode ceiling (same as display/JXL): header dims above
+# this are rejected before load(), so a decompression bomb never
+# materializes a frame here; the file is kept, just not deduped
+MAX_DECODE_PIXELS = 160_000_000
 HASH_SIZE = 16
 GRID = 4
 COLOR_BINS = 24
@@ -235,17 +248,17 @@ _DCT_M16 = [
 def _compute_phash_pure(img: Image.Image) -> PureHash:
     gray = img.convert('L').resize((32, 32), Image.Resampling.BILINEAR)
     pixels = list(gray.tobytes())
-    T = [[0.0] * 32 for _ in range(16)]
+    trans = [[0.0] * 32 for _ in range(16)]
     for k in range(16):
         m_row = _DCT_M16[k]
         for col in range(32):
             s = 0.0
             for n in range(32):
                 s += m_row[n] * pixels[n * 32 + col]
-            T[k][col] = s
+            trans[k][col] = s
     coeffs = []
     for k in range(16):
-        t_row = T[k]
+        t_row = trans[k]
         for l in range(16):
             m_col = _DCT_M16[l]
             s = 0.0
@@ -394,15 +407,11 @@ def _content_bbox(rgb: Image.Image):
     return diff.point([0] * (BORDER_TOL + 1) + [255] * (255 - BORDER_TOL)).getbbox()
 
 
-# optional callback (path, PIL.Image) executed inside the decode worker while
-# the image is still open — lets the thumbnail pipeline share the dedup decode
-_thumb_hook = None
-
-
-def set_rescan_thumb_hook(fn) -> None:
-    """Register/clear (None) the shared-decode thumbnail builder."""
-    global _thumb_hook
-    _thumb_hook = fn
+# The shared-decode thumbnail builder is passed explicitly
+# (add_missing(thumb_hook=...)): it used to be a module global set
+# before a rescan backfill and cleared after, so a concurrent
+# download's signature decode inherited the rescan hook — and the
+# rescan's clear could strip it mid-backfill for another caller.
 
 
 def _flatten_to_rgb(img: Image.Image) -> Image.Image:
@@ -433,11 +442,45 @@ def _trim_content_rgb(rgb: Image.Image) -> Image.Image:
     return rgb
 
 
-def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, int, int]:
+def _check_decode_pixels(path: str, size=None) -> None:
+    """Reject over-cap header dims before any pixel decode. JXL needs
+    the header probe first: pillow_jxl decodes inside Image.open."""
+    if size is None and str(path).lower().endswith(".jxl"):
+        try:
+            from core import jxl_fast
+            with open(path, "rb") as fh:
+                size = jxl_fast.jxl_dimensions(fh.read(65536))
+        except Exception:
+            size = None
+    if size and size[0] > 0 and size[1] > 0 \
+            and size[0] * size[1] > MAX_DECODE_PIXELS:
+        raise ValueError(
+            f"image {size[0]}x{size[1]} exceeds the in-process pixel cap")
+
+
+@contextmanager
+def _open_capped(path: str):
+    """Image.open with the pixel cap enforced on header dims first;
+    PIL's own decompression-bomb error (dims past its limit, raised
+    inside open) becomes the same cap rejection."""
+    _check_decode_pixels(path)
+    try:
+        img = Image.open(path)
+    except Image.DecompressionBombError:
+        raise ValueError("image exceeds the in-process pixel cap") from None
+    with img:
+        _check_decode_pixels(path, img.size)
+        yield img
+
+
+def _prepare_content(path: str, work_max_dim: int = 1024,
+                     thumb_hook=None) -> tuple[Image.Image, int, int]:
     """Bounded-RAM content extraction: downscale before alpha flatten & border trim,
-    returning (trimmed_rgb, original_content_w, original_content_h)."""
-    hook = _thumb_hook
-    with Image.open(path) as img:
+    returning (trimmed_rgb, original_content_w, original_content_h).
+    thumb_hook(path, PIL.Image), when given, runs inside the decode
+    while the image is still open (shared-decode thumbnails)."""
+    hook = thumb_hook
+    with _open_capped(path) as img:
         orig_w, orig_h = img.size
         try:
             orient = img.getexif().get(0x0112, 1)
@@ -478,33 +521,9 @@ def _prepare_content(path: str, work_max_dim: int = 1024) -> tuple[Image.Image, 
     return rgb, cw, ch
 
 
-def _load_content(path: str) -> Image.Image:
-    """RGB image of just the picture: EXIF-rotated, flattened on white, margins trimmed."""
-
-    hook = _thumb_hook
-    with Image.open(path) as img:
-        img.load()
-        # one decode, several products: the backfill pass hands the freshly
-        # decoded source to a registered callback (thumbnail builder) so a
-        # cold cache doesn't decode the same 33MP image twice — the signature
-        # job decodes it once, the thumbnail reuses that decode
-        if hook is not None:
-            try:
-                hook(path, img)
-            except Exception:
-                pass
-        try:
-            if img.getexif().get(0x0112, 1) != 1:
-                img = ImageOps.exif_transpose(img)
-        except Exception:
-            pass
-        rgb = _flatten_to_rgb(img)
-    return _trim_content_rgb(rgb)
-
-
-def _prepare(path: str):
+def _prepare(path: str, thumb_hook=None):
     """(RGB thumbnail for hashing, content_w, content_h)."""
-    rgb, cw, ch = _prepare_content(path)
+    rgb, cw, ch = _prepare_content(path, thumb_hook=thumb_hook)
     if max(rgb.size) > MAX_DIM:
         scale = MAX_DIM / max(rgb.size)
         new_size = (max(1, int(rgb.width * scale)), max(1, int(rgb.height * scale)))
@@ -543,12 +562,13 @@ def sizes_comparable(new_path: str, old_path: str) -> bool:
     always smaller than the PNG/JPEG it replaced. Comparing bytes across the
     two would keep the bigger original and throw the converted file away.
     """
-    jxl = lambda p: os.path.splitext(str(p or ""))[1].lower() == ".jxl"
-    return jxl(new_path) == jxl(old_path)
+    def _is_jxl(p):
+        return os.path.splitext(str(p or ""))[1].lower() == ".jxl"
+    return _is_jxl(new_path) == _is_jxl(old_path)
 
 
-def compute_signature(path: str) -> Signature:
-    rgb, cw, ch = _prepare(path)
+def compute_signature(path: str, thumb_hook=None) -> Signature:
+    rgb, cw, ch = _prepare(path, thumb_hook=thumb_hook)
 
     return Signature(
         phash=_compute_phash_pure(rgb),
@@ -571,11 +591,12 @@ def compute_signature(path: str) -> Signature:
 _UNREADABLE = object()   # sentinel: signature job failed (corrupt/unreadable image)
 
 
-def _signature_job(path: str):
+def _signature_job(path: str, thumb_hook=None):
     """Worker: (Signature, None) or (None, error text). Module-level so a
-    process pool can pickle it."""
+    process pool can pickle it (thumb_hook only ever rides the
+    thread pool; see iter_signatures)."""
     try:
-        return compute_signature(path), None
+        return compute_signature(path, thumb_hook=thumb_hook), None
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
 
@@ -598,7 +619,7 @@ def _make_pool(kind: str, workers: int):
             return ProcessPoolExecutor(max_workers=workers,
                                        mp_context=multiprocessing.get_context("spawn"))
         except Exception as e:
-            print(f"[DEDUP] process pool unavailable ({e}); using threads")
+            print_redacted(f"[DEDUP] process pool unavailable ({e}); using threads")
     return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="dedup-hash")
 
 
@@ -640,10 +661,52 @@ def _ordered_parallel(func, items, workers=None, kind=None):
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def iter_signatures(paths, workers=None, executor=None):
+def iter_signatures(paths, workers=None, executor=None, thumb_hook=None):
     """Public: yield (path, Signature | None, error | None) in input order,
     hashing in parallel."""
-    return _ordered_parallel(_signature_job, paths, workers, executor)
+    if thumb_hook is None:
+        return _ordered_parallel(_signature_job, paths, workers, executor)
+    # A hook is an in-process callback: it cannot pickle to a
+    # process pool, so hooked batches always decode on threads.
+    from functools import partial
+    return _ordered_parallel(partial(_signature_job, thumb_hook=thumb_hook),
+                             paths, workers, "thread")
+
+
+def _hist_corr_shift(h1: list[float], h2: list[float], max_shift: int = 5) -> float:
+    """Best histogram correlation allowing a uniform bin shift per channel.
+
+    A global brightness/contrast change moves every channel's histogram
+    sideways, which collapses plain correlation (a +5% brightened re-upload
+    scored 0.62, +15% scored 0.17) even though the picture is identical.
+    Shifting bins back recovers it (0.94 / 0.91) while recolors, channel
+    swaps and grayscale stay low (<=0.66), so this only rescues exposure
+    changes, not palette changes.
+    """
+    def _shifted_corr(first, second):
+        best = -2.0
+        for shift in range(-max_shift, max_shift + 1):
+            a: list[float] = []
+            b: list[float] = []
+            for c in range(3):
+                seg1 = first[c * COLOR_BINS:(c + 1) * COLOR_BINS]
+                seg2 = second[c * COLOR_BINS:(c + 1) * COLOR_BINS]
+                a.extend(seg1)
+                b.extend(seg2[i - shift] if 0 <= i - shift < len(seg2) else 0.0
+                         for i in range(len(seg2)))
+            best = max(best, _hist_corr(a, b))
+        return best
+
+    # zero-fill truncation makes one direction lossier than the other;
+    # a duplicate judgement must not depend on argument order
+    return max(_shifted_corr(h1, h2), _shifted_corr(h2, h1))
+
+
+# exposure-change rescue path in _is_full_duplicate: stricter global bar,
+# looser grid bar (per-cell shifts are multiplicative, so bright cells move
+# more bins than dark ones and grid correlation cannot fully recover)
+SHIFT_COLOR_SIM_THRESHOLD = 0.85
+SHIFT_LOCAL_COLOR_SIM_THRESHOLD = 0.30
 
 
 def _is_full_duplicate(sig_a: Signature, sig_b: Signature) -> bool:
@@ -655,10 +718,35 @@ def _is_full_duplicate(sig_a: Signature, sig_b: Signature) -> bool:
         return False
     if (sig_a.whash - sig_b.whash) > THRESHOLDS["whash"]:
         return False
-    if _hist_corr(sig_a.color_hist, sig_b.color_hist) < COLOR_SIM_THRESHOLD:
+    if _hist_corr(sig_a.color_hist, sig_b.color_hist) >= COLOR_SIM_THRESHOLD:
+        local_sims = [_hist_corr(a, b)
+                      for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
+        if not local_sims or min(local_sims) >= LOCAL_COLOR_SIM_THRESHOLD:
+            return True
+    # exposure-changed re-upload: same structure, shifted color histograms
+    if _hist_corr_shift(sig_a.color_hist, sig_b.color_hist) < SHIFT_COLOR_SIM_THRESHOLD:
         return False
-    local_sims = [_hist_corr(a, b) for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
-    return not (local_sims and min(local_sims) < LOCAL_COLOR_SIM_THRESHOLD)
+    local_sims = [_hist_corr_shift(a, b)
+                  for a, b in zip(sig_a.grid_hists, sig_b.grid_hists)]
+    return not local_sims or min(local_sims) >= SHIFT_LOCAL_COLOR_SIM_THRESHOLD
+
+
+def is_animated(path: str) -> bool:
+    """True for multi-frame images (GIF/WebP/APNG).
+
+    Perceptual signatures only see the first frame, so two different
+    animations sharing an opening frame would hash as duplicates and one
+    would be deleted. Animated files dedupe by source hash / exact bytes
+    only, never perceptually.
+    """
+    try:
+        with Image.open(path) as img:
+            return bool(getattr(img, "is_animated", False)) and \
+                getattr(img, "n_frames", 1) > 1
+    except Exception:
+        # fail safe: an unreadable header must not let a first-frame
+        # signature delete what might be an animation
+        return True
 
 
 # --- (de)serialization helpers for storing a Signature in SQLite ----------
@@ -694,6 +782,31 @@ def _row_to_sig(row: sqlite3.Row) -> Signature:
     )
 
 
+class ClaimResult(tuple):
+    """(ok, match) pair carrying the claim's owner token.
+
+    Unpacks exactly like the plain tuple callers already use; new callers
+    pass ``result.token`` to release_source_md5 so a late release from a
+    previous owner of the same filepath cannot drop the current claim.
+    """
+
+    def __new__(cls, ok, match, token=None):
+        self = super().__new__(cls, (ok, match))
+        self.ok = ok
+        self.match = match
+        self.token = token
+        return self
+
+
+def _stat_key(path):
+    """(mtime_ns, size) identity of a file's current incarnation, or None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (int(st.st_mtime_ns), int(st.st_size))
+
+
 # --- store -------------------------------------------------------------
 
 class DedupStore:
@@ -713,6 +826,12 @@ class DedupStore:
         self.db_path = db_path
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self._lock = threading.RLock()
+        self._closed = False
+        self._pending_writes = 0
+        self._claims: dict = {}
+        self._claims_by_fp: dict = {}
+        self._claim_tokens: dict = {}
+        self._claim_seq = 0
         self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=30.0)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
@@ -722,10 +841,8 @@ class DedupStore:
             for key in _phash_bucket_keys(value):
                 self._phash_buckets.setdefault(key, set()).add(row_id)
         # writes since the last commit — see _maybe_commit_locked
-        self._pending_writes = 0
-        # in-flight source-md5 claims: {md5: filepath} + reverse, guarded by _lock
-        self._claims: dict = {}
-        self._claims_by_fp: dict = {}
+        # in-flight source-md5 claims: {md5: (filepath, token)} + reverse
+        # {filepath: md5} + per-filepath owner refcount, guarded by _lock
 
     def _init_schema(self):
         with self._lock:
@@ -816,14 +933,74 @@ class DedupStore:
             )
             self._conn.commit()
 
+    def _check_open_locked(self):
+        if self._closed:
+            # A closed store stays closed: using its dead connection was
+            # swallowed upstream as "not a duplicate", and resurrecting
+            # it would leave two live stores on one DB.
+            raise RuntimeError("dedup store is closed")
+
+    def _rebuild_index_locked(self):
+        self._phash_index = self._load_phash_index()
+        self._phash_buckets = {}
+        for row_id, value in self._phash_index.items():
+            for key in _phash_bucket_keys(value):
+                self._phash_buckets.setdefault(key, set()).add(row_id)
+
+    def _rollback_locked(self):
+        """Roll back AND resync the in-memory index with what survived.
+
+        add() indexes rows before the batched commit, so a bare rollback
+        (an unrelated writer failing) discarded up to 31 indexed rows
+        from the DB while the index kept matching against ghosts.
+        """
+        try:
+            self._conn.rollback()
+        finally:
+            self._pending_writes = 0
+            self._rebuild_index_locked()
+
+    def _commit_locked(self):
+        """Commit now and reset the batch counter (caller holds the lock).
+
+        On failure the transaction is rolled back and the index rebuilt,
+        so index and DB never diverge silently.
+        """
+        try:
+            self._conn.commit()
+        except BaseException:
+            self._rollback_locked()
+            raise
+        self._pending_writes = 0
+
+    @contextmanager
+    def _savepoint_locked(self, name):
+        """Isolate one writer's failure from batched pending adds.
+
+        Only nested when a transaction is already open (pending adds):
+        a savepoint that starts the transaction would commit on RELEASE,
+        defeating the batching. With no open transaction a plain
+        rollback loses nothing but this writer's own work.
+        """
+        if not self._conn.in_transaction:
+            yield
+            return
+        self._conn.execute(f"SAVEPOINT {name}")
+        try:
+            yield
+        except BaseException:
+            self._conn.execute(f"ROLLBACK TO {name}")
+            self._conn.execute(f"RELEASE {name}")
+            raise
+        self._conn.execute(f"RELEASE {name}")
+
     def _maybe_commit_locked(self):
         """One fsync per downloaded image makes batches crawl. Commit every
         32 writes instead; close() flushes the rest. A crash mid-batch loses
         at most 32 dedup rows — the rescan backfill re-hashes them."""
         self._pending_writes += 1
         if self._pending_writes >= 32:
-            self._conn.commit()
-            self._pending_writes = 0
+            self._commit_locked()
 
     def _load_phash_index(self):
         with self._lock:
@@ -838,7 +1015,7 @@ class DedupStore:
             if dropped:
                 # unparseable rows are excluded from matching — say so once
                 # instead of silently shrinking the dedup coverage
-                print(f"[DEDUP] {dropped} rows with unparseable phash skipped at startup")
+                print_redacted(f"[DEDUP] {dropped} rows with unparseable phash skipped at startup")
             return index
 
     def _index_put_locked(self, row_id: int, value: int):
@@ -870,22 +1047,60 @@ class DedupStore:
                         out.update(bucket)
         return list(out)
 
-    def _prune_ids(self, ids: list[int]):
+    def _prune_ids(self, ids, expected=None):
+        """Delete ghost rows, revalidating each under the lock.
+
+        `expected` maps id -> filepath observed when the row was judged
+        stale. Between that judgement and here the row may have been
+        repointed at a live file (relocate / keep-larger) or the file
+        may have come back — deleting by bare id then removes a live
+        record (ABA). A failed prune rolls back to its savepoint so a
+        partial prune never rides the next unrelated commit, and pending
+        batched adds survive it.
+        """
         if not ids:
             return
-        placeholders = ",".join("?" * len(ids))
         with self._lock:
+            self._check_open_locked()
+            had_txn = self._conn.in_transaction
             try:
-                self._conn.execute(f"DELETE FROM image_hashes WHERE id IN ({placeholders})", ids)
-                self._conn.execute(
-                    f"DELETE FROM source_hashes WHERE image_id IN ({placeholders})", ids)
-                self._conn.commit()
-                for i in ids:
+                with self._savepoint_locked("prune"):
+                    doomed = []
+                    for row_id in ids:
+                        row = self._conn.execute(
+                            "SELECT filepath FROM image_hashes WHERE id = ?",
+                            (row_id,)).fetchone()
+                        if row is None:
+                            continue
+                        if expected is not None:
+                            if row["filepath"] != expected.get(row_id):
+                                continue
+                            if os.path.exists(row["filepath"]):
+                                continue
+                        doomed.append(row_id)
+                    if doomed:
+                        placeholders = ",".join("?" * len(doomed))
+                        self._conn.execute(
+                            f"DELETE FROM image_hashes WHERE id IN ({placeholders})",
+                            doomed)
+                        self._conn.execute(
+                            f"DELETE FROM source_hashes WHERE image_id IN ({placeholders})",
+                            doomed)
+                self._commit_locked()
+                for i in doomed:
                     self._index_pop_locked(i)
             except Exception as e:
-                print(f"[DEDUP] Error pruning stale IDs: {e}")
+                if self._closed:
+                    raise
+                if not had_txn and self._conn.in_transaction:
+                    # no savepoint shielded this prune: undo its partial
+                    # work instead of letting the next commit flush it
+                    self._rollback_locked()
+                print_redacted(f"[DEDUP] Error pruning stale IDs: {e}")
 
     def find_duplicate(self, sig: Signature) -> sqlite3.Row | None:
+        with self._lock:
+            self._check_open_locked()
         candidate_ids = self._candidate_ids(sig.phash)
         if not candidate_ids:
             return None
@@ -897,49 +1112,74 @@ class DedupStore:
             )
             rows = cur.fetchall()
 
-        stale_ids = []
+        stale_ids = {}
         matched_row = None
         for row in rows:
             candidate_sig = _row_to_sig(row)
             if _is_full_duplicate(sig, candidate_sig):
                 matched_fp = row["filepath"]
                 if os.path.exists(matched_fp):
+                    if is_animated(matched_fp):
+                        # stored signature is only its first frame (legacy
+                        # rows included): never delete a candidate against it
+                        continue
                     matched_row = row
                     break
-                else:
-                    # Previous download was deleted from disk: remove ghost record
-                    stale_ids.append(row["id"])
+                # Previous download was deleted from disk: remove ghost record
+                stale_ids[row["id"]] = matched_fp
 
         if stale_ids:
-            self._prune_ids(stale_ids)
+            self._prune_ids(list(stale_ids), expected=stale_ids)
 
         return matched_row
 
     def add(self, filepath: str, sig: Signature, site: str | None = None, post_id: str | None = None,
-            source_md5: str | None = None, generated_hashes: dict | None = None) -> int:
+            source_md5: str | None = None, generated_hashes: dict | None = None,
+            only_if_missing: bool = False) -> int | None:
+        """Insert one signature row; returns its id (None when
+        only_if_missing and a row for `filepath` already exists — the
+        add_missing backfill hashes from a snapshot, so a concurrent
+        insert of the same path must not become a duplicate row)."""
         src = normalize_any_source_hash(source_md5)
         extras = normalize_generated_hashes(generated_hashes)
         data = _sig_to_row(sig)
         with self._lock:
-            cur = self._conn.execute(
+            self._check_open_locked()
+            if only_if_missing and self._conn.execute(
+                    "SELECT 1 FROM image_hashes WHERE filepath = ?",
+                    (filepath,)).fetchone() is not None:
+                return None
+            had_txn = self._conn.in_transaction
+            try:
+                with self._savepoint_locked("add_row"):
+                    new_id = self._insert_row_locked(
+                        filepath, sig, site, post_id, src, extras, data)
+            except BaseException:
+                if not had_txn and self._conn.in_transaction:
+                    self._rollback_locked()
+                raise
+            self._index_put_locked(new_id, int(data["phash"], 16))
+            self._maybe_commit_locked()
+        return new_id
+
+    def _insert_row_locked(self, filepath, sig, site, post_id, src, extras, data):
+        cur = self._conn.execute(
                 """INSERT INTO image_hashes
                    (filepath, site, post_id, phash, dhash, ahash, whash,
                     color_hist, grid_hists, added_at, sig_ver, content_w, content_h)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (filepath, site, post_id, data["phash"], data["dhash"],
-                 data["ahash"], data["whash"], data["color_hist"],
-                 data["grid_hists"], time.time(), SIG_VERSION,
-                 sig.content_w, sig.content_h),
-            )
-            new_id = cur.lastrowid
-            if new_id is None:
-                raise RuntimeError("failed to insert image hash row")
-            self._index_put_locked(new_id, int(data["phash"], 16))
-            if src:
-                self._add_source_hash_locked(new_id, site, src[1], src[0])
-            for algo, value in extras.items():
-                self._add_source_hash_locked(new_id, site, value, algo)
-            self._maybe_commit_locked()
+            (filepath, site, post_id, data["phash"], data["dhash"],
+             data["ahash"], data["whash"], data["color_hist"],
+             data["grid_hists"], time.time(), SIG_VERSION,
+             sig.content_w, sig.content_h),
+        )
+        new_id = cur.lastrowid
+        if new_id is None:
+            raise RuntimeError("failed to insert image hash row")
+        if src:
+            self._add_source_hash_locked(new_id, site, src[1], src[0])
+        for algo, value in extras.items():
+            self._add_source_hash_locked(new_id, site, value, algo)
         return new_id
 
     def _add_source_hash_locked(self, image_id: int, site: str | None, digest: str,
@@ -953,8 +1193,14 @@ class DedupStore:
             )
             return cur.rowcount > 0
         except Exception as e:
-            print(f"[DEDUP] source hash insert failed: {e}")
+            print_redacted(f"[DEDUP] source hash insert failed: {e}")
             return False
+
+    # Attached source hashes commit immediately (via _commit_locked)
+    # instead of _maybe_commit_locked: an attach is the only record that
+    # another site serves this image, and nothing re-derives it after a
+    # crash (the duplicate file is deleted), so it must not sit in the
+    # implicit transaction waiting for 32 unrelated writes.
 
     def add_source_hash(self, image_id: int, site: str, value: str, algo: str = "md5") -> bool:
         """Public: record another site's hash for an already-stored image."""
@@ -962,7 +1208,23 @@ class DedupStore:
         if digest is None or image_id is None:
             return False
         with self._lock:
-            return self._add_source_hash_locked(int(image_id), site, digest, algo)
+            self._check_open_locked()
+            if self._conn.execute(
+                    "SELECT 1 FROM image_hashes WHERE id = ?",
+                    (int(image_id),)).fetchone() is None:
+                return False  # no orphan source hashes for a gone row
+            had_txn = self._conn.in_transaction
+            try:
+                with self._savepoint_locked("add_source_hash"):
+                    added = self._add_source_hash_locked(
+                        int(image_id), site, digest, algo)
+            except BaseException:
+                if not had_txn and self._conn.in_transaction:
+                    self._rollback_locked()
+                raise
+            if added:
+                self._commit_locked()
+            return added
 
     def _find_source_locked(self, digest: str) -> sqlite3.Row | None:
         """Image row for a hash whose file still exists; prunes rows whose file is gone.
@@ -975,15 +1237,15 @@ class DedupStore:
             "JOIN image_hashes ih ON ih.id = sh.image_id WHERE sh.hash = ?",
             (digest,),
         ).fetchall()
-        stale_ids = []
+        stale_ids = {}
         matched = None
         for row in rows:
             if os.path.exists(row["filepath"]):
                 matched = row
                 break
-            stale_ids.append(row["id"])
+            stale_ids[row["id"]] = row["filepath"]
         if stale_ids:
-            self._prune_ids(stale_ids)
+            self._prune_ids(list(stale_ids), expected=stale_ids)
         return matched
 
     def claim_source_md5(self, md5: str, filepath: str):
@@ -995,23 +1257,56 @@ class DedupStore:
         (`match` is None).
         """
         with self._lock:
+            self._check_open_locked()
             match = self._find_source_locked(md5)
             if match is not None:
-                return False, match
+                return ClaimResult(False, match)
             owner = self._claims.get(md5)
-            if owner is not None and owner != filepath:
-                return False, None
-            self._claims[md5] = filepath
+            if owner is not None and owner[0] != filepath:
+                return ClaimResult(False, None)
+            prior = self._claims_by_fp.get(filepath)
+            if prior is not None and prior != md5:
+                # filepath re-claimed under a new digest: free the old
+                # one or it stays reserved forever after release
+                old = self._claims.get(prior)
+                if old is not None and old[0] == filepath:
+                    del self._claims[prior]
+                self._claim_tokens[filepath] = set()
+            # Same filepath claiming again is a second owner (a re-queued
+            # download reusing the path), not the same claim: refcount it
+            # and mint a fresh token, so the first owner's late release
+            # cannot drop the second owner's reservation.
+            self._claim_seq += 1
+            token = self._claim_seq
+            self._claims[md5] = (filepath, token)
             self._claims_by_fp[filepath] = md5
-            return True, None
+            self._claim_tokens.setdefault(filepath, set()).add(token)
+            return ClaimResult(True, None, token)
 
-    def release_source_md5(self, filepath: str):
-        """Release the in-flight claim held for `filepath` (idempotent)."""
+    def release_source_md5(self, filepath: str, token=None):
+        """Release one owner's in-flight claim for `filepath` (idempotent).
+
+        With `token` (from the ClaimResult), only that owner's claim is
+        released — a stale token is a no-op. Without one, one owner
+        reference is dropped; the reservation survives until the last
+        owner of the filepath releases.
+        """
         with self._lock:
             md5 = self._claims_by_fp.get(filepath)
             if md5 is None:
                 return
-            if self._claims.get(md5) == filepath:
+            owner = self._claims.get(md5)
+            tokens = self._claim_tokens.get(filepath, set())
+            if token is not None:
+                if token not in tokens:
+                    return  # stale/already-released owner: no-op
+                tokens.discard(token)
+            elif tokens:
+                tokens.pop()
+            if tokens:
+                return
+            self._claim_tokens.pop(filepath, None)
+            if owner is not None and owner[0] == filepath:
                 del self._claims[md5]
             del self._claims_by_fp[filepath]
 
@@ -1048,6 +1343,8 @@ class DedupStore:
         `signature` lets a caller that already hashed the file (see
         check_and_add_many) skip the hashing here.
         """
+        with self._lock:
+            self._check_open_locked()
         src = normalize_any_source_hash(source_md5)
         extras = normalize_generated_hashes(generated_hashes)
 
@@ -1056,10 +1353,18 @@ class DedupStore:
             # hashes — the API-claimed source digest (any supported type) and
             # every format computed from the bytes this site served — so a
             # later listing from any of its sites dedupes pre-download
+            added = False
             if src:
-                self._add_source_hash_locked(image_id, site, src[1], src[0])
+                added = self._add_source_hash_locked(
+                    image_id, site, src[1], src[0]) or added
             for algo, value in extras.items():
-                self._add_source_hash_locked(image_id, site, value, algo)
+                added = self._add_source_hash_locked(
+                    image_id, site, value, algo) or added
+            if added:
+                # durable now: the candidate file is about to be deleted,
+                # so a crash before the next batched commit would lose
+                # this site's hashes for good (see _commit_locked)
+                self._commit_locked()
 
         if src:
             with self._lock:
@@ -1074,6 +1379,11 @@ class DedupStore:
                         matched_post_id=match["post_id"],
                         matched_by="source_md5",
                     )
+        if is_animated(filepath):
+            # first-frame signature would false-match other animations (and
+            # a stored row for it would false-match static first frames);
+            # source-hash dedup above already had its chance
+            return DedupResult(is_duplicate=False, filepath=filepath)
         if signature is _UNREADABLE:
             return DedupResult(is_duplicate=False, filepath=filepath)
         try:
@@ -1142,20 +1452,24 @@ class DedupStore:
         data = _sig_to_row(sig)
         new_site = site if site is not None else match["site"]
         new_pid = post_id if site is not None else match["post_id"]
+        had_txn = self._conn.in_transaction
         try:
-            self._conn.execute(
-                "UPDATE image_hashes SET filepath = ?, site = ?, post_id = ?, "
-                "phash = ?, dhash = ?, ahash = ?, whash = ?, "
-                "color_hist = ?, grid_hists = ?, sig_ver = ?, added_at = ?, "
-                "content_w = ?, content_h = ? WHERE id = ?",
-                (new_path, new_site, new_pid, data["phash"], data["dhash"],
-                 data["ahash"], data["whash"], data["color_hist"], data["grid_hists"],
-                 SIG_VERSION, time.time(), sig.content_w, sig.content_h, match["id"]),
-            )
-            self._conn.commit()
+            with self._savepoint_locked("keep_larger"):
+                self._conn.execute(
+                    "UPDATE image_hashes SET filepath = ?, site = ?, post_id = ?, "
+                    "phash = ?, dhash = ?, ahash = ?, whash = ?, "
+                    "color_hist = ?, grid_hists = ?, sig_ver = ?, added_at = ?, "
+                    "content_w = ?, content_h = ? WHERE id = ? AND filepath = ?",
+                    (new_path, new_site, new_pid, data["phash"], data["dhash"],
+                     data["ahash"], data["whash"], data["color_hist"], data["grid_hists"],
+                     SIG_VERSION, time.time(), sig.content_w, sig.content_h,
+                     match["id"], old_path),
+                )
+            self._commit_locked()
         except Exception as e:
-            self._conn.rollback()
-            print(f"[DEDUP] keep-larger swap failed, keeping stored file: {e}")
+            if not had_txn and self._conn.in_transaction:
+                self._rollback_locked()
+            print_redacted(f"[DEDUP] keep-larger swap failed, keeping stored file: {e}")
             return DedupResult(
                 is_duplicate=True, filepath=new_path, matched_path=old_path,
                 matched_site=match["site"], matched_post_id=match["post_id"])
@@ -1171,7 +1485,7 @@ class DedupStore:
                 # The DB points at the larger new file, but the stale file may
                 # still be present. Do not announce a completed replacement
                 # cleanup until its physical removal actually succeeded.
-                print(f"[DEDUP] could not remove replaced file {old_path}: {e}")
+                print_redacted(f"[DEDUP] could not remove replaced file {old_path}: {e}")
         return DedupResult(
             is_duplicate=False, filepath=new_path, matched_path=old_path,
             matched_site=match["site"], matched_post_id=match["post_id"],
@@ -1216,14 +1530,16 @@ class DedupStore:
                 if i in need_set:
                     _path, sig, err = next(gen)
                     if sig is None:
-                        print(f"[DEDUP] could not hash {it['filepath']}: {err}")
+                        print_redacted(f"[DEDUP] could not hash {it['filepath']}: {err}")
                         signature = _UNREADABLE
                     else:
                         signature = sig
                 try:
                     res = self.check_and_add(signature=signature, **it)
                 except Exception as e:
-                    print(f"[DEDUP] check failed for {it['filepath']}: {e}")
+                    if self._closed:
+                        raise  # closed store is not "not a duplicate"
+                    print_redacted(f"[DEDUP] check failed for {it['filepath']}: {e}")
                     res = DedupResult(is_duplicate=False, filepath=it["filepath"])
                 results.append(res)
                 if progress:
@@ -1262,48 +1578,64 @@ class DedupStore:
         the next run.
         """
         with self._lock:
+            self._check_open_locked()
             rows = self._conn.execute(
                 "SELECT id, filepath FROM image_hashes WHERE sig_ver < ?", (SIG_VERSION,)
             ).fetchall()
-        live = [r for r in rows if os.path.isfile(r["filepath"])]
+        # capture each file's incarnation: hashing takes a while, and a
+        # file replaced at the same path (ABA) must not receive the old
+        # file's signature
+        live = [(r, _stat_key(r["filepath"])) for r in rows
+                if os.path.isfile(r["filepath"])]
         done = 0
-        gen = iter_signatures([r["filepath"] for r in live], workers)
+        gen = iter_signatures([r["filepath"] for r, _ in live], workers)
         try:
-            for row, (fp, sig, err) in zip(live, gen):
+            for (row, stat_key), (fp, sig, err) in zip(live, gen):
                 if sig is None:
-                    print(f"[DEDUP] rehash failed for {fp}: {err}")
+                    print_redacted(f"[DEDUP] rehash failed for {fp}: {err}")
                     continue
+                if _stat_key(fp) != stat_key:
+                    continue  # file changed under us; next run rehashes it
                 data = _sig_to_row(sig)
                 try:
                     with self._lock:
+                        self._check_open_locked()
+                        if _stat_key(fp) != stat_key:
+                            continue
                         cur = self._conn.execute(
                             "UPDATE image_hashes SET phash = ?, dhash = ?, ahash = ?, whash = ?, "
                             "color_hist = ?, grid_hists = ?, sig_ver = ?, "
-                            "content_w = ?, content_h = ? WHERE id = ? AND filepath = ?",
+                            "content_w = ?, content_h = ? "
+                            "WHERE id = ? AND filepath = ? AND sig_ver < ?",
                             (data["phash"], data["dhash"], data["ahash"], data["whash"],
                              data["color_hist"], data["grid_hists"], SIG_VERSION,
-                             sig.content_w, sig.content_h, row["id"], fp),
+                             sig.content_w, sig.content_h, row["id"], fp,
+                             SIG_VERSION),
                         )
                         if cur.rowcount:
                             self._index_put_locked(row["id"], int(data["phash"], 16))
                             done += 1
                             if done % 50 == 0:
-                                self._conn.commit()
+                                self._commit_locked()
                 except Exception as e:  # store closed mid-run, etc.
-                    print(f"[DEDUP] rehash stopped: {e}")
+                    with self._lock:
+                        if not self._closed and self._conn.in_transaction:
+                            self._rollback_locked()
+                    print_redacted(f"[DEDUP] rehash stopped: {e}")
                     break
         finally:
             gen.close()
         try:
             with self._lock:
-                self._conn.commit()
+                if not self._closed:
+                    self._commit_locked()
         except Exception:
             pass
         if done:
-            print(f"[DEDUP] re-hashed {done} stored images with the current pipeline")
+            print_redacted(f"[DEDUP] re-hashed {done} stored images with the current pipeline")
         return done
 
-    def add_missing(self, entries, workers=None) -> int:
+    def add_missing(self, entries, workers=None, thumb_hook=None) -> int:
         """Hash image files that have no record yet (e.g. added manually).
 
         `entries` is an iterable of (absolute filepath, site). Files already
@@ -1311,6 +1643,7 @@ class DedupStore:
         Hashing runs in parallel. Returns the number of records added.
         """
         with self._lock:
+            self._check_open_locked()
             existing = {r["filepath"] for r in self._conn.execute("SELECT filepath FROM image_hashes")}
         todo = []
         for filepath, site in entries:
@@ -1320,7 +1653,8 @@ class DedupStore:
             existing.add(fp)
             todo.append((fp, site))
         added = 0
-        gen = iter_signatures([fp for fp, _ in todo], workers)
+        gen = iter_signatures([fp for fp, _ in todo], workers,
+                              thumb_hook=thumb_hook)
         try:
             # pace the backfill: sleep between signatures hands cores back to
             # thumbnail decodes — the user's first gallery view must not wait
@@ -1329,12 +1663,18 @@ class DedupStore:
                 if i and i % 4 == 0:
                     time.sleep(0.03)
                 if sig is None:
-                    print(f"[DEDUP] backfill failed for {fp}: {err}")
+                    print_redacted(f"[DEDUP] backfill failed for {fp}: {err}")
                     continue
                 try:
-                    self.add(fp, sig, site=site)
+                    # recheck at insert time: a concurrent download may
+                    # have recorded this path while we hashed the snapshot
+                    if self.add(fp, sig, site=site,
+                                only_if_missing=True) is None:
+                        continue
                 except Exception as e:
-                    print(f"[DEDUP] backfill failed for {fp}: {e}")
+                    if self._closed:
+                        raise
+                    print_redacted(f"[DEDUP] backfill failed for {fp}: {e}")
                     continue
                 added += 1
         finally:
@@ -1358,19 +1698,22 @@ class DedupStore:
         Returns the number of images that gained pairs.
         """
         with self._lock:
+            self._check_open_locked()
             rows = self._conn.execute(
                 "SELECT ih.id, ih.filepath, ih.site FROM image_hashes ih "
                 "LEFT JOIN source_hashes sh ON sh.image_id = ih.id "
                 "WHERE sh.id IS NULL"
             ).fetchall()
-        # a gone file is skipped; the stale-prune removes the row on lookup
-        live = [r for r in rows if os.path.isfile(r["filepath"])]
+        # a gone file is skipped; the stale-prune removes the row on lookup.
+        # Stat keys pin each file's incarnation (ABA guard at write time).
+        live = [(r, _stat_key(r["filepath"])) for r in rows
+                if os.path.isfile(r["filepath"])]
         done = 0
-        gen = _ordered_parallel(_hash_job, [r["filepath"] for r in live], workers, "thread")
+        gen = _ordered_parallel(_hash_job, [r["filepath"] for r, _ in live], workers, "thread")
         try:
-            for row, (filepath, hashes, err) in zip(live, gen):
+            for (row, stat_key), (filepath, hashes, err) in zip(live, gen):
                 if hashes is None:
-                    print(f"[DEDUP] source-hash generation failed for {filepath}: {err}")
+                    print_redacted(f"[DEDUP] source-hash generation failed for {filepath}: {err}")
                     continue
                 pairs = []
                 m = re.search(r'(?<![0-9a-f])([0-9a-f]{32})(?![0-9a-f])',
@@ -1379,46 +1722,76 @@ class DedupStore:
                     pairs.append(("md5", m.group(1)))
                 pairs.extend(hashes.items())
                 with self._lock:
-                    added = False
-                    for algo, value in pairs:
-                        added = self._add_source_hash_locked(
-                            row["id"], row["site"], value, algo) or added
-                    if added:
-                        self._conn.commit()
-                        done += 1
+                    self._check_open_locked()
+                    # The row/file may have moved on while we hashed:
+                    # attaching these hashes to a repointed row (or a
+                    # replaced file at the same path) would poison it.
+                    current = self._conn.execute(
+                        "SELECT filepath, site FROM image_hashes WHERE id = ?",
+                        (row["id"],)).fetchone()
+                    if current is None or current["filepath"] != filepath \
+                            or current["site"] != row["site"] \
+                            or _stat_key(filepath) != stat_key:
+                        continue
+                    had_txn = self._conn.in_transaction
+                    try:
+                        with self._savepoint_locked("backfill_hashes"):
+                            added = False
+                            for algo, value in pairs:
+                                added = self._add_source_hash_locked(
+                                    row["id"], row["site"], value, algo) or added
+                        if added:
+                            self._commit_locked()
+                            done += 1
+                    except Exception as e:
+                        if not had_txn and self._conn.in_transaction:
+                            self._rollback_locked()
+                        print_redacted(
+                            f"[DEDUP] source-hash backfill stopped: {e}")
+                        break
         finally:
             gen.close()
         if done:
-            print(f"[DEDUP] generated source hashes for {done} stored images")
+            print_redacted(f"[DEDUP] generated source hashes for {done} stored images")
         return done
 
     def relocate_filepath(self, old, new):
         """Keep source-hash/perceptual identities attached to a replaced image."""
         with self._lock:
+            self._check_open_locked()
+            had_txn = self._conn.in_transaction
             try:
-                self._conn.execute('UPDATE image_hashes SET filepath = ? WHERE filepath = ?', (new, old))
-                self._conn.commit()
+                with self._savepoint_locked("relocate"):
+                    self._conn.execute('UPDATE image_hashes SET filepath = ? WHERE filepath = ?', (new, old))
+                self._commit_locked()
             except BaseException:
-                self._conn.rollback()
+                if not had_txn and self._conn.in_transaction:
+                    self._rollback_locked()
                 raise
 
     def remove_by_filepath(self, filepath: str):
         with self._lock:
+            self._check_open_locked()
+            had_txn = self._conn.in_transaction
             try:
-                cur = self._conn.execute("SELECT id FROM image_hashes WHERE filepath = ?", (filepath,))
-                ids = [r["id"] for r in cur.fetchall()]
+                with self._savepoint_locked("remove_by_filepath"):
+                    cur = self._conn.execute("SELECT id FROM image_hashes WHERE filepath = ?", (filepath,))
+                    ids = [r["id"] for r in cur.fetchall()]
+                    if ids:
+                        self._conn.execute("DELETE FROM image_hashes WHERE filepath = ?", (filepath,))
+                        placeholders = ",".join("?" * len(ids))
+                        self._conn.execute(
+                            f"DELETE FROM source_hashes WHERE image_id IN ({placeholders})", ids)
                 if ids:
-                    self._conn.execute("DELETE FROM image_hashes WHERE filepath = ?", (filepath,))
-                    placeholders = ",".join("?" * len(ids))
-                    self._conn.execute(
-                        f"DELETE FROM source_hashes WHERE image_id IN ({placeholders})", ids)
-                    self._conn.commit()
+                    self._commit_locked()
                     for i in ids:
                         self._index_pop_locked(i)
             except Exception as e:
-                # half a prune must never ride the next unrelated commit
-                self._conn.rollback()
-                print(f"[DEDUP] Error removing filepath: {e}")
+                # half a prune must never ride the next unrelated commit,
+                # and pending batched adds must survive the failure
+                if not had_txn and self._conn.in_transaction:
+                    self._rollback_locked()
+                print_redacted(f"[DEDUP] Error removing filepath: {e}")
 
     def count_missing_files(self) -> int:
         """Count records whose file is gone from disk. On request they are
@@ -1431,25 +1804,42 @@ class DedupStore:
 
     def count(self) -> int:
         with self._lock:
+            self._check_open_locked()
             return self._conn.execute("SELECT COUNT(*) AS c FROM image_hashes").fetchone()["c"]
 
     def clear(self):
         with self._lock:
-            self._conn.execute("DELETE FROM image_hashes")
-            self._conn.execute("DELETE FROM source_hashes")
-            self._conn.commit()
+            self._check_open_locked()
+            had_txn = self._conn.in_transaction
+            try:
+                with self._savepoint_locked("clear"):
+                    self._conn.execute("DELETE FROM image_hashes")
+                    self._conn.execute("DELETE FROM source_hashes")
+                self._commit_locked()
+            except BaseException:
+                if not had_txn and self._conn.in_transaction:
+                    self._rollback_locked()
+                raise
             self._phash_index = {}
             self._phash_buckets = {}
 
     def close(self):
         with self._lock:
+            if self._closed:
+                return
+            self._closed = True
             self._claims.clear()
             self._claims_by_fp.clear()
+            self._claim_tokens.clear()
             try:
                 self._conn.commit()
+                self._pending_writes = 0
                 self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
             except Exception:
-                pass
+                try:
+                    self._conn.rollback()
+                except Exception:
+                    pass
             try:
                 self._conn.close()
             except Exception:

@@ -3,11 +3,13 @@
     'use strict';
     const $ = id => document.getElementById(id);
     const active = job => ['scanning', 'running', 'cancelling'].includes(job.state);
-    let requestEpoch = 0, starting = false;
-    let polling = null, fetching = false, busy = false, job = {state: 'idle'}, resultSignature = '';
-    async function api(url, body) {
-        const response = await fetch(url, body === undefined ? {cache:'no-store'} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-        const data = await response.json();
+    let requestEpoch = 0, starting = false, browsing = false;
+    let polling = null, fetching = false, refreshQueued = false, busy = false, job = {state: 'idle'}, resultSignature = '', pollFailures = 0;
+    async function api(url, body, options) {
+        const response = await fetch(url, body === undefined
+            ? {cache:'no-store', ...(options || {})}
+            : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Request failed. Refresh status to retry.');
         return data;
     }
@@ -24,7 +26,7 @@
         }[mode];
     }
     function controls() {
-        busy = starting || active(job);
+        busy = starting || browsing || active(job);
         for (const id of ['jxlStart','jxlPath','jxlMode','jxlBrowseFile','jxlBrowseFolder','jxlRecursive']) $(id).disabled = busy;
         $('jxlCancel').disabled = !active(job) || job.state === 'cancelling';
         $('jxlReveal').disabled = !job.output || !(job.completed > 0);
@@ -38,6 +40,7 @@
         // while the job is active even from another tab, so this stays live
         const dot = $('jxlDot');
         if (dot) dot.style.display = active(job) ? 'inline-block' : 'none';
+        window.__syncSettingsLabel?.();
         const done = (job.completed || 0) + (job.failed || 0);
         // in-flight encodes add a fractional step so the bar moves inside a file
         const inflight = job.progress || 0;
@@ -55,53 +58,69 @@
         if (signature !== resultSignature) {
             resultSignature = signature;
             if (job.completed > 0 && typeof window.invalidateGalleryBuffer === 'function') window.invalidateGalleryBuffer();
+            const focusedToken = document.activeElement && $('jxlResults').contains(document.activeElement)
+                ? document.activeElement.dataset.token : null;
             $('jxlResults').replaceChildren();
-            for (const row of (job.results || []).slice().reverse()) {
+            for (const row of (job.results || []).slice(-100).reverse()) {
                 const item = document.createElement('div'); item.className = 'jxl-result';
                 const text = document.createElement('span');
                 text.textContent = row.error ? `${row.source}\nFailed: ${row.error} · original kept` : `${row.output}\n${size(row.input_bytes)} → ${size(row.output_bytes)} · ${row.tag_lines ? 'embedded tags and categories verified' : 'no embedded Rems tags in source'}${row.metrics && row.metrics.exact ? ' · lossless verified' : ''}`;
                 item.append(text);
                 if (!row.error && row.comparison_available) {
-                    const button = document.createElement('button'); button.className = 'action-btn'; button.type = 'button'; button.textContent = 'Compare';
+                    const button = document.createElement('button'); button.className = 'action-btn'; button.type = 'button'; button.textContent = 'Compare'; button.dataset.token = row.token;
                     button.onclick = () => comparison.open(row.token, button);
                     item.append(button);
                 }
                 $('jxlResults').append(item);
             }
             if (done > 100) { const note = document.createElement('p'); note.textContent = 'Showing the last 100 results. Completed images are in their original folders. Compare is available for the latest replacement.'; $('jxlResults').append(note); }
+            if (focusedToken) {
+                const replacement = [...$('jxlResults').querySelectorAll('button[data-token]')]
+                    .find(button => button.dataset.token === focusedToken);
+                (replacement || $('jxlStart')).focus();
+            }
         }
     }
     function schedule() {
         clearTimeout(polling); polling = null;
-        if (active(job)) polling = setTimeout(refresh, 1000);
+        if (active(job)) polling = setTimeout(refresh, Math.min(1000 * 2 ** pollFailures, 10000));
     }
     async function refresh() {
-        if (fetching) return;
+        // A refresh requested mid-fetch (start/cancel error resync, entering
+        // Settings) was dropped, and the in-flight reply is epoch-stale, so
+        // nothing ever resynced. Queue one follow-up instead.
+        if (fetching) { refreshQueued = true; return; }
         clearTimeout(polling); polling = null; fetching = true;
         const epoch = requestEpoch;
         try {
-            const data = await api('/api/jxl/status');
+            const data = await api('/api/jxl/status', undefined,
+                typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? {signal: AbortSignal.timeout(10000)} : undefined);
             if (epoch !== requestEpoch) return;
+            pollFailures = 0;
             render(data.job);
             if (!data.codec_available && !active(job)) {
                 $('jxlStart').disabled = true;
-                $('jxlStatus').textContent = 'Install the JPEG XL add-on in the Python environment running Rems-Dl: python -m pip install -r requirements-jxl.txt, then restart.';
+                $('jxlStatus').textContent = 'Install the JPEG XL add-on in the Python environment running Rems-Dl: python -m pip install pillow-jxl-plugin, then restart.';
             }
             schedule();
         } catch (error) {
             if (epoch === requestEpoch) {
+                pollFailures++;
                 $('jxlStatus').textContent = error.message;
                 // a single failed poll must not stop the live bar for good
                 if (active(job)) schedule();
             }
         }
-        finally { fetching = false; }
+        finally { fetching = false; if (refreshQueued) { refreshQueued = false; refresh(); } }
     }
+    let browseSeq = 0;
     async function browse(kind) {
-        const button = $(kind === 'file' ? 'jxlBrowseFile' : 'jxlBrowseFolder'); button.disabled = true;
-        try { const result = await api('/api/jxl/browse', {kind}); if (result.path) $('jxlPath').value = result.path; }
-        catch (error) { $('jxlStatus').textContent = error.message; }
-        finally { controls(); }
+        if (busy) return;
+        const seq = ++browseSeq;
+        browsing = true; controls();
+        try { const result = await api('/api/jxl/browse', {kind}); if (seq === browseSeq && result.path && !active(job)) $('jxlPath').value = result.path; }
+        catch (error) { if (seq === browseSeq && !active(job)) $('jxlStatus').textContent = error.message; }
+        finally { if (seq === browseSeq) { browsing = false; controls(); } }
     }
     $('jxlBrowseFile').onclick = () => browse('file');
     $('jxlBrowseFolder').onclick = () => browse('folder');
@@ -112,29 +131,40 @@
         requestEpoch++; starting = true; controls();
         comparison.close();
         try {
-            const data = await api('/api/jxl/start', {path:$('jxlPath').value, mode:$('jxlMode').value, quality:Number($('jxlQuality').value), effort:Number($('jxlEffort').value), recursive:$('jxlRecursive').checked});
-            render(data.job); schedule();
-        } catch (error) { $('jxlStatus').textContent = error.message; }
+            const mode = $('jxlMode').value;
+            const data = await api('/api/jxl/start', {
+                path:$('jxlPath').value, mode,
+                quality: mode === 'lossy' ? Number($('jxlQuality').value) : 90,
+                effort: mode === 'restore' ? 5 : Number($('jxlEffort').value),
+                recursive:$('jxlRecursive').checked
+            });
+            render(data.job); requestEpoch++; schedule();
+        } catch (error) { $('jxlStatus').textContent = error.message; refresh(); }
         finally { starting = false; controls(); }
     };
     $('jxlCancel').onclick = async () => {
         requestEpoch++;
         $('jxlCancel').disabled = true;
-        try { const data = await api('/api/jxl/cancel', {}); render(data.job); schedule(); }
-        catch (error) { $('jxlStatus').textContent = error.message; controls(); }
+        try { const data = await api('/api/jxl/cancel', {}); render(data.job); requestEpoch++; schedule(); }
+        catch (error) { $('jxlStatus').textContent = error.message; controls(); refresh(); }
     };
     $('jxlReveal').onclick = async () => {try {await api('/api/jxl/reveal', {});} catch (error) {$('jxlStatus').textContent = error.message;}};
     // Check once on entering Settings; only an active job schedules updates.
     const options = $('Options');
     new MutationObserver(() => {if (options.style.display !== 'none') refresh();}).observe(options, {attributes:true, attributeFilter:['style']});
-    if (options.style.display !== 'none') refresh();
-    else refresh(); // one status fetch at load: a job active since before page load lights the dot
+    refresh(); // one status fetch at load: a job active since before page load lights the dot
 
     const comparison = (function () {
         const modal = $('jxlCompareModal'), canvas = $('jxlCompareCanvas'), context = canvas.getContext('2d');
         let blendCanvas = null;
         let images = [], diff = null, diffLoading = false, epoch = 0, token = '', zoom = 1, center = [0,0], amount = .5, fitting = true, drag = null, held = null, frame = null, previousFocus = null;
+        const liveImages = new Set();
         const mode = () => $('jxlCompareMode').value;
+        const setMode = value => {
+            const select = $('jxlCompareMode');
+            if (typeof setSelectValue === 'function') setSelectValue(select, value);
+            else { select.value = value; modeChanged(); }
+        };
         const dims = () => [canvas.clientWidth || 1, canvas.clientHeight || 1];
         const clamp = () => {
             if (!images.length) return;
@@ -174,7 +204,7 @@
                 context.save(); context.beginPath(); context.rect(0,0,w*amount,h); context.clip(); drawImage(images[0]); context.restore();
                 context.save(); context.beginPath(); context.rect(w*amount,0,w*(1-amount),h); context.clip(); drawImage(images[1]); context.restore();
                 context.strokeStyle='white'; context.lineWidth=2; context.beginPath(); context.moveTo(w*amount,0); context.lineTo(w*amount,h); context.stroke();
-                context.beginPath(); context.arc(w*amount,h/2,17,0,Math.PI*2); context.fillStyle='#3859d5'; context.fill(); context.stroke(); context.fillStyle='white'; context.font='16px sans-serif'; context.textAlign='center'; context.fillText('↔',w*amount,h/2+5);
+                context.beginPath(); context.arc(w*amount,h/2,17,0,Math.PI*2); context.fillStyle='#3859d5'; context.fill(); context.stroke(); context.strokeStyle='white'; context.lineWidth=2; context.lineCap='round'; context.lineJoin='round'; context.beginPath(); const cx=w*amount,cy=h/2; context.moveTo(cx-8,cy); context.lineTo(cx+8,cy); context.moveTo(cx-4,cy-4); context.lineTo(cx-8,cy); context.lineTo(cx-4,cy+4); context.moveTo(cx+4,cy-4); context.lineTo(cx+8,cy); context.lineTo(cx+4,cy+4); context.stroke();
             } else {
                 // Blend two independently composited checkerboard views, so alpha
                 // is not accidentally applied twice where images overlap.
@@ -195,22 +225,22 @@
             center=center.map((c,i)=>c+(cursor[i]-viewport[i]/2)/zoom-(cursor[i]-viewport[i]/2)/next);
             zoom=next;fitting=false;clamp();requestDraw();
         }
-        function load(url) {return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('Unable to load comparison. Available memory may be insufficient, or the files may have changed.'));img.src=(typeof withBase!=='undefined')?withBase(url):url;});}
+        function load(url) {return new Promise((resolve,reject)=>{const img=new Image();liveImages.add(img);img._cancel=()=>{img.onload=img.onerror=null;img.src='';liveImages.delete(img);reject(new Error('Comparison load cancelled.'));};img.onload=()=>{liveImages.delete(img);resolve(img);};img.onerror=()=>{liveImages.delete(img);reject(new Error('Unable to load comparison. Available memory may be insufficient, or the files may have changed.'));};img.src=(typeof withBase!=='undefined')?withBase(url):url;});}
         async function modeChanged() {
             $('jxlMixLabel').textContent=mode()==='Fade'?'Converted opacity':'Original reveal';
             $('jxlMix').disabled=!['Reveal','Fade'].includes(mode());$('jxlDiffGain').disabled=mode()!=='Difference';
             requestDraw();
             if(mode()==='Difference'&&!diff&&!diffLoading&&images.length===2){
                 const current=epoch;diffLoading=true;$('jxlCompareStatus').textContent='Computing RGB and alpha differences…';
-                try{const image=await load(`/api/jxl/compare/${token}/difference`);if(current!==epoch)return;diff=image;$('jxlCompareStatus').textContent='Black = identical display samples. Full 16-bit samples are verified separately during lossless conversion. Gain amplifies differences and can clip bright values.';requestDraw();}
+                try{const image=await load(`/api/jxl/compare/${encodeURIComponent(token)}/difference`);if(current!==epoch)return;diff=image;$('jxlCompareStatus').textContent='Black = identical display samples. Full 16-bit samples are verified separately during lossless conversion. Gain amplifies differences and can clip bright values.';requestDraw();}
                 catch(error){if(current===epoch)$('jxlCompareStatus').textContent=error.message;}
                 finally{if(current===epoch)diffLoading=false;}
             }
         }
-        function close(){epoch++;modal.hidden=true;images=[];diff=null;diffLoading=false;drag=null;held=null;if(frame!==null)cancelAnimationFrame(frame);frame=null;canvas.width=1;canvas.height=1;if(blendCanvas){blendCanvas.width=1;blendCanvas.height=1;blendCanvas=null;}if(previousFocus&&previousFocus.isConnected)previousFocus.focus();}
+        function close(){epoch++;modal.hidden=true;for(const img of [...liveImages])img._cancel();images=[];diff=null;diffLoading=false;drag=null;held=null;if(frame!==null)cancelAnimationFrame(frame);frame=null;canvas.width=1;canvas.height=1;if(blendCanvas){blendCanvas.width=1;blendCanvas.height=1;blendCanvas=null;}if(previousFocus&&previousFocus.isConnected)previousFocus.focus();else if(previousFocus)$('jxlStart').focus();}
         async function open(value,focus){
-            close();previousFocus=focus;modal.hidden=false;token=value;amount=.5;$('jxlMix').value=50;$('jxlCompareMode').value='Reveal';modeChanged();$('jxlCompareStatus').textContent='Loading aligned images…';$('jxlCompareClose').focus();const current=epoch;
-            try{const pair=await Promise.all([load(`/api/jxl/compare/${token}/original`),load(`/api/jxl/compare/${token}/converted`)]);if(current!==epoch)return;if(pair[0].width!==pair[1].width||pair[0].height!==pair[1].height)throw new Error('Normalized dimensions differ; comparison stopped.');images=pair;fit();canvas.focus();$('jxlCompareStatus').textContent='Aligned sRGB pixels · temporary original snapshot · category metadata verified during replacement.';}
+            close();previousFocus=focus;modal.hidden=false;token=value;amount=.5;$('jxlMix').value=50;setMode('Reveal');$('jxlCompareStatus').textContent='Loading aligned images…';$('jxlCompareClose').focus();const current=epoch;
+            try{const pair=await Promise.all([load(`/api/jxl/compare/${encodeURIComponent(token)}/original`),load(`/api/jxl/compare/${encodeURIComponent(token)}/converted`)]);if(current!==epoch)return;if(pair[0].width!==pair[1].width||pair[0].height!==pair[1].height)throw new Error('Normalized dimensions differ; comparison stopped.');images=pair;fit();if(mode()==='Difference')modeChanged();if(document.activeElement===$('jxlCompareClose'))canvas.focus();$('jxlCompareStatus').textContent='Aligned sRGB pixels · temporary original snapshot · category metadata verified during replacement.';}
             catch(error){if(current===epoch)$('jxlCompareStatus').textContent=error.message;}
         }
         canvas.addEventListener('pointerdown',e=>{if(images.length!==2)return;canvas.focus();const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag={kind:mode()==='Reveal'&&Math.abs(x-amount*dims()[0])<=24?'divider':'pan',x,y,center:center.slice()};canvas.setPointerCapture(e.pointerId);});
@@ -221,18 +251,19 @@
         $('jxlMix').oninput=()=>{amount=Number($('jxlMix').value)/100;requestDraw();};
         $('jxlCompareMode').onchange=modeChanged;$('jxlDiffGain').onchange=requestDraw;
         $('jxlFit').onclick=fit;$('jxlActual').onclick=()=>setZoom(1);$('jxlZoomIn').onclick=()=>setZoom(zoom*1.25);$('jxlZoomOut').onclick=()=>setZoom(zoom/1.25);$('jxlCompareClose').onclick=close;
-        function release(){if(held!==null){$('jxlCompareMode').value=held;held=null;modeChanged();}}
+        function release(){if(held!==null){const value=held;held=null;setMode(value);}}
         window.addEventListener('blur',release);
         document.addEventListener('keydown',e=>{
             if(modal.hidden)return;
-            if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
+            if(e.key==='Escape'){if(typeof _escBail==='function'&&_escBail(e))return;if(typeof _escAnyOpen==='function'&&_escAnyOpen('customSelect','confirm','ctx','galleryDropdown','colorPop','datePicker','autosuggest'))return;e.preventDefault();e.stopImmediatePropagation();close();return;}
             if(e.key==='Tab'){
-                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled);const index=elements.indexOf(document.activeElement);if(e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(!e.shiftKey&&index===elements.length-1){elements[0].focus();e.preventDefault();}
+                const elements=[...modal.querySelectorAll('button,select,input,canvas')].filter(n=>!n.disabled&&getComputedStyle(n).display!=='none');const index=elements.indexOf(document.activeElement);if(elements.length&&e.shiftKey&&index<=0){elements.at(-1).focus();e.preventDefault();}else if(elements.length&&!e.shiftKey&&(index===-1||index===elements.length-1)){elements[0].focus();e.preventDefault();}
             }
-            if(e.target===canvas){const key=e.key.toLowerCase();if(key===' '){if(held===null){held=mode();$('jxlCompareMode').value='Original';modeChanged();}}else if(key==='f')fit();else if(key==='1')setZoom(1);else if(key==='+'||key==='=')setZoom(zoom*1.25);else if(key==='-')setZoom(zoom/1.25);else return;e.preventDefault();}
-            e.stopImmediatePropagation();
+            if(e.target===canvas){const key=e.key.toLowerCase();if(key===' '){if(held===null){held=mode();setMode('Original');}}else if(key==='f')fit();else if(key==='1')setZoom(1);else if(key==='+'||key==='=')setZoom(zoom*1.25);else if(key==='-')setZoom(zoom/1.25);else return;e.preventDefault();e.stopImmediatePropagation();}
+            // other keys belong to modal controls (custom-select arrows/
+            // typeahead, button Space) — do not swallow them here
         },true);
-        document.addEventListener('keyup',e=>{if(!modal.hidden&&e.key===' '){release();e.preventDefault();e.stopImmediatePropagation();}},true);
+        document.addEventListener('keyup',e=>{if(!modal.hidden&&e.key===' '&&held!==null){release();if(e.target===canvas){e.preventDefault();e.stopImmediatePropagation();}}},true);
         const resized=()=>{if(!modal.hidden){if(fitting)fit();else{clamp();requestDraw();}}};
         if(window.ResizeObserver)new ResizeObserver(resized).observe(canvas.parentElement);else window.addEventListener('resize',resized);
         return {open,close};

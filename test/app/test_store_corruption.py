@@ -71,18 +71,21 @@ def test_atomic_write_survives_tmp_deletion_race(tmp_path, monkeypatch):
     calls = {"n": 0}
     real_replace = os.replace
 
-    def cleaner_eats_tmp(src, dst):
+    def cleaner_eats_tmp(src, dst, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            os.unlink(src)  # the cleaner deletes the fresh tmp file
+            # the cleaner deletes the fresh tmp file (dir_fd-relative
+            # on POSIX, plain path on Windows)
+            os.unlink(src, dir_fd=kwargs.get("src_dir_fd"))
             raise FileNotFoundError(errno.ENOENT, "tmp vanished mid-replace")
-        return real_replace(src, dst)
+        return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(os, "replace", cleaner_eats_tmp)
     write_json(target, {"x": 1})
     with open(target, encoding="utf-8") as fh:
         assert json.load(fh) == {"x": 1}
-    assert calls["n"] == 2
+    # main write retried once; the .bak copy is also temp+replace now
+    assert calls["n"] == 3
     assert not [n for n in os.listdir(tmp_path) if n.endswith(".tmp")]
 
 
@@ -107,3 +110,22 @@ def test_watchers_survive_corrupt_store(tmp_path, monkeypatch):
     with open(f, encoding="utf-8") as fh:
         healed = json.load(fh)
     assert healed["watchers"][0]["tags"] == ["mika_pikazo"]
+
+
+def test_atomic_write_fsyncs_directory_after_rename(tmp_path, monkeypatch):
+    # file fsync alone can resurrect the old name after a crash; the
+    # rename needs a directory fsync too (POSIX dir_fd path)
+    import os
+
+    import core.atomic_io as atomic_io
+
+    if os.name == "nt":
+        return  # dir_fd path is POSIX-only
+    fsynced = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(atomic_io.os, "fsync",
+                        lambda fd: fsynced.append(fd) or real_fsync(fd))
+    target = tmp_path / "store.json"
+    write_json(str(target), {"a": 1}, backup=False)
+    # temp file fsync + directory fsync
+    assert len(fsynced) >= 2

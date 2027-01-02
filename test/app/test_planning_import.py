@@ -216,3 +216,143 @@ def test_json_cache_roundtrip(tmp_path, monkeypatch):
     rows = normalize_bulk_text("kon\nrem (touhou) -red\n")
     out = json.dumps(rows)
     assert json.loads(out) == rows
+
+
+def test_malformed_existing_never_crashes():
+    for existing in ([{"site": 123, "tags": "rem"}], [{"site": True, "tags": None}],
+                     [{"site": float("nan"), "tags": ["rem"]}], {"dan": {}}, "x"):
+        rows = normalize_bulk_text("dan rem", existing=existing)
+        assert rows[0]["exists"] is False
+
+
+def test_two_site_tokens_keep_last_site_and_tags():
+    for text in ("dan gel rem", "rem dan gel"):
+        rows = normalize_bulk_text(text)
+        assert (rows[0]["site"], rows[0]["tags"]) == ("gelbooru", "rem")
+        assert any("multiple site labels" in w for w in rows[0]["warnings"])
+    rows = normalize_bulk_text("dan gel rating:s\nrem")
+    assert (rows[0]["site"], rows[0]["rating"]) == ("gelbooru", "rating:s")
+
+
+def test_label_rating_note_apply_to_pending_entry():
+    rows = normalize_bulk_text("rem\ndan: rating:s https://example.com\nmarisa")
+    assert (rows[0]["rating"], rows[0]["note"]) == ("rating:s", "https://example.com")
+    assert rows[1]["note"] == ""
+
+
+def test_exclusion_attach_keeps_note_rating_and_duplicate_state():
+    rows = normalize_bulk_text("gel rem\n-x https://example.com rating:s")
+    assert rows[0]["tags"] == "rem -x"
+    assert (rows[0]["rating"], rows[0]["note"]) == ("rating:s", "https://example.com")
+    rows = normalize_bulk_text("gel rem\ngel rem\n-x\ngel rem")
+    assert [r["duplicate"] for r in rows] == [False, False, True]
+
+
+def test_ambiguous_prefix_with_tags_surfaces_candidates():
+    for text in ("ne rem", "rem ne", "Ne: rem"):
+        rows = normalize_bulk_text(text)
+        assert rows[0]["site"] is None and rows[0]["tags"] == "rem"
+        assert "nekosia" in rows[0]["candidates"]
+    assert resolve_site("a") == (None, None)
+    assert resolve_site("t") == (None, None)
+    assert resolve_site("kon") == ("kona", None)
+
+
+def test_pending_reclassified_when_site_arrives():
+    rows = normalize_bulk_text("rem rating:s\ndan")
+    assert (rows[0]["tags"], rows[0]["rating"]) == ("rem", "rating:s")
+    rows = normalize_bulk_text("42849078\npixiv")
+    assert rows[0]["tags"] == "artworks:42849078"
+    assert not any("bare number" in w for w in rows[0]["warnings"])
+
+
+def test_label_rating_does_not_resurrect_or_override():
+    rows = normalize_bulk_text("Dan: rating:s\nrem\ngel marisa\ndan rem2")
+    assert rows[-1]["rating"] == ""
+    rows = normalize_bulk_text("gsbooru: rating:s\ngs rem rating:e")
+    assert rows[0]["rating"] == ""
+
+
+def test_bom_and_tag_punctuation_cleaned():
+    rows = normalize_bulk_text("\ufeffdan\nrem")
+    assert rows[0]["site"] == "dan"
+    rows = normalize_bulk_text("dan: rem, blue_hair.")
+    assert rows[0]["tags"] == "rem blue_hair"
+
+
+def test_multi_site_validates_against_last_label():
+    rows = normalize_bulk_text("dan gsbooru rating:e rem")
+    assert rows[0]["site"] == "gsbooru" and rows[0]["rating"] == ""
+    rows = normalize_bulk_text("dan pixiv 42849078")
+    assert rows[0]["tags"] == "artworks:42849078"
+    rows = normalize_bulk_text("da rem")
+    assert rows[0]["site"] == "dan"
+    rows = normalize_bulk_text("rem\u200cfoo dan")
+    assert rows[0]["tags"] == "rem\u200cfoo"
+
+
+def test_unsupported_rating_kept_as_tag_not_dropped():
+    # rating:g is not a kona rating; dropping it would silently
+    # broaden the search to every rating
+    rows = normalize_bulk_text("kona rem rating:g")
+    assert rows[0]["rating"] == ""
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+    # same through the pending path (site label after the tags)
+    rows = normalize_bulk_text("rem rating:g\nkona")
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+
+
+def test_kept_rating_label_carries_onto_next_tag_row():
+    # 'kona: rating:g' alone used to become a standalone importable
+    # rating:g-only entry; as a label it must ride onto the next row
+    rows = normalize_bulk_text("kona: rating:g\nrem")
+    assert [(r["site"], r["tags"], r["rating"]) for r in rows] == [
+        ("kona", "rating:g rem", "")]
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+    # only the next row: a following same-site row is not re-tagged
+    rows = normalize_bulk_text("kona: rating:g\nrem\nmarisa")
+    assert [r["tags"] for r in rows] == ["rating:g rem", "marisa"]
+    # a supported rating on the same label still applies as the rating
+    rows = normalize_bulk_text("kona: rating:g rating:s\nrem")
+    assert [(r["tags"], r["rating"]) for r in rows] == [
+        ("rating:g rem", "rating:s")]
+    # pending entry claimed by the kept-rating label merges, once warned
+    rows = normalize_bulk_text("rem\nkona: rating:g")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("kona", "rem rating:g")]
+    assert sum("kept as a tag" in w for w in rows[0]["warnings"]) == 1
+    # pending kept-rating tokens claimed by a bare label carry forward
+    rows = normalize_bulk_text("rating:g\nkona:\nrem")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("kona", "rating:g rem")]
+    # site change drops the carried token loudly, never leaks it
+    rows = normalize_bulk_text("kona: rating:g\ndan: rem")
+    assert [(r["site"], r["tags"]) for r in rows] == [("dan", "rem")]
+    assert any("dropped" in w for w in rows[0]["warnings"])
+
+
+def test_pending_claimed_by_site_line_with_own_tags():
+    # 'rem' then 'dan: marisa': the pending entry belongs to dan, not
+    # to a defaulted Gelbooru entry with a false no-site-label warning
+    rows = normalize_bulk_text("rem\ndan: marisa")
+    assert [(r["site"], r["tags"]) for r in rows] == [
+        ("dan", "rem"), ("dan", "marisa")]
+    assert not any("no site label" in w
+                   for r in rows for w in r["warnings"])
+    # rating tokens in the pending entry reclassify against that site
+    rows = normalize_bulk_text("rem rating:g\nkona: marisa")
+    assert rows[0]["site"] == "kona"
+    assert "rating:g" in rows[0]["tags"].split()
+    assert any("kept as a tag" in w for w in rows[0]["warnings"])
+
+
+
+def test_every_canonical_site_name_resolves_to_itself():
+    # canonicals are exact names on their own (no self-alias entries)
+    from core.planning_import import SITE_ALIASES
+
+    for site, aliases in SITE_ALIASES.items():
+        assert site not in aliases
+        assert resolve_site(site) == (site, None)

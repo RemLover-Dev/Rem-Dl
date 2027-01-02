@@ -1,0 +1,89 @@
+/* Theme packs + plugins UI. Kept in its own sheet so pack variables
+   (set inline on :root by themes.js from server-derived values) and
+   the visual lane's shell.css stay independent. Gallery/letterbox are
+   pinned black here too: no pack variable may repaint them. */
+#galleryGrid, .gallery-viewer { background: #000; }
+
+.theme-pack-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px; margin-top: 10px;
+}
+.theme-pack-card {
+    border: 1px solid var(--line); border-radius: var(--radius, 12px);
+    background: var(--surface-2); padding: 12px; display: flex;
+    flex-direction: column; gap: 8px;
+}
+.theme-pack-card.assigned {
+    border-color: var(--accent-hover, var(--title-color));
+    box-shadow: 0 0 0 1px var(--accent-hover, var(--title-color)),
+        0 0 14px -4px var(--accent-glow, transparent);
+}
+.theme-pack-swatches { display: flex; gap: 6px; }
+.theme-pack-swatch {
+    width: 26px; height: 26px; border-radius: 8px;
+    border: 1px solid var(--line);
+}
+.theme-pack-name { font-weight: 650; color: var(--text-color); }
+.theme-pack-meta { font-size: 12px; color: var(--muted); }
+.theme-pack-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.theme-pack-actions .action-btn { padding: 5px 10px; font-size: 12.5px; }
+.theme-pack-actions .action-btn:hover { filter: brightness(1.08); }
+.theme-pack-actions .action-btn:active { filter: brightness(0.94); }
+.theme-import-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: flex-start; }
+.theme-import-row textarea {
+    flex: 1 1 260px; min-height: 64px; border-radius: 10px; padding: 8px 10px;
+    background: var(--input-bg); color: var(--text-color);
+    border: 1px solid var(--border-color); font: 12px ui-monospace, monospace;
+}
+.theme-import-row input[type="text"] {
+    flex: 1 1 200px; border-radius: 10px; padding: 8px 10px;
+    background: var(--input-bg); color: var(--text-color);
+    border: 1px solid var(--border-color);
+}
+.theme-status { font-size: 12.5px; margin-top: 8px; color: var(--muted); }
+.theme-status .warn { color: var(--accent-color); }
+
+.plugin-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.plugin-row {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start;
+    border: 1px solid var(--line); border-radius: var(--radius, 12px);
+    background: var(--surface-2); padding: 12px 14px;
+}
+.plugin-meta { flex: 1 1 280px; min-width: 0; }
+.plugin-name { font-weight: 650; color: var(--text-color); overflow-wrap: anywhere; }
+.plugin-sub, .plugin-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.plugin-hash { font: 11px ui-monospace, monospace; color: var(--muted);
+    overflow-wrap: anywhere; margin-top: 4px; }
+.plugin-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.plugin-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted);
+}
+.plugin-badge.trusted, .plugin-badge.enabled {
+    color: var(--title-color); border-color: var(--accent-soft, var(--line));
+    background: var(--accent-soft, transparent);
+}
+.plugin-badge.changed, .plugin-badge.invalid, .plugin-badge.untrusted {
+    color: var(--accent-color);
+}
+.plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-actions .action-btn { padding: 5px 10px; font-size: 12.5px; }
+.plugin-formats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
+    font-size: 12.5px; color: var(--text-color); }
+.plugin-token-box {
+    margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--accent-soft, var(--line));
+    background: var(--accent-soft, var(--surface-2));
+    font: 12px ui-monospace, monospace; overflow-wrap: anywhere;
+    color: var(--text-color);
+}
+
+/* Forced colors and reduced transparency always win over packs. */
+@media (forced-colors: active) {
+    .theme-pack-card.assigned { box-shadow: none; border-color: Highlight; }
+    .theme-pack-swatch, .plugin-badge { forced-color-adjust: none; }
+    .plugin-token-box { background: Canvas; color: CanvasText; }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .theme-pack-card, .plugin-row { background: var(--surface-2); }
+}

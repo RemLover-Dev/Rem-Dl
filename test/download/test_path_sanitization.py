@@ -265,6 +265,7 @@ class TestBaseDownloaderEnqueueWithProhibitedChars:
 
         class MockResponse:
             def __init__(self):
+                self.status = 200
                 self.content = MockContent()
                 self.headers = {"Content-Length": "127"}
             def raise_for_status(self):

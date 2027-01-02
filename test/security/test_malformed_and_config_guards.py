@@ -62,14 +62,17 @@ def test_pixiv_exchange_non_string_code_is_400_not_500(client):
 
 def test_ui_config_drops_gallery_roots_and_unknown_keys(client):
     DatabaseManager.update_ui_config({"gallery_roots": ["/keep"]})
-    r = client.post("/api/ui_config", json={
-        "gallery_roots": ["/etc"], "evil_probe_key": 123, "theme_mode": "light"})
-    assert r.status_code == 200
-    got = client.get("/api/ui_config").get_json()
-    assert got["gallery_roots"] == ["/keep"]  # plant attempt ignored
-    assert "evil_probe_key" not in got
-    assert got["theme_mode"] == "light"  # allowlisted keys still save
-    DatabaseManager.update_ui_config({"gallery_roots": []})
+    try:
+        r = client.post("/api/ui_config", json={
+            "gallery_roots": ["/etc"], "evil_probe_key": 123, "theme_mode": "light"})
+        assert r.status_code == 200
+        got = client.get("/api/ui_config").get_json()
+        assert got["gallery_roots"] == ["/keep"]  # plant attempt ignored
+        assert "evil_probe_key" not in got
+        assert got["theme_mode"] == "light"  # allowlisted keys still save
+    finally:
+        # session-shared ui_config file: never leak probe state on failure
+        DatabaseManager.update_ui_config({"gallery_roots": [], "theme_mode": "dark"})
 
 
 def test_extension_install_github_requires_opt_in_env(client, monkeypatch):
@@ -119,9 +122,46 @@ def test_jxl_error_message_allowlist():
     assert _jxl_error_message(RuntimeError(known), "fallback") == known
     leaky = OSError("Permission denied: /home/rem/secret/path.png")
     assert _jxl_error_message(leaky, "fallback") == "fallback"
+    # service raise text and route allowlist stay in sync (pillow-jxl-plugin)
+    codec = ("JPEG XL codec is missing. Install pillow-jxl-plugin in the "
+             "environment running Rems-Dl, then restart.")
+    assert _jxl_error_message(ValueError(codec), "fallback") == codec
 
 
 def test_log_safe_strips_newlines():
     from core.extensions import _log_safe
 
     assert _log_safe("a\nFAKE LOG\r\nb") == "a FAKE LOG b"
+
+
+def test_extension_install_local_path_requires_opt_in_env(client, monkeypatch):
+    """EVERY install path is opt-in, not just the GitHub repo branch."""
+    monkeypatch.delenv("REMS_ALLOW_LOCAL_EXT", raising=False)
+    r = client.post("/api/extensions/install",
+                    json={"local_path": "/tmp/evil-ext", "id": "evil"})
+    assert r.status_code == 403
+
+
+def test_extension_check_update_requires_opt_in_env(client, monkeypatch):
+    monkeypatch.delenv("REMS_ALLOW_LOCAL_EXT", raising=False)
+    r = client.post("/api/extensions/check_update",
+                    json={"id": "ext", "repo": "owner/repo"})
+    assert r.status_code == 403
+    # malformed shape still 400 before the gate
+    assert client.post("/api/extensions/check_update",
+                       json={"id": 123}).status_code == 400
+
+
+def test_static_route_refuses_symlink_escape(client, tmp_path, monkeypatch):
+    static = tmp_path / "web"
+    static.mkdir()
+    (static / "real.txt").write_text("ok")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret")
+    try:
+        (static / "link.txt").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    monkeypatch.setattr(Rems_Dl, "STATIC_FOLDER", str(static))
+    assert client.get("/real.txt").status_code == 200
+    assert client.get("/link.txt").status_code == 404

@@ -3,8 +3,7 @@ from core import shared
 
 
 def _reset():
-    shared._BATCH_STATS.clear()
-    shared.queue_has_more = None
+    shared._BATCH_STATS.clear()  # queue_has_more is monkeypatch-owned
 
 
 def test_single_job_report_matches_legacy(monkeypatch):

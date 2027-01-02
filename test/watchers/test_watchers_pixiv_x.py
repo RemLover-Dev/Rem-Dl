@@ -1,7 +1,6 @@
 """Pixiv tag watcher and X account watcher adapters, plus the engine hooks
 they need (keep(w, post) binding and fetch_pages)."""
 
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -151,7 +150,7 @@ def test_pixiv_keep_ratings_and_exclusions():
 def test_pixiv_fields_picks_preview_and_original():
     thumb, rating, url = pixiv.fields(ILLUST)
     assert thumb == "https://i.pximg.net/sq.jpg"
-    assert rating == ""
+    assert rating == "g"  # ILLUST is x_restrict 0; card blur letter
     assert url == "https://i.pximg.net/orig.jpg"
 
 
@@ -190,13 +189,22 @@ def test_x_since_uses_checkpoint_snowflake():
 
 
 def test_x_fetch_pages_normalizes_tweets(monkeypatch):
-    async def fake_walk(q, handle, since):
+    baseline = 1_700_000_000
+
+    async def fake_walk(q, handle, since, cap):
+        # query and since wiring: the built query passes through verbatim
+        # and since derives from the baseline minus the overlap window
+        assert q == "from:Artist filter:media -filter:retweets"
         assert handle == "artist"
+        assert since == baseline - x_twitter.OVERLAP
+        # baseline check: walk is capped at the newest window
+        assert cap == x_twitter.MAX_WINDOW
         return [_Tweet(123), _Tweet(124, photos=())]
 
     monkeypatch.setattr(x_twitter, "_walk", fake_walk)
-    posts = x_twitter.fetch_pages("from:Artist filter:media",
-                                  {"tags": ["@artist"], "baseline_at": time.time()})
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "baseline_at": baseline})
     assert [p["id"] for p in posts] == ["123", "124"]
     assert posts[0]["created_at"] == 0
     assert posts[0]["thumb"] == "https://pbs.twimg.com/media/a.jpg"
@@ -237,3 +245,84 @@ def test_danbooru_403_names_the_site(store, monkeypatch):
     res = watchers.check_watcher(
         _make("danbooru", tags=("rem",)))
     assert res["error"] == "Danbooru: HTTP 403"
+
+def test_x_fetch_pages_caps_unbounded_window(monkeypatch):
+    # re-enabling after a long disable must not materialize/flood the
+    # whole history: an initialized watcher over the cap fails the
+    # check (checkpoint untouched, error recorded by the engine)
+    seen_caps = []
+
+    async def fake_walk(q, handle, since, cap):
+        seen_caps.append(cap)
+        return [_Tweet(1000 - i) for i in range(cap)]
+
+    monkeypatch.setattr(x_twitter, "_walk", fake_walk)
+    with pytest.raises(RuntimeError, match="too many new posts"):
+        x_twitter.fetch_pages(
+            "from:Artist filter:media -filter:retweets",
+            {"tags": ["@artist"], "initialized": True,
+             "last_seen_post_id": "1"})
+    assert seen_caps == [x_twitter.MAX_WINDOW + 1]
+    # exactly at the cap is a normal window
+    async def at_cap(q, handle, since, cap):
+        return [_Tweet(1000 - i) for i in range(x_twitter.MAX_WINDOW)]
+
+    monkeypatch.setattr(x_twitter, "_walk", at_cap)
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "initialized": True, "last_seen_post_id": "1"})
+    assert len(posts) == x_twitter.MAX_WINDOW
+    # baseline (first) check truncates to the newest window instead of
+    # failing: older posts are pre-existing noise the engine swallows
+    seen_caps.clear()
+    monkeypatch.setattr(x_twitter, "_walk", fake_walk)
+    posts = x_twitter.fetch_pages(
+        "from:Artist filter:media -filter:retweets",
+        {"tags": ["@artist"], "baseline_at": 1_700_000_000})
+    assert seen_caps == [x_twitter.MAX_WINDOW]
+    assert len(posts) == x_twitter.MAX_WINDOW
+
+
+def test_pixiv_api_cache_key_covers_proxy_and_tls(monkeypatch):
+    # keying on the token alone kept a stale proxy/TLS session alive
+    # after the user changed Settings
+    import core.database as database
+    import core.pixiv_notify as pixiv_notify
+
+    cfg = {"use_proxy": False, "proxy_url": "", "verify_tls": True}
+    built = []
+
+    class _Settings:
+        def get(self, key, default=None):
+            return cfg.get(key, default)
+
+        def load_api_settings(self):
+            return {"pixiv_refresh_token": "tok"}
+
+    monkeypatch.setattr(database, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(pixiv_notify, "_build_api",
+                        lambda c: built.append(dict(c)) or object())
+    monkeypatch.setattr(pixiv, "_api", None)
+    monkeypatch.setattr(pixiv, "_api_key", None)
+
+    first = pixiv._get_api()
+    assert pixiv._get_api() is first and len(built) == 1
+    cfg["use_proxy"] = True
+    cfg["proxy_url"] = "http://127.0.0.1:10808"
+    assert pixiv._get_api() is not first and len(built) == 2
+    cfg["verify_tls"] = False
+    pixiv._get_api()
+    assert len(built) == 3
+
+
+def test_x_extra_tags_fail_loudly():
+    # extra tags used to be silently ignored: only the first handle
+    # was ever checked
+    with pytest.raises(RuntimeError, match="one account handle"):
+        x_twitter.query(["@Artist", "@Other"], [])
+    with pytest.raises(RuntimeError, match="one account handle"):
+        x_twitter.fetch_pages("from:Artist filter:media -filter:retweets",
+                              {"tags": ["@Artist", "extra"]})
+    # blank tags don't count as extra handles
+    assert (x_twitter.query(["@Artist", "  "], [])
+            == "from:Artist filter:media -filter:retweets")

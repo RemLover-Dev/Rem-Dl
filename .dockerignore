@@ -1,6 +1,7 @@
 # secrets first — the venv-free image must never carry the user's credentials
 .env
 *.env
+.env.*
 database/
 extensions/
 user_wallpapers/
@@ -22,3 +23,28 @@ hooks/
 requirements.txt
 *.db
 *.sqlite3
+web/wallpaper/personal/
+web/wallpaper/new/
+x_accounts.db*
+*.sqlite3-shm
+*.sqlite3-wal
+*.pem
+*.key
+# docs, tests tooling and agent notes are not runtime files
+docs/
+tools/
+AGENTS.md
+*.md
+dist/
+build/
+.venv/
+venv/
+node_modules/
+htmlcov/
+.coverage
+.mypy_cache/
+downloads/
+gallery/
+credentials*
+*secret*
+*token*

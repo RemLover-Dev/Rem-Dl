@@ -1,7 +1,8 @@
 """Gelbooru watcher adapter: dapi json."""
 
-from core.watchers.net import api_settings, get, std_fields
-from workers.gelbooru import build_query
+from core.watchers.net import api_settings, dict_rows, get, std_fields
+from workers.gelbooru import RATING_CODE_MAP, build_query
+from core.fastjson import response_json
 
 API = "https://gelbooru.com/index.php"
 LIMIT = 100
@@ -12,6 +13,20 @@ def query(tags, ratings):
     # dapi has no comma-OR for ratings; the negation trick ORs them
     return build_query(" ".join(str(t) for t in tags if str(t).strip()),
                        " ".join(str(r) for r in (ratings or [])))[0]
+
+
+def keep(w, p):
+    ratings = [str(r) for r in (w.get("ratings") or []) if str(r).strip()]
+    if not ratings:
+        return True
+    _tag, allowed, _disp = build_query("", " ".join(ratings))
+    # build_query fails closed on unrecognized tokens (allowed holds
+    # the invalid sentinel); a missing/unknown post rating is not in
+    # allowed either, so it never passes an active filter. Accept the
+    # letter form too — dapi variants answer both.
+    post = str(p.get("rating") or "").strip().lower()
+    post = RATING_CODE_MAP.get(post, post)
+    return post in allowed
 
 
 def fetch(api_tag, pid):
@@ -28,9 +43,10 @@ def fetch(api_tag, pid):
     if resp.status_code in (401, 403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    posts = (resp.json() or {}).get("post") or []
+    data = response_json(resp)
+    posts = data.get("post") if isinstance(data, dict) else None
     # gelbooru returns a bare dict for a single-result page
-    return posts if isinstance(posts, list) else [posts]
+    return dict_rows(posts if isinstance(posts, list) else [posts])
 
 
 fields = std_fields

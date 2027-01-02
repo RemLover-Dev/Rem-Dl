@@ -467,3 +467,22 @@ def test_build_query_and_and_negation():
     assert allowed == {"general", "sensitive"}
     # all four = no filter at all
     assert build_query("1girl", "rating:g rating:s rating:q rating:e")[0] == "1girl"
+
+
+def test_legacy_resumed_scan_without_newest_restarts(store):
+    w = _make()
+    _check({0: [_post(5)]}, w)  # baseline @5
+    w = watchers.list_watchers("gelbooru")[0]
+    # legacy state: scan_pid persisted before scan_newest_id existed.
+    # Finishing from pid 3 could never advance the checkpoint past
+    # the old one, forcing a full rescan every cycle — the check
+    # must restart from page 0 and capture the feed top.
+    w["scan_pid"] = 3
+    w["scan_newest_id"] = None
+    calls = []
+    res = _check({0: [_post(10), _post(9)],
+                  1: [_post(8), _post(5)]}, w, calls)
+    assert res["error"] == "" and res["new"] == 3
+    assert calls == [0, 1]
+    w = watchers.list_watchers("gelbooru")[0]
+    assert w["scan_pid"] == 0 and w["last_seen_post_id"] == "10"

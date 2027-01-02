@@ -39,13 +39,13 @@ class MockSession:
         self.headers = {}
         self.responses = responses
 
-    def get(self, url, headers=None, timeout=None):
+    def get(self, url, headers=None, timeout=None, **kwargs):
         return self.responses.pop(0)
 
 
 def _mk(tmp_path, monkeypatch):
     monkeypatch.setattr("core.shared.MASTER_FOLDER", str(tmp_path))
-    monkeypatch.setattr("core.shared.write_image_metadata", lambda *a, **k: None)
+    monkeypatch.setattr("core.shared._embed_metadata_isolated", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.add_to_gallery", lambda *a, **k: None)
     monkeypatch.setattr("core.shared.send_tags", lambda *a, **k: None)
     return BaseDownloader(

@@ -33,20 +33,33 @@ def test_fresh_disk_cache_served(tmp_path, monkeypatch):
     assert resp.get_json() == {"neko": "png", "wink": "gif"}
 
 
+def test_disk_load_preserves_saved_timestamp(tmp_path, monkeypatch):
+    _pin(tmp_path, monkeypatch, eps={"neko": "png"}, age_s=3600)
+    saved_at = json.loads(
+        (tmp_path / "nekosbest_endpoints.json").read_text())["at"]
+    resp = Rems_Dl.app.test_client().post("/api/tags/nekosbest", headers=HEADERS, json={})
+    assert resp.get_json() == {"neko": "png"}
+    assert Rems_Dl._nekosbest_eps_cache["at"] == saved_at
+
+
 def test_stale_disk_cache_triggers_live_fetch(tmp_path, monkeypatch):
     _pin(tmp_path, monkeypatch, age_s=90000)
 
     class _Resp:
         status_code = 200
 
-        def json(self):
-            return EPS
+        def iter_content(self, chunk_size=65536):
+            yield json.dumps(EPS).encode()
+
+        def close(self):
+            pass
 
     class _Sess:
         headers = {}
 
-        def get(self, url, timeout=None):
+        def get(self, url, timeout=None, stream=False):
             assert url == "https://nekos.best/api/v2/endpoints"
+            assert stream is True  # suggest bodies are size-capped streamed
             return _Resp()
 
     monkeypatch.setattr(Rems_Dl, "get_session", lambda site, cfg: _Sess())

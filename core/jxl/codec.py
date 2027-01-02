@@ -37,9 +37,9 @@ class Options:
     def validate(self):
         if self.mode not in MODES:
             raise ValueError('Unknown conversion mode')
-        if not 1 <= self.quality <= 99:
+        if type(self.quality) is not int or not 1 <= self.quality <= 99:
             raise ValueError('Lossy quality must be between 1 and 99')
-        if not 1 <= self.effort <= 9:
+        if type(self.effort) is not int or not 1 <= self.effort <= 9:
             raise ValueError('Effort must be between 1 and 9')
         if type(self.threads) is not int or not 1 <= self.threads <= MAX_THREADS:
             raise ValueError(f'Threads must be between 1 and {MAX_THREADS}')
@@ -64,7 +64,7 @@ def open_still(path, decode=True):
         with Image.open(path) as image:
             if image.format not in ('PNG', 'JPEG', 'WEBP', 'JXL'):
                 raise ValueError('Only still PNG, JPG/JPEG and WebP images are supported; GIFs and videos are excluded')
-            if image.width * image.height > MAX_PIXELS:
+            if image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_PIXELS:
                 raise ValueError('Image exceeds the 160 megapixel limit')
             if getattr(image, 'n_frames', 1) != 1 or getattr(image, 'is_animated', False):
                 raise ValueError('Animated and multi-page inputs are not supported')
@@ -94,7 +94,10 @@ def normalize(path):
         raise ValueError('Cannot apply EXIF orientation')
     profile = image.info.get('icc_profile')
     has_alpha = image.mode in ('RGBA', 'LA', 'PA') or 'transparency' in image.info
-    alpha = image.convert('RGBA').getchannel('A') if has_alpha else None
+    # getchannel on RGBA/LA directly; converting the full frame to
+    # RGBA just to read alpha was a wasted full-frame copy
+    alpha = (image.getchannel('A') if image.mode in ('RGBA', 'LA')
+             else image.convert('RGBA').getchannel('A')) if has_alpha else None
     if profile:
         try:
             inp = image if image.mode in ('RGB', 'L', 'CMYK') else image.convert('RGB')
@@ -109,8 +112,11 @@ def normalize(path):
         image = image.convert('RGBA' if has_alpha else 'RGB')
     if alpha is not None and image.mode not in ('RGBA', 'LA'):
         image.putalpha(alpha)
-    # A new image prevents EXIF/XMP and JPEG auto-recompression from leaking in.
-    clean = Image.frombytes(image.mode, image.size, image.tobytes())
+    # Strip metadata so EXIF/XMP and JPEG auto-recompression cannot
+    # leak in. copy()+info-clear is one full-frame copy;
+    # frombytes(tobytes()) was two.
+    clean = image.copy()
+    clean.info.clear()
     clean.info['icc_profile'] = SRGB
     return clean
 
@@ -141,7 +147,14 @@ def convert(source, output_directory, options=Options()):
     if options.mode == 'restore' and source.suffix.lower() != '.jxl':
         raise ValueError('Choose a .jxl file for this operation')
     if options.mode == 'restore':
+        # No header-only pre-check here: pillow_jxl's Image.open fully
+        # decodes in _open, so open_still(decode=False) would decode
+        # twice and still not bound memory. The job planner's pixel
+        # cap is the pre-decode gate; this post-check rejects bogus
+        # dimensions (incl. two negatives) before anything is written.
         jpeg, info, payload, _icc, _boxes = pillow_jxl.Decoder(num_threads=options.threads)(source.read_bytes())
+        if info.width <= 0 or info.height <= 0 or info.width * info.height > MAX_PIXELS:
+            raise ValueError('Image exceeds the 160 megapixel limit')
         if not jpeg:
             raise ValueError('This JXL has no reversible JPEG data. Use JXL → PNG instead.')
         if not payload.startswith(b'\xff\xd8'):
@@ -191,4 +204,3 @@ def convert(source, output_directory, options=Options()):
             'saving_percent': 100 * (1 - len(payload) / max(original_size, 1)),
             'seconds': time.monotonic() - started, 'width': size[0], 'height': size[1],
             'metrics': metrics, 'note': note, 'options': asdict(options)}
-

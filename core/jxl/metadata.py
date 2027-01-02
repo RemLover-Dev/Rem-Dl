@@ -58,7 +58,10 @@ def read_record(path):
             if kind == BOX:
                 if size - length > MAX_METADATA:
                     raise ValueError('Rems tag metadata exceeds 4 MiB')
-                record = json.loads(stream.read(size - length).decode('utf-8'))
+                try:
+                    record = json.loads(stream.read(size - length).decode('utf-8'))
+                except RecursionError as exc:
+                    raise ValueError('Rems tag metadata is nested too deeply') from exc
                 if not isinstance(record, dict) or record.get('schema') != 'Rems_Dl/JXL/1':
                     raise ValueError('Unknown Rems JXL metadata schema')
                 if record.get('text') is not None and not isinstance(record['text'], str):
@@ -74,6 +77,10 @@ def write_record(path, record):
     if len(payload) > MAX_METADATA:
         raise ValueError('Rems tag metadata exceeds 4 MiB; conversion stopped')
     path = Path(path)
+    try:
+        mode = path.stat().st_mode & 0o7777
+    except OSError:
+        mode = None
     box = (len(payload) + 8).to_bytes(4, 'big') + BOX + payload
     fd, temporary = tempfile.mkstemp(prefix='.rems-jxl-meta-', dir=path.parent)
     try:
@@ -123,6 +130,8 @@ def write_record(path, record):
                 out.write(box)
             out.flush()
             os.fsync(out.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)  # mkstemp is 0600; keep the file's bits
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)

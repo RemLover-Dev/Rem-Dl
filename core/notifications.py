@@ -10,6 +10,7 @@ notification and read state. The legacy single-source
 pixiv_notifications.json is folded in once on first access.
 """
 
+import copy
 import os
 import re
 import threading
@@ -33,9 +34,12 @@ _cache: dict[str, object] = {"key": None, "raw": None}
 def _stat_key():
     try:
         st = os.stat(NOTIF_FILE)
-        return (NOTIF_FILE, st.st_mtime_ns, st.st_size)
+        # st_ino too: an atomic replace can land a same-size file with
+        # the same mtime_ns (coarse timestamps), and (mtime, size)
+        # alone would keep serving the stale parsed store
+        return (NOTIF_FILE, st.st_ino, st.st_mtime_ns, st.st_size)
     except OSError:
-        return (NOTIF_FILE, None, None)
+        return (NOTIF_FILE, None, None, None)
 
 _HASH_RE = re.compile(r"[0-9a-f]{32}")
 
@@ -54,7 +58,17 @@ def _key(source, external_id, watcher_id=""):
 
 
 def _save(raw):
-    DatabaseManager.save_json(NOTIF_FILE, raw)
+    try:
+        DatabaseManager.save_json(NOTIF_FILE, raw)
+    except BaseException:
+        # Callers mutate the cached dict in place before saving, so a
+        # failed write leaves phantom state in the cache: the watcher
+        # would dedup against items that never reached disk and its
+        # checkpoint would advance past notifications lost on restart.
+        # Drop the cache so the next load re-reads what is on disk.
+        _cache["raw"] = None
+        _cache["key"] = None
+        raise
     _cache["raw"] = raw
     _cache["key"] = _stat_key()
 
@@ -69,13 +83,27 @@ def _load():
         raw = DatabaseManager.load_json(NOTIF_FILE)
         if not isinstance(raw, dict):
             raw = {}
-        raw.setdefault("items", [])
-        raw.setdefault("seen", [])
+        # normalize corrupt schema instead of raising on every poll:
+        # malformed entries are quarantined (dropped), never brick the store
+        items = raw.get("items")
+        raw["items"] = [i for i in items if isinstance(i, dict)] \
+            if isinstance(items, list) else []
+        for i in raw["items"]:
+            if not isinstance(i.get("metadata"), dict):
+                i["metadata"] = {}
+        seen = raw.get("seen")
+        raw["seen"] = [k for k in seen if isinstance(k, str)] \
+            if isinstance(seen, list) else []
         lc = raw.get("last_check")
-        raw["last_check"] = lc if isinstance(lc, dict) else {}
+        raw["last_check"] = {k: v for k, v in lc.items()
+                             if isinstance(v, (int, float))} \
+            if isinstance(lc, dict) else {}
         if not _migration_done:
-            _migration_done = True
+            # only after success: a failed migration (e.g. its _save
+            # raising) must retry on the next access, not be skipped
+            # for the rest of the process
             _migrate_legacy_pixiv(raw)
+            _migration_done = True
         _cache["raw"], _cache["key"] = raw, _stat_key()
         return raw
 
@@ -86,7 +114,7 @@ def _migrate_legacy_pixiv(raw):
         return
     legacy = DatabaseManager.load_json(LEGACY_PIXIV_FILE)
     if isinstance(legacy, dict):
-        known = {i.get("key") for i in raw["items"]} | set(raw["seen"])
+        known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
         for it in legacy.get("items") or []:
             if not isinstance(it, dict):
@@ -95,18 +123,28 @@ def _migrate_legacy_pixiv(raw):
             if not wid:
                 continue
             e = dict(it)
+            if not isinstance(e.get("metadata"), dict):
+                e["metadata"] = {}
             e["source"] = "pixiv"
             e["external_id"] = wid
             e["watcher_id"] = ""
             e["key"] = _key("pixiv", wid)
-            if e["key"] in known:
+            if e["key"] in known_keys:
                 continue
-            known.add(e["key"])
+            known_keys.add(e["key"])
             fresh.append(e)
-        seen = [_key("pixiv", s) for s in (legacy.get("seen") or [])
-                if s and _key("pixiv", s) not in known]
+        seen = []
+        for s_ in legacy.get("seen") or []:
+            if isinstance(s_, (str, int)) and str(s_):
+                k = _key("pixiv", str(s_))
+                if k not in known_keys:
+                    known_keys.add(k)
+                    seen.append(k)
         if fresh:
-            raw["items"] = (fresh + raw["items"])[:MAX_ITEMS]
+            combined = fresh + raw["items"]
+            # evicted by the cap must land in seen, else they re-notify
+            seen = [i["key"] for i in combined[MAX_ITEMS:] if i.get("key")] + seen
+            raw["items"] = combined[:MAX_ITEMS]
         if seen:
             raw["seen"] = (seen + raw["seen"])[:MAX_SEEN]
         lc = legacy.get("last_check")
@@ -126,17 +164,21 @@ def ingest(source, entries):
     Returns the fresh entries with source/key set."""
     with _lock:
         raw = _load()
-        known = {i.get("key") for i in raw["items"]} | set(raw["seen"])
+        known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
-        for entry in entries:
-            eid = str(entry.get("external_id") or "")
-            if not eid:
+        for entry in list(entries or [])[:MAX_ITEMS]:
+            if not isinstance(entry, dict):
                 continue
+            eid = str(entry.get("external_id") or "")[:256]
+            if not eid or ":" in str(source):
+                continue  # colon in source would corrupt dedup keys
             k = _key(source, eid, entry.get("watcher_id") or "")
-            if k in known:
+            if k in known_keys:
                 continue
-            known.add(k)
-            e = dict(entry)
+            known_keys.add(k)
+            e = copy.deepcopy(entry)
+            if not isinstance(e.get("metadata"), dict):
+                e["metadata"] = {}
             e["source"] = source
             e["external_id"] = eid
             e["key"] = k
@@ -144,17 +186,23 @@ def ingest(source, entries):
         if fresh:
             # newest-first store; bound size (ponytail: after MAX_ITEMS
             # newer works an old key can re-notify — harmless)
-            raw["items"] = (fresh + raw["items"])[:MAX_ITEMS]
+            combined = fresh + raw["items"]
+            evicted = [i["key"] for i in combined[MAX_ITEMS:] if i.get("key")]
+            raw["items"] = combined[:MAX_ITEMS]
+            if evicted:  # remembered, so eviction cannot re-notify
+                raw["seen"] = (evicted + raw["seen"])[:MAX_SEEN]
             _save(raw)
-        return fresh
+        return copy.deepcopy(fresh)
 
 
 def items(source=None):
     with _lock:
         raw = _load()
+        # copies: callers must not mutate the live cache
         if source is None:
-            return list(raw["items"])
-        return [i for i in raw["items"] if i.get("source") == source]
+            return copy.deepcopy(raw["items"])
+        return copy.deepcopy([i for i in raw["items"]
+                              if i.get("source") == source])
 
 
 def seen_keys(source=None):
@@ -170,11 +218,11 @@ def known(source):
     """external_ids already seen by a source (items + cleared/remembered)."""
     with _lock:
         raw = _load()
-        ids = {i.get("external_id") for i in raw["items"]
-               if i.get("source") == source}
+        ids = {i["external_id"] for i in raw["items"]
+               if i.get("source") == source and i.get("external_id")}
         prefix = source + ":"
         for k in raw["seen"]:
-            if k.startswith(prefix):
+            if k.startswith(prefix) and k.count(":") >= 2:
                 ids.add(k.split(":", 2)[2])
         return ids
 
@@ -198,33 +246,38 @@ def summary(source=None):
     same request would re-parse the whole store three times."""
     with _lock:
         raw = _load()
-        out, unread, by = [], 0, {}
+        out, unread_count, by = [], 0, {}
         for i in raw["items"]:
             if not i.get("read"):
-                unread += 1
+                unread_count += 1
                 s = i.get("source") or "?"
                 by[s] = by.get(s, 0) + 1
             if source is None or i.get("source") == source:
-                out.append(i)
-        return out, unread, by
+                out.append(copy.deepcopy(i))
+        return out, unread_count, by
 
 
 def mark_read(source, keys=None):
     """keys=None → all of that source; otherwise matches item key or bare
     external_id (legacy callers pass work ids). Returns GLOBAL unread."""
+    if isinstance(keys, str):
+        keys = [keys]  # a bare key, never char-split into a set of letters
     if keys is not None and len(keys) == 0:
         # [] passed by mistake must not flip into "mark everything"
         return unread()
     with _lock:
         raw = _load()
         kset = set(keys) if keys else None
+        changed = False
         for i in raw["items"]:
             if source != "all" and i.get("source") != source:
                 continue
             if (kset is None or i.get("key") in kset
-                    or i.get("external_id") in kset):
+                    or i.get("external_id") in kset) and not i.get("read"):
                 i["read"] = True
-        _save(raw)
+                changed = True
+        if changed:  # polling mark_read must not rewrite the store each time
+            _save(raw)
     return unread()
 
 
@@ -245,8 +298,10 @@ def _is_downloaded(item, text, digest):
     for h in _HASH_RE.findall(urls):
         if h == digest or h in text:
             return True
-    for pid in {str(item.get("external_id") or ""), str(md.get("post_id") or "")}:
-        if pid and _mentions(text, pid.lower()):
+    for pid in (str(item.get("external_id") or ""), str(md.get("post_id") or "")):
+        # short numeric ids match unrelated path segments (years, sizes);
+        # hash matching above still identifies those posts
+        if len(pid) >= 4 and _mentions(text, pid.lower()):
             return True
     return False
 
@@ -290,9 +345,10 @@ def clear(source):
                     moved.append(i["key"])
             else:
                 keep.append(i)
-        raw["items"] = keep
-        raw["seen"] = (moved + raw["seen"])[:MAX_SEEN]
-        _save(raw)
+        if moved or len(keep) != len(raw["items"]):
+            raw["items"] = keep
+            raw["seen"] = (moved + raw["seen"])[:MAX_SEEN]
+            _save(raw)
 
 
 def last_check(source):
@@ -301,6 +357,9 @@ def last_check(source):
 
 
 def stamp_check(source, ts):
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) \
+            or ts != ts or ts in (float("inf"), float("-inf")) or ts < 0:
+        return
     """Source-level status stamp (pixiv's due-timer). NOT a watcher
     checkpoint — watchers own last_seen_post_id in watchers.json."""
     with _lock:

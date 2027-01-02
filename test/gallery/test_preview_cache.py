@@ -85,7 +85,7 @@ def test_serving_a_preview_touches_its_cache(tmp_path):
     cache.mkdir()
     cached = _cache_path(str(src), str(cache))
     with open(cached, "wb") as f:
-        f.write(b"x")
+        f.write(b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov")
     old = time.time() - 40 * 86400
     os.utime(cached, (old, old))
     assert ready_for(str(src), str(cache)) == cached
@@ -113,7 +113,7 @@ def test_viewing_the_original_touches_the_remux(client, tmp_path, monkeypatch):
     cached = _cache_path(str(src), str(tmp_path / "pcache"))
     os.makedirs(os.path.dirname(cached), exist_ok=True)
     with open(cached, "wb") as f:
-        f.write(b"x")
+        f.write(b"\x00\x00\x00\x14ftypmp42" + b"\x00" * 8 + b"\x00\x00\x00\x08mdat" + b"\x00\x00\x00\x08moov")
     old = time.time() - 40 * 86400
     os.utime(cached, (old, old))
     r = client.get("/api/gallery/file/v.mp4", headers=H)
@@ -227,6 +227,7 @@ def test_thumbnails_use_ffmpeg_not_pil(tmp_path, monkeypatch):
         raise AssertionError("PIL must not decode thumbnails")
 
     monkeypatch.setattr(Rems_Dl.Image, "open", no_pil)
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
     assert Rems_Dl._thumb_alpha_hint(str(png)) is True
     data, ext, mime = Rems_Dl._generate_thumb_bytes(str(png))
     assert (ext, mime) == (".png", "image/png")
@@ -234,9 +235,88 @@ def test_thumbnails_use_ffmpeg_not_pil(tmp_path, monkeypatch):
 
 
 @requires_ffmpeg
-def test_opaque_thumbnail_is_jpeg(tmp_path):
+def test_opaque_thumbnail_is_jpeg(tmp_path, monkeypatch):
+    monkeypatch.setattr(Rems_Dl, "MASTER_FOLDER", str(tmp_path))
     jpg = tmp_path / "plain.jpg"
     _make_image(jpg, "yuvj420p")
     data, ext, mime = Rems_Dl._generate_thumb_bytes(str(jpg))
     assert (ext, mime) == (".jpg", "image/jpeg")
     assert data[:2] == b"\xff\xd8"
+
+
+# --- cycle 47: transient failures must not stick for the process lifetime ---
+
+def test_ready_for_missing_source_returns_none(tmp_path):
+    from core.preview_cache import preview_path, ready_for
+    gone = str(tmp_path / "gone.mp4")
+    assert ready_for(gone, str(tmp_path / "cache")) is None
+    assert preview_path(gone, str(tmp_path / "cache")) == gone
+
+
+def test_zero_byte_cache_is_not_served(tmp_path):
+    from core.preview_cache import _cache_path, ready_for
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    cached = _cache_path(str(src), str(cache))
+    open(cached, "wb").close()  # crashed remux leftover
+    assert ready_for(str(src), str(cache)) is None
+
+
+def test_prune_negative_days_deletes_nothing(tmp_path):
+    from core.preview_cache import prune_older_than
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "a.mp4").write_bytes(b"x")
+    (cache / "dir.mp4").mkdir()
+    assert prune_older_than(str(cache), days=-1) == 0
+    assert (cache / "a.mp4").exists()
+    old = time.time() - 40 * 86400
+    os.utime(str(cache / "dir.mp4"), (old, old))
+    assert prune_older_than(str(cache), days=30) == 0
+    assert (cache / "dir.mp4").is_dir()
+
+
+def test_failed_remux_fallback_expires(tmp_path, monkeypatch):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    cache = str(tmp_path / "cache")
+    key = pc._key(str(src))
+    monkeypatch.setitem(pc._original_fallback, key, time.time())
+    assert pc.ready_for(str(src), cache) == str(src)  # fresh failure: original
+    monkeypatch.setitem(pc._original_fallback, key,
+                        time.time() - pc._FALLBACK_TTL - 1)
+    assert pc.ready_for(str(src), cache) is None  # aged out: pool may retry
+
+
+def test_probe_failure_is_not_cached(tmp_path, monkeypatch):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    key = pc._key(str(src))
+    pc._no_audio.pop(key, None)
+
+    def boom(*_a, **_k):
+        raise OSError("ffprobe missing")
+
+    monkeypatch.setattr(pc.media_sandbox, "run_media", boom)
+    assert pc._has_audio(str(src)) is True  # unknown -> strip
+    assert key not in pc._no_audio  # ...but never memoized
+
+
+def test_evict_clears_memo_state(tmp_path):
+    import core.preview_cache as pc
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"v")
+    key = pc._key(str(src))
+    pc._no_audio[key] = True
+    pc._original_fallback[key] = time.time()
+    try:
+        pc.evict(str(src), str(tmp_path / "cache"))
+        assert key not in pc._no_audio
+        assert key not in pc._original_fallback
+    finally:
+        pc._no_audio.pop(key, None)
+        pc._original_fallback.pop(key, None)

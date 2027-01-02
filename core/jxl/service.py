@@ -13,11 +13,15 @@ import sys
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from werkzeug.security import safe_join
+
 from core.atomic_io import install_no_clobber
 from core.jxl import progress as jxl_progress
+from core.media_sandbox import child_env
 from core.runtime_paths import resource_root
 
 ENCODE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp'}
@@ -34,6 +38,7 @@ def _kill_tree(process):
     else:
         subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env=child_env(),
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False)
         if process.poll() is None:
             process.kill()
@@ -97,8 +102,51 @@ def preserve_file_dates(source, target, original_stat):
         _copy_windows_creation_time(source, target)
 
 
+_file_locks = {}
+_file_locks_guard = threading.Lock()
+
+
+class _FileLock:
+    """Refcounted per-path lock. Auto-convert (download hook) and a
+    manual Lab job can encode the same file at once; without this
+    their commits interleaved — install, verify, unlink — and one
+    could unlink/verify against the other's half-swapped state.
+    Serializing the commit makes the loser re-check the source
+    version afterwards and keep the winner's output."""
+
+    def __init__(self, path):
+        self.key = os.path.normcase(os.path.abspath(str(path)))
+        self.lock = None
+
+    def __enter__(self):
+        with _file_locks_guard:
+            entry = _file_locks.get(self.key)
+            if entry is None:
+                entry = _file_locks[self.key] = [threading.RLock(), 0]
+            entry[1] += 1
+            self.lock = entry[0]
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.lock.release()
+        with _file_locks_guard:
+            entry = _file_locks.get(self.key)
+            if entry is not None:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    del _file_locks[self.key]
+        return False
+
+
 def commit_replacement(source, staged, name, source_hash, preview_directory, relocate=None):
     """Publish verified bytes before unlinking input; undo index/file on failure."""
+    with _FileLock(source):
+        return _commit_replacement_locked(
+            source, staged, name, source_hash, preview_directory, relocate)
+
+
+def _commit_replacement_locked(source, staged, name, source_hash, preview_directory, relocate=None):
     from core import shared
     if source.is_symlink():
         raise ValueError('Source became a symbolic link; original retained')
@@ -168,7 +216,10 @@ class JxlService:
         self.cancel_event = threading.Event()
         self.job: dict[str, Any] = {}
         self.thread = None
-        self.grants = set()
+        # picker grants, least-recently-used first: a set evicted an
+        # arbitrary grant at the cap, possibly the one just picked
+        self.grants = OrderedDict()
+        self.walk_errors = []
         atexit.register(self.close)
 
     def available(self):
@@ -179,27 +230,51 @@ class JxlService:
 
     def allow_selection(self, path):
         with self.lock:
-            if len(self.grants) >= 32:
-                self.grants.clear()
-            self.grants.add(str(Path(path).resolve()))
+            grant = str(Path(path).resolve())
+            self.grants[grant] = None
+            self.grants.move_to_end(grant)
+            while len(self.grants) > 32:
+                self.grants.popitem(last=False)  # evict LRU, not arbitrary
 
     def allowed_path(self, value):
         if not isinstance(value, str) or not value.strip() or '\x00' in value:
             raise ValueError('Choose an image or folder first')
-        # codeql[py/path-injection]
-        path = Path(value).expanduser().resolve(strict=True)
         roots = [Path(self.master_folder()).resolve()]
         with self.lock:
             roots += [Path(p) for p in self.grants]
+        # Lexical containment barrier BEFORE any filesystem call on the
+        # user-supplied path (bare startswith is CodeQL's barrier; a
+        # helper call is not). Symlink escapes are caught by the
+        # resolved-path recheck below.
+        lexical = os.path.abspath(os.path.expanduser(value))
+        # safe_join rebuild from a trusted root: the resolved path
+        # is constructed, never the raw user string.
+        joined = None
+        for root in roots:
+            root_str = str(root).rstrip(os.sep)
+            if os.path.normcase(lexical) == os.path.normcase(root_str) or \
+                    os.path.normcase(lexical).startswith(
+                        os.path.normcase(root_str) + os.sep):
+                rel = os.path.relpath(lexical, root_str)
+                candidate = safe_join(root_str, *rel.split(os.sep))
+                if candidate is not None:
+                    joined = candidate
+                    break
+        if joined is None:
+            raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
+        path = Path(joined).resolve(strict=True)
         # bare startswith is CodeQL's containment barrier (a helper call is not);
         # negative-guard form mirroring the gallery routes in Rems_Dl.py
         matched = None
         for root in roots:
-            if path == root or str(path).startswith(str(root) + os.sep):
+            if path == root or str(path).startswith(str(root).rstrip(os.sep) + os.sep):
                 matched = root
                 break
         if matched is None:
             raise ValueError('Choose a path in the gallery, or use the desktop picker to select another location')
+        with self.lock:  # using a grant keeps it alive at the cap
+            if str(matched) in self.grants:
+                self.grants.move_to_end(str(matched))
         return path
 
     def snapshot(self):
@@ -217,7 +292,7 @@ class JxlService:
             if self.thread is not None and self.thread.is_alive():
                 raise RuntimeError('A JPEG XL job is already running')
             if not self.available():
-                raise ValueError('JPEG XL codec is missing. Install requirements-jxl.txt in the environment running Rems-Dl, then restart.')
+                raise ValueError('JPEG XL codec is missing. Install pillow-jxl-plugin in the environment running Rems-Dl, then restart.')
             mode = data.get('mode', 'auto')
             if mode not in ('auto', 'lossless', 'lossy', 'restore'):
                 raise ValueError('Unknown conversion mode')
@@ -253,16 +328,26 @@ class JxlService:
                 raise ValueError('Choose a JXL file to restore' if mode == 'restore' else 'Choose a still PNG, JPG/JPEG or WebP image')
             return [source]
         files = []
-        for root, dirs, names in os.walk(source, followlinks=False):
+        walk_errors = []
+        for root, dirs, names in os.walk(
+                source, followlinks=False,
+                onerror=lambda e: walk_errors.append(str(e))):
             if self.cancel_event.is_set():
                 break
-            dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('JXL output', 'Restored images') and not Path(root, d).is_symlink()) if recursive else []
+            dirs[:] = (sorted(d for d in dirs
+                              if not d.startswith('.')
+                              and d not in ('JXL output', 'Restored images')
+                              and not Path(root, d).is_symlink())
+                       if recursive else [])
             for name in sorted(names):
                 path = Path(root, name)
                 if path.suffix.lower() in extensions and not path.is_symlink() and path.is_file():
                     files.append(path)
                     if len(files) > MAX_FILES:
                         raise ValueError('Select a smaller folder: maximum 100,000 images per job')
+        # unreadable subfolders are surfaced on the job, not fatal:
+        # converting the readable rest beats converting nothing
+        self.walk_errors = walk_errors
         return files
 
     def command(self, request, response):
@@ -294,8 +379,11 @@ class JxlService:
             request, response = directory / 'request.json', directory / 'response.json'
             request.write_text(json.dumps({'source': str(path), 'mode': mode, 'quality': quality,
                                           'effort': effort, 'threads': threads}), encoding='utf-8')
+            # scrubbed env: the worker decodes untrusted images and must
+            # not inherit REMS_ACCESS_TOKEN / API keys from the server
             process = subprocess.Popen(self.command(request, response), stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt',
+                                       stderr=subprocess.DEVNULL, env=child_env(),
+                                       start_new_session=os.name != 'nt',
                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             return {'path': path, 'work': work, 'response': response, 'process': process,
                     'started': time.monotonic(), 'cost': cost, 'threads': threads, 'slot': slot,
@@ -358,6 +446,7 @@ class JxlService:
             elif process.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env=child_env(),
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=False)
                 if process.poll() is None:
                     process.terminate()
@@ -377,6 +466,11 @@ class JxlService:
         active = []
         try:
             files = self.discover(source, mode, recursive)
+            if self.walk_errors:
+                with self.lock:
+                    self.job['error'] = (
+                        f"{len(self.walk_errors)} folder(s) could not be read "
+                        f"and were skipped: {self.walk_errors[0]}")
             budget = memory_budget()
             allocations = parallel_threads(len(files), budget)
             cpu_total = sum(allocations)

@@ -98,7 +98,8 @@ def run(request_path, response_path):
                     raise ValueError('Restored tag/category verification failed; output was not published')
                 result = {'source': str(source), 'output': str(target), 'input_bytes': source.stat().st_size,
                           'output_bytes': target.stat().st_size, 'metrics': None,
-                          'note': 'Previous format recreated. Lossy conversion cannot recover removed detail; original file bytes are only recoverable in reversible JPEG mode.'}
+                          'note': 'Previous format recreated. Lossy conversion cannot recover removed detail; original file bytes are only recoverable '
+                              'in reversible JPEG mode.'}
             result['output_bytes'] = target.stat().st_size
             result['output_name'] = name
         if file_version(source) != source_version:

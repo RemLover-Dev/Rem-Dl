@@ -7,9 +7,11 @@ import hashlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
+from core import media_sandbox
 from core.jxl.resources import MAX_PIXELS
 
 SIGNATURE = b'\x89PNG\r\n\x1a\n'
@@ -36,34 +38,105 @@ def is_highbit(path):
     return False
 
 
-def _command(source, target, threads, output_options):
+_OPTION_VALUES = {
+    '-f': {'rawvideo'},
+    '-c:v': {'libjxl', 'png'},
+    '-pix_fmt': {'gray16be', 'rgb48be', 'ya16be', 'rgba64be',
+                 'gray16le', 'rgb48le', 'ya16le', 'rgba64le', 'rgba'},
+}
+_TARGET_NAMES = {'encoded16.jxl', 'verified16.png', 'restored16.png', 'display.png'}
+
+
+def _validated_options(output_options):
+    """Rebuild encoder options from allowlisted flags/values only.
+
+    Every token reaching the FFmpeg argv is either a literal flag or a
+    value checked against a fixed set / numeric range, so no caller- or
+    record-controlled string can become an extra FFmpeg argument.
+    """
+    options = list(output_options)
+    if len(options) % 2:
+        raise ValueError('Invalid 16-bit encoder options')
+    validated = []
+    for flag, value in zip(options[::2], options[1::2]):
+        if flag in _OPTION_VALUES:
+            if value not in _OPTION_VALUES[flag]:
+                raise ValueError('Invalid 16-bit encoder option value')
+            validated += [flag, value]
+        elif flag == '-distance':
+            distance = float(value)
+            if not 0 <= distance <= 15:
+                raise ValueError('Invalid 16-bit encoder distance')
+            validated += [flag, repr(distance)]
+        elif flag == '-effort':
+            effort = int(value)
+            if not 1 <= effort <= 9:
+                raise ValueError('Invalid 16-bit encoder effort')
+            validated += [flag, str(effort)]
+        else:
+            raise ValueError('Invalid 16-bit encoder option')
+    return validated
+
+
+def _validated_target(target):
+    if target == 'pipe:1':
+        return 'pipe:1'
+    path = Path(target)
+    # Absolute path with a fixed staging filename only: as a single argv
+    # element (no shell) it can never be read as an FFmpeg option or
+    # protocol, whatever directory the staging area lives in.
+    if not path.is_absolute() or path.name not in _TARGET_NAMES:
+        raise ValueError('Invalid 16-bit conversion target')
+    return str(path)
+
+
+def _command(_source, target, threads, output_options):
     ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:
+    if not ffmpeg or Path(ffmpeg).name.lower() not in ('ffmpeg', 'ffmpeg.exe'):
         raise ValueError('16-bit conversion requires FFmpeg with libjxl support; original kept')
+    threads = int(threads)
+    if not 1 <= threads <= 256:
+        raise ValueError('Invalid 16-bit encoder thread count')
     return [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-            '-threads', str(threads), '-i', str(Path(source).resolve()),
+            '-protocol_whitelist', 'file,pipe', '-threads', str(threads), '-i', 'pipe:0',
             '-map', '0:v:0', '-frames:v', '1', '-threads', str(threads),
-            '-filter_threads', '1', *output_options, str(target)]
+            '-filter_threads', '1', *_validated_options(output_options),
+            _validated_target(target)]
 
 
 def _run(source, target, threads, options):
-    result = subprocess.run(_command(source, target, threads, options),
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    with open(source, "rb") as fh:
+        result = media_sandbox.run_media(_command(source, target, threads, options), stdin=fh, timeout=600, mem_mb=4096,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode or not Path(target).is_file():
         detail = result.stderr.decode('utf-8', 'replace')[-1000:]
         raise ValueError('16-bit codec failed (FFmpeg needs libjxl support): ' + detail)
 
 
 def pixel_hash(source, width, height, threads):
-    """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer."""
+    """Hash every sample as canonical 16-bit RGBA, streaming without a big buffer.
+
+    Same limits as _run (600s / 4096 MiB): a malformed image must not
+    hang or OOM the worker. stderr is discarded, never read, so it
+    cannot grow unbounded in a temp file.
+    """
+    if type(width) is not int or type(height) is not int or width <= 0 \
+            or height <= 0 or width * height > MAX_PIXELS:
+        raise ValueError('Invalid image dimensions')
     expected = width * height * 8
     digest, count = hashlib.sha256(), 0
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(_command(source, 'pipe:1', threads,
-            ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdout=subprocess.PIPE,
-            stderr=errors, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    with open(source, "rb") as fh:
+        process = media_sandbox.popen_media(_command(source, 'pipe:1', threads,
+            ['-f', 'rawvideo', '-pix_fmt', 'rgba64be']), stdin=fh, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=600, mem_mb=4096,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         assert process.stdout is not None
+        # no timeout here meant a crafted input could hang the worker
+        # until the service's 1800 s kill (forever for direct callers)
+        deadline = threading.Timer(600, media_sandbox.kill_media_tree, args=(process,))
+        deadline.daemon = True
+        deadline.start()
         try:
             while True:
                 block = process.stdout.read(1024 * 1024)
@@ -76,9 +149,10 @@ def pixel_hash(source, width, height, threads):
             if process.wait() or count != expected:
                 raise ValueError('Could not verify all 16-bit pixel samples')
         finally:
+            deadline.cancel()
             process.stdout.close()
             if process.poll() is None:
-                process.kill()
+                media_sandbox.kill_media_tree(process)
             process.wait()
     return digest.hexdigest()
 
@@ -96,7 +170,7 @@ def convert(source, directory, options):
     if not info or info['bit_depth'] != 16 or info['color_type'] not in FORMATS:
         raise ValueError('Expected a 16-bit still PNG')
     width, height = info['width'], info['height']
-    if not 0 < width * height <= MAX_PIXELS:
+    if width <= 0 or height <= 0 or width * height > MAX_PIXELS:
         raise ValueError('Image exceeds the 160 megapixel limit')
     from PIL import Image
     with Image.open(source) as header:
@@ -151,7 +225,7 @@ def convert(source, directory, options):
 
 def restore(source, directory, record, threads):
     width, height = record.get('width'), record.get('height')
-    if type(width) is not int or type(height) is not int or not 0 < width * height <= MAX_PIXELS:
+    if type(width) is not int or type(height) is not int or width <= 0 or height <= 0 or width * height > MAX_PIXELS:
         raise ValueError('Invalid 16-bit image dimensions in conversion record')
     pixel_format = record.get('pixel_format')
     if pixel_format not in FORMATS.values():

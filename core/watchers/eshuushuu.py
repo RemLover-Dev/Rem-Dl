@@ -3,12 +3,14 @@ tag table (written by the eshuushuu worker), then the site's tag API;
 posts come from the search-page thumbs regex. No created_at in the
 listing -> the baseline swallows everything (conservative)."""
 
-import json
 import os
 import re
+import threading
 
+from core import fastjson as json
 from core.database import DATABASE_DIR
 from core.watchers.net import get
+from core.fastjson import response_json
 
 # search pages show ~20 thumbs — approximate, only feeds the cap text
 LIMIT = 20
@@ -16,35 +18,65 @@ TAGS_DB = os.path.join(DATABASE_DIR, "eshuushuu_tags.json")
 NAME = "E-shuushuu"
 
 
+# (path, mtime_ns, size) -> {lower title: tag_id}; the DB is tens of
+# thousands of rows and _tag_id runs per query token — re-reading and
+# linear-scanning it per call was the watcher poll's hot spot. First
+# row wins on duplicate titles, matching the old linear scan.
+_TAG_DB_CACHE = {}
+_TAG_DB_LOCK = threading.Lock()
+
+
+def _cached_tag_ids():
+    try:
+        st = os.stat(TAGS_DB)
+    except OSError:
+        return {}
+    key = (TAGS_DB, st.st_mtime_ns, st.st_size)
+    with _TAG_DB_LOCK:
+        hit = _TAG_DB_CACHE.get(key)
+        if hit is not None:
+            return hit
+        try:
+            with open(TAGS_DB, "rb") as f:
+                rows = json.load(f)
+            ids = {}
+            for t in rows if isinstance(rows, list) else []:
+                if isinstance(t, dict):
+                    ids.setdefault(str(t.get("title", "")).lower(),
+                                   str(t.get("tag_id") or ""))
+        except Exception:
+            return {}
+        _TAG_DB_CACHE.clear()
+        _TAG_DB_CACHE[key] = ids
+        return ids
+
+
 def _tag_id(name):
     """Cached tag id, then a live API lookup (exact title, one alias
     hop). Returns '' when unknown."""
-    if os.path.exists(TAGS_DB):
-        try:
-            with open(TAGS_DB, encoding="utf-8") as f:
-                for t in json.load(f):
-                    if str(t.get("title", "")).lower() == name.lower():
-                        return str(t.get("tag_id") or "")
-        except Exception:
-            pass
+    hit = _cached_tag_ids().get(name.lower())
+    if hit is not None:
+        return hit
     try:
         resp = get("https://e-shuushuu.net/api/v1/tags",
                    params={"search": name}, timeout=15)
         if resp.status_code != 200:
             return ""
-        tags = (resp.json() or {}).get("tags") or []
+        tags = (response_json(resp) or {}).get("tags") or []
         exact = [t for t in tags if isinstance(t, dict)
                  and str(t.get("title", "")).lower() == name.lower()]
         canon = [t for t in exact if not t.get("is_alias")]
         if canon:
-            canon.sort(key=lambda t: t.get("usage_count") or 0, reverse=True)
+            canon.sort(key=lambda t: t.get("usage_count")
+                       if isinstance(t.get("usage_count"), (int, float))
+                       else 0, reverse=True)
             return str(canon[0].get("tag_id") or "")
         target = (exact[0].get("alias_of_name") if exact else "") or ""
         if target:
             r2 = get("https://e-shuushuu.net/api/v1/tags",
                      params={"search": target}, timeout=15)
             if r2.status_code == 200:
-                for t in (r2.json() or {}).get("tags") or []:
+                for t in (response_json(r2) or {}).get("tags") or []:
                     if (isinstance(t, dict)
                             and str(t.get("title", "")).lower() == target.lower()
                             and not t.get("is_alias")):
@@ -54,7 +86,7 @@ def _tag_id(name):
     return ""
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # the site search takes comma-joined numeric tag ids and has no
     # negation (live: tags=-ID still serves the plain feed) — dashed
     # tokens are dropped
@@ -94,4 +126,6 @@ def fetch(api_tag, pid):
 
 
 def fields(p):
-    return (f"https://e-shuushuu.net{p.get('thumb') or ''}", "", "")
+    thumb = p.get("thumb")
+    return (f"https://e-shuushuu.net{thumb}"
+            if isinstance(thumb, str) and thumb else "", "", "")

@@ -216,7 +216,7 @@ def test_same_basename_inside_master_uses_distinct_path_ids(client, roots_env, m
     assert {row["filepath"].replace(os.sep, "/") for row in same} == {
         "Danbooru/tag-a/same.jpg", "Pixiv/tag-b/same.jpg",
     }
-    ids = {row["filepath"]: row["id"] for row in same}
+    ids = {row["filepath"].replace(os.sep, "/"): row["id"] for row in same}
     assert len(set(ids.values())) == 2
 
     # Live-download registration for a scanned file must find the same
@@ -229,10 +229,14 @@ def test_same_basename_inside_master_uses_distinct_path_ids(client, roots_env, m
     Rems_Dl.shared.add_to_gallery("danbooru", "same.jpg", "Danbooru/tag-a/same.jpg",
                                   ["later-tag"], [])
     # gallery_path_key canonicalizes separators, so the forward-slash input
-    # matches the scanned row even where scan rows carry os.sep (Windows)
-    canon = os.path.join("Danbooru", "tag-a", "same.jpg")
-    assert next(row for row in scanned["images"]
-                if row["filepath"] == canon)["id"] == ids[canon]
+    # matches the scanned row even though scan rows carry os.sep on Windows
+    # (and registration rewrites the row's filepath to the input form) —
+    # compare ids by separator-normalized path on both sides
+    canon = "Danbooru/tag-a/same.jpg"
+    after = [row for row in scanned["images"]
+             if row["filepath"].replace(os.sep, "/") == canon]
+    assert len(after) == 1
+    assert after[0]["id"] == ids[canon]
     # registration reused the scanned row: no duplicate appended (3 = a.png + 2)
     assert len(scanned["images"]) == 3
 

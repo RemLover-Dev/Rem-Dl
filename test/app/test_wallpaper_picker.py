@@ -138,3 +138,26 @@ def test_jxl_picker_cancelled_kdialog(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: R())
     assert Rems_Dl._pick_jxl_image() is None
+
+
+def test_ui_config_save_cleans_orphan_wallpapers(client, tmp_path, monkeypatch):
+    import time
+
+    custom = tmp_path / "user_wallpapers"
+    custom.mkdir()
+    for name in ("old.png", "keep.png", "fresh.png", "stale.png"):
+        (custom / name).write_bytes(b"x")
+    stale = time.time() - 7200
+    os.utime(custom / "stale.png", (stale, stale))
+    before = {"wallpapers": {"Main": {"dark": "old.png", "light": "keep.png"}}}
+    monkeypatch.setattr(Rems_Dl.DatabaseManager, "load_ui_config",
+                        lambda: before)
+    monkeypatch.setattr(Rems_Dl.DatabaseManager, "update_ui_config",
+                        lambda changes: {**before, **changes})
+    r = client.post("/api/ui_config", json={
+        "wallpapers": {"Main": {"dark": "keep.png", "light": "keep.png"}}})
+    assert r.status_code == 200
+    assert not (custom / "old.png").exists()    # referenced before, orphaned now
+    assert not (custom / "stale.png").exists()  # never referenced, hour-old
+    assert (custom / "keep.png").exists()       # still referenced
+    assert (custom / "fresh.png").exists()      # fresh upload, save pending

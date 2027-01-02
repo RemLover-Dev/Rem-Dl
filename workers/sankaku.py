@@ -2,30 +2,40 @@ import asyncio
 import os
 
 from workers import (
+    INVALID_RATING,
     BaseWorker,
     folder_component,
     media_subdir,
+    parse_rating_codes,
     safe_ensure_dir,
     sanitize_filename,
+    http_url,
+    normalize_tags,
+    str_field,
 )
+from core.fastjson import aio_json
+from core.shared import await_thread
 
 API_BASE = "https://sankakuapi.com"
+
+# canonical gallery rating per sankaku post rating code
+RATING_CANON = {"s": "safe", "q": "questionable", "e": "explicit"}
 
 
 class SankakuWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
         super().__init__("sankaku", "Sankaku", amount, net_config)
-        self.original_tag = tag.strip().lower()
+        self.original_tag = str(tag or "").strip().lower()
         self.rating = rating
-        self.exclusions = exclusions
+        self.exclusions = exclusions if isinstance(exclusions, list) else []
 
         self.rating_map = {"s": "Safe", "q": "Questionable", "e": "NSFW"}
         code_of = {"rating:s": "s", "rating:q": "q", "rating:e": "e"}
-        codes = [code_of[p] for p in (self.rating or "").split() if p in code_of]
+        codes, invalid = parse_rating_codes(self.rating, code_of)
         # the dropdown collapses a full set to All — treat it the same defensively
         if len(codes) == len(self.rating_map):
             codes = []
-        self.rating_allowed = set(codes)
+        self.rating_allowed = {INVALID_RATING} if invalid else set(codes)
         self.rating_display = ", ".join(self.rating_map[c] for c in codes)
 
         self.api_tag = self.original_tag
@@ -49,24 +59,25 @@ class SankakuWorker(BaseWorker):
             "Referer": "https://www.sankakucomplex.com/",
         })
 
-        access_token = os.getenv("SANKA_ACCESS_TOKEN")
-        sanka_login = os.getenv("SANKA_LOGIN")
-        sanka_password = os.getenv("SANKA_PASSWORD")
+        access_token = (os.getenv("SANKA_ACCESS_TOKEN") or "").strip() or None
+        sanka_login = (os.getenv("SANKA_LOGIN") or "").strip()
+        sanka_password = os.getenv("SANKA_PASSWORD") or ""
 
         if not access_token and sanka_login and sanka_password:
             for login_url in (f"{API_BASE}/auth/token", "https://login.sankakucomplex.com/auth/token"):
                 try:
                     async with session.post(login_url, json={"login": sanka_login, "password": sanka_password}) as r:
                         if r.ok:
-                            data = await r.json()
-                            access_token = data.get("token") or data.get("access_token") or ""
+                            data = await aio_json(r)
+                            tok = data.get("token") or data.get("access_token") if isinstance(data, dict) else None
+                            access_token = tok if isinstance(tok, str) else ""
                             if access_token:
                                 self.log("Logged in via credentials")
                                 break
                             self.log("Login response missing token")
                         else:
                             try:
-                                err_body = await r.json()
+                                err_body = await aio_json(r)
                                 err_msg = err_body.get('error', str(r.status))
                             except Exception:
                                 err_msg = str(r.status)
@@ -74,29 +85,56 @@ class SankakuWorker(BaseWorker):
                 except Exception as e:
                     self.log(f"Login error at {login_url.split('/')[2]}: {e}")
 
-        if access_token:
-            session.headers["Authorization"] = f"Bearer {access_token}"
-        else:
+        # Auth rides only the API requests below, never the session: the
+        # same session downloads API-supplied CDN URLs, and a session-level
+        # Bearer would leak to whatever host the API names.
+        self._auth_headers = (
+            {"Authorization": f"Bearer {access_token}"} if access_token else {})
+        if not access_token:
             self.log("No auth token - API may reject requests")
 
         return session
 
-    async def enqueue_download(self, url, filepath, filename, tags_list, artists=None, characters=None, copyrights=None, metadata_tags=None, outfits=None, groups=None, hair=None, eyes=None, rating=None, source_md5=None):
+    async def enqueue_download(self,
+        url,
+        filepath,
+        filename,
+        tags_list,
+        artists=None,
+        characters=None,
+        copyrights=None,
+        metadata_tags=None,
+        outfits=None,
+        groups=None,
+        hair=None,
+        eyes=None,
+        rating=None,
+        source_md5=None,
+        prefetched=None):
         if artists is None: artists = []
         if filename in self.dl_history or filename in self.queued_items or os.path.exists(filepath):
+            self.skipped_count += 1
             return False
-        if not self._claim_source_md5(filepath, source_md5, tags_list, artists,
-                                      characters, copyrights, metadata_tags):
+        # claim does SQLite DML under a lock — off the event loop, and
+        # shielded so cancellation cannot orphan the claim (base
+        # enqueue_download does the same; this override bypassed it)
+        if not await await_thread(
+                self._claim_source_md5, filepath, source_md5, tags_list,
+                artists, characters, copyrights, metadata_tags,
+                outfits, groups, hair, eyes):
+            self.skipped_count += 1
             return False
         self.queued_items.add(filename)
         self.enqueued_count += 1
         # Download immediately — Sankaku signed URLs expire before queued download starts
         try:
-            return await self._async_download_file(url, filepath, filename, tags_list, artists, 0,
-                                                   characters, copyrights, metadata_tags)
+            return await self._async_download_file(
+                url, filepath, filename, tags_list, artists, 0,
+                characters, copyrights, metadata_tags, outfits, groups,
+                hair, eyes, rating, prefetched=prefetched)
         finally:
             # no worker loop owns this item — the outcome is known right here
-            self._release_source_claims((filepath,))
+            await await_thread(self._release_source_claims, (filepath,))
 
     def _tags_param(self):
         # live-verified: sankaku's API honors '-tag' exclusion
@@ -112,6 +150,9 @@ class SankakuWorker(BaseWorker):
 
     async def scraper_task(self):
         self.log(f"Initializing worker for tag: '{self.original_tag}'" + (f" (rating: {self.rating_display})" if self.rating_display else ""))
+        if INVALID_RATING in self.rating_allowed:
+            self.log(f"Unrecognized rating '{self.rating}' — refusing to download unfiltered. Fix the rating selection.")
+            return
 
         collected_count = 0
         page = 1
@@ -122,6 +163,7 @@ class SankakuWorker(BaseWorker):
         consecutive_errors = 0
         retried_rate_limit = False
         made_dirs = set()
+        seen_pages = set()
         while not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
             try:
                 self.log(f"Scanning API... (Page {page})")
@@ -134,36 +176,42 @@ class SankakuWorker(BaseWorker):
                 if tags_param:
                     params["tags"] = tags_param
 
-                async with self._session.get(f"{API_BASE}/posts", params=params) as resp:
+                async with self._session.get(f"{API_BASE}/posts", params=params,
+                                             headers=getattr(self, "_auth_headers", {})) as resp:
                     if resp.status in [403, 429]:
                         # one transient rate-limit hit should not kill a long
                         # run — pause once, refetch the same page
                         if not retried_rate_limit:
                             retried_rate_limit = True
                             self.log(f"HTTP {resp.status} — waiting 30s, then retrying page {page}")
-                            await asyncio.sleep(30)
+                            await self._sleep_or_stop(30)
                             continue
                         try:
-                            err = await resp.json()
+                            err = await aio_json(resp)
                             self.log(f"API error: {err.get('error') or err.get('errors', [str(resp.status)])[0]}")
                         except Exception:
                             self.log(f"ERROR {resp.status}. Check proxy/credentials.")
                         break
                     resp.raise_for_status()
 
-                    data = await resp.json()
+                    data = await aio_json(resp)
 
                 if isinstance(data, dict):
                     posts = data.get("data") or data.get("posts") or []
+                    if isinstance(posts, dict):
+                        posts = [posts]
                 elif isinstance(data, list):
                     posts = data
                 else:
                     self.log(f"Unexpected response: {str(data)[:200]}")
                     break
 
+                if not isinstance(posts, list):
+                    self.log(f"Unexpected response shape: {str(posts)[:200]}")
+                    break
                 if not posts:
                     if page == 1:
-                        self.log(f"ZERO images found for '{self.api_tag}'. Auth: {'yes' if self._session.headers.get('Authorization') else 'none'}")
+                        self.log(f"ZERO images found for '{self.api_tag}'. Auth: {'yes' if getattr(self, '_auth_headers', None) else 'none'}")
                     break
 
             except Exception as e:
@@ -176,29 +224,33 @@ class SankakuWorker(BaseWorker):
                 if consecutive_errors >= 3:
                     self.log("API failed 3 times in a row — giving up.")
                     break
-                await asyncio.sleep(5)
+                await self._sleep_or_stop(5)
                 continue
 
             consecutive_errors = 0
             retried_rate_limit = False
+            page_sig = tuple(p.get("id") for p in posts if isinstance(p, dict))
+            if page_sig and page_sig in seen_pages:
+                self.log("API keeps returning the same page — stopping.")
+                break
+            seen_pages.add(page_sig)
             await asyncio.sleep(0.25)
 
-            had_valid = False
             for post in posts:
-                if self.stop_event.is_set() or (self.amount > 0 and collected_count >= self.amount):
+                if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
                     continue
 
-                post_rating = post.get("rating", "")
+                post_rating = str_field(post, "rating").strip().lower()
                 if self.rating_allowed and post_rating not in self.rating_allowed:
                     continue
 
-                url = post.get("file_url")
-                if not url:
+                url = str_field(post, "file_url")
+                if not http_url(url):
                     continue
 
-                ext = (post.get("file_ext") or "").lower()
+                ext = str_field(post, "file_ext").lower()
                 if ext not in ["jpg", "jpeg", "png", "gif", "webp", "mp4", "webm"]:
                     continue
                 if ext in ["mp4", "webm"] and "-video" in self.exclusions:
@@ -208,7 +260,10 @@ class SankakuWorker(BaseWorker):
                 if ext == "gif" and "-gif" in self.exclusions:
                     continue
 
-                filename = sanitize_filename(f"{post.get('id')}.{ext}", fallback=f"sankaku_{post.get('id', 'item')}.jpg")
+                post_id = post.get("id") or post.get("md5")
+                if not post_id:
+                    continue
+                filename = sanitize_filename(f"{post_id}.{ext}", fallback=f"sankaku_{post_id}.jpg")
 
                 rating_label = folder_component(self.rating_map.get(post_rating, "Unknown"), fallback="Unknown")
                 subfolder = "books" if post.get("in_visible_pool") else media_subdir(ext)
@@ -219,35 +274,43 @@ class SankakuWorker(BaseWorker):
                 filepath = os.path.join(rating_dir, filename)
 
                 raw_tags = post.get("tags", [])
-                if raw_tags and isinstance(raw_tags[0], dict):
-                    artists = [t.get("name") for t in raw_tags if isinstance(t, dict) and t.get("type") == 1]
-                    characters = [t.get("name") for t in raw_tags if isinstance(t, dict) and t.get("type") == 4]
-                    copyrights = [t.get("name") for t in raw_tags if isinstance(t, dict) and t.get("type") == 3]
-                    metadata_tags = [t.get("name") for t in raw_tags if isinstance(t, dict) and t.get("type") == 7]
-                    tags_list = [t.get("name", "") for t in raw_tags if t.get("name") and t.get("type") in (0, None)]
+                if isinstance(raw_tags, list) and raw_tags and isinstance(raw_tags[0], dict):
+                    # single pass: five filtered scans -> one bucketing
+                    buckets = {1: [], 4: [], 3: [], 7: [], 0: []}
+                    for t in raw_tags:
+                        if not isinstance(t, dict):
+                            continue
+                        name = t.get("name")
+                        if not isinstance(name, str) or not name:
+                            continue
+                        bucket = buckets.get(t.get("type") or 0)
+                        if bucket is not None:
+                            bucket.append(name)
+                    artists = buckets[1]
+                    characters = buckets[4]
+                    copyrights = buckets[3]
+                    metadata_tags = buckets[7]
+                    tags_list = buckets[0]
                 else:
-                    tags_list = post.get("tag_names", [])
+                    tn = post.get("tag_names", [])
+                    tags_list = [t for t in tn if isinstance(t, str) and t] if isinstance(tn, list) else []
                     artists = []
                     characters = []
                     copyrights = []
                     metadata_tags = []
 
-                if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
+                if await self.enqueue_download(url, filepath, filename, normalize_tags(tags_list), normalize_tags(artists), normalize_tags(characters), normalize_tags(copyrights), normalize_tags(metadata_tags), rating=RATING_CANON.get(post_rating), source_md5=post.get("md5")):
                     collected_count += 1
-                    had_valid = True
 
             page += 1
-            if had_valid and not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
-                await asyncio.sleep(self.anti_ban_pause)
+            if not self.stop_event.is_set() and (self.amount == 0 or collected_count < self.amount):
+                await self._sleep_or_stop(self.anti_ban_pause)
 
         actual = self.enqueued_count
         # ponytail: stopped runs wind down late — never paint summaries over the next run
         if self.stop_event.is_set():
             return
-        if actual == 0:
-            self.log("No new images to download.")
-        else:
-            self.check_amount_warning(actual)
+        self.finish_summary(actual)
 
 
 

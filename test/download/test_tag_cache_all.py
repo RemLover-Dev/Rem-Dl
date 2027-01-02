@@ -26,6 +26,9 @@ class _TextResp:
     async def text(self):
         return XML
 
+    async def read(self):
+        return XML.encode()
+
     async def __aenter__(self):
         return self
 

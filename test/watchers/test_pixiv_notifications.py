@@ -72,7 +72,7 @@ def test_read_vs_unread(store):
 
 
 def test_startup_discovery_and_toast(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
     monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
     batch = [_work(1), _work(2), _work(3)]
     monkeypatch.setattr(pn, "_fetch_works",
@@ -87,7 +87,7 @@ def test_startup_discovery_and_toast(store, monkeypatch):
 
 
 def test_multi_upload_batch(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
     monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
     seen = []
     monkeypatch.setattr(pn, "_fetch_works",
@@ -100,7 +100,7 @@ def test_multi_upload_batch(store, monkeypatch):
 
 
 def test_auth_failure_isolated(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", lambda: {"refresh_token": "bad"})
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "bad"})
     monkeypatch.setattr(pn, "_build_api",
                         lambda cfg: (_ for _ in ()).throw(ValueError("Invalid refresh token")))
     res = pn.run_check()
@@ -140,7 +140,7 @@ def test_invalid_refresh_token_logs_steps(store, monkeypatch):
 
 
 def test_missing_token_reported_not_raised(store, monkeypatch):
-    monkeypatch.setattr(pn, "_get_config", dict)
+    monkeypatch.setattr(pn, "_get_config_fn", dict)
     res = pn.run_check()
     assert res["new"] == 0 and "refresh token" in res["error"].lower()
     assert pn.load_items() == []
@@ -150,7 +150,7 @@ def test_missing_token_reported_not_raised(store, monkeypatch):
 
 def test_missing_token_logs_steps_once(store, monkeypatch):
     lines = []
-    monkeypatch.setattr(pn, "_get_config", dict)
+    monkeypatch.setattr(pn, "_get_config_fn", dict)
     monkeypatch.setattr(pn, "_log_fn", lines.append)
     monkeypatch.setattr(pn, "_hint_logged", False)
     res = pn.run_check()
@@ -287,9 +287,10 @@ def test_oauth_code_exchange(store, monkeypatch):
     r = client.post("/api/pixiv/exchange-cookie", json={
         "cookie": "https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback?state=x&code=THECODE"})
     body = r.get_json()
-    assert body["success"] and body["refresh_token"] == "NEW_TOK"
+    assert body["success"] and body["refresh_token"] == Rems_Dl._SETTINGS_MASK
+    assert body["refresh_token"] != "NEW_TOK"  # real token must not echo to the page
     assert saved["pixiv_refresh_token"] == "NEW_TOK"
-    assert saved["pixiv_cookie"] == "old"  # code path must not clobber the cookie
+    assert "pixiv_cookie" not in saved  # code path must not touch the cookie
 
 
 def test_pixiv_session_proxy_respects_use_proxy(monkeypatch):
@@ -301,3 +302,119 @@ def test_pixiv_session_proxy_respects_use_proxy(monkeypatch):
                         lambda k, d=None: {"use_proxy": True, "proxy_url": "http://127.0.0.1:10808"}.get(k, d))
     s = Rems_Dl._pixiv_session()
     assert s.proxies["https"] == "http://127.0.0.1:10808"
+
+
+# --- cycle 47: malformed API payloads / clock skew / close failures ---
+
+def test_ingest_skips_malformed_works(store):
+    fresh = pn.ingest([None, "x", 42, {"id": True}, {"id": 5, "user": "nope",
+                       "image_urls": [], "title": 9}, _work(6)])
+    assert [e["work_id"] for e in fresh] == ["5", "6"]
+    e5 = fresh[0]
+    assert e5["artist_name"] == "" and e5["thumb"] == "" and e5["title"] == ""
+    assert pn.ingest(None) == []
+
+
+def test_seconds_until_due_clamps_future_stamp(store):
+    pn._stamp_check(time.time() + 10 * 3600)  # clock moved backwards
+    assert pn.seconds_until_due() <= pn.interval_minutes() * 60
+
+
+def test_fetch_works_tolerates_malformed_pages(store):
+    class _API:
+        def __init__(self, pages):
+            self.pages = pages
+
+        def _call(self, *_a):
+            return self.pages.pop(0)
+
+    assert pn._fetch_works(_API([None]), set()) == []
+    assert pn._fetch_works(_API([{"illusts": "nope"}]), set()) == []
+    works = pn._fetch_works(
+        _API([{"illusts": [_work(1), None, "x"], "next_url": 42}]), set())
+    assert [w["id"] for w in works] == [1]
+
+
+def test_session_close_failure_does_not_mask_ingest(store, monkeypatch):
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
+
+    class _Sess:
+        def close(self):
+            raise OSError("close boom")
+
+    class _API:
+        session = _Sess()
+
+    monkeypatch.setattr(pn, "_build_api", lambda cfg: _API())
+    monkeypatch.setattr(pn, "_fetch_works", lambda api, known: [_work(1)])
+    res = pn.run_check()
+    assert res == {"new": 1, "error": ""}
+    assert pn.take_pending_toast() == 1
+
+
+
+def test_stamp_failure_keeps_toast_and_never_raises(store, monkeypatch):
+    monkeypatch.setattr(pn, "_get_config_fn", lambda: {"refresh_token": "tok"})
+    monkeypatch.setattr(pn, "_build_api", lambda cfg: object())
+    monkeypatch.setattr(pn, "_fetch_works", lambda api, known: [_work(7)])
+
+    def boom(source, ts):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pn.notifications, "stamp_check", boom)
+    res = pn.run_check()
+    assert res == {"new": 1, "error": ""}
+    assert pn.take_pending_toast() == 1
+    # error path: stamp failure must not escape run_check either
+    monkeypatch.setattr(pn, "_build_api",
+                        lambda cfg: (_ for _ in ()).throw(RuntimeError("net")))
+    res = pn.run_check()
+    assert res["new"] == 0 and "net" in res["error"]
+
+
+def test_start_watcher_thread_failure_unwedges(monkeypatch):
+    monkeypatch.setitem(pn.STATE, "watching", False)
+
+    class BadThread:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            raise RuntimeError("no threads")
+
+    monkeypatch.setattr(pn.threading, "Thread", BadThread)
+    with pytest.raises(RuntimeError):
+        pn.start_watcher(dict, lambda msg: None)
+    assert pn.STATE["watching"] is False
+
+
+def test_notify_keeps_pending_toast_when_no_clients(store, monkeypatch):
+    # socket emit never raises with zero clients; clearing the pending
+    # toast on "no exception" lost it before any page could show it
+    pn.STATE["pending_toast"] = 2
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: False)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 2
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: True)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 0
+
+
+def test_notify_reports_whole_pending_total(store, monkeypatch):
+    # earlier batch (3) never reached a client; this batch adds 2.
+    # The toast must report all 5, not just the latest 2, and the
+    # pending count must not silently drop the earlier 3.
+    pn.STATE["pending_toast"] = 5
+    seen = []
+    monkeypatch.setattr(pn, "_emit_fn",
+                        lambda payload: seen.append(payload) or True)
+    pn._notify(2)
+    assert seen[0]["new"] == 5
+    assert pn.STATE["pending_toast"] == 0
+
+
+def test_notify_undelivered_keeps_pending(store, monkeypatch):
+    pn.STATE["pending_toast"] = 5
+    monkeypatch.setattr(pn, "_emit_fn", lambda payload: False)
+    pn._notify(2)
+    assert pn.STATE["pending_toast"] == 5

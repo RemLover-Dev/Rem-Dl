@@ -7,6 +7,8 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN_PATH="$SCRIPT_DIR/Rems_Dl"
 ICON_SOURCE="$SCRIPT_DIR/icon/icon.png"
+# PyInstaller onedir puts datas under _internal/
+[ -f "$ICON_SOURCE" ] || ICON_SOURCE="$SCRIPT_DIR/_internal/icon/icon.png"
 
 if [ ! -f "$BIN_PATH" ]; then
     # In source checkouts, Rems_Dl may be invoked via Python
@@ -18,8 +20,13 @@ if [ ! -f "$BIN_PATH" ]; then
     fi
 fi
 
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-ICONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+# XDG spec: a relative XDG_DATA_HOME is invalid and must be ignored.
+case "${XDG_DATA_HOME:-}" in
+    /*) DATA_HOME="$XDG_DATA_HOME" ;;
+    *) DATA_HOME="$HOME/.local/share" ;;
+esac
+APPS_DIR="$DATA_HOME/applications"
+ICONS_DIR="$DATA_HOME/icons/hicolor/256x256/apps"
 
 mkdir -p "$APPS_DIR"
 mkdir -p "$ICONS_DIR"
@@ -33,12 +40,20 @@ fi
 
 DESKTOP_FILE="$APPS_DIR/Rems_Dl.desktop"
 
+# Desktop-entry Exec quoting: wrap paths in double quotes and escape
+# " \ ` $ so install dirs containing spaces (e.g. "Rems Dl") still launch.
+_esc() { printf '%s' "$1" | sed 's/%/%%/g; s/["\\`$]/\\&/g'; }
+case "$BIN_PATH" in
+    "python3 "*) EXEC_LINE="python3 \"$(_esc "${BIN_PATH#python3 }")\"" ;;
+    *) EXEC_LINE="\"$(_esc "$BIN_PATH")\"" ;;
+esac
+
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Rems Dl
 Comment=Multi-threaded image & media scraper with glass-morphism web UI
-Exec=$BIN_PATH
+Exec=$EXEC_LINE
 Path=$SCRIPT_DIR
 Icon=$INSTALLED_ICON
 Terminal=false

@@ -3,7 +3,10 @@
 import hashlib
 
 from core.watchers.moe import fields, keep, query
-from core.watchers.net import api_settings, get
+
+__all__ = ["fields", "keep", "query"]  # re-exported: watchers engine + tests call <mod>.query(...)
+from core.watchers.net import api_settings, dict_rows, get
+from core.fastjson import response_json
 
 LIMIT = 100
 NAME = "Konachan"
@@ -25,4 +28,4 @@ def fetch(api_tag, pid):
     if resp.status_code in (403, 429):
         raise RuntimeError(f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    return resp.json() or []
+    return dict_rows(response_json(resp))

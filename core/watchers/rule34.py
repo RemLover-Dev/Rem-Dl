@@ -8,7 +8,7 @@ LIMIT = 1000  # dapi max
 NAME = "Rule34"
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # AND space-join; the dapi honors -tag negations
     return [" ".join(str(t) for t in tags if str(t).strip())]
 
@@ -18,7 +18,7 @@ def fetch(api_tag, pid):
     client = rule34Py()
     cfg = api_settings()
     key = cfg.get("rule34_api_key") or ""
-    uid = cfg.get("rule34_user_id") or ""
+    uid = str(cfg.get("rule34_user_id") or "")
     if key and uid.isdigit():
         client.api_key = key
         setattr(client, "user_id", int(uid))

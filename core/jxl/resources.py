@@ -13,7 +13,16 @@ def available_memory():
         try:
             import ctypes
             class MemoryStatus(ctypes.Structure):
-                _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [(name, ctypes.c_ulonglong) for name in ('total_phys', 'avail_phys', 'total_page', 'avail_page', 'total_virtual', 'avail_virtual', 'extended')]
+                _fields_ = [('length', ctypes.c_ulong),
+                    ('load',
+                        ctypes.c_ulong)] + [(name,
+                        ctypes.c_ulonglong) for name in ('total_phys',
+                        'avail_phys',
+                        'total_page',
+                        'avail_page',
+                        'total_virtual',
+                        'avail_virtual',
+                        'extended')]
             status = MemoryStatus()
             status.length = ctypes.sizeof(status)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
@@ -21,9 +30,11 @@ def available_memory():
         except (AttributeError, OSError):
             pass
     try:
-        for line in Path('/proc/meminfo').read_text().splitlines():
+        for line in Path('/proc/meminfo').read_text(encoding="utf-8").splitlines():
             if line.startswith('MemAvailable:'):
-                amounts.append(int(line.split()[1]) * 1024)
+                parts = line.split()
+                if len(parts) > 1:
+                    amounts.append(int(parts[1]) * 1024)
     except (OSError, ValueError):
         pass
     if not amounts:
@@ -32,8 +43,8 @@ def available_memory():
         except (AttributeError, OSError, ValueError):
             pass
     try:
-        limit = int(Path('/sys/fs/cgroup/memory.max').read_text())
-        used = int(Path('/sys/fs/cgroup/memory.current').read_text())
+        limit = int(Path('/sys/fs/cgroup/memory.max').read_text(encoding="utf-8"))
+        used = int(Path('/sys/fs/cgroup/memory.current').read_text(encoding="utf-8"))
         amounts.append(max(1, limit - used))
     except (OSError, ValueError):
         pass
@@ -61,21 +72,37 @@ def plan(path, mode, budget=0):
                 # itself (which made the budget check a no-op): a legacy JXL
                 # still decodes to a full RGBA frame in the app process.
                 try:
-                    from PIL import Image
+                    # registers the JXL codec with PIL (pylint: disable-next=unused-import)
                     import pillow_jxl  # noqa: F401 - registers the JXL codec
+                    from PIL import Image
                     with Image.open(path) as image:
                         pixels = image.width * image.height
                 except Exception:
-                    return budget, 0, 'lossless'
+                    return max(budget, memory_budget()), 0, 'lossless'
                 if not 0 < pixels <= MAX_PIXELS:
                     raise ValueError('Image exceeds the 160 megapixel limit')
                 return 128 * MIB + pixels * 32 + size * 3, pixels, 'lossless'
             raise ValueError('This JXL has no Rems conversion record')
         width, height = record.get('width'), record.get('height')
-        if type(width) is not int or type(height) is not int:
-            return budget, 0, 'lossless'
+        if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+            if mode != 'display':
+                raise ValueError('This JXL conversion record has invalid dimensions')
+            # display: fall through to the header probe below via pixels=0
+            width = height = 0
         highbit = record.get('bit_depth') == 16
         pixels = width * height
+        if mode == 'display':
+            # the record is file-controlled data: a lying 10x10 record on
+            # a gigapixel codestream must not bypass the pixel bound
+            try:
+                import pillow_jxl  # noqa: F401 - registers the JXL codec
+                from PIL import Image
+                with Image.open(path) as image:
+                    pixels = max(pixels, image.width * image.height)
+            except Exception:
+                if not pixels:
+                    return max(budget, memory_budget()), 0, 'lossless'
+
         reversible = mode != 'display' and record.get('encoding') == 'jpeg'
     else:
         from PIL import Image

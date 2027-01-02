@@ -18,7 +18,7 @@ migration verifies every entry's tags round-trip before it commits — on any
 mismatch it raises and leaves the JSON in place to be retried.
 """
 import atexit
-import json
+from core import fastjson as json
 import os
 import re
 import sqlite3
@@ -54,11 +54,29 @@ class MigrationError(RuntimeError):
 
 
 def _normalize_tags(tags):
-    """Accept every historical tag shape: categorized dict, or a legacy flat list."""
+    """Accept every historical tag shape: categorized dict, or a legacy flat list.
+
+    Values are coerced to deduped strings and capped: a corrupt/hostile
+    row with nested junk or 100k tags must not poison the index."""
+    def clean(vals):
+        if isinstance(vals, str):
+            vals = [vals]
+        if not isinstance(vals, (list, tuple, set)):
+            return []
+        out, seen = [], set()
+        for t in vals:
+            if not isinstance(t, (str, int, float)) or isinstance(t, bool):
+                continue
+            t = str(t).strip()[:200]
+            if t and t.lower() not in seen:
+                seen.add(t.lower()); out.append(t)
+            if len(out) >= 500:
+                break
+        return out
     if isinstance(tags, dict):
-        return tags
+        return {str(k)[:64]: clean(v) for k, v in list(tags.items())[:32]}
     if isinstance(tags, (list, tuple, set)):
-        return {"tag": [str(t) for t in tags]}
+        return {"tag": clean(tags)}
     return {}
 
 
@@ -83,7 +101,13 @@ def _needles(term):
     that were stored unescaped."""
     base = _idx_key(term)
     enc = base.replace("<", "\\u003c")
-    return [base] if enc == base else [base, enc]
+    needles = [base] if enc == base else [base, enc]
+    # intake full-lowers the query but index keys ASCII-lower stored tags:
+    # a stored ÄBC keys as Äbc, so also try non-ASCII-uppercased needle
+    upper = "".join(c.upper() if ord(c) > 127 else c for c in base)
+    if upper not in needles:
+        needles.append(upper)
+    return needles
 
 
 def _tags_fingerprint(tags):
@@ -139,16 +163,43 @@ class GalleryStore:
         # constants afterwards would never be seen — and a test would build
         # its store on top of the app's real data.
         self.db_path = db_path or GALLERY_DB_FILE
-        self.gallery_json = gallery_json or GALLERY_JSON_FILE
-        self.history_json = history_json or HISTORY_JSON_FILE
+        # A store pointed at a non-default db (tests, tmp dirs) must not
+        # default its migration sources to the real user JSON: migration
+        # renames those files to *.migrated, so a tmp store could retire
+        # the user's actual gallery/history. Default to siblings of the
+        # db instead; the real paths only pair with the real db.
+        if self.db_path == GALLERY_DB_FILE:
+            default_gallery_json = GALLERY_JSON_FILE
+            default_history_json = HISTORY_JSON_FILE
+        elif self.db_path == ":memory:":
+            # No directory to be a sibling of; "" never exists, so the
+            # migration source checks simply skip.
+            default_gallery_json = ""
+            default_history_json = ""
+        else:
+            db_dir = os.path.dirname(os.path.abspath(self.db_path))
+            default_gallery_json = os.path.join(db_dir, "gallery.json")
+            default_history_json = os.path.join(db_dir, "image_history.json")
+        self.gallery_json = gallery_json or default_gallery_json
+        self.history_json = history_json or default_history_json
         self._lock = threading.RLock()
         self._conn = None
         self._migrated = False
+        self._closed = False
+        # ids first inserted outside a full-replace save (a download landing
+        # while a rescan snapshot is in flight): the next save_entries whose
+        # snapshot predates them must not prune them (see save_entries)
+        self._recent_insert_ids = set()
 
     # --- connection / schema -------------------------------------------------
 
     def _connect(self):
         with self._lock:
+            if self._closed:
+                # A closed store must stay closed: silently reconnecting
+                # resurrects a second live store on the same DB next to
+                # the singleton that replaced this one.
+                raise RuntimeError("gallery store is closed")
             if self._conn is not None:
                 return self._conn
             os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
@@ -178,6 +229,16 @@ class GalleryStore:
             for _c in ("width", "height"):
                 if _c not in _cols:
                     conn.execute(f"ALTER TABLE gallery ADD COLUMN {_c} INTEGER")
+            # User star ratings were removed (2026-12-31): drop the
+            # columns a brief earlier build added, so no rating /
+            # comment / colour-label data lingers in the store.
+            for _c in ("user_rating", "user_comment", "color_label"):
+                if _c in _cols:
+                    try:
+                        conn.execute(
+                            f"ALTER TABLE gallery DROP COLUMN {_c}")
+                    except sqlite3.OperationalError:
+                        pass  # ancient SQLite: column stays, unused
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_dims ON gallery(width, height)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_filename ON gallery(filename)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_gallery_filepath ON gallery(filepath)")
@@ -243,10 +304,20 @@ class GalleryStore:
         """Import the JSON stores once, verifying tags round-trip."""
         with self._lock:
             have = conn.execute("SELECT COUNT(*) FROM gallery").fetchone()[0]
-            if have:
-                return
             src = self.gallery_json
-            if not os.path.exists(src):
+            if have or not os.path.exists(src):
+                # history migrates independently: a gallery DB created
+                # first must not strand image_history.json forever
+                hist_have = conn.execute(
+                    "SELECT COUNT(*) FROM image_history").fetchone()[0]
+                if not hist_have and os.path.exists(self.history_json):
+                    self._import_history_locked(conn)
+                    conn.commit()
+                    try:
+                        os.replace(self.history_json,
+                                   self.history_json + ".migrated")
+                    except OSError:
+                        pass
                 return
             try:
                 with open(src, "r", encoding="utf-8") as f:
@@ -261,7 +332,7 @@ class GalleryStore:
             # 1) verify every entry's tags would round-trip before writing
             expected = {}
             for e in entries:
-                key = e.get("id") or e.get("filename")
+                key = str(e.get("id") or e.get("filepath") or e.get("filename") or "") or None
                 if key is None:
                     continue
                 expected[key] = _tags_fingerprint(e.get("tags"))
@@ -276,8 +347,7 @@ class GalleryStore:
                 bad = [k for k, fp in expected.items() if got.get(k) != fp]
                 if bad:
                     raise MigrationError(
-                        "%d entries did not round-trip their tags (first: %s)"
-                        % (len(bad), bad[:3]))
+                        f"{len(bad)} entries did not round-trip their tags (first: {bad[:3]})")
                 self._import_history_locked(conn)
                 conn.commit()
             except Exception:
@@ -397,9 +467,20 @@ class GalleryStore:
             marks = ",".join("?" * len(batch))
             cur = conn.execute(
                 f"SELECT gallery_id, bucket, tag FROM gallery_tags WHERE gallery_id IN ({marks})", batch)
+            # bucket directly into {id: {bucket: [tag]}} — collecting
+            # (bucket, tag) tuples and re-walking them cost ~2.4x the
+            # bucketing time on a 20k-row read
             for row in cur:
-                out.setdefault(row["gallery_id"], []).append((row["bucket"], row["tag"]))
-        return {k: _tags_from_row(v) for k, v in out.items()}
+                entry = out.get(row["gallery_id"])
+                if entry is None:
+                    out[row["gallery_id"]] = {row["bucket"]: [row["tag"]]}
+                else:
+                    vals = entry.get(row["bucket"])
+                    if vals is None:
+                        entry[row["bucket"]] = [row["tag"]]
+                    else:
+                        vals.append(row["tag"])
+        return out
 
     def relocate_filepath(self, old, new, absolute_old=None, absolute_new=None):
         """Move a file while retaining its gallery date, tags, id and favourites."""
@@ -458,16 +539,21 @@ class GalleryStore:
 
     def all_entries_with_tags(self):
         """Full entries — offline scripts only; this is the resident-RAM path."""
-        conn = self._connect()
-        cols = ", ".join(ENTRY_FIELDS)
-        rows = conn.execute(f"SELECT {cols} FROM gallery ORDER BY rowid").fetchall()
-        tagmap = self._tags_for_ids(conn, [r["id"] for r in rows])
-        out = []
-        for r in rows:
-            d = _entry_from_row(r)
-            d["tags"] = tagmap.get(d["id"], {})
-            out.append(d)
-        return out
+        # Under the writer lock like every other read on the shared
+        # connection: unlocked, this saw another thread's uncommitted
+        # (possibly half-pruned) transaction and could interleave its
+        # two queries with a commit, returning torn entry/tag pairs.
+        with self._lock:
+            conn = self._connect()
+            cols = ", ".join(ENTRY_FIELDS)
+            rows = conn.execute(f"SELECT {cols} FROM gallery ORDER BY rowid").fetchall()
+            tagmap = self._tags_for_ids(conn, [r["id"] for r in rows])
+            out = []
+            for r in rows:
+                d = _entry_from_row(r)
+                d["tags"] = tagmap.get(d["id"], {})
+                out.append(d)
+            return out
 
     # --- gallery: writes -----------------------------------------------------
 
@@ -476,15 +562,24 @@ class GalleryStore:
         fn = e.get("filename")
         if not fn:
             return None
-        gid = e.get("id") or fn
-        # INSERT OR REPLACE rewrites only this table — gallery_tags, keyed by
-        # the same id, is untouched, which is what keeps a tagless entry from
+        gid = str(e.get("id") or e.get("filepath") or fn)
+        # Upsert rewrites only this table — gallery_tags, keyed by the
+        # same id, is untouched, which is what keeps a tagless entry from
         # ever clearing the tags that are stored for it.
         conn.execute(
-            """INSERT OR REPLACE INTO gallery
+            """INSERT INTO gallery
                (id, filename, filepath, site, favourite, downloaded_at,
                 rating, sources, meta_mtime, md5_misses, width, height)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET
+                filename=excluded.filename, filepath=excluded.filepath,
+                site=excluded.site, favourite=excluded.favourite,
+                downloaded_at=excluded.downloaded_at,
+                rating=excluded.rating, sources=excluded.sources,
+                meta_mtime=excluded.meta_mtime,
+                md5_misses=excluded.md5_misses,
+                width=COALESCE(excluded.width, gallery.width),
+                height=COALESCE(excluded.height, gallery.height)""",
             (gid, fn, e.get("filepath"), e.get("site"),
              1 if e.get("favourite") else 0, e.get("downloaded_at"),
              e.get("rating"),
@@ -493,31 +588,138 @@ class GalleryStore:
              e.get("width"), e.get("height")))
         return gid
 
-    def save_entries(self, entries):
+    def _existing_rows_locked(self, conn):
+        cols = ", ".join(ENTRY_FIELDS)
+        return {r["id"]: tuple(r[c] for c in ENTRY_FIELDS)
+                for r in conn.execute(f"SELECT {cols} FROM gallery")}
+
+    @staticmethod
+    def _entry_values(e, existing=None):
+        """The gallery-row tuple `e` would write (ENTRY_FIELDS order),
+        with the upsert's width/height COALESCE applied against the
+        stored row — so an unchanged entry compares equal and its
+        upsert can be skipped entirely."""
+        fn = e.get("filename")
+        if not fn:
+            return None, None
+        gid = str(e.get("id") or e.get("filepath") or fn)
+        width = e.get("width")
+        height = e.get("height")
+        if existing is not None:
+            if width is None:
+                width = existing[-2]  # ENTRY_FIELDS: ..., width, height
+            if height is None:
+                height = existing[-1]
+        return gid, (gid, fn, e.get("filepath"), e.get("site"),
+                     1 if e.get("favourite") else 0,
+                     e.get("downloaded_at"), e.get("rating"),
+                     json.dumps(e.get("sources"))
+                     if e.get("sources") is not None else None,
+                     e.get("meta_mtime"), e.get("md5_misses"),
+                     width, height)
+
+    def _upsert_if_changed_locked(self, conn, e, existing_rows):
+        gid, values = self._entry_values(
+            e, existing_rows.get(
+                str(e.get("id") or e.get("filepath")
+                    or e.get("filename") or "")))
+        if gid is None:
+            return None
+        if existing_rows.get(gid) == values:
+            return gid  # rescan re-saves every row; most never change
+        gid = self._upsert_fields_locked(conn, e)
+        if gid is not None:
+            existing_rows[gid] = values
+        return gid
+
+    @staticmethod
+    def _tags_unchanged(old, new):
+        """True when rewriting `new` over stored `old` would store the
+        identical tag set. Fingerprints ignore order/duplicates (the
+        table dedups anyway); non-standard buckets or value shapes
+        always rewrite, since the fingerprint cannot see them."""
+        for tags in (old, new):
+            if isinstance(tags, dict):
+                for bucket, vals in tags.items():
+                    if bucket not in TAG_BUCKETS:
+                        return False
+                    if vals and not isinstance(vals, (list, tuple, set)):
+                        return False
+        return _tags_fingerprint(old) == _tags_fingerprint(new)
+
+    def _set_tags_if_changed_locked(self, conn, gid, tags, known):
+        if gid in known and self._tags_unchanged(known[gid], tags):
+            return
+        self._set_tags_locked(conn, gid, tags)
+        known[gid] = _normalize_tags(tags)
+
+    def _known_tags_locked(self, conn, entries, existing_rows):
+        ids = []
+        for e in entries:
+            if "tags" not in e:
+                continue
+            gid = str(e.get("id") or e.get("filepath")
+                      or e.get("filename") or "")
+            if gid in existing_rows:
+                ids.append(gid)
+        found = self._tags_for_ids(conn, ids) if ids else {}
+        # zero-tag rows are known-empty, not unknown
+        return {gid: found.get(gid, {}) for gid in dict.fromkeys(ids)}
+
+    def save_entries(self, entries, allow_empty=False):
         """Full-replace save (what save_gallery does).
 
         Tags are written ONLY for entries carrying a `tags` key; an entry
         without one updates just its own columns. Rows missing from
         `entries` are pruned along with their tags — that is how a rescan
         deletes entries whose file is gone.
+
+        An empty (or all-invalid) `entries` against a non-empty store is
+        refused unless allow_empty=True: the sole caller passes
+        data.get("images", []), so a load failure upstream would otherwise
+        prune the whole gallery and its tags in one silent save.
         """
+        entries = list(entries)
         with self._lock:
             conn = self._connect()
             present = set()
             try:
+                existing_rows = self._existing_rows_locked(conn)
+                existing = list(existing_rows)
+                known_tags = self._known_tags_locked(
+                    conn, entries, existing_rows)
                 for e in entries:
-                    gid = self._upsert_fields_locked(conn, e)
+                    gid = self._upsert_if_changed_locked(
+                        conn, e, existing_rows)
                     if gid is None:
                         continue
                     present.add(gid)
                     if "tags" in e:
-                        self._set_tags_locked(conn, gid, e["tags"])
-                stale = [r["id"] for r in conn.execute("SELECT id FROM gallery")
-                         if r["id"] not in present]
+                        self._set_tags_if_changed_locked(
+                            conn, gid, e["tags"], known_tags)
+                if not present and existing and not allow_empty:
+                    raise ValueError(
+                        "save_entries: refusing to prune "
+                        f"{len(existing)} gallery entries from an empty save; "
+                        "pass allow_empty=True to clear the gallery")
+                # Rows inserted after the caller's snapshot was taken are
+                # absent from `entries` through no fault of their own —
+                # pruning them deletes a just-downloaded entry and its
+                # tags. Give such rows one save of grace: a later snapshot
+                # either includes them (clearing the mark below) or still
+                # omits them once the grace is spent, and then they prune
+                # like any other dead row.
+                absent = [gid for gid in existing if gid not in present]
+                stale = [gid for gid in absent
+                         if gid not in self._recent_insert_ids]
+                protected = [gid for gid in absent
+                             if gid in self._recent_insert_ids]
                 for gid in stale:
                     conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
                     conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
                 conn.commit()
+                self._recent_insert_ids.difference_update(present)
+                self._recent_insert_ids.difference_update(protected)
             except Exception:
                 # a half-done prune left open would ride the next unrelated commit
                 conn.rollback()
@@ -526,23 +728,53 @@ class GalleryStore:
 
     def save_entries_partial(self, entries):
         """Upsert only the given entries; rows absent here remain untouched."""
+        entries = list(entries)
         with self._lock:
             conn = self._connect()
+            existing_rows = self._existing_rows_locked(conn)
+            existing = set(existing_rows)
+            known_tags = self._known_tags_locked(
+                conn, entries, existing_rows)
             try:
                 for e in entries:
-                    gid = self._upsert_fields_locked(conn, e)
+                    gid = str(e.get("id") or e.get("filepath")
+                              or e.get("filename") or "")
+                    is_new = bool(gid) and gid not in existing
+                    existing.add(gid)
+                    gid = self._upsert_if_changed_locked(
+                        conn, e, existing_rows)
                     if gid is None:
                         continue
+                    if is_new:
+                        self._recent_insert_ids.add(gid)
                     if "tags" in e:
-                        self._set_tags_locked(conn, gid, e["tags"])
+                        self._set_tags_if_changed_locked(
+                            conn, gid, e["tags"], known_tags)
                 conn.commit()
             except Exception:
                 conn.rollback()
                 raise
 
     @contextmanager
+    def _txn_locked(self):
+        """Commit on success, roll back on any failure (lock held by caller).
+
+        Writers that skipped the rollback left a half-done transaction open
+        on the shared connection, to be flushed by the next unrelated
+        commit — or seen torn by the next reader."""
+        conn = self._connect()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+    @contextmanager
     def _reader(self):
         """Short-lived WAL snapshot; don't queue reads behind a Python writer."""
+        if self._closed:
+            raise RuntimeError("gallery store is closed")
         if self.db_path == ':memory:':
             with self._lock:
                 yield self._connect()
@@ -560,6 +792,23 @@ class GalleryStore:
         """{id: tags} for a batch — the on-demand tag read for filtering."""
         with self._reader() as conn:
             return self._tags_for_ids(conn, list(ids))
+
+    def tag_counts(self, ids):
+        """{id: tag count} in chunks — rescan only needs to know which
+        rows are tag-poor; loading every tag string into RAM to count
+        them was the rescan's biggest allocation."""
+        ids = list(dict.fromkeys(ids))
+        out = {}
+        with self._reader() as conn:
+            for offset in range(0, len(ids), 500):
+                batch = ids[offset:offset + 500]
+                marks = ",".join("?" * len(batch))
+                for row in conn.execute(
+                        "SELECT gallery_id, COUNT(*) FROM gallery_tags "
+                        f"WHERE gallery_id IN ({marks}) "
+                        "GROUP BY gallery_id", batch):
+                    out[row[0]] = row[1]
+        return out
 
     def ids_matching_tags(self, term: str, exact: bool = False) -> set:
         """Search the persistent vocabulary, then indexed tag postings.
@@ -605,7 +854,7 @@ class GalleryStore:
         with self._reader() as conn:
             return [(r[0], r[1]) for r in conn.execute(
                 "SELECT id, filepath FROM gallery "
-                "WHERE width IS NULL AND height IS NULL AND filepath IS NOT NULL "
+                "WHERE (width IS NULL OR height IS NULL) AND filepath IS NOT NULL "
                 "LIMIT ?", (limit,))]
 
     def reset_dim_sentinels(self):
@@ -618,23 +867,23 @@ class GalleryStore:
         conds = " OR ".join("lower(filepath) LIKE '%." + ext + "'"
                             for ext in ("jxl", "jpg", "jpeg", "png", "webp",
                                         "gif", "bmp", "tiff", "tif"))
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute(
                 "UPDATE gallery SET width = NULL, height = NULL "
                 "WHERE width = -1 AND height = -1 AND (" + conds + ")")
-            conn.commit()
 
     def set_dims_bulk(self, rows):
         """[(width, height, id)] written in one transaction — the backfill's
         commit-per-row made 30k probes crawl at sqlite's fsync pace."""
         if not rows:
             return
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
+            # Only fill still-missing dims: the batch was probed from a
+            # snapshot, and a concurrent writer may have stored real
+            # dims since — a stale -1/probe must not overwrite them.
             conn.executemany(
-                "UPDATE gallery SET width = ?, height = ? WHERE id = ?", rows)
-            conn.commit()
+                "UPDATE gallery SET width = ?, height = ? WHERE id = ? "
+                "AND (width IS NULL OR height IS NULL)", rows)
 
     def all_ids(self):
         """Every gallery id — the starting set for an all-negation search."""
@@ -644,12 +893,19 @@ class GalleryStore:
     def insert_entry(self, record):
         with self._lock:
             conn = self._connect()
+            gid = str(record.get("id") or record.get("filepath")
+                      or record.get("filename") or "")
+            is_new = bool(gid) and conn.execute(
+                "SELECT 1 FROM gallery WHERE id = ?",
+                (gid,)).fetchone() is None
             try:
                 self._insert_entry_locked(conn, record)
                 conn.commit()
             except Exception:
                 conn.rollback()
                 raise
+            if is_new:
+                self._recent_insert_ids.add(gid)
 
     def update_fields(self, gid, fields):
         """Update non-tag columns only — tags are not reachable from here."""
@@ -664,7 +920,7 @@ class GalleryStore:
                     else fields[c] for c in cols]
             try:
                 conn.execute(
-                    "UPDATE gallery SET {} WHERE id = ?".format(", ".join(f"{c} = ?" for c in cols)),
+                    f"UPDATE gallery SET {', '.join(f'{c} = ?' for c in cols)} WHERE id = ?",
                     vals + [gid])
                 conn.commit()
             except Exception:
@@ -675,11 +931,109 @@ class GalleryStore:
         with self._lock:
             conn = self._connect()
             try:
-                self._set_tags_locked(conn, gid, tags)
+                known = self._tags_for_ids(conn, [gid])
+                known.setdefault(gid, {})
+                self._set_tags_if_changed_locked(conn, gid, tags, known)
                 conn.commit()
             except Exception:
                 conn.rollback()
                 raise
+
+    def set_tags_many(self, pairs, batch=500):
+        """[(gid, tags)] written with one commit per `batch` entries.
+
+        recategorize_all used to commit per changed entry — a heal
+        over a large library paid an fsync-paced commit per row.
+        Unchanged sets are skipped. A crash mid-heal leaves earlier
+        batches healed and the rest untouched; the caller records
+        the heal as done only after this returns, so a rerun
+        finishes the remainder (idempotent). Returns entries
+        actually rewritten."""
+        pairs = list(pairs)
+        changed = 0
+        with self._lock:
+            conn = self._connect()
+            try:
+                for start in range(0, len(pairs), batch):
+                    chunk = pairs[start:start + batch]
+                    known = self._tags_for_ids(
+                        conn, [gid for gid, _ in chunk])
+                    for gid, tags in chunk:
+                        if gid in known and self._tags_unchanged(
+                                known[gid], tags):
+                            continue
+                        self._set_tags_locked(conn, gid, tags)
+                        known[gid] = _normalize_tags(tags)
+                        changed += 1
+                    conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return changed
+
+    def update_entry_with_tags(self, gid, fields, tags):
+        """Non-tag columns + tags in ONE transaction.
+
+        The existing-entry publish path did update_fields() then
+        set_tags(): two commits, and a failure between them left
+        new columns pointing at old tags."""
+        cols = [c for c in ENTRY_FIELDS if c in fields and c != "id"]
+        with self._lock:
+            conn = self._connect()
+            try:
+                if cols:
+                    vals = [json.dumps(fields[c])
+                            if c == "sources" and fields[c] is not None
+                            else fields[c] for c in cols]
+                    conn.execute(
+                        f"UPDATE gallery SET {', '.join(f'{c} = ?' for c in cols)} WHERE id = ?",
+                        vals + [gid])
+                known = self._tags_for_ids(conn, [gid])
+                self._set_tags_if_changed_locked(conn, gid, tags, known)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
+    def publish_download(self, record, history_entry=None):
+        """Gallery row + its tags + the image-history row, one
+        transaction.
+
+        Publishing a download used to commit the history row and
+        the gallery row separately (two commits, and a crash or
+        failure between them left one without the other). Either
+        both land or neither does; the downloaded file itself is
+        never touched here, so a rolled-back publish loses only
+        index rows a rescan re-adds from the file's embedded
+        tags. Returns the history row id (or None)."""
+        with self._lock:
+            conn = self._connect()
+            gid = str(record.get("id") or record.get("filepath")
+                      or record.get("filename") or "")
+            is_new = bool(gid) and conn.execute(
+                "SELECT 1 FROM gallery WHERE id = ?",
+                (gid,)).fetchone() is None
+            try:
+                self._insert_entry_locked(conn, record)
+                history_id = None
+                if history_entry is not None:
+                    cur = conn.execute(
+                        """INSERT INTO image_history
+                           (site, filename, filepath, tags, downloaded_at)
+                           VALUES (?,?,?,?,?)""",
+                        (history_entry.get("site"),
+                         history_entry.get("filename"),
+                         history_entry.get("filepath"),
+                         json.dumps(history_entry.get("tags") or {}),
+                         history_entry.get("downloaded_at")))
+                    history_id = cur.lastrowid
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            if is_new:
+                self._recent_insert_ids.add(gid)
+            return history_id
 
     def set_favourite(self, ids, value):
         if isinstance(ids, str):
@@ -687,47 +1041,45 @@ class GalleryStore:
         ids = list(ids)
         if not ids:
             return 0
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             marks = ",".join("?" * len(ids))
             cur = conn.execute(
                 f"UPDATE gallery SET favourite = ? WHERE id IN ({marks})",
                 [1 if value else 0] + ids)
-            conn.commit()
             return cur.rowcount
 
     def delete(self, gid):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
             conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
-            conn.commit()
+            self._recent_insert_ids.discard(gid)
 
     def delete_by_filename(self, filename):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             gids = [r["id"] for r in conn.execute(
                 "SELECT id FROM gallery WHERE filename = ?", (filename,))]
             for gid in gids:
                 conn.execute("DELETE FROM gallery_tags WHERE gallery_id = ?", (gid,))
                 conn.execute("DELETE FROM gallery WHERE id = ?", (gid,))
-            conn.commit()
+                self._recent_insert_ids.discard(gid)
             return bool(gids)
 
     def replace_all(self, entries):
         """Wholesale rewrite (offline scripts). Writes tags from real data."""
         with self._lock:
             conn = self._connect()
-            conn.execute("BEGIN")
             try:
+                conn.execute("BEGIN")
                 conn.execute("DELETE FROM gallery_tags")
                 conn.execute("DELETE FROM gallery")
                 for e in entries:
                     self._insert_entry_locked(conn, e)
                 conn.execute("COMMIT")
             except Exception:
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
+            self._recent_insert_ids.clear()
 
     # --- image history -------------------------------------------------------
 
@@ -827,14 +1179,18 @@ class GalleryStore:
         if terms or from_ts or to_ts:
             # tags can be stored with \\uXXXX escapes (e.g. >_\\u003c for >_<)
             # — decode them so a user's search of the DISPLAYED tag matches
-            _UNI_ESC = re.compile(r"\\[uU]([0-9a-fA-F]{4})")
+            _uni_esc = re.compile(r"\\[uU]([0-9a-fA-F]{4})")
 
             def _hay(d):
                 tag_vals = []
-                for v in (d.get("tags") or {}).values():
-                    if isinstance(v, list):
-                        tag_vals.extend(str(t) for t in v)
-                return _UNI_ESC.sub(lambda m: chr(int(m.group(1), 16)),
+                raw_tags = d.get("tags") or {}
+                if isinstance(raw_tags, dict):
+                    for v in raw_tags.values():
+                        if isinstance(v, list):
+                            tag_vals.extend(str(t) for t in v)
+                elif isinstance(raw_tags, list):
+                    tag_vals.extend(str(t) for t in raw_tags)
+                return _uni_esc.sub(lambda m: chr(int(m.group(1), 16)),
                                     (d.get("site") or "") + " "
                                     + (d.get("filepath") or d.get("filename") or "") + " "
                                     + " ".join(tag_vals)).lower().replace("_", " ")
@@ -892,17 +1248,13 @@ class GalleryStore:
 
     def history_delete(self, filename):
         """Legacy basename delete; callers should prefer ID/path methods."""
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute("DELETE FROM image_history WHERE filename = ?", (filename,))
-            conn.commit()
             return cur.rowcount
 
     def history_delete_by_id(self, history_id):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute("DELETE FROM image_history WHERE seq = ?", (int(history_id),))
-            conn.commit()
             return cur.rowcount
 
     def history_count_by_filename(self, filename):
@@ -917,14 +1269,12 @@ class GalleryStore:
         if not path:
             return 0
         normalized = path.replace("\\", "/")
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute(
                 "DELETE FROM image_history WHERE filepath = ? "
                 "OR REPLACE(filepath, '\\', '/') = ?",
                 (path, normalized),
             )
-            conn.commit()
             return cur.rowcount
 
     def history_delete_by_site_filepath(self, site, filepath):
@@ -932,21 +1282,17 @@ class GalleryStore:
         if not path:
             return 0
         normalized = path.replace("\\", "/")
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             cur = conn.execute(
                 "DELETE FROM image_history WHERE site = ? AND (filepath = ? "
                 "OR REPLACE(filepath, '\\', '/') = ?)",
                 (site, path, normalized),
             )
-            conn.commit()
             return cur.rowcount
 
     def history_clear(self):
-        with self._lock:
-            conn = self._connect()
+        with self._lock, self._txn_locked() as conn:
             conn.execute("DELETE FROM image_history")
-            conn.commit()
 
     def history_replace(self, entries):
         """Rewrite every history row, preserving the caller's list order.
@@ -958,8 +1304,8 @@ class GalleryStore:
         with self._lock:
             conn = self._connect()
             n = len(entries)
-            conn.execute("BEGIN")
             try:
+                conn.execute("BEGIN")
                 conn.execute("DELETE FROM image_history")
                 conn.executemany(
                     """INSERT INTO image_history
@@ -970,11 +1316,13 @@ class GalleryStore:
                      for i, e in enumerate(entries)])
                 conn.execute("COMMIT")
             except Exception:
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
 
     def close(self):
         with self._lock:
+            self._closed = True
             if self._conn is not None:
                 try:
                     self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
@@ -992,6 +1340,126 @@ class GalleryStore:
                     self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
                 except sqlite3.Error:
                     pass
+
+
+class HistoryJournal:
+    """Append-only journal for a download-history name set.
+
+    save_history used to rewrite the whole download_history.json (load +
+    union + sorted dump of every name) every 10 downloads — O(history)
+    per batch, forever. Names now append to `<base>.journal` (one JSON
+    string per line, O(batch)); load() unions the compacted base file
+    with the journal, and compact() folds the journal back into the base
+    once it grows past a threshold.
+
+    Durability, stated plainly: appends are flushed to the OS but not
+    fsynced (per-file fsync measured 32x the small-file cost). A process
+    crash loses at most the caller's un-appended batch (<=10 names with
+    the current batching); a power loss may additionally lose the
+    journal tail the OS had not written. Either way only history names
+    are lost — downloaded files are never touched, and the dedup store
+    / rescan still see them; worst case a name is re-checked (and
+    hash-skipped) on a later run. A truncated final line (crash
+    mid-append) is ignored on load; compaction writes the base first
+    and clears the journal second, so a crash between the two only
+    duplicates names in the union, which a set absorbs."""
+
+    _lock = threading.Lock()
+
+    def __init__(self, base_path):
+        self.base_path = str(base_path)
+        self.journal_path = self.base_path + ".journal"
+
+    def load(self):
+        """Base names union journal names; corrupt/truncated lines skipped."""
+        with self._lock:
+            return self._load_locked()
+
+    def _load_locked(self):
+        names = set()
+        try:
+            with open(self.base_path, "r", encoding="utf-8") as f:
+                names.update(str(n) for n in json.load(f))
+        except Exception:
+            pass
+        try:
+            with open(self.journal_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        name = json.loads(line)
+                    except Exception:
+                        continue  # truncated tail from a crash mid-append
+                    if isinstance(name, str):
+                        names.add(name)
+        except OSError:
+            pass
+        return names
+
+    def append(self, names):
+        """Append names not already journaled by this call. O(len(names)).
+
+        Callers pass only newly-seen names (their in-memory set is the
+        dedup); duplicates across calls are harmless — load() unions
+        into a set and compaction rewrites it sorted. Returns lines
+        written."""
+        lines = [json.dumps(str(n)) for n in dict.fromkeys(names) if n]
+        if not lines:
+            return 0
+        with self._lock:
+            parent = os.path.dirname(os.path.abspath(self.journal_path))
+            os.makedirs(parent, exist_ok=True)
+            with open(self.journal_path, "a", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+                f.flush()
+        return len(lines)
+
+    def journal_bytes(self):
+        try:
+            return os.path.getsize(self.journal_path)
+        except OSError:
+            return 0
+
+    def compact(self, extra_names=()):
+        """Fold journal (+ any caller-held names) into the base file.
+
+        Base is replaced atomically first, journal cleared second — see
+        the class docstring for why that order is crash-safe. Returns
+        the total name count now in the base."""
+        with self._lock:
+            # load + rewrite + clear under one lock hold: an append
+            # landing between the load and the journal removal would
+            # otherwise be deleted without ever reaching the base
+            names = self._load_locked()
+            names.update(str(n) for n in extra_names if n)
+            parent = os.path.dirname(os.path.abspath(self.base_path))
+            os.makedirs(parent, exist_ok=True)
+            tmp = f"{self.base_path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(sorted(names), f)
+                os.replace(tmp, self.base_path)
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            try:
+                os.remove(self.journal_path)
+            except OSError:
+                pass
+        return len(names)
+
+    def maybe_compact(self, threshold_bytes=1 << 20, extra_names=()):
+        """Compact once the journal passes `threshold_bytes` (default
+        1MiB, ~tens of thousands of names). Returns True if it ran."""
+        if self.journal_bytes() < threshold_bytes:
+            return False
+        self.compact(extra_names)
+        return True
+
 
 
 _store = None

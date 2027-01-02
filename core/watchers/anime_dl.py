@@ -1,3 +1,4 @@
+from core.fastjson import response_json
 """anime-pictures.net watcher adapter (api v3). Listing posts carry md5 +
 pubtime but no preview URL — the small preview is derivable from the md5
 (opreviews.anime-pictures.net/<md5[:3]>/<md5>_sp.avif, the same shape the
@@ -17,6 +18,7 @@ NAME = "Anime DL"
 
 def _cf_get(url, **kw):
     from curl_cffi import requests as curl_requests
+
     from core.database import get_settings
     st = get_settings()
     s = curl_requests.Session(impersonate="chrome131")
@@ -25,11 +27,19 @@ def _cf_get(url, **kw):
     s.cookies.set("time_zone", "UTC", domain=".anime-pictures.net")
     s.cookies.set("sitelang", "en", domain=".anime-pictures.net")
     kw.setdefault("timeout", 30)
-    kw.setdefault("verify", bool(st.get("verify_tls", False)))
-    return s.get(url, **kw)
+    kw.setdefault("verify", bool(st.get("verify_tls", True)))
+    try:
+        return s.get(url, **kw)
+    finally:
+        # response body is already downloaded (no streaming here), so
+        # closing the session cannot truncate what fetch() reads
+        try:
+            s.close()
+        except Exception:
+            pass
 
 
-def query(tags, ratings):
+def query(tags, _ratings):
     # AND via spaces; the site search has no '-' negation — dashed
     # tokens are dropped (limitation, not filtered client-side)
     return " ".join(str(t) for t in tags
@@ -42,13 +52,24 @@ def fetch(tag, pid):
                                            "search_tag": tag, "lang": "en"})
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}")
-    return resp.json().get("posts") or []
+    data = response_json(resp)
+    posts = data.get("posts") if isinstance(data, dict) else None
+    posts = [p for p in posts if isinstance(p, dict)] \
+        if isinstance(posts, list) else []
+    # the engine's baseline cutoff reads created_at; this API calls it
+    # pubtime, and without the mapping every baseline swallowed all
+    for p in posts:
+        if not p.get("created_at"):
+            p["created_at"] = p.get("pubtime") or ""
+    return posts
 
 
 def fields(p):
-    md5 = p.get("md5") or ""
+    md5 = p.get("md5") if isinstance(p.get("md5"), str) else ""
     # _png over _sp.avif: same small preview, but PNG renders in every
     # browser the app can embed (AVIF needs a newer engine)
     thumb = (f"https://opreviews.anime-pictures.net/{md5[:3]}/{md5}_sp.png"
              if md5 else "")
-    return (thumb, "", f"https://anime-pictures.net/posts/{p.get('id')}")
+    pid = p.get("id")
+    return (thumb, "",
+            f"https://anime-pictures.net/posts/{pid}" if pid else "")
