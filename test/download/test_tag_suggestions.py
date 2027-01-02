@@ -41,19 +41,17 @@ def test_dict_online_entries_keep_name(monkeypatch):
 
 
 def test_learned_suggestions_match_space_typed_query(monkeypatch):
-    # "fire k" typed with a space must still hit learned "fire_keeper"
+    # "fire k" typed with a space must still hit learned "fire_keeper".
+    # Suggestions read the live cache directly (no all-sites deepcopy
+    # per keystroke), so seed the cache itself.
+    import core.database as database_mod
     monkeypatch.setattr(
-        Rems_Dl.DatabaseManager,
-        "load_learned_tags",
-        lambda: {"kona": ["fire_keeper", "fire_girl", "cat"]},
-    )
+        database_mod, "_learned_cache",
+        {"kona": ["fire_keeper", "fire_girl", "cat"]})
     assert Rems_Dl.DatabaseManager.get_learned_suggestions("kona", "fire k") == ["fire_keeper"]
     # ...and the reverse: underscored query hits a space-stored learned tag
     monkeypatch.setattr(
-        Rems_Dl.DatabaseManager,
-        "load_learned_tags",
-        lambda: {"kona": ["fire keeper"]},
-    )
+        database_mod, "_learned_cache", {"kona": ["fire keeper"]})
     assert Rems_Dl.DatabaseManager.get_learned_suggestions("kona", "fire_k") == ["fire keeper"]
 
 

@@ -88,7 +88,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from core.fastjson import flask_provider, response_json
-from core.jobs import submit_shared
+from core.jobs import submit_shared, submit_shared_info
 from core.runtime_paths import (
     app_base_dir,
     initial_window_size,
@@ -4428,13 +4428,27 @@ def _generate_display_full(full):
     (hover sweep), the decisive decode leaves the queue and runs here."""
     _open_priority_enter(full)
     try:
-        fut = submit_shared(_display_pool, _display_inflight,
-                            _display_inflight_lock, full, _make_display_copy)
-        if _display_backlogged(full) and _inline_display_slot.acquire(blocking=False):
+        fut, created = submit_shared_info(
+            _display_pool, _display_inflight,
+            _display_inflight_lock, full, _make_display_copy)
+        # Only the caller that created the job may jump it inline:
+        # joiners used to each run their own duplicate decode, and the
+        # queued job then decoded a second time after the inline one.
+        # Publishing the inline result into the shared Future makes
+        # the queued run() a no-op (jobs.run guards finished futures)
+        # and hands joiners the same result.
+        if (created and fut is not None and _display_backlogged(full)
+                and _inline_display_slot.acquire(blocking=False)):
             try:
-                return _make_display_copy(full)
+                result = _make_display_copy(full)
             except Exception:
                 pass  # fall through to the queued job / None below
+            else:
+                try:
+                    fut.set_result(result)
+                except Exception:
+                    pass  # pool worker already running it; same cache
+                return result
             finally:
                 _inline_display_slot.release()
         return fut.result(timeout=30) if fut is not None else None  # hung decode must not wedge waiters  # registry lock is released before waiting
@@ -4700,7 +4714,12 @@ def _scan_and_merge_gallery():
 
     initial_ids = [item.get("id") or item.get("filename") for item in images]
     initial_id_set = {gid for gid in initial_ids if gid is not None}
-    cached_tags = shared.gallery_tags_for(initial_ids) if initial_ids else {}
+    # Counts only, chunked in SQL: the rescan used to load every tag
+    # string of the whole library into RAM up front, though almost
+    # every row only needs "tag-poor or not". Actual tags are fetched
+    # lazily for the few rows that repair/merge.
+    tag_counts = shared.gallery_tag_counts(initial_ids) if initial_ids else {}
+    _fetched_tags = {}
 
     def _stored(img):
         if img.get("tags") is not None:
@@ -4708,9 +4727,19 @@ def _scan_and_merge_gallery():
         gid = img.get("id") or img.get("filename")
         if gid is None:
             return {}
+        if gid not in _fetched_tags:
+            _fetched_tags[gid] = shared.gallery_tags_for([gid]).get(gid) or {}
+        return _fetched_tags[gid]
+
+    def _stored_count(img):
+        if img.get("tags") is not None:
+            return shared.count_tags(img["tags"])
+        gid = img.get("id") or img.get("filename")
+        if gid is None:
+            return 0
         if gid in initial_id_set:
-            return cached_tags.get(gid) or {}
-        return shared.entry_tags(img)
+            return tag_counts.get(gid, 0)
+        return shared.count_tags(_stored(img))
 
     fp_cache = {}
     fp_by_name = {}
@@ -4798,6 +4827,10 @@ def _scan_and_merge_gallery():
 
     def _repair_existing(existing, full, stored, path_key, mtime, folder_site, _canon):
         nonlocal count_fixed, count_checked
+        # Decide under the lock, read the file OUTSIDE it, apply under
+        # it again: bounded metadata reads for every tag-poor/site-less
+        # row used to run while holding _GALLERY_LOCK, stalling every
+        # gallery request behind disk I/O for the whole walk.
         with shared._GALLERY_LOCK:
             if not existing.get("filepath"):
                 existing["filepath"] = stored
@@ -4813,36 +4846,44 @@ def _scan_and_merge_gallery():
                                             and ex_norm not in _canon):
                     existing["site"] = ""
                     count_fixed += 1
-            have = _stored(existing)
-            if shared.count_tags(have) <= 1 and existing.get("meta_mtime") != mtime:
+            have_count = _stored_count(existing)
+            meta_mtime = existing.get("meta_mtime")
+            need_tags = have_count <= 1 and meta_mtime != mtime
+            # legacy row whose tags were imported back when folder
+            # names counted as sites: its embedded site was read but
+            # never written, so the row is invisible under every site
+            # filter. One metadata re-read repairs attribution; a file
+            # that names no site marks itself attempted (negative
+            # meta_mtime) so the rescan doesn't pay for it again until
+            # the file changes.
+            need_site = (not need_tags and not existing.get("site")
+                         and (meta_mtime is None or meta_mtime >= 0
+                              or -meta_mtime != mtime))
+        if need_tags:
+            file_sites, file_tags = _tags_from_file(full)
+            with shared._GALLERY_LOCK:
+                if existing.get("meta_mtime") != meta_mtime:
+                    return  # repaired concurrently; don't clobber it
                 existing["meta_mtime"] = mtime
                 count_checked += 1
-                file_sites, file_tags = _tags_from_file(full)
-                if shared.count_tags(file_tags) > shared.count_tags(have):
+                if shared.count_tags(file_tags) > have_count:
                     existing["tags"] = file_tags
                     if file_sites and existing.get("site") != shared.normalize_site(file_sites[0]):
                         existing["site"] = shared.normalize_site(file_sites[0])
                     count_fixed += 1
-            elif not existing.get("site"):
-                # legacy row whose tags were imported back when
-                # folder names counted as sites: its embedded site
-                # was read but never written, so the row is
-                # invisible under every site filter. One metadata
-                # re-read repairs attribution; a file that names
-                # no site marks itself attempted (negative
-                # meta_mtime) so the rescan doesn't pay for it
-                # again until the file changes.
-                repaired = existing.get("meta_mtime")
-                if repaired is None or repaired >= 0 or -repaired != mtime:
-                    file_sites, _ftags = _tags_from_file(full)
-                    for s in file_sites:
-                        norm = shared.normalize_site(s)
-                        if norm in _canon:
-                            existing["site"] = norm
-                            count_fixed += 1
-                            break
-                    if not existing.get("site"):
-                        existing["meta_mtime"] = -mtime
+        elif need_site:
+            file_sites, _ftags = _tags_from_file(full)
+            with shared._GALLERY_LOCK:
+                if existing.get("site") or existing.get("meta_mtime") != meta_mtime:
+                    return
+                for site_name in file_sites:
+                    norm = shared.normalize_site(site_name)
+                    if norm in _canon:
+                        existing["site"] = norm
+                        count_fixed += 1
+                        break
+                if not existing.get("site"):
+                    existing["meta_mtime"] = -mtime
 
     def _create_entry(full, fn, stored, path_key, mtime, folder_site, _canon, parts):
         nonlocal count_added
@@ -4907,10 +4948,8 @@ def _scan_and_merge_gallery():
                     seen[key] = img
                     unique.append(img)
                 else:
-                    t_img = _stored(img)
-                    t_prev = _stored(prev)
-                    if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                        prev["tags"] = t_img
+                    if _stored_count(img) > _stored_count(prev):
+                        prev["tags"] = _stored(img)
                     if img.get("favourite"):
                         prev["favourite"] = True
             # A pathless legacy twin (pre-path record) merges into its UNIQUE
@@ -4925,10 +4964,8 @@ def _scan_and_merge_gallery():
                     unique.append(img)
                     continue
                 prev = twins[0]
-                t_img = _stored(img)
-                t_prev = _stored(prev)
-                if shared.count_tags(t_img) > shared.count_tags(t_prev):
-                    prev["tags"] = t_img
+                if _stored_count(img) > _stored_count(prev):
+                    prev["tags"] = _stored(img)
                 if img.get("favourite"):
                     prev["favourite"] = True
                 count_fixed += 1

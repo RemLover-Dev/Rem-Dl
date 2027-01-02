@@ -65,8 +65,13 @@ def dumps_bytes(obj):
             return _orjson.dumps(obj, option=_DUMP_OPTS)
         except (TypeError, ValueError):
             pass
-    return _json.dumps(obj, ensure_ascii=False,
-                       separators=(",", ":")).encode("utf-8")
+    try:
+        return _json.dumps(obj, ensure_ascii=False,
+                           separators=(",", ":")).encode("utf-8")
+    except UnicodeEncodeError:
+        # lone surrogates: stdlib dumps escapes them (\udXXX) and the
+        # text write path stored that; keep bytes writes equivalent
+        return _json.dumps(obj, separators=(",", ":")).encode("ascii")
 
 
 def load(stream):

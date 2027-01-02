@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from core.jobs import submit_shared
+from core.jobs import submit_shared, submit_shared_info
 
 
 def run(source, modern):
@@ -18,7 +18,8 @@ def run(source, modern):
                  and n.name == '_generate_display_full'), None)
     if node is None:
         raise SystemExit('_generate_display_full not found in Rems_Dl.py; benchmark is stale')
-    namespace: dict[str, Any] = {'submit_shared': submit_shared}
+    namespace: dict[str, Any] = {'submit_shared': submit_shared,
+                                'submit_shared_info': submit_shared_info}
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
         namespace.update(_display_pool=workers, _display_inflight={},
                          _display_inflight_lock=threading.RLock() if modern else threading.Lock(),

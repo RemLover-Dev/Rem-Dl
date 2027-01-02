@@ -162,17 +162,19 @@ def vips_thumbnail(src, out, px):
         return None
     try:
         img = v.Image.thumbnail(src, px, height=px, size="down")
-        if img.hasalpha():
-            if img.interpretation != "srgb":
-                img = img.icc_transform("srgb")
-            img.write_to_file(out, compression=6)
-            return ".png", "image/png"
         if img.interpretation != "srgb":
             img = img.icc_transform("srgb")
-        if img.bands > 3:
-            img = img[:3]
-        img.write_to_file(out, Q=82)
-        return ".jpg", "image/jpeg"
+        if img.hasalpha():
+            payload, ext, mime = (img.write_to_buffer(".png", compression=1),
+                                  ".png", "image/png")
+        else:
+            if img.bands > 3:
+                img = img[:3]
+            payload, ext, mime = (img.write_to_buffer(".jpg", Q=82),
+                                  ".jpg", "image/jpeg")
+        with open(out, "wb") as fh:
+            fh.write(payload)
+        return ext, mime
     except Exception:
         return None
 
@@ -194,7 +196,7 @@ def vips_display_copy(src, out_base, long_edge):
         img = v.Image.thumbnail(src, long_edge, height=long_edge,
                                 size="down")
         if wide or deep or img.hasalpha():
-            img.write_to_file(out_base + ".png", compression=3)
+            img.write_to_file(out_base + ".png", compression=1)
             return ".png", bool(wide), bool(deep)
         img.write_to_file(out_base + ".jpg", Q=93, subsample_mode="off")
         return ".jpg", False, False

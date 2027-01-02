@@ -6521,7 +6521,10 @@ function renderGallery() {
                 warmTimer = 0;
                 if (warmCard !== c || !c.isConnected || c.dataset.warm) return;
                 c.dataset.warm = '1';
-                const preview = viewerStageUrl(c.dataset.full);
+                // filename+dims: the same inputs open uses, so a small
+                // direct-raster warms /file/ (what open fetches), not a
+                // /display/ copy open will never request
+                const preview = viewerStageUrl(c.dataset.full, c.dataset.filename, c.dataset.width, c.dataset.height);
                 if (preview) preloadViewerRaster(preview);
             }, 350);
         });
@@ -6548,7 +6551,7 @@ function renderGallery() {
         const hoverKind = isVideo ? 'video' : (ext === 'gif' ? 'gif' : '');
         const hoverU = hoverKind === 'video' ? previewImageUrl(fp.split('/').map(encodeURIComponent).join('/'), img.filename) : fullU;
         const hoverAttr = hoverKind ? ` data-hover="${hoverKind}" data-hover-src="${hoverU}" data-thumb="${src}"` : '';
-        const prefetchAttr = isVideo ? '' : ` data-full="${fullU}"`;
+        const prefetchAttr = isVideo ? '' : ` data-full="${fullU}" data-filename="${escapeHtml(img.filename || '')}" data-width="${escapeHtml(img.width ?? '')}" data-height="${escapeHtml(img.height ?? '')}"`;
         const selCls = gallerySelected.has(String(img.id)) ? ' selected' : '';
 
         const rating = getGalleryImageRating(img);

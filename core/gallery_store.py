@@ -559,6 +559,84 @@ class GalleryStore:
              e.get("width"), e.get("height")))
         return gid
 
+    def _existing_rows_locked(self, conn):
+        cols = ", ".join(ENTRY_FIELDS)
+        return {r["id"]: tuple(r[c] for c in ENTRY_FIELDS)
+                for r in conn.execute(f"SELECT {cols} FROM gallery")}
+
+    @staticmethod
+    def _entry_values(e, existing=None):
+        """The gallery-row tuple `e` would write (ENTRY_FIELDS order),
+        with the upsert's width/height COALESCE applied against the
+        stored row — so an unchanged entry compares equal and its
+        upsert can be skipped entirely."""
+        fn = e.get("filename")
+        if not fn:
+            return None, None
+        gid = str(e.get("id") or e.get("filepath") or fn)
+        width = e.get("width")
+        height = e.get("height")
+        if existing is not None:
+            if width is None:
+                width = existing[-2]  # ENTRY_FIELDS: ..., width, height
+            if height is None:
+                height = existing[-1]
+        return gid, (gid, fn, e.get("filepath"), e.get("site"),
+                     1 if e.get("favourite") else 0,
+                     e.get("downloaded_at"), e.get("rating"),
+                     json.dumps(e.get("sources"))
+                     if e.get("sources") is not None else None,
+                     e.get("meta_mtime"), e.get("md5_misses"),
+                     width, height)
+
+    def _upsert_if_changed_locked(self, conn, e, existing_rows):
+        gid, values = self._entry_values(
+            e, existing_rows.get(
+                str(e.get("id") or e.get("filepath")
+                    or e.get("filename") or "")))
+        if gid is None:
+            return None
+        if existing_rows.get(gid) == values:
+            return gid  # rescan re-saves every row; most never change
+        gid = self._upsert_fields_locked(conn, e)
+        if gid is not None:
+            existing_rows[gid] = values
+        return gid
+
+    @staticmethod
+    def _tags_unchanged(old, new):
+        """True when rewriting `new` over stored `old` would store the
+        identical tag set. Fingerprints ignore order/duplicates (the
+        table dedups anyway); non-standard buckets or value shapes
+        always rewrite, since the fingerprint cannot see them."""
+        for tags in (old, new):
+            if isinstance(tags, dict):
+                for bucket, vals in tags.items():
+                    if bucket not in TAG_BUCKETS:
+                        return False
+                    if vals and not isinstance(vals, (list, tuple, set)):
+                        return False
+        return _tags_fingerprint(old) == _tags_fingerprint(new)
+
+    def _set_tags_if_changed_locked(self, conn, gid, tags, known):
+        if gid in known and self._tags_unchanged(known[gid], tags):
+            return
+        self._set_tags_locked(conn, gid, tags)
+        known[gid] = _normalize_tags(tags)
+
+    def _known_tags_locked(self, conn, entries, existing_rows):
+        ids = []
+        for e in entries:
+            if "tags" not in e:
+                continue
+            gid = str(e.get("id") or e.get("filepath")
+                      or e.get("filename") or "")
+            if gid in existing_rows:
+                ids.append(gid)
+        found = self._tags_for_ids(conn, ids) if ids else {}
+        # zero-tag rows are known-empty, not unknown
+        return {gid: found.get(gid, {}) for gid in dict.fromkeys(ids)}
+
     def save_entries(self, entries, allow_empty=False):
         """Full-replace save (what save_gallery does).
 
@@ -572,18 +650,24 @@ class GalleryStore:
         data.get("images", []), so a load failure upstream would otherwise
         prune the whole gallery and its tags in one silent save.
         """
+        entries = list(entries)
         with self._lock:
             conn = self._connect()
             present = set()
             try:
+                existing_rows = self._existing_rows_locked(conn)
+                existing = list(existing_rows)
+                known_tags = self._known_tags_locked(
+                    conn, entries, existing_rows)
                 for e in entries:
-                    gid = self._upsert_fields_locked(conn, e)
+                    gid = self._upsert_if_changed_locked(
+                        conn, e, existing_rows)
                     if gid is None:
                         continue
                     present.add(gid)
                     if "tags" in e:
-                        self._set_tags_locked(conn, gid, e["tags"])
-                existing = [r["id"] for r in conn.execute("SELECT id FROM gallery")]
+                        self._set_tags_if_changed_locked(
+                            conn, gid, e["tags"], known_tags)
                 if not present and existing and not allow_empty:
                     raise ValueError(
                         "save_entries: refusing to prune "
@@ -615,23 +699,28 @@ class GalleryStore:
 
     def save_entries_partial(self, entries):
         """Upsert only the given entries; rows absent here remain untouched."""
+        entries = list(entries)
         with self._lock:
             conn = self._connect()
-            existing = {r["id"] for r in
-                        conn.execute("SELECT id FROM gallery")}
+            existing_rows = self._existing_rows_locked(conn)
+            existing = set(existing_rows)
+            known_tags = self._known_tags_locked(
+                conn, entries, existing_rows)
             try:
                 for e in entries:
                     gid = str(e.get("id") or e.get("filepath")
                               or e.get("filename") or "")
                     is_new = bool(gid) and gid not in existing
                     existing.add(gid)
-                    gid = self._upsert_fields_locked(conn, e)
+                    gid = self._upsert_if_changed_locked(
+                        conn, e, existing_rows)
                     if gid is None:
                         continue
                     if is_new:
                         self._recent_insert_ids.add(gid)
                     if "tags" in e:
-                        self._set_tags_locked(conn, gid, e["tags"])
+                        self._set_tags_if_changed_locked(
+                            conn, gid, e["tags"], known_tags)
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -674,6 +763,23 @@ class GalleryStore:
         """{id: tags} for a batch — the on-demand tag read for filtering."""
         with self._reader() as conn:
             return self._tags_for_ids(conn, list(ids))
+
+    def tag_counts(self, ids):
+        """{id: tag count} in chunks — rescan only needs to know which
+        rows are tag-poor; loading every tag string into RAM to count
+        them was the rescan's biggest allocation."""
+        ids = list(dict.fromkeys(ids))
+        out = {}
+        with self._reader() as conn:
+            for offset in range(0, len(ids), 500):
+                batch = ids[offset:offset + 500]
+                marks = ",".join("?" * len(batch))
+                for row in conn.execute(
+                        "SELECT gallery_id, COUNT(*) FROM gallery_tags "
+                        f"WHERE gallery_id IN ({marks}) "
+                        "GROUP BY gallery_id", batch):
+                    out[row[0]] = row[1]
+        return out
 
     def ids_matching_tags(self, term: str, exact: bool = False) -> set:
         """Search the persistent vocabulary, then indexed tag postings.
@@ -796,7 +902,9 @@ class GalleryStore:
         with self._lock:
             conn = self._connect()
             try:
-                self._set_tags_locked(conn, gid, tags)
+                known = self._tags_for_ids(conn, [gid])
+                known.setdefault(gid, {})
+                self._set_tags_if_changed_locked(conn, gid, tags, known)
                 conn.commit()
             except Exception:
                 conn.rollback()

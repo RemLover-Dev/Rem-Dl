@@ -1288,6 +1288,13 @@ def gallery_tags_for(ids):
     """
     return _store().get_tags_many(ids)
 
+
+def gallery_tag_counts(ids):
+    """{entry id: tag count} — the rescan's tag-poor check without
+    loading every tag string."""
+    return _store().tag_counts(ids)
+
+
 def search_tag_ids(term, exact=False):
     """Ids whose tags match `term`, answered by the database.
 

@@ -177,7 +177,7 @@ def _task_display_copy(args):
         # plain sRGB 8-bit copies take the JPEG path below.
         im, wide, deep = convert_for_display(im)
         if alpha or wide or deep:
-            save_kw = {"format": "PNG", "compress_level": 3}
+            save_kw = {"format": "PNG", "compress_level": 1}
             if wide and im.info.get("icc_profile"):
                 save_kw["icc_profile"] = im.info["icc_profile"]
             _save_atomic(im, args["out"] + ".png", **save_kw)
@@ -221,7 +221,8 @@ def _task_thumb(args):
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
-            _save_atomic(_to_srgb(img), args["out"], format="PNG")
+            _save_atomic(_to_srgb(img), args["out"], format="PNG",
+                         compress_level=1)
             return _result(True, ext=".png", mime="image/png")
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
@@ -252,9 +253,26 @@ def _task_embed(args):
 
 
 
+def _f32_bytes_to_f16(values):
+    """float32-LE bytes -> float16-LE bytes, byte-identical either way.
+
+    numpy (optional dep) converts a 2560x1707 plane in ~15ms; the
+    struct pack/unpack pair took ~440ms of pure Python per plane.
+    """
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        return np.frombuffer(values, dtype="<f4").astype("<f2").tobytes()
+    import struct as _struct
+    count = len(values) // 4
+    return _struct.pack("<%de" % count,
+                        *_struct.unpack("<%df" % count, values))
+
+
 def _f16_planes_write(out, channels_rgba):
     """Write G,B,R,A float16 planes (the wire format) atomically."""
-    import struct as _struct
     g, b, r, a = (channels_rgba[1], channels_rgba[2],
                   channels_rgba[0], channels_rgba[3])
     fd, tmp = tempfile.mkstemp(
@@ -263,11 +281,7 @@ def _f16_planes_write(out, channels_rgba):
     try:
         with os.fdopen(fd, "wb") as fh:
             for plane in (g, b, r, a):
-                values = plane.tobytes()  # 'F' float32 LE
-                count = len(values) // 4
-                fh.write(_struct.pack(
-                    "<%de" % count,
-                    *_struct.unpack("<%df" % count, values)))
+                fh.write(_f32_bytes_to_f16(plane.tobytes()))
         os.replace(tmp, out)
     finally:
         if os.path.exists(tmp):

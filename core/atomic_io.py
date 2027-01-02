@@ -146,7 +146,7 @@ def _write_in(path, parent, dir_fd, writer):
                 os.fchmod(fd, mode)
             else:  # Windows: no fchmod, path chmod as before
                 os.chmod(temporary, mode)
-            with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
+            with os.fdopen(fd, 'wb') as stream:
                 fd = None
                 writer(stream)
                 stream.flush()
@@ -189,16 +189,22 @@ def _is_env(path):
 
 def write_json(path, data, backup=True):
     # serialise first: the ENOENT retry in _write re-invokes the writer,
-    # and a one-shot iterable in `data` would be exhausted by attempt 1
-    text = json.dumps(data)
-    _write(path, lambda stream: stream.write(text))
+    # and a one-shot iterable in `data` would be exhausted by attempt 1.
+    # Bytes end to end: dumps() decoded orjson's bytes to str and the
+    # text stream re-encoded them — two full copies of a 100k-tag cache
+    # per save for nothing.
+    payload = json.dumps_bytes(data)
+    _write(path, lambda stream: stream.write(payload))
     if backup:
         _backup(path)
 
 
 def write_lines(path, lines):
     lines = list(lines)  # materialise: retry must not see an empty generator
-    _write(path, lambda stream: stream.writelines(lines))
+    payload = b"".join(
+        line if isinstance(line, bytes) else line.encode("utf-8")
+        for line in lines)
+    _write(path, lambda stream: stream.write(payload))
     _backup(path)
 
 
@@ -214,8 +220,8 @@ def _backup(path):
         # same temp+replace path as the store itself: in-place copyfile
         # wrote THROUGH a planted .bak symlink, left a torn backup on
         # crash, and gave it umask-default (often wider) permissions
-        _write(path + '.bak', lambda stream: stream.write(data.decode('utf-8')))
-    except (OSError, UnicodeDecodeError):
+        _write(path + '.bak', lambda stream: stream.write(data))
+    except OSError:
         pass  # backup is best-effort; the main write already succeeded
 
 

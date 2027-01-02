@@ -27,7 +27,19 @@ def _hung(future, max_age, now):
 
 def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
                   max_age=600):
-    """Return the shared Future, or None when optional background work is full.
+    future, _created = submit_shared_info(
+        pool, pending, lock, key, function,
+        max_pending=max_pending, max_age=max_age)
+    return future
+
+
+def submit_shared_info(pool, pending, lock, key, function, *,
+                       max_pending=None, max_age=600):
+    """(shared Future, created_by_this_call); Future is None when
+    optional background work is full. `created` lets a foreground caller
+    jump its own queued job inline and publish the result into the
+    shared Future, so the queued copy becomes a no-op instead of a
+    second decode.
 
     The registry slot is reserved with a placeholder Future under ``lock``;
     ``pool.submit`` itself runs *outside* the lock, so an inline/synchronous
@@ -51,7 +63,7 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
         future = pending.get(key)
         if future is not None and not _hung(future, max_age,
                                             time.monotonic()):
-            return future  # done, queued, or young: share it
+            return future, False  # done, queued, or young: share it
         now = time.monotonic()
         for other_key, other in list(pending.items()):
             if _hung(other, max_age, now):
@@ -74,7 +86,7 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
     for old in evicted:
         old.cancel()  # outside the lock: callbacks take it (see above)
     if future is None:
-        return None
+        return None, False
 
     def finished(completed):
         with lock:
@@ -84,7 +96,16 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
     future.add_done_callback(finished)
 
     def run():
-        if not future.set_running_or_notify_cancel():
+        # A creator that jumped its job inline publishes the result
+        # into this Future itself; the queued copy then no-ops here
+        # instead of decoding twice. set_running_or_notify_cancel
+        # raises (not False) on a finished future, hence the guard.
+        if future.done():
+            return
+        try:
+            if not future.set_running_or_notify_cancel():
+                return
+        except RuntimeError:
             return
         future._rems_started = time.monotonic()
         try:
@@ -103,4 +124,4 @@ def submit_shared(pool, pending, lock, key, function, *, max_pending=None,
         if not future.done():
             future.cancel()
         raise
-    return future
+    return future, True

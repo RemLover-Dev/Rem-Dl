@@ -104,7 +104,7 @@ class DatabaseManager:
             _learned_cache = {}
             if os.path.exists(LEARNED_TAGS_FILE):
                 try:
-                    with open(LEARNED_TAGS_FILE, 'r', encoding='utf-8') as f:
+                    with open(LEARNED_TAGS_FILE, 'rb') as f:
                         loaded = json.load(f)
                     if isinstance(loaded, dict):
                         _learned_cache = loaded
@@ -193,18 +193,27 @@ class DatabaseManager:
         # spaces and underscores are the same tag on every booru — a typed
         # "fire k" must still hit a learned "fire_keeper"
         q = "_".join(str(query).lower().split())
-        if not q:
+        if not q or (limit is not None and limit <= 0):
             return []
-        # load_learned_tags returns a copy, safe to iterate unlocked
-        tags = DatabaseManager.load_learned_tags().get(site, [])
-        return [t for t in tags if "_".join(str(t).lower().split()).startswith(q)][:limit]
+        # Snapshot only this site's list (strings are immutable):
+        # load_learned_tags() deep-copied every site's tags on every
+        # keystroke. Stop at the limit instead of scanning on.
+        with _DB_LOCK:
+            tags = list(DatabaseManager._learned_cache_locked().get(site, []))
+        out = []
+        for t in tags:
+            if "_".join(str(t).lower().split()).startswith(q):
+                out.append(t)
+                if limit is not None and len(out) >= limit:
+                    break
+        return out
 
     @staticmethod
     def load_json(filepath):
         with _DB_LOCK:
             if os.path.exists(filepath):
                 try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
+                    with open(filepath, 'rb') as f:
                         return json.load(f)
                 except json.JSONDecodeError:
                     # Trailing junk (one extra closing brace from an external
@@ -215,8 +224,9 @@ class DatabaseManager:
                     # forensics (single deterministic name — this path re-runs
                     # on every read until the file is healed).
                     try:
-                        with open(filepath, 'r', encoding='utf-8') as f:
-                            obj, _end = json.JSONDecoder().raw_decode(f.read())
+                        with open(filepath, 'rb') as f:
+                            obj, _end = json.JSONDecoder().raw_decode(
+                                f.read().decode('utf-8'))
                     except (json.JSONDecodeError, UnicodeDecodeError, OSError):
                         restore = DatabaseManager._recover_bak(filepath)
                         DatabaseManager._quarantine(filepath)
@@ -247,7 +257,7 @@ class DatabaseManager:
         if not os.path.exists(bak):
             return None
         try:
-            with open(bak, 'r', encoding='utf-8') as f:
+            with open(bak, 'rb') as f:
                 return json.load(f)
         except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             return None
@@ -270,7 +280,12 @@ class DatabaseManager:
         with _DB_LOCK:
             existing = DatabaseManager.load_json(path)
             merged = {**existing, **data} if isinstance(existing, dict) else dict(data)
-            DatabaseManager.save_json(path, merged)
+            # Tag-type caches merge-save after every page even when the
+            # page taught nothing new: rewriting (plus the .bak copy,
+            # both fsynced) a 100k-tag file to store identical bytes
+            # was pure tail latency. Equality is far cheaper.
+            if not (isinstance(existing, dict) and merged == existing):
+                DatabaseManager.save_json(path, merged)
             return merged
 
     @staticmethod

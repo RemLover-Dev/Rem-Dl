@@ -558,7 +558,7 @@ def _make_display_copy(full):
     tmp = f"{cache_path}.{threading.get_ident()}.tmp"
     try:
         if alpha or wide or deep:
-            save_kw = {"format": "PNG", "compress_level": 3}
+            save_kw = {"format": "PNG", "compress_level": 1}
             if wide and im.info.get("icc_profile"):
                 save_kw["icc_profile"] = im.info["icc_profile"]
             im.save(tmp, **save_kw)
@@ -1249,7 +1249,7 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
                     if img.mode != "RGBA":
                         img = img.convert("RGBA")
                     buf = io.BytesIO()
-                    img.save(buf, format="PNG")
+                    img.save(buf, format="PNG", compress_level=1)
                     return buf.getvalue(), ".png", "image/png"
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
@@ -1678,6 +1678,100 @@ def _icc_zscale_route(profile):
     return None
 
 
+# PNG chunk probe: IHDR/cICP/cLLI/mDCv answer everything _pixel_classify
+# used to spawn ffprobe for (dims, pix_fmt, primaries/transfer/matrix/
+# range, HDR mastering/CLL). Codes are the H.273 values cICP carries.
+_PNG_CICP_PRIMARIES = {1: "bt709", 4: "bt470m", 5: "bt470bg", 6: "smpte170m",
+                       8: "film", 9: "bt2020", 10: "smpte428",
+                       11: "smpte431", 12: "smpte432", 22: "jedec-p22"}
+_PNG_CICP_TRANSFER = {1: "bt709", 4: "bt470m", 5: "bt470bg", 6: "smpte170m",
+                      8: "linear", 13: "iec61966-2-1", 14: "bt2020-10",
+                      15: "bt2020-12", 16: "smpte2084", 18: "arib-std-b67"}
+_PNG_CICP_MATRIX = {0: "gbr", 1: "bt709", 5: "bt470bg", 6: "smpte170m",
+                    9: "bt2020nc", 10: "bt2020c"}
+_PNG_PIX_FMT = {(0, 8): "gray", (0, 16): "gray16be", (2, 8): "rgb24",
+                (2, 16): "rgb48be", (3, 8): "pal8", (4, 8): "ya8",
+                (4, 16): "ya16be", (6, 8): "rgba", (6, 16): "rgba64be"}
+
+
+def _png_probe(contained, allow_chrm=False):
+    """(probe_tuple, hdr_meta) from PNG chunks, or None to fall back to
+    ffprobe (malformed header, unknown cICP code, or a bare cHRM whose
+    primaries only ffprobe used to name). Seeks over chunk payloads —
+    a multi-MB iCCP before IDAT is never read."""
+    try:
+        with open(contained, "rb") as fh:
+            if fh.read(8) != b"\x89PNG\r\n\x1a\n":
+                return None
+            dims = None
+            fmt = transfer = primaries = space = color_range = ""
+            hdr_meta = {}
+            saw_chrm = saw_cicp = False
+            for _ in range(4096):
+                header = fh.read(8)
+                if len(header) < 8:
+                    return None
+                length = int.from_bytes(header[:4], "big")
+                ctype = header[4:8]
+                if ctype in (b"IDAT", b"IEND"):
+                    break
+                if length > 256 * 1024 * 1024:
+                    return None
+                if ctype in (b"IHDR", b"cICP", b"cLLI", b"mDCv") \
+                        and length > 1024:
+                    return None  # fixed-size chunks; never read a lie
+                if ctype == b"IHDR" and length >= 10:
+                    data = fh.read(length)
+                    if len(data) < 10:
+                        return None
+                    dims = (int.from_bytes(data[0:4], "big"),
+                            int.from_bytes(data[4:8], "big"))
+                    fmt = _PNG_PIX_FMT.get((data[9], data[8]), "")
+                    fh.seek(4, 1)  # CRC
+                elif ctype == b"cICP" and length >= 4:
+                    data = fh.read(length)
+                    if len(data) < 4:
+                        return None
+                    saw_cicp = True
+                    primaries = _PNG_CICP_PRIMARIES.get(data[0], "")
+                    transfer = _PNG_CICP_TRANSFER.get(data[1], "")
+                    space = _PNG_CICP_MATRIX.get(data[2], "")
+                    if not (primaries and transfer and space):
+                        return None  # unknown code: ffprobe names it
+                    color_range = "pc" if data[3] else "tv"
+                    fh.seek(4, 1)
+                elif ctype == b"cLLI" and length >= 8:
+                    data = fh.read(length)
+                    if len(data) < 8:
+                        return None
+                    # uint32 in 0.0001 cd/m2
+                    cll = int.from_bytes(data[0:4], "big") / 10000
+                    fall = int.from_bytes(data[4:8], "big") / 10000
+                    if cll > 0:
+                        hdr_meta["max_cll_nits"] = round(cll)
+                    if fall > 0:
+                        hdr_meta["max_fall_nits"] = round(fall)
+                    fh.seek(4, 1)
+                elif ctype == b"mDCv" and length >= 24:
+                    data = fh.read(length)
+                    if len(data) < 24:
+                        return None
+                    peak = int.from_bytes(data[16:20], "big") / 10000
+                    if peak > 0:
+                        hdr_meta["mastering_peak_nits"] = round(peak)
+                    fh.seek(4, 1)
+                else:
+                    if ctype == b"cHRM":
+                        saw_chrm = True
+                    fh.seek(length + 4, 1)
+            if dims is None or (saw_chrm and not saw_cicp and not allow_chrm):
+                return None
+            return (dims, fmt, transfer, primaries, space,
+                    color_range), hdr_meta
+    except OSError:
+        return None
+
+
 def _pixel_classify(full):
     """Routing dict for the float buffer, or None for plain sRGB
     8-bit / animated / video (the <img> path stays exact there)."""
@@ -1711,7 +1805,20 @@ def _pixel_classify(full):
         except Exception:
             pass
     probe = (None, "", "", "", "", "")
-    if ext in (".avif", ".jxl", ".tif", ".tiff", ".png"):
+    png_hdr_meta = None
+    if ext == ".png":
+        # IHDR/cICP already answered; spawning ffprobe per PNG open
+        # gated first paint on a process spawn for plain sRGB files.
+        # allow_chrm with an ICC: the ICC route owns primaries, so a
+        # bare cHRM beside it needs no ffprobe naming either.
+        parsed = _png_probe(contained, allow_chrm=bool(profile))
+        if parsed is not None:
+            probe, png_hdr_meta = parsed
+        else:
+            probe = _probe_stream(contained)
+        if dims is None:
+            dims = probe[0]
+    elif ext in (".avif", ".jxl", ".tif", ".tiff"):
         probe = _probe_stream(contained)
         if dims is None:
             dims = probe[0]
@@ -1726,7 +1833,8 @@ def _pixel_classify(full):
         "natural": natural, "profile": profile,
         "primaries": probe[3], "transfer": probe[2],
         "space": probe[4], "range": probe[5], "pix_fmt": probe[1],
-        "hdr_meta": _probe_hdr_meta(contained) if hdr else {},
+        "hdr_meta": (png_hdr_meta if png_hdr_meta is not None
+                     else _probe_hdr_meta(contained)) if hdr else {},
     }
 
 
