@@ -4,8 +4,8 @@ import xml.etree.ElementTree as ET
 from core import shared
 from core.database import DATABASE_DIR, DatabaseManager
 from workers import (INVALID_RATING, BaseWorker, folder_component,
-                     parse_rating_codes, safe_ensure_dir, sanitize_filename,
-                     str_field)
+                     http_url, normalize_tags, parse_rating_codes,
+                     safe_ensure_dir, sanitize_filename, str_field)
 from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "yande_tag_types.json")
@@ -14,7 +14,7 @@ TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "yande_tag_types.json")
 class YandeWorker(BaseWorker):
     def __init__(self, tag, amount, rating, net_config):
         super().__init__("yande", "Yande.re", amount, net_config)
-        self.original_tag = str(tag or "").strip().lower()
+        self.original_tag = " ".join(normalize_tags(str(tag or "").lower()))
         self.rating = rating
 
         self.rating_map = {"s": "Safe", "q": "Questionable", "e": "NSFW"}
@@ -173,8 +173,8 @@ class YandeWorker(BaseWorker):
                     continue
 
                 # the original only — never a sample variant
-                url = str_field(post, "file_url")
-                if not url:
+                url = str_field(post, "file_url").strip()
+                if not http_url(url):
                     continue
 
                 ext = str_field(post, "file_ext").lower()
@@ -192,7 +192,7 @@ class YandeWorker(BaseWorker):
                     made_dirs.add(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tag_names = [t.strip() for t in str_field(post, "tags").split() if t.strip()]
+                tag_names = normalize_tags(str_field(post, "tags"))
                 cats = self._categorize_tags_dict(tag_names, cache)
                 artists = cats["artist"]
                 characters = cats["character"]

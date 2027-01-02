@@ -6,7 +6,9 @@ from workers import (
     INVALID_RATING,
     BaseWorker,
     folder_component,
+    http_url,
     media_subdir,
+    normalize_tags,
     parse_rating_codes,
     safe_ensure_dir,
     sanitize_filename,
@@ -18,7 +20,7 @@ from core.fastjson import aio_json
 class DanbooruWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
         super().__init__("dan", "Danbooru", amount, net_config)
-        self.original_tag = str(tag or "").strip().lower()
+        self.original_tag = " ".join(normalize_tags(str(tag or "").lower()))
         self.rating = rating
         self.exclusions = exclusions if isinstance(exclusions, list) else []
 
@@ -167,8 +169,8 @@ class DanbooruWorker(BaseWorker):
                     continue
 
                 # the original only — large_file_url is a 1280px sample
-                url = str_field(post, "file_url")
-                if not url:
+                url = str_field(post, "file_url").strip()
+                if not http_url(url):
                     continue
 
                 ext = str_field(post, "file_ext").lower()
@@ -193,12 +195,12 @@ class DanbooruWorker(BaseWorker):
                 filepath = os.path.join(rating_dir, filename)
 
                 tags_raw = str_field(post, "tag_string")
-                tags_list = [t.strip() for t in tags_raw.split() if t.strip()]
+                tags_list = normalize_tags(tags_raw)
 
-                artists = [t.strip() for t in str_field(post, "tag_string_artist").split() if t.strip()]
-                characters = [t.strip() for t in str_field(post, "tag_string_character").split() if t.strip()]
-                copyrights = [t.strip() for t in str_field(post, "tag_string_copyright").split() if t.strip()]
-                metadata_tags = [t.strip() for t in str_field(post, "tag_string_meta").split() if t.strip()]
+                artists = normalize_tags(str_field(post, "tag_string_artist"))
+                characters = normalize_tags(str_field(post, "tag_string_character"))
+                copyrights = normalize_tags(str_field(post, "tag_string_copyright"))
+                metadata_tags = normalize_tags(str_field(post, "tag_string_meta"))
 
                 artist_set = set(artists)
                 char_set = set(characters)

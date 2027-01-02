@@ -1,5 +1,6 @@
 import asyncio
 from abc import ABC, abstractmethod
+from urllib.parse import urlsplit
 
 from core.database import DatabaseManager
 from core.shared import (
@@ -31,6 +32,41 @@ def parse_rating_codes(rating, code_of):
     return codes, bool(toks) and not codes
 
 
+def normalize_tags(value):
+    """Tag tokens deduped (case-insensitive, first spelling kept),
+    whitespace/comma split for strings, junk entries dropped."""
+    if isinstance(value, str):
+        items = value.replace(",", " ").split()
+    elif isinstance(value, (list, tuple, set)):
+        items = value
+    else:
+        return []
+    out, seen = [], set()
+    for t in items:
+        if not isinstance(t, str):
+            continue
+        t = t.strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower()); out.append(t)
+    return out
+
+
+def http_url(url):
+    """True only for absolute http(s) URLs with a host — API-supplied
+    file URLs must never smuggle file:/ftp:/data: or scheme-relative
+    targets into the download queue."""
+    if not isinstance(url, str):
+        return False
+    url = url.strip()
+    if not url or any(ord(c) <= 32 for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme.lower() in ("http", "https") and bool(parts.netloc)
+
+
 def str_field(post, key):
     """Payload field as str — explicit null / list / int from a hostile or
     buggy API must not crash post processing outside the fetch try."""
@@ -40,6 +76,8 @@ def str_field(post, key):
 
 __all__ = [
     "INVALID_RATING",
+    "http_url",
+    "normalize_tags",
     "parse_rating_codes",
     "str_field",
     "BaseDownloader",

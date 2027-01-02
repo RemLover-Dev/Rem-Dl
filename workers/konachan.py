@@ -4,8 +4,8 @@ import os
 from core.database import DATABASE_DIR, DatabaseManager
 from core.shared import TAG_TYPE_MAP, media_subdir
 from workers import (INVALID_RATING, BaseWorker, folder_component,
-                     parse_rating_codes, safe_ensure_dir, sanitize_filename,
-                     str_field)
+                     http_url, normalize_tags, parse_rating_codes,
+                     safe_ensure_dir, sanitize_filename, str_field)
 from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "konachan_tag_types.json")
@@ -14,7 +14,7 @@ TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "konachan_tag_types.json")
 class KonachanWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
         super().__init__("kona", "Konachan", amount, net_config)
-        self.original_tag = str(tag or "").strip().lower()
+        self.original_tag = " ".join(normalize_tags(str(tag or "").lower()))
         self.rating = rating
         self.exclusions = exclusions if isinstance(exclusions, list) else []
         # persistent across runs — known tags never refetch (verified types only)
@@ -180,8 +180,8 @@ class KonachanWorker(BaseWorker):
                     continue
 
                 # the original only — never a sample variant
-                url = str_field(post, "file_url")
-                if not url:
+                url = str_field(post, "file_url").strip()
+                if not http_url(url):
                     continue
 
                 ext = str_field(post, "file_ext").lower()
@@ -203,7 +203,7 @@ class KonachanWorker(BaseWorker):
                 safe_ensure_dir(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tags_list = [t.strip() for t in str_field(post, "tags").split() if t.strip()]
+                tags_list = normalize_tags(str_field(post, "tags"))
                 tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(tags_list)
 
                 if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):

@@ -6,14 +6,15 @@ from core.shared import (
     safe_ensure_dir,
     sanitize_filename,
 )
-from workers import BaseWorker
+from workers import BaseWorker, http_url, normalize_tags
 from core.fastjson import aio_json
 
 
 class NekosiaWorker(BaseWorker):
     def __init__(self, tag, amount, rating, net_config):
         super().__init__("nekosia", "Nekosia", amount, net_config)
-        self.tag = str(tag or "").strip().lower() or "catgirl"
+        toks = normalize_tags(str(tag or "").lower())
+        self.tag = " ".join(toks) or "catgirl"
         toks = self.tag.split()
         non_dash = [t for t in toks if not t.startswith('-')]
         self.category = non_dash[0] if non_dash else "catgirl"
@@ -145,7 +146,7 @@ class NekosiaWorker(BaseWorker):
                 if not isinstance(url_data, dict):
                     continue
                 url = url_data.get("url")
-                if not isinstance(url, str) or not url:
+                if not http_url(url):
                     continue
 
                 img_id = img.get("id")
@@ -159,8 +160,7 @@ class NekosiaWorker(BaseWorker):
                 filepath = os.path.join(img_dir, filename)
 
                 raw_t = img.get("tags")
-                tags = [t for t in raw_t if isinstance(t, str) and t] \
-                    if isinstance(raw_t, list) else []
+                tags = normalize_tags(raw_t) if isinstance(raw_t, list) else []
                 attr = img.get("attribution")
                 attr = attr if isinstance(attr, dict) else {}
                 artist_obj = attr.get("artist")

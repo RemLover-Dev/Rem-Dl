@@ -5,8 +5,8 @@ import os
 from core.database import DATABASE_DIR, DatabaseManager
 from core.shared import TAG_TYPE_MAP, media_subdir
 from workers import (INVALID_RATING, BaseWorker, folder_component,
-                     parse_rating_codes, safe_ensure_dir, sanitize_filename,
-                     str_field)
+                     http_url, normalize_tags, parse_rating_codes,
+                     safe_ensure_dir, sanitize_filename, str_field)
 from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "gelbooru_tag_types.json")
@@ -22,7 +22,7 @@ def build_query(tag, rating):
     """One AND query string for the dapi `tags` param plus the allowed-rating
     set. Shared by the downloader and the tag watcher — single source of
     truth for how tags+ratings serialize."""
-    original_tag = str(tag or "").strip().lower()
+    original_tag = " ".join(normalize_tags(str(tag or "").lower()))
     codes, invalid = parse_rating_codes(rating, _CODE_OF)
     if invalid:
         # typed-but-unrecognized rating: fail closed (impossible server
@@ -46,7 +46,7 @@ def build_query(tag, rating):
 class GelbooruWorker(BaseWorker):
     def __init__(self, tag, amount, rating, exclusions, net_config):
         super().__init__("gelbooru", "Gelbooru", amount, net_config)
-        self.original_tag = str(tag or "").strip().lower()
+        self.original_tag = " ".join(normalize_tags(str(tag or "").lower()))
         self.rating = rating
         self.exclusions = exclusions if isinstance(exclusions, list) else []
         self.rating_code_map = RATING_CODE_MAP
@@ -194,8 +194,8 @@ class GelbooruWorker(BaseWorker):
                 if self.rating_allowed and post_rating not in self.rating_allowed:
                     continue
 
-                file_url = str_field(post, "file_url")
-                if not file_url: continue
+                file_url = str_field(post, "file_url").strip()
+                if not http_url(file_url): continue
 
                 # strip query/fragment first: "file.jpg?client=1" must yield
                 # jpg, not "jpg?client=1" (exclusion filters then never match)
@@ -212,7 +212,7 @@ class GelbooruWorker(BaseWorker):
                 filename = sanitize_filename(raw_filename, fallback=f"gelbooru_{post.get('id') or post.get('md5')}.jpg")
                 rating_label = folder_component(self.rating_label_map.get(post_rating, "Unknown"), fallback="Unknown")
 
-                raw_tags = [html.unescape(t.strip()) for t in str_field(post, "tags").split() if t.strip()]
+                raw_tags = normalize_tags([html.unescape(t) for t in str_field(post, "tags").split()])
                 tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(raw_tags)
 
                 rating_dir = os.path.join(self.tag_dir, rating_label, media_subdir(ext))

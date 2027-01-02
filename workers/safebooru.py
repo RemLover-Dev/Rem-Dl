@@ -4,8 +4,9 @@ import xml.etree.ElementTree as ET
 
 from core import shared
 from core.database import DATABASE_DIR, DatabaseManager
-from workers import (BaseWorker, folder_component, safe_ensure_dir,
-                     sanitize_filename, str_field)
+from workers import (BaseWorker, folder_component, http_url,
+                     normalize_tags, safe_ensure_dir, sanitize_filename,
+                     str_field)
 from core.fastjson import aio_json
 
 TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "safebooru_tag_types.json")
@@ -14,7 +15,7 @@ TAG_TYPES_FILE = os.path.join(DATABASE_DIR, "safebooru_tag_types.json")
 class SafebooruWorker(BaseWorker):
     def __init__(self, tag, amount, exclusions, net_config):
         super().__init__("safe", "Safebooru", amount, net_config)
-        self.original_tag = str(tag or "").strip().lower()
+        self.original_tag = " ".join(normalize_tags(str(tag or "").lower()))
         self.exclusions = exclusions if isinstance(exclusions, list) else []
 
         clean_tag = " ".join(t for t in self.original_tag.split() if not t.startswith('-'))
@@ -146,8 +147,8 @@ class SafebooruWorker(BaseWorker):
                     continue
 
                 # the original only — never a sample variant
-                file_url = str_field(post, "file_url")
-                if not file_url:
+                file_url = str_field(post, "file_url").strip()
+                if not http_url(file_url):
                     continue
                 # defense in depth: never file a non-safe post under
                 # Safe — a missing/unknown rating is not proof of safe
@@ -174,7 +175,7 @@ class SafebooruWorker(BaseWorker):
                 filepath = os.path.join(safe_dir, filename)
 
                 tags_raw = str_field(post, "tag_string") or str_field(post, "tags")
-                tag_names = [html.unescape(t.strip()) for t in tags_raw.split() if t.strip()]
+                tag_names = normalize_tags([html.unescape(t) for t in tags_raw.split()])
                 cats = self._categorize_tags_dict(tag_names, cache)
                 artists = cats["artist"]
                 characters = cats["character"]
