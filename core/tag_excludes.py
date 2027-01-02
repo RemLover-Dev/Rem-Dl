@@ -57,6 +57,8 @@ def _bad_char(site, raw):
 def _clean_one(site, tag):
     """One tag -> (cleaned, bad_char|'len'|''); cleaned '' means invalid."""
     raw = unicodedata.normalize("NFC", tag.strip())
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in raw):
+        return "", "control"
     # '--guro'/'---guro' are negations with extra dashes; a single
     # leading dash is the negation marker ('-guro' saved as 'guro')
     raw = raw.lstrip("-") if raw.startswith("--") else raw.removeprefix("-")

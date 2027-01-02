@@ -8,6 +8,8 @@ gallery_roots is deliberately NOT allowlisted: it is managed only by
 /api/gallery/roots, whose confinement checks this route would bypass.
 """
 
+import math
+
 from core.theme_packs import validate_theme_config as _validate_theme_config
 
 PERFORMANCE_MODES = ("lite", "full")
@@ -65,7 +67,8 @@ def _color_value(v):
                 vals = [float(n) for n in nums]
             except ValueError:
                 return False
-            return (all(0 <= x <= 255 for x in vals[:3])
+            return (all(math.isfinite(x) for x in vals)
+                    and all(0 <= x <= 255 for x in vals[:3])
                     and (parts == 3 or 0 <= vals[3] <= 1))
     return False
 
@@ -98,7 +101,7 @@ _CHECKS = (
     ("surface_style", lambda v: v in SURFACE_STYLES, "Invalid surface style"),
     ("console_blur",
      lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-     and 0 <= v <= 30,
+     and math.isfinite(v) and 0 <= v <= 30,
      "Invalid console_blur"),
     ("theme_mode", lambda v: v in THEME_MODES, "Invalid theme mode"),
     ("mute_auth_warnings", lambda v: isinstance(v, bool),
@@ -115,7 +118,7 @@ _CHECKS = (
      "Invalid gallery_blur_nsfw"),
     ("viewer_zoom_pct",
      lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-     and 0 < v <= 100,
+     and math.isfinite(v) and 0 < v <= 100,
      "Invalid viewer_zoom_pct"),
     ("fullscreen_key", _fullscreen_key_ok, "Invalid fullscreen_key"),
     ("viewer_post_sharpen", lambda v: isinstance(v, bool),
@@ -124,7 +127,8 @@ _CHECKS = (
      "Invalid viewer_hdr"),
     ("filename_template",
      lambda v: isinstance(v, str) and len(v) <= 200
-     and "/" not in v and "\\" not in v,
+     and "/" not in v and "\\" not in v
+     and all(ord(c) >= 32 and ord(c) != 127 for c in v),
      "Invalid filename_template"),
     ("zoom_persistence",
      lambda v: v in ("autofit", "keep", "per-image"),

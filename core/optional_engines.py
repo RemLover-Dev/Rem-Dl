@@ -284,6 +284,8 @@ def codecs_pixel_buffer(src, long_edge=0):
     if c is None:
         return None
     try:
+        if os.path.getsize(src) > 512 * 1024 * 1024:
+            return None
         with open(src, "rb") as fh:
             data = fh.read()
     except OSError:
@@ -319,6 +321,11 @@ def codecs_pixel_buffer(src, long_edge=0):
         last_decode_error = f"{type(e).__name__}: {e}"
         return None
     if arr is None:
+        return None
+    try:
+        if arr.shape[0] * arr.shape[1] > 160_000_000:
+            return None  # pixel cap before float32 expansion
+    except Exception:
         return None
     a = _decoded_to_rgba_f32(arr)
     if a is None:

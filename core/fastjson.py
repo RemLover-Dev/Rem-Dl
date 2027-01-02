@@ -32,8 +32,17 @@ JSONDecoder = _json.JSONDecoder
 JSONEncoder = _json.JSONEncoder
 
 
+_MAX_LOADS_BYTES = 64 * 1024 * 1024
+
+
 def loads(data):
-    """Parse str/bytes/bytearray JSON. Same result as json.loads."""
+    """Parse str/bytes/bytearray JSON. Same result as json.loads.
+
+    Oversized input is refused (ValueError): untrusted JSON must not
+    exhaust memory/CPU in the decoder (stdlib docs recommend a cap)."""
+    if isinstance(data, (str, bytes, bytearray)) \
+            and len(data) > _MAX_LOADS_BYTES:
+        raise ValueError("JSON input exceeds size cap")
     if _orjson is not None:
         try:
             return _orjson.loads(data)

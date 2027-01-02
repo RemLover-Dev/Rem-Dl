@@ -93,6 +93,9 @@ def parse_color(value):
 
 def serialize_color(rgba):
     r, g, b, a = rgba
+    import math
+    a = max(0.0, min(1.0, a)) if isinstance(a, (int, float)) \
+        and math.isfinite(a) else 1.0
     r, g, b = (max(0, min(255, round(c))) for c in (r, g, b))
     if a >= 0.999:
         return f"#{r:02x}{g:02x}{b:02x}"
@@ -165,7 +168,8 @@ def validate_theme(obj):
     if obj.get("format", FORMAT) != FORMAT:
         errors.append(f"format must be {FORMAT!r}")
     name = obj.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name) > 80:
+    if not isinstance(name, str) or not name.strip() or len(name) > 80 \
+            or any(ord(c) < 32 or ord(c) == 127 for c in name):
         errors.append("name must be a non-empty string (max 80 chars)")
         name = ""
     author = obj.get("author", "")

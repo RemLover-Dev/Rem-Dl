@@ -41,6 +41,8 @@ def snapshot(root, extensions=None, excluded=None):
     re-add what the library scan deliberately skipped."""
     out = {}
     root = os.fspath(root)
+    if extensions is not None:
+        extensions = {"." + str(e).lower().lstrip(".") for e in extensions}
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root)
         if excluded is not None:
@@ -137,7 +139,12 @@ class FolderWatcher:
                  excluded=None, debounce_ms=DEBOUNCE_MS):
         self.root = os.fspath(root)
         self.on_events = on_events
-        self.interval = max(0.05, float(interval))
+        try:
+            _iv = float(interval)
+        except (TypeError, ValueError):
+            _iv = 5.0
+        self.interval = max(0.05, min(3600.0, _iv)) \
+            if _iv == _iv else 5.0
         self.extensions = extensions
         self.excluded = excluded
         self.debounce = max(0, debounce_ms) / 1000.0

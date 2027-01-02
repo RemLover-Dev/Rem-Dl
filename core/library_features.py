@@ -157,6 +157,8 @@ def expand_term(tag):
     return seen
 
 def set_source_filter(source, whitelist, blacklist):
+    if not str(source or "").strip():
+        return False
     white, black = _tag_list(whitelist), _tag_list(blacklist)
     if white is None or black is None:
         return False
@@ -176,6 +178,8 @@ def filter_import_tags(source, tags):
         # copy under the lock: the live lists must not escape it
         white = set(spec.get("whitelist") or [])
         black = set(spec.get("blacklist") or [])
+    if tags is None or isinstance(tags, str):
+        tags = [tags] if isinstance(tags, str) else []
     if isinstance(tags, dict):
         out = {}
         for bucket, vals in tags.items():
@@ -324,8 +328,12 @@ def render_filename(template, fields):
             return ""
         val = str(fields.get(key) or "")
         return re.sub(r'[\\/:*?"<>|]', "_", val).strip()
-    name = _TEMPLATE_TOKEN.sub(sub, str(template or ""))
+    name = _TEMPLATE_TOKEN.sub(sub, str(template or "")[:500])
+    name = re.sub(r"[\x00-\x1f\x7f]", "_", name)
     name = re.sub(r"\s+", " ", name).strip(" .")
+    if name.upper() in {"CON", "PRN", "AUX", "NUL"} or \
+            re.match(r"(?i)(COM|LPT)[1-9]$", name):
+        name += "_"
     return name[:200]
 
 

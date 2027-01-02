@@ -166,12 +166,12 @@ def ingest(source, entries):
         raw = _load()
         known_keys = {i.get("key") for i in raw["items"]} | set(raw["seen"])
         fresh = []
-        for entry in entries or []:
+        for entry in list(entries or [])[:MAX_ITEMS]:
             if not isinstance(entry, dict):
                 continue
-            eid = str(entry.get("external_id") or "")
-            if not eid:
-                continue
+            eid = str(entry.get("external_id") or "")[:256]
+            if not eid or ":" in str(source):
+                continue  # colon in source would corrupt dedup keys
             k = _key(source, eid, entry.get("watcher_id") or "")
             if k in known_keys:
                 continue
@@ -357,6 +357,9 @@ def last_check(source):
 
 
 def stamp_check(source, ts):
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) \
+            or ts != ts or ts in (float("inf"), float("-inf")) or ts < 0:
+        return
     """Source-level status stamp (pixiv's due-timer). NOT a watcher
     checkpoint — watchers own last_seen_post_id in watchers.json."""
     with _lock:

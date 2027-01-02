@@ -127,8 +127,15 @@ def build_call_args(spec, data, amount, net_config):
     query, amount, then the worker's optional fields in the order its
     entry function declares them, with net_config where that worker
     expects it (anime_dl takes net_config before exclusions)."""
+    if not isinstance(data, dict):
+        data = {}
     query = data.get("category", "") if spec.input_kind == "category" \
         else data.get("tag", "")
+    query = query if isinstance(query, str) else str(query or "")
+    try:
+        amount = int(amount)
+    except (TypeError, ValueError):
+        amount = spec.default_limit
     fields = []
     if spec.rating_codes and spec.site != "safe":
         fields.append("rating")
@@ -144,6 +151,9 @@ def build_call_args(spec, data, amount, net_config):
     if "user_id" in spec.extra_fields:  # eshuushuu: after exclusions
         fields.append("user_id")
     def value(field):
+        if field == "exclusions":
+            v = data.get(field, [])
+            return list(v) if isinstance(v, (list, tuple)) else []
         if field == "rating" and spec.site == "nekosia":
             return data.get(field, "safe")  # dispatch's historical default
         return data.get(field, _FIELD_DEFAULTS[field])
@@ -152,6 +162,7 @@ def build_call_args(spec, data, amount, net_config):
     args += [value(f) for f in fields]
     args.append(net_config)
     if spec.site == "anime_dl":
-        args.append(data.get("exclusions", []))
+        v = data.get("exclusions", [])
+        args.append(list(v) if isinstance(v, (list, tuple)) else [])
     args += [data.get(f, _FIELD_DEFAULTS[f]) for f in post]
     return tuple(args)

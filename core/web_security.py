@@ -57,6 +57,8 @@ def normalize_base_path(value):
     (``//``) are rejected loudly at startup instead of being spliced in.
     """
     p = (value or '').strip().replace('\\', '/')
+    if len(p) > 128:
+        raise ValueError('REMS_BASE_PATH is too long (max 128 chars)')
     if not p or p == '/':
         return ''
     if not p.startswith('/'):

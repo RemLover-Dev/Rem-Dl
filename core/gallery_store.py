@@ -54,11 +54,29 @@ class MigrationError(RuntimeError):
 
 
 def _normalize_tags(tags):
-    """Accept every historical tag shape: categorized dict, or a legacy flat list."""
+    """Accept every historical tag shape: categorized dict, or a legacy flat list.
+
+    Values are coerced to deduped strings and capped: a corrupt/hostile
+    row with nested junk or 100k tags must not poison the index."""
+    def clean(vals):
+        if isinstance(vals, str):
+            vals = [vals]
+        if not isinstance(vals, (list, tuple, set)):
+            return []
+        out, seen = [], set()
+        for t in vals:
+            if not isinstance(t, (str, int, float)) or isinstance(t, bool):
+                continue
+            t = str(t).strip()[:200]
+            if t and t.lower() not in seen:
+                seen.add(t.lower()); out.append(t)
+            if len(out) >= 500:
+                break
+        return out
     if isinstance(tags, dict):
-        return tags
+        return {str(k)[:64]: clean(v) for k, v in list(tags.items())[:32]}
     if isinstance(tags, (list, tuple, set)):
-        return {"tag": [str(t) for t in tags]}
+        return {"tag": clean(tags)}
     return {}
 
 

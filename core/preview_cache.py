@@ -137,7 +137,9 @@ def _valid_cache(path: str) -> bool:
         seen = set()
         with open(path, "rb") as fh:
             offset = 0
-            while offset + 8 <= size:
+            boxes = 0
+            while offset + 8 <= size and boxes < 10000:
+                boxes += 1
                 fh.seek(offset)
                 header = fh.read(8)
                 if len(header) < 8:
@@ -211,9 +213,9 @@ def _touch(path: str) -> None:
     The remux is created once and only read after that — without this, mtime
     means 'created', and a preview the user opens daily would be pruned."""
     try:
-        os.utime(path)
-    except OSError:
-        pass
+        os.utime(path, follow_symlinks=False)
+    except (OSError, NotImplementedError):
+        pass  # never stamp a symlink target outside the cache
 
 
 def touch(src: str, cache_dir: str) -> None:

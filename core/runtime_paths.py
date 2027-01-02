@@ -16,6 +16,8 @@ def source_root():
 @lru_cache(maxsize=1)
 def app_base_dir():
     override = os.environ.get('REMS_DATA_DIR', '').strip()
+    if '\x00' in override:
+        override = '' 
     if override:
         return os.path.abspath(os.path.expandvars(os.path.expanduser(override)))
     if getattr(sys, 'frozen', False):
@@ -48,8 +50,9 @@ def webview_gui():
     # GUI chosen, pywebview probes Qt first and prints two ModuleNotFoundError
     # tracebacks (PyQt absent) before falling back to GTK anyway.
     gui = (os.environ.get('REMS_WEBVIEW_GUI') or os.environ.get('PYWEBVIEW_GUI') or '').strip()
-    if gui:
-        return gui
+    if gui and gui.lower() in ('gtk', 'qt', 'cef', 'edgechromium',
+                               'mshtml', 'cocoa', 'android'):
+        return gui.lower()
     return 'gtk' if sys.platform.startswith('linux') else None
 
 

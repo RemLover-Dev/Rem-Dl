@@ -234,6 +234,8 @@ def normalize_bulk_text(text, existing=None):
     """
     if text is None:
         text = ""
+    if isinstance(text, str) and len(text) > 2_000_000:
+        text = text[:2_000_000]  # paste bomb: parse a bounded prefix
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     # BOM/ZWSP/bidi marks break site labels; other Cf (ZWNJ in Persian

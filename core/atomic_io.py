@@ -215,6 +215,8 @@ def _backup(path):
     if _is_env(path):
         return  # secrets keep a single on-disk location
     try:
+        if os.path.getsize(path) > 64 * 1024 * 1024:
+            return  # backup is best-effort; never RAM-copy a huge store
         with open(path, 'rb') as source:
             data = source.read()
         # same temp+replace path as the store itself: in-place copyfile
@@ -241,6 +243,8 @@ def stage_path(dest):
     dest = os.fspath(dest)
     parent = os.path.dirname(os.path.abspath(dest))
     ext = os.path.splitext(dest)[1]
+    if len(ext) > 16 or any(c in ext for c in '/\\\x00'):
+        ext = ""
     return os.path.join(parent, f"{STAGING_PREFIX}{secrets.token_hex(8)}{ext}")
 
 
@@ -269,6 +273,12 @@ def sweep_stale_staging(dest_or_dir, max_age=STAGING_STALE_AGE):
     path = os.fspath(dest_or_dir)
     directory = path if os.path.isdir(path) else os.path.dirname(
         os.path.abspath(path))
+    try:
+        max_age = float(max_age)
+    except (TypeError, ValueError):
+        max_age = STAGING_STALE_AGE
+    if max_age != max_age or max_age < 60:
+        max_age = STAGING_STALE_AGE  # nan/negative swept live saves
     cutoff = time.time() - max_age
     removed = 0
     try:

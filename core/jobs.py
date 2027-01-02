@@ -58,6 +58,18 @@ def submit_shared_info(pool, pending, lock, key, function, *,
     ``cancel()`` runs done-callbacks synchronously, and those callbacks
     take ``lock``, which deadlocks a plain (non-reentrant) registry lock.
     """
+    if max_age is not None:
+        try:
+            max_age = float(max_age)
+        except (TypeError, ValueError):
+            max_age = 600
+        if max_age != max_age or max_age <= 0:
+            max_age = 600
+    if max_pending is not None:
+        try:
+            max_pending = int(max_pending)
+        except (TypeError, ValueError):
+            max_pending = 0
     evicted = []
     with lock:
         future = pending.get(key)

@@ -60,17 +60,20 @@ def env_int(name, default):
     """Parse an int env var; a malformed value falls back to default
     instead of crashing startup (a typo in .env must not brick the app)."""
     try:
-        return int(str(os.getenv(name, "")).strip())
+        value = int(str(os.getenv(name, "")).strip())
     except (TypeError, ValueError):
         return default
+    return value if -10**9 <= value <= 10**9 else default
 
 
 def env_float(name, default):
     """Float twin of env_int."""
     try:
-        return float(str(os.getenv(name, "")).strip())
+        value = float(str(os.getenv(name, "")).strip())
     except (TypeError, ValueError):
         return default
+    import math
+    return value if math.isfinite(value) else default
 
 TAG_HISTORY_FILE = os.path.join(DATABASE_DIR, "tag_history.json")
 FAV_TAGS_FILE = os.path.join(DATABASE_DIR, "fav_tags.json")
