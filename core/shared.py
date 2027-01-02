@@ -1764,12 +1764,17 @@ def recategorize_all():
             chunk = images[start:start + _TAG_CHUNK]
             tagmap = _store().get_tags_many(
                 [x.get("id") or x.get("filename") for x in chunk])
+            pairs = []
             for img in chunk:
                 gid = img.get("id") or img.get("filename")
                 tags = tagmap.get(gid) or {}
                 if recategorize_tags(tags, img.get("site"), caches):
                     changed_g += 1
-                    _store().set_tags(gid, tags)
+                    pairs.append((gid, tags))
+            if pairs:
+                # one commit per chunk-batch, not per healed entry;
+                # crash leaves later chunks unhealed, heal reruns
+                _store().set_tags_many(pairs)
     from core.database import DatabaseManager
     changed_h = DatabaseManager.recat_image_history(caches)
     _recat_fp = fp  # cache state fully healed — later passes skip until it changes
@@ -1829,8 +1834,7 @@ def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None
                 existing["filepath"] = filepath
             if rating:
                 existing["rating"] = rating
-            _store().update_fields(gid, existing)
-            _store().set_tags(gid, fresh)
+            _store().update_entry_with_tags(gid, existing, fresh)
             return
 
         tags_dict = tags_dict_from_lists(tags_list, artists, characters, copyrights, metadata_tags, outfits, groups, hair, eyes)
@@ -1859,7 +1863,7 @@ def add_to_gallery(site, filename, filepath, tags_list, artists, characters=None
         by_fn_paths.setdefault(filename, []).append(record)
         if path_key:
             by_path[path_key] = record
-        _store().insert_entry(record)
+        _store().publish_download(record)
         record.pop("tags", None)
 
 
@@ -2257,10 +2261,31 @@ def _copy_range(src, out, start, end):
 
 
 def _publish_meta_tmp(tmp, filepath, mode):
-    """Replace filepath with tmp, preserving permission bits."""
+    """Replace filepath with tmp, preserving permission bits,
+    xattrs and timestamps (best effort) — a tag write must not
+    reset the file's attrs."""
     try:
         if mode is not None:
             os.chmod(tmp, mode)
+        try:
+            st = os.stat(filepath)
+        except OSError:
+            st = None
+        if st is not None:
+            if hasattr(os, "listxattr"):
+                try:
+                    names = os.listxattr(filepath)
+                except OSError:
+                    names = []
+                for name in names:
+                    try:
+                        os.setxattr(tmp, name, os.getxattr(filepath, name))
+                    except OSError:
+                        pass  # e.g. security.* labels we may not re-apply
+            try:
+                os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            except OSError:
+                pass
         os.replace(tmp, filepath)
     except BaseException:
         try:
@@ -2865,14 +2890,14 @@ def parse_meta(text):
     return sites, tags
 
 # --- HISTORY SYSTEM ---
+def _history_journal(site_root):
+    from core.gallery_store import HistoryJournal
+    return HistoryJournal(os.path.join(site_root, "download_history.json"))
+
+
 def load_history(site_root):
-    hist_path = os.path.join(site_root, "download_history.json")
     with HISTORY_LOCK:
-        if os.path.exists(hist_path):
-            try:
-                with open(hist_path, "r", encoding="utf-8") as f: return set(json.load(f))
-            except Exception: return set()
-        return set()
+        return _history_journal(site_root).load()
 
 def save_history(site_root, history_set):
     safe_ensure_dir(site_root)
@@ -2886,11 +2911,7 @@ def save_history(site_root, history_set):
             # set, and the staler one's save must not erase entries the
             # other already persisted.
             payload = history_set.copy()  # atomic C-level clone
-            try:
-                with open(hist_path, "r", encoding="utf-8") as f:
-                    payload.update(json.load(f))
-            except Exception:
-                pass
+            payload.update(_history_journal(site_root).load())
             # unique tmp: a fixed name let concurrent savers truncate
             # each other's payload mid-write
             tmp = f"{hist_path}.{os.getpid()}.{threading.get_ident()}.tmp"
@@ -2957,11 +2978,17 @@ _pace_next = 0.0
 
 
 def _rate_interval():
+    # Fail safe to the default 4 req/s: junk, non-finite (nan/inf),
+    # zero or negative must never disable pacing (interval 0). An
+    # explicit positive user setting is honored exactly; there is
+    # no unlimited setting (Settings UI floor is positive).
     try:
         rps = float(os.environ.get("REQ_RATE_LIMIT", "4"))
-    except ValueError:
+    except (TypeError, ValueError):
         return 0.25
-    return 1.0 / rps if rps > 0 else 0.0
+    if not (rps > 0) or rps == float("inf"):
+        return 0.25
+    return 1.0 / rps
 
 
 def _pace_slot():
@@ -3204,6 +3231,7 @@ class BaseDownloader:
         self.enqueued_count = 0
         self.queued_items = set()
         self._history_dirty = 0
+        self._history_pending = []
         # _remember_filename runs on up to 4 download threads plus the
         # event loop (pixiv ugoira): the add/increment/flush/reset
         # sequence must be one critical section or increments are lost
@@ -3331,21 +3359,38 @@ class BaseDownloader:
         # the whole history file per hit is O(history) each time)
         with _instance_lock(self, '_history_lock'):
             self.dl_history.add(filename)
+            self.__dict__.setdefault('_history_pending', []).append(filename)
             self._history_dirty += 1
             flush = self._history_dirty >= 10
+            pending = []
             if flush:
                 # reset BEFORE saving, under the lock: increments that
                 # land during the save count toward the next batch
                 # instead of being wiped by a post-save reset
                 self._history_dirty = 0
+                pending, self._history_pending = \
+                    self.__dict__.get('_history_pending', []), []
         if flush:
-            save_history(self.site_root, self.dl_history)
+            self._append_history(pending)
+
+    def _append_history(self, pending):
+        # append-only journal: O(batch), not a whole-history rewrite.
+        # Flushed, not fsynced — a crash loses at most this batch of
+        # names (files untouched; dedup/rescan still see them).
+        try:
+            journal = _history_journal(self.site_root)
+            journal.append(pending)
+            journal.maybe_compact(extra_names=self.dl_history)
+        except Exception as e:
+            print_redacted(f"Error saving history: {e}")
 
     def _flush_history(self):
         with _instance_lock(self, '_history_lock'):
             dirty, self._history_dirty = self._history_dirty, 0
+            pending, self._history_pending = \
+                self.__dict__.get('_history_pending', []), []
         if dirty:
-            save_history(self.site_root, self.dl_history)
+            self._append_history(pending)
 
     def _claim_source_md5(self, filepath, source_md5, tags_list=None, artists=None,
                           characters=None, copyrights=None, metadata_tags=None,

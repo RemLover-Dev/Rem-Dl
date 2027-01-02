@@ -2,6 +2,7 @@ import atexit
 import copy
 from core import fastjson as json
 import logging
+import math
 import os
 import threading
 import time
@@ -74,6 +75,31 @@ def env_float(name, default):
         return default
     import math
     return value if math.isfinite(value) else default
+
+# Request-rate limit (req/s): the user's pacing budget, default 4.
+# Only a finite positive value is a limit at all — 0/negative/non-finite
+# must never be stored, because the pacing gate treats <= 0 as "no
+# pacing" and a junk value must not silently disable it. Any positive
+# value the user sets is honored exactly, up to the sanity cap.
+REQ_RATE_LIMIT_DEFAULT = 4
+REQ_RATE_LIMIT_MAX = 10000
+
+
+def valid_req_rate_limit(value):
+    """Coerced req_rate_limit, or None when `value` is not a usable
+    limit (junk, bool, non-finite, or <= 0). Whole numbers store as
+    int so the saved .env stays "7" not "7.0"."""
+    if isinstance(value, bool):
+        return None
+    try:
+        num = float(str(value).strip()) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(num) or num <= 0:
+        return None
+    num = min(num, float(REQ_RATE_LIMIT_MAX))
+    return int(num) if num.is_integer() else num
+
 
 TAG_HISTORY_FILE = os.path.join(DATABASE_DIR, "tag_history.json")
 FAV_TAGS_FILE = os.path.join(DATABASE_DIR, "fav_tags.json")
@@ -700,7 +726,10 @@ class SettingsManager:
             "retry_wait": max(0, env_int("RETRY_WAIT", 5)),
             "anti_ban_pause": max(0.0, env_float("ANTI_BAN_PAUSE", 3.0)),
             "download_retries": max(1, env_int("DOWNLOAD_RETRIES", 3)),
-            "req_rate_limit": max(0.0, env_float("REQ_RATE_LIMIT", 4.0)),
+            # invalid/non-positive env falls back to the default 4 —
+            # never to 0, which the pacing gate reads as "no pacing"
+            "req_rate_limit": valid_req_rate_limit(
+                os.getenv("REQ_RATE_LIMIT")) or REQ_RATE_LIMIT_DEFAULT,
             "dedup_enabled": env_bool("DEDUP_ENABLED", True),
             "auto_convert_jxl": env_bool("AUTO_CONVERT_JXL", False),
             "jxl_effort": max(1, min(9, env_int("JXL_EFFORT", 5)))
@@ -723,7 +752,8 @@ class SettingsManager:
         "retry_wait": (int, 0, 3600),
         "anti_ban_pause": (float, 0.0, 3600.0),
         "download_retries": (int, 1, 100),
-        "req_rate_limit": (float, 0.0, 10000.0),
+        # req_rate_limit is coerced separately (valid_req_rate_limit):
+        # the generic clamp would turn a negative into 0 = pacing off
         "jxl_effort": (int, 1, 9),
     }
 
@@ -743,6 +773,11 @@ class SettingsManager:
             if isinstance(value, (int, float)):
                 return (True, bool(value)) if value in (0, 1) else (False, None)
             return False, None
+        if key == "req_rate_limit":
+            # refused, never clamped: junk/0/negative/non-finite keeps
+            # the previous limit instead of disabling pacing
+            coerced = valid_req_rate_limit(value)
+            return (coerced is not None), coerced
         if key in self._NUMERIC_KEYS:
             if isinstance(value, bool):
                 return False, None
@@ -751,7 +786,6 @@ class SettingsManager:
                 num = cast(str(value).strip()) if isinstance(value, str) else cast(value)
             except (TypeError, ValueError, OverflowError):
                 return False, None
-            import math
             if isinstance(num, float) and not math.isfinite(num):
                 return False, None
             if cast is float and float(num).is_integer():

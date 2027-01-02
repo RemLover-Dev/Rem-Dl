@@ -3348,7 +3348,12 @@ window.onload = async function () {
             document.getElementById("retryWait").value = config.retry_wait || 5;
             document.getElementById("antiBanPause").value = config.anti_ban_pause || 3;
             document.getElementById("downloadRetries").value = config.download_retries || 3;
-            document.getElementById("reqRateLimit").value = config.req_rate_limit || 4;
+            // show the stored limit faithfully; an invalid stored
+            // value falls back to the default 4 (never a hidden 0 =
+            // pacing off — the backend refuses non-positive limits)
+            const _rrl = Number(config.req_rate_limit);
+            document.getElementById("reqRateLimit").value =
+                (Number.isFinite(_rrl) && _rrl > 0) ? Math.min(_rrl, 10000) : 4;
             if (document.getElementById("dedupEnabled")) document.getElementById("dedupEnabled").checked = config.dedup_enabled !== false;
             if (document.getElementById("autoJxlEnabled")) {
                 document.getElementById("autoJxlEnabled").checked = config.auto_convert_jxl === true;
@@ -4359,7 +4364,19 @@ async function saveDownloadSettings() {
     globalNetConfig.retry_wait = document.getElementById("retryWait").value;
     globalNetConfig.anti_ban_pause = document.getElementById("antiBanPause").value;
     globalNetConfig.download_retries = document.getElementById("downloadRetries").value;
-    globalNetConfig.req_rate_limit = document.getElementById("reqRateLimit").value;
+    // an invalid/non-positive entry must never store a value that
+    // disables pacing: keep the previous valid limit (default 4) and
+    // show what will actually be saved, capped like the backend
+    const _rrlInput = document.getElementById("reqRateLimit");
+    const _rrl = Number(_rrlInput.value);
+    if (Number.isFinite(_rrl) && _rrl > 0) {
+        globalNetConfig.req_rate_limit = Math.min(_rrl, 10000);
+    } else {
+        const _prev = Number(globalNetConfig.req_rate_limit);
+        globalNetConfig.req_rate_limit =
+            (Number.isFinite(_prev) && _prev > 0) ? Math.min(_prev, 10000) : 4;
+    }
+    _rrlInput.value = globalNetConfig.req_rate_limit;
     if (document.getElementById("dedupEnabled")) globalNetConfig.dedup_enabled = document.getElementById("dedupEnabled").checked;
     if (document.getElementById("autoJxlEnabled")) {
         globalNetConfig.auto_convert_jxl = document.getElementById("autoJxlEnabled").checked;

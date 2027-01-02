@@ -9,8 +9,13 @@ RLIMIT_CPU caps CPU-seconds, RLIMIT_AS caps virtual memory, RLIMIT_FSIZE
 caps any single output file. POSIX only; on Windows the child still runs
 separate (no rlimits available without Job Objects).
 """
+import atexit
+import itertools
 import json
 import os
+import queue as _queue
+import threading
+import time
 import shutil
 import signal
 import subprocess
@@ -257,11 +262,190 @@ def _worker_argv(task):
     return [sys.executable, os.path.join(root, "Rems_Dl.py"), "--media-worker", task]
 
 
+# --- persistent embed pool -------------------------------------------------
+# Metadata embed for the pure byte-injection formats (jpg/png/webp/gif/
+# mp4/webm/mov/avi/mkv) is pure-Python head-parse + copy-through: no
+# native decoder runs. Spawning a disposable child per file cost
+# ~0.5-1s of interpreter+app import for ~ms of work, so those jobs go
+# to a small pool of long-lived children running the same
+# write_image_metadata. Posture kept: scrubbed allowlist env (spawned
+# once, never updated), same RLIMIT_AS/RLIMIT_FSIZE, same per-job wall
+# timeout enforced by the parent with a process-group kill, recycle
+# after N jobs (bounds cumulative state/CPU), crash/timeout discards
+# the child and returns None exactly like the one-shot path (caller
+# fallback decides). Deltas, stated plainly: RLIMIT_CPU is cumulative
+# per process, so the pool child gets a recycle-window CPU budget
+# instead of a per-job one (the wall timeout still bounds each job);
+# and a child serves up to N files instead of one — acceptable only
+# because no native code parses the file. JXL embed (JXL pipeline)
+# and every decode task keep the disposable one-shot child. Frozen
+# builds keep one-shot too (sys.executable is the app, not Python).
+# REM_DL_NO_EMBED_POOL=1 disables the pool.
+_EMBED_POOL_IDLE_MAX = 4
+_EMBED_POOL_RECYCLE = 64
+_EMBED_POOL_CPU_S = 600
+_EMBED_POOL_EXTS = frozenset({
+    ".jpg", ".jpeg", ".png", ".webp", ".gif",
+    ".mp4", ".webm", ".mov", ".avi", ".mkv"})
+_EMBED_LOOP_CODE = (
+    "import sys, json\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from core.shared import write_image_metadata\n"
+    "for line in sys.stdin:\n"
+    "    job = None\n"
+    "    try:\n"
+    "        job = json.loads(line)\n"
+    "        a = job['args']\n"
+    "        write_image_metadata(a['filepath'], a['tags_list'], a['artists'],"
+    " a['site'], a.get('characters'), a.get('copyrights'),"
+    " a.get('metadata_tags'), a.get('outfits'), a.get('groups'),"
+    " a.get('hair'), a.get('eyes'), extra_sites=a.get('extra_sites'))\n"
+    "        out = {'ok': True, 'id': job['id']}\n"
+    "    except Exception as exc:\n"
+    "        out = {'ok': False, 'error': str(exc),"
+    " 'id': job.get('id') if isinstance(job, dict) else None}\n"
+    "    sys.stdout.write(json.dumps(out) + '\\n')\n"
+    "    sys.stdout.flush()\n"
+)
+_embed_pool_idle = []
+_embed_pool_lock = threading.Lock()
+_embed_job_ids = itertools.count(1)
+
+
+class _EmbedChild:
+    __slots__ = ("proc", "lines", "jobs")
+
+    def __init__(self, proc):
+        self.proc = proc
+        self.lines = _queue.Queue()
+        self.jobs = 0
+
+        def _reader():
+            try:
+                for line in proc.stdout:
+                    self.lines.put(line)
+            except Exception:
+                pass
+            self.lines.put(None)  # EOF: child died/exited
+
+        threading.Thread(target=_reader, daemon=True,
+                         name="embed-pool-reader").start()
+
+
+def _spawn_embed_child(mem_mb, fsize_mb):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    argv = _validate_argv([sys.executable, "-c", _EMBED_LOOP_CODE, root])
+    proc = subprocess.Popen(
+        _rlimit_wrap(argv, _EMBED_POOL_CPU_S, mem_mb << 20,
+                     (fsize_mb << 20) if fsize_mb else None),
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, bufsize=1,
+        **_spawn_kwargs({}))
+    return _EmbedChild(proc)
+
+
+def _close_embed_child(child):
+    try:
+        if child.proc.stdin:
+            child.proc.stdin.close()
+    except Exception:
+        pass
+    try:
+        child.proc.wait(timeout=2)
+    except Exception:
+        kill_media_tree(child.proc)
+        try:
+            child.proc.wait(timeout=5)
+        except Exception:
+            pass
+
+
+def _embed_pool_eligible(args):
+    if getattr(sys, "frozen", False):
+        return False
+    if os.environ.get("REM_DL_NO_EMBED_POOL", "").strip() in ("1", "true", "yes"):
+        return False
+    filepath = args.get("filepath") if isinstance(args, dict) else None
+    if not isinstance(filepath, str):
+        return False
+    return os.path.splitext(filepath)[1].lower() in _EMBED_POOL_EXTS
+
+
+def _run_embed_pooled(args, timeout, mem_mb, fsize_mb):
+    """(handled, result): handled=False only when no child could be
+    spawned (caller falls through to the one-shot path); a job that
+    ran and failed/timed out/crashed returns (True, None), matching
+    run_media_python's failure contract."""
+    with _embed_pool_lock:
+        child = _embed_pool_idle.pop() if _embed_pool_idle else None
+    if child is not None and child.proc.poll() is not None:
+        child = None  # died while idle: respawn below
+    if child is None:
+        try:
+            child = _spawn_embed_child(mem_mb, fsize_mb)
+        except Exception:
+            return False, None
+    job_id = next(_embed_job_ids)
+    result = None
+    try:
+        child.proc.stdin.write(
+            json.dumps({"id": job_id, "args": args}) + "\n")
+        child.proc.stdin.flush()
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("embed pool job timed out")
+            line = child.lines.get(timeout=remaining)
+            if line is None:
+                raise EOFError("embed pool child exited")
+            try:
+                parsed = json.loads(line)
+            except Exception:
+                continue  # stray diagnostic print from the child
+            if isinstance(parsed, dict) and parsed.get("id") == job_id \
+                    and "ok" in parsed:
+                result = parsed
+                break
+    except Exception:
+        kill_media_tree(child.proc)
+        try:
+            child.proc.wait(timeout=5)
+        except Exception:
+            pass
+        return True, None
+    child.jobs += 1
+    if child.jobs >= _EMBED_POOL_RECYCLE or child.proc.poll() is not None:
+        _close_embed_child(child)
+    else:
+        with _embed_pool_lock:
+            if len(_embed_pool_idle) < _EMBED_POOL_IDLE_MAX:
+                _embed_pool_idle.append(child)
+                child = None
+        if child is not None:
+            _close_embed_child(child)
+    return True, result
+
+
+@atexit.register
+def _shutdown_embed_pool():
+    with _embed_pool_lock:
+        idle = _embed_pool_idle[:]
+        _embed_pool_idle.clear()
+    for child in idle:
+        _close_embed_child(child)
+
+
 def run_media_python(task, args, timeout=180, mem_mb=3072, fsize_mb=700):
     """Run a PIL job in a --media-worker child. args must be JSON-safe.
     Returns the worker's result dict, or None on any failure.
     Callers must not decode the same untrusted file in-process on
     None unless inprocess_decode_allowed() (explicit opt-in)."""
+    if task == "embed" and _embed_pool_eligible(args):
+        handled, result = _run_embed_pooled(
+            args, timeout or 180, mem_mb, fsize_mb)
+        if handled:
+            return result if isinstance(result, dict) else None
     try:
         proc = run_media(
             _worker_argv(task), timeout=timeout, mem_mb=mem_mb, fsize_mb=fsize_mb,
