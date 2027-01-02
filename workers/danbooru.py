@@ -194,19 +194,14 @@ class DanbooruWorker(BaseWorker):
                     made_dirs.add(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tags_raw = str_field(post, "tag_string")
-                tags_list = normalize_tags(tags_raw)
-
                 artists = normalize_tags(str_field(post, "tag_string_artist"))
                 characters = normalize_tags(str_field(post, "tag_string_character"))
                 copyrights = normalize_tags(str_field(post, "tag_string_copyright"))
                 metadata_tags = normalize_tags(str_field(post, "tag_string_meta"))
-
-                artist_set = set(artists)
-                char_set = set(characters)
-                copy_set = set(copyrights)
-                meta_set = set(metadata_tags)
-                tags_list = [t for t in tags_list if t not in artist_set and t not in char_set and t not in copy_set and t not in meta_set]
+                categorized = set(artists) | set(characters) | \
+                    set(copyrights) | set(metadata_tags)
+                tags_list = [t for t in normalize_tags(str_field(post, "tag_string"))
+                             if t not in categorized]
 
                 if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
                     collected_count += 1

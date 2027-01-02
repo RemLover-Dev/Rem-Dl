@@ -353,3 +353,19 @@ def test_sankaku_token_cache_key_is_not_a_password_hash(monkeypatch):
     src = inspect.getsource(sankaku._login_token)
     assert "hashlib" not in src
     assert "sha256" not in src
+
+
+def test_eshuushuu_tag_db_cached_and_invalidated(tmp_path, monkeypatch):
+    db = tmp_path / "eshuushuu_tags.json"
+    db.write_text(json.dumps([{"title": "rem", "tag_id": 7},
+                              {"title": "Rem", "tag_id": 9}]))
+    monkeypatch.setattr(eshuushuu, "TAGS_DB", str(db))
+    eshuushuu._TAG_DB_CACHE.clear()
+    # first row wins on duplicate titles, as the old linear scan did
+    assert eshuushuu._cached_tag_ids() == {"rem": "7"}
+    # same mtime/size: served from cache even if content is swapped
+    # underneath (the key is the stat, not a re-read)
+    assert eshuushuu._cached_tag_ids() == {"rem": "7"}
+    db.write_text(json.dumps([{"title": "rem", "tag_id": 12345},
+                              {"title": "emu", "tag_id": 3}]))
+    assert eshuushuu._cached_tag_ids() == {"rem": "12345", "emu": "3"}

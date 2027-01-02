@@ -26,7 +26,7 @@ from pathlib import Path
 
 from flask import make_response, send_file
 from werkzeug.security import safe_join
-from PIL import Image, ImageOps
+from PIL import Image
 
 try:
     import pillow_jxl  # noqa: F401  registers the JXL plugin
@@ -533,18 +533,23 @@ def _make_display_copy(full):
             scale = VIEWER_DISPLAY_LONG_EDGE / max(w, h)
             if scale >= 1:
                 return None  # already small enough for the raw fit-to-screen
-            # EXIF rotate: browsers honor rotation on the original but PIL
-            # saves the unrotated pixels, so portrait shots would display
-            # sideways in the viewer until the original swaps in
+            # EXIF rotate after downscale: browsers honor rotation on
+            # the original but PIL saves unrotated pixels, so portrait
+            # shots would display sideways until the original swaps in.
+            # Transposing first forced a full-frame copy and blocked
+            # draft scaling; capture orientation, draft, shrink, rotate.
             try:
-                src = ImageOps.exif_transpose(src)
+                orientation = src.getexif().get(0x0112)
             except Exception:
-                pass
+                orientation = None
             alpha = "A" in src.getbands() or "transparency" in src.info
+            jxl_fast.draft_decode(src, VIEWER_DISPLAY_LONG_EDGE)
             # Downscale FIRST (integer reduce + Lanczos on the small
             # image), convert after: converting/resizing the full
             # frame first was a full-frame copy + full-frame filter.
             im = jxl_fast.downscale(src, VIEWER_DISPLAY_LONG_EDGE)
+            if orientation not in (None, 1):
+                im = jxl_fast.apply_orientation(im, orientation)
             from core.color import convert_for_display, is_deep_mode
             if alpha and im.mode != "RGBA" and not is_deep_mode(im.mode):
                 im = im.convert("RGBA")
@@ -1236,15 +1241,15 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
                     orientation = img.getexif().get(0x0112)
                 except Exception:
                     orientation = None
-                if orientation:
-                    try:
-                        img = ImageOps.exif_transpose(img)
-                    except Exception:
-                        pass
                 alpha = "A" in img.getbands() or "transparency" in img.info
-                img.draft("RGB", (px * 2, px * 2))
+                # draft before load (aspect box), transpose the small
+                # frame after: transposing first fully decoded the
+                # source and made draft a no-op
+                jxl_fast.draft_decode(img, px)
                 # downscale before convert: no full-frame convert copy
                 img = jxl_fast.downscale(img, px)
+                if orientation not in (None, 1):
+                    img = jxl_fast.apply_orientation(img, orientation)
                 if alpha:
                     if img.mode != "RGBA":
                         img = img.convert("RGBA")

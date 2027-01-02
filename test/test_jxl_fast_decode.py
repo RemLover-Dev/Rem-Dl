@@ -83,3 +83,28 @@ def test_display_thumb_jxl_worker_first_and_merged_probe():
     # JXL (and wide-gamut ffmpeg can't carry) go to the worker first
     assert 'if ext == ".jxl" or (wide and not ffmpeg_deep):' in src
     assert 'order = ("worker", "ffmpeg")' in src
+
+
+def test_draft_box_is_aspect_shaped():
+    assert jxl_fast.draft_box((6000, 4000), 256) == (256, 171)
+    assert jxl_fast.draft_box((4000, 6000), 256) == (171, 256)
+    assert jxl_fast.draft_box((6000, 4000), 2560) == (2560, 1707)
+    assert jxl_fast.draft_box((100, 50), 256) == (100, 50)
+
+
+def test_draft_decode_scales_jpeg_and_orientation_after():
+    from PIL import Image
+    im = Image.new("RGB", (6000, 4000), (200, 30, 30))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90, exif=exif)
+    src = Image.open(io.BytesIO(buf.getvalue()))
+    orientation = src.getexif().get(0x0112)
+    jxl_fast.draft_decode(src, 256)
+    small = jxl_fast.downscale(src, 256)
+    # draft decoded well below the full frame (square box: 1500x1000)
+    assert max(small.size) == 256
+    out = jxl_fast.apply_orientation(small, orientation)
+    assert out.size == (171, 256)
+    assert out.getexif().get(0x0112) in (None, 1)

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import re
 import threading
@@ -8,7 +9,7 @@ from urllib.parse import quote
 
 from curl_cffi import requests as curl_requests
 
-from core.dedup_store import hash_file
+from core.fastjson import response_json
 from core.shared import (
     await_thread,
     MAX_DOWNLOAD_BYTES,
@@ -198,10 +199,12 @@ class AnimeDlWorker(BaseWorker):
                 # outcome; only retries earn a log line
                 if attempt:
                     self.log(f"Downloading {filename} (attempt {attempt + 1}/{self.dl_retries})...")
-                # stream to .part so the progress bar moves while bytes arrive;
-                # hashing reads the .part back (hash_file) instead of retaining
-                # chunks + a joined copy. curl re-raises mid-stream failures
-                # from iter_content, so a truncated body can't pass silently
+                # stream to .part so the progress bar moves while bytes
+                # arrive, hashing incrementally in the same thread —
+                # the old path re-read the whole .part afterwards
+                # (hash_file) to compute the same digests. curl
+                # re-raises mid-stream failures from iter_content, so
+                # a truncated body can't pass silently
                 loop = asyncio.get_running_loop()
                 resp = await await_thread(
                     get_following_validated_redirects,
@@ -230,6 +233,8 @@ class AnimeDlWorker(BaseWorker):
 
                 def _stream_body(resp=resp, total=total, loop=loop):
                     got = 0
+                    digests = {algo: hashlib.new(algo)
+                               for algo in ("md5", "sha1", "sha256")}
                     try:
                         with open_no_follow(part_path) as f:
                             # curl ignores chunk_size and picks its own chunking
@@ -243,6 +248,8 @@ class AnimeDlWorker(BaseWorker):
                                     raise RuntimeError(
                                         f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
                                 f.write(chunk)
+                                for digest in digests.values():
+                                    digest.update(chunk)
                                 now = time.monotonic()
                                 if total and now - self._last_progress_emit >= 0.2:
                                     self._last_progress_emit = now
@@ -250,9 +257,10 @@ class AnimeDlWorker(BaseWorker):
                                     loop.call_soon_threadsafe(self._emit_progress)
                     finally:
                         resp.close()
-                    return got
+                    return got, {algo: d.hexdigest()
+                                 for algo, d in digests.items()}
 
-                got = await await_thread(_stream_body)
+                got, generated = await await_thread(_stream_body)
                 if got <= 1000:
                     raise RuntimeError(f"file too small ({got} bytes)")
                 if total and not encoded and got != total:
@@ -266,7 +274,6 @@ class AnimeDlWorker(BaseWorker):
 
                 # persistent perceptual-hash dedup (see core/shared.py); all
                 # formats of the bytes just served are the site's own hashes
-                generated = await await_thread(hash_file, part_path)
                 if expected_md5 and generated["md5"] != expected_md5.lower():
                     # wrong bytes for this post — fail (and retry) rather
                     # than filing them under this post's name/tags
@@ -336,7 +343,7 @@ class AnimeDlWorker(BaseWorker):
         r = self.curl_session.get(f"{API}/tags", params={"tag": base, "lang": "en"}, timeout=20)
         if r.status_code != 200:
             return []
-        data = r.json()
+        data = response_json(r)
         tags = data.get("tags") if isinstance(data, dict) else None
         hits = [t for t in tags if isinstance(t, dict)
                 and str_field(t, "tag").lower() == base
@@ -346,7 +353,7 @@ class AnimeDlWorker(BaseWorker):
         r2 = self.curl_session.get(f"{API}/tags/{hits[0]['id']}/children", params={"lang": "en"}, timeout=20)
         if r2.status_code != 200:
             return []
-        data2 = r2.json()
+        data2 = response_json(r2)
         tags2 = data2.get("tags") if isinstance(data2, dict) else None
         kind = {1: "character", 4: "artist", 5: "copyright", 7: "metadata"}
         return [{"name": t["tag"].replace("_", " "), "count": t.get("num_pub", t.get("num", 0)),
@@ -399,7 +406,7 @@ class AnimeDlWorker(BaseWorker):
                 try:
                     r = await await_thread(self.curl_session.get, f"{API}/posts", params=params, timeout=30)
                     if r.status_code == 200:
-                        data = r.json()
+                        data = response_json(r)
                         break
                     transient = r.status_code in (403, 429) or r.status_code >= 500
                     if transient and attempt < 3 and not self.stop_event.is_set():
@@ -448,7 +455,7 @@ class AnimeDlWorker(BaseWorker):
                             params={"lang": "en"}, timeout=30)
                         if resp.status_code != 200:
                             return None
-                        detail = resp.json()
+                        detail = response_json(resp)
                         return detail if isinstance(detail, dict) else None
                     except Exception as e:
                         self.log(f"Failed to get details for post {pid}: {e}")

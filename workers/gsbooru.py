@@ -12,6 +12,7 @@ except ImportError:
     from workers import INVALID_RATING, BaseWorker, parse_rating_codes, str_field
 
 from core.database import DATABASE_DIR, DatabaseManager
+from core.fastjson import aio_json
 from core.shared import (
     await_thread,
     TAG_TYPE_MAP,
@@ -121,7 +122,7 @@ class GsbooruWorker(BaseWorker):
                         url, params=params, headers=headers,
                         timeout=aiohttp.ClientTimeout(total=30)) as resp:
                     if resp.status == 200:
-                        data = await resp.json(content_type=None)
+                        data = await aio_json(resp)
                         if isinstance(data, dict) and data.get("status") == "ok":
                             return data
                         # status only — never log raw API bodies verbatim

@@ -154,15 +154,17 @@ class YandeWorker(BaseWorker):
                 self.log("API keeps returning the same page — stopping.")
                 break
             seen_pages.add(page_sig)
+            parsed_tags = []
             all_tag_names = set()
             for post in posts:
-                if not isinstance(post, dict):
-                    continue
-                all_tag_names.update(t.strip() for t in str_field(post, "tags").split() if t.strip())
+                tags = normalize_tags(str_field(post, "tags")) \
+                    if isinstance(post, dict) else []
+                parsed_tags.append(tags)
+                all_tag_names.update(tags)
 
             cache = await self._fetch_tag_types(all_tag_names)
 
-            for post in posts:
+            for post, tag_names in zip(posts, parsed_tags):
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
@@ -192,7 +194,6 @@ class YandeWorker(BaseWorker):
                     made_dirs.add(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tag_names = normalize_tags(str_field(post, "tags"))
                 cats = self._categorize_tags_dict(tag_names, cache)
                 artists = cats["artist"]
                 characters = cats["character"]

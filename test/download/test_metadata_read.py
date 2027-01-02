@@ -182,3 +182,89 @@ def test_mp4_non_ftyp_is_left_unchanged(tmp_path):
     write_image_metadata(str(p), ["clip"], ["artist_v"], "dan")
     assert p.read_bytes() == b"not a video at all"
     assert not (tmp_path / "x.mp4.meta").exists()
+
+
+def test_embed_preserves_mode_and_bytes_outside_segment(tmp_path):
+    import os
+    import stat
+
+    from PIL import Image
+    cases = {}
+    jpg = tmp_path / "m.jpg"
+    Image.new("RGB", (64, 48), (10, 20, 30)).save(jpg, format="JPEG")
+    cases["jpg"] = jpg
+    png = tmp_path / "m.png"
+    Image.new("RGB", (64, 48), (10, 20, 30)).save(png)
+    cases["png"] = png
+    webp = tmp_path / "m.webp"
+    Image.new("RGB", (64, 48), (10, 20, 30)).save(webp)
+    cases["webp"] = webp
+    gif = tmp_path / "m.gif"
+    Image.new("P", (64, 48)).save(gif)
+    cases["gif"] = gif
+    for ext, p in cases.items():
+        original = p.read_bytes()
+        os.chmod(p, 0o640)
+        write_image_metadata(str(p), ["solo"], ["artist_x"], "gelbooru")
+        assert stat.S_IMODE(os.stat(p).st_mode) == 0o640, ext
+        assert "tag:solo" in (read_image_metadata(str(p)) or ""), ext
+        after = p.read_bytes()
+        if ext == "jpg":
+            # removing our COM segment restores the original exactly
+            assert after[2:4] == b"\xff\xfe"
+            seglen = int.from_bytes(after[4:6], "big")
+            assert after[:2] + after[2 + 2 + seglen:] == original
+        elif ext == "png":
+            assert after[:8] == original[:8]
+            assert original[8:8 + 25] in after  # IHDR chunk untouched
+        Image.open(p).load()
+
+
+def test_embed_mkv_mp4_preserve_mode(tmp_path):
+    import os
+    import stat
+    ebml = b"\x1a\x45\xdf\xa3" + b"\x84" + b"\x00\x00\x00\x00"
+    info = b"\x15\x49\xa9\x66" + b"\x83" + b"\x00\x00\x00"
+    segment = b"\x18\x53\x80\x67" + bytes([0x80 | len(info)]) + info
+    mkv = tmp_path / "m.mkv"
+    mkv.write_bytes(ebml + segment + b"\x00" * 100000)
+    os.chmod(mkv, 0o604)
+    write_image_metadata(str(mkv), ["clip"], [], "dan")
+    assert stat.S_IMODE(os.stat(mkv).st_mode) == 0o604
+    assert "tag:clip" in (read_image_metadata(str(mkv)) or "")
+
+    mp4 = tmp_path / "m.mp4"
+    mp4.write_bytes(_synthetic_mp4())
+    os.chmod(mp4, 0o640)
+    write_image_metadata(str(mp4), ["clip"], [], "dan")
+    assert stat.S_IMODE(os.stat(mp4).st_mode) == 0o640
+
+
+def test_embed_malformed_png_untouched_and_truncated_tail_kept(tmp_path):
+    from PIL import Image
+    p = tmp_path / "bad.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x05tEXtHello\x00\x00\x00\x00")
+    before = p.read_bytes()
+    write_image_metadata(str(p), ["solo"], [], "dan")  # no IHDR: no-op
+    assert p.read_bytes() == before
+
+    q = tmp_path / "tail.png"
+    Image.new("RGB", (4, 4)).save(q)
+    with open(q, "ab") as f:
+        f.write(b"TRAILJUNK")
+    write_image_metadata(str(q), ["solo"], [], "dan")
+    assert q.read_bytes().endswith(b"TRAILJUNK")
+    assert "tag:solo" in (read_image_metadata(str(q)) or "")
+
+
+def test_embed_isolated_skips_spawn_for_non_embeddable(tmp_path, monkeypatch):
+    from core import media_sandbox, shared
+    p = tmp_path / "x.bmp"
+    p.write_bytes(b"BM" + b"\x00" * 100)
+
+    def boom(*a, **k):
+        raise AssertionError("sandbox spawned for a non-embeddable ext")
+
+    monkeypatch.setattr(media_sandbox, "run_media_python", boom)
+    shared._embed_metadata_isolated(str(p), ["solo"], [], "dan")
+    assert p.read_bytes() == b"BM" + b"\x00" * 100

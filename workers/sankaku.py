@@ -273,17 +273,22 @@ class SankakuWorker(BaseWorker):
 
                 raw_tags = post.get("tags", [])
                 if isinstance(raw_tags, list) and raw_tags and isinstance(raw_tags[0], dict):
-                    def _names(ttype):
-                        return [t["name"] for t in raw_tags
-                                if isinstance(t, dict) and t.get("type") == ttype
-                                and isinstance(t.get("name"), str) and t["name"]]
-                    artists = _names(1)
-                    characters = _names(4)
-                    copyrights = _names(3)
-                    metadata_tags = _names(7)
-                    tags_list = [t["name"] for t in raw_tags
-                                 if isinstance(t, dict) and isinstance(t.get("name"), str)
-                                 and t["name"] and t.get("type") in (0, None)]
+                    # single pass: five filtered scans -> one bucketing
+                    buckets = {1: [], 4: [], 3: [], 7: [], 0: []}
+                    for t in raw_tags:
+                        if not isinstance(t, dict):
+                            continue
+                        name = t.get("name")
+                        if not isinstance(name, str) or not name:
+                            continue
+                        bucket = buckets.get(t.get("type") or 0)
+                        if bucket is not None:
+                            bucket.append(name)
+                    artists = buckets[1]
+                    characters = buckets[4]
+                    copyrights = buckets[3]
+                    metadata_tags = buckets[7]
+                    tags_list = buckets[0]
                 else:
                     tn = post.get("tag_names", [])
                     tags_list = [t for t in tn if isinstance(t, str) and t] if isinstance(tn, list) else []

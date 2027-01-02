@@ -7,9 +7,9 @@ listing sees the account-visible posts the anonymous API hides —
 matching the download worker, which prefers gallery-dl logged in
 for exactly that reason. Credentials are never logged."""
 
-import json
 import urllib.parse
 
+from core import fastjson as json
 from core.watchers.net import api_settings
 
 LIMIT = 200
@@ -89,14 +89,17 @@ def fetch(encoded_tag, pid):
                               # interstitial; zerochan allows gallery-dl clients
                               "User-Agent": "gallery-dl"},
                      verify=bool(cfg["verify_tls"]))
-        text = resp.text or ""
-        if not text or (resp.status_code != 200 and '"items"' not in text):
+        raw = getattr(resp, "content", None)
+        if raw is None:
+            raw = (resp.text or "").encode("utf-8", "ignore")
+        if not raw or (resp.status_code != 200 and b'"items"' not in raw):
             raise RuntimeError(f"HTTP {resp.status_code}")
         try:
-            data = json.loads(text)
+            data = json.loads(raw)
         except ValueError:
             # the template sometimes answers 500 with the real object wrapped in
             # junk ("{\r\n{...items...}\r\n</ul>"); re-anchor and stop at its end
+            text = raw.decode("utf-8", "ignore")
             pos = text.find('"items"')
             if pos < 0:
                 raise

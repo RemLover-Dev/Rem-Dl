@@ -77,6 +77,10 @@ def write_record(path, record):
     if len(payload) > MAX_METADATA:
         raise ValueError('Rems tag metadata exceeds 4 MiB; conversion stopped')
     path = Path(path)
+    try:
+        mode = path.stat().st_mode & 0o7777
+    except OSError:
+        mode = None
     box = (len(payload) + 8).to_bytes(4, 'big') + BOX + payload
     fd, temporary = tempfile.mkstemp(prefix='.rems-jxl-meta-', dir=path.parent)
     try:
@@ -126,6 +130,8 @@ def write_record(path, record):
                 out.write(box)
             out.flush()
             os.fsync(out.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)  # mkstemp is 0600; keep the file's bits
         os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)

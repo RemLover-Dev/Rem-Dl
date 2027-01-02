@@ -105,9 +105,29 @@ def response_json(resp):
 async def aio_json(resp):
     """aiohttp response -> parsed JSON via the fast loads.
 
-    Falls back to the plain call for duck-typed responses whose json()
-    takes no loads argument.
+    Reads the raw body and hands bytes to loads: aiohttp's own json()
+    decodes the whole body to str first, so orjson never saw bytes.
+    Empty body -> None, matching aiohttp. A non-UTF-8 charset keeps
+    aiohttp's decode path. Duck-typed responses without read() fall
+    back to json(), with or without a loads argument.
     """
+    read = getattr(resp, "read", None)
+    if callable(read):
+        headers = getattr(resp, "headers", None) or {}
+        ctype = ""
+        try:
+            ctype = str(headers.get("Content-Type", "") or "").lower()
+        except Exception:
+            ctype = ""
+        charset = ctype.partition("charset=")[2].split(";")[0].strip()
+        if charset and charset not in ("utf-8", "utf8"):
+            return await resp.json(loads=loads)
+        body = await read()
+        if isinstance(body, str):
+            return loads(body) if body.strip() else None
+        if not body or not body.strip():
+            return None
+        return loads(body)
     try:
         return await resp.json(loads=loads)
     except TypeError:

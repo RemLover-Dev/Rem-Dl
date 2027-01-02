@@ -177,16 +177,22 @@ class GelbooruWorker(BaseWorker):
                 self.log("API keeps returning the same page — stopping.")
                 break
             seen_pages.add(page_sig)
+            # parse each post's tags once: the cache-lookup pass and the
+            # enqueue pass used to split+unescape the same string twice
+            parsed_tags = []
             all_tags = set()
             for post in posts:
                 if isinstance(post, dict):
                     # post tags arrive entity-encoded (kal&#039;tsit_...) — normalize before cache lookup
-                    for t in str_field(post, "tags").split():
-                        all_tags.add(html.unescape(t.strip()))
+                    tags = [html.unescape(t) for t in str_field(post, "tags").split()]
+                else:
+                    tags = []
+                parsed_tags.append(tags)
+                all_tags.update(tags)
             if all_tags:
                 await self._fetch_tag_types(all_tags)
 
-            for post in posts:
+            for post, raw_tag_tokens in zip(posts, parsed_tags):
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count): break
                 if not isinstance(post, dict): continue
 
@@ -212,7 +218,7 @@ class GelbooruWorker(BaseWorker):
                 filename = sanitize_filename(raw_filename, fallback=f"gelbooru_{post.get('id') or post.get('md5')}.jpg")
                 rating_label = folder_component(self.rating_label_map.get(post_rating, "Unknown"), fallback="Unknown")
 
-                raw_tags = normalize_tags([html.unescape(t) for t in str_field(post, "tags").split()])
+                raw_tags = normalize_tags(raw_tag_tokens)
                 tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(raw_tags)
 
                 rating_dir = os.path.join(self.tag_dir, rating_label, media_subdir(ext))

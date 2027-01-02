@@ -142,7 +142,6 @@ def _task_display_copy(args):
         _v = optional_engines.vips_display_copy(args["src"], args["out"], _le)
         if _v is not None:
             return _result(True, ext=_v[0], wide=_v[1], deep=_v[2])
-    from PIL import ImageOps
     from core import jxl_fast
     args["long_edge"] = max(16, min(8192, int(args["long_edge"])))
     opened = _open_image(args["src"], args["long_edge"])
@@ -153,14 +152,15 @@ def _task_display_copy(args):
             return _result(False, reason="animated")
         if max(src.size) <= args["long_edge"] and not str(args["src"]).lower().endswith(".jxl"):
             return _result(False, reason="already_small")
-        # transpose only when orientation demands it: exif_transpose
-        # forces a full-frame load+copy even for unrotated images
+        # capture orientation, draft-decode toward the target, and
+        # transpose only the downscaled frame: transposing first
+        # forced a full-frame load+copy and blocked draft scaling
         try:
-            if src.getexif().get(0x0112) not in (None, 1):
-                src = ImageOps.exif_transpose(src)
+            orientation = src.getexif().get(0x0112)
         except Exception:
-            pass
+            orientation = None
         alpha = "A" in src.getbands() or "transparency" in src.info
+        jxl_fast.draft_decode(src, args["long_edge"])
         if max(src.size) <= args["long_edge"]:
             # draft-decoded embedded JPEG may already fit; still emit
             # the copy (caller asked because the ORIGINAL is larger)
@@ -169,6 +169,8 @@ def _task_display_copy(args):
             # integer-reduce + Lanczos on the small image, convert
             # after: no full-frame resize/convert copies
             im = jxl_fast.downscale(src, args["long_edge"])
+        if orientation not in (None, 1):
+            im = jxl_fast.apply_orientation(im, orientation)
         from core.color import convert_for_display, is_deep_mode
         if alpha and im.mode != "RGBA" and not is_deep_mode(im.mode):
             im = im.convert("RGBA")
@@ -196,7 +198,6 @@ def _task_thumb(args):
         max(16, min(8192, int(args["thumb_px"]))))
     if _v is not None:
         return _result(True, ext=_v[0], mime=_v[1])
-    from PIL import ImageOps
     from core import jxl_fast
     px = max(16, min(8192, int(args["thumb_px"])))
     opened = _open_image(args["src"], px)
@@ -209,15 +210,12 @@ def _task_thumb(args):
         except Exception:
             orientation = None
         alpha = "A" in img.getbands() or "transparency" in img.info
-        # draft BEFORE any load: after exif_transpose the frame is already
-        # fully decoded and draft is a no-op
-        img.draft("RGB", (px * 2, px * 2))
+        # draft BEFORE any load, aspect-shaped: a square box blocks
+        # libjpeg scaling on the short side (see jxl_fast.draft_box)
+        jxl_fast.draft_decode(img, px)
         img = jxl_fast.downscale(img, px)  # before convert: no full-frame copy
         if orientation and orientation != 1:
-            try:
-                img = ImageOps.exif_transpose(img)
-            except Exception:
-                pass
+            img = jxl_fast.apply_orientation(img, orientation)
         if alpha:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")

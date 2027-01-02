@@ -97,3 +97,40 @@ def test_stdlib_fallback_when_orjson_missing(monkeypatch):
     assert fastjson.loads(b'{"a": 1}') == {"a": 1}
     assert json.loads(fastjson.dumps({"a": 1})) == {"a": 1}
     assert json.loads(fastjson.dumps_bytes({"a": 1})) == {"a": 1}
+
+
+def test_aio_json_reads_raw_bytes():
+    import asyncio
+
+    class Resp:
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+
+        async def read(self):
+            return b'{"items": [1, 2]}'
+
+        async def json(self, **kwargs):  # must not be used
+            raise AssertionError("json() decode path taken")
+
+    assert asyncio.run(fastjson.aio_json(Resp())) == {"items": [1, 2]}
+
+
+def test_aio_json_empty_body_is_none():
+    import asyncio
+
+    class Resp:
+        headers = {}
+
+        async def read(self):
+            return b"  "
+
+    assert asyncio.run(fastjson.aio_json(Resp())) is None
+
+
+def test_aio_json_duck_typed_fallback():
+    import asyncio
+
+    class Resp:
+        async def json(self):
+            return {"ok": True}
+
+    assert asyncio.run(fastjson.aio_json(Resp())) == {"ok": True}

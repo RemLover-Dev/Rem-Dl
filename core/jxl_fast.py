@@ -161,6 +161,71 @@ def decode_jxl_image(data, long_edge, num_threads=1, max_pixels=None):
     return im
 
 
+def draft_box(size, long_edge):
+    """Aspect-shaped draft() box for a long-edge target.
+
+    A square box blocks libjpeg's IDCT scaling on the short side:
+    6000x4000 -> 256px with a (512, 512) box decodes 1500x1000,
+    while the aspect box (256, 171) decodes 750x500 — still >= the
+    target on both axes, so the Lanczos step after it loses nothing
+    the square box kept. A 2x box would defeat scaling entirely at
+    display sizes (5120x3413 for a 2560 target decodes full-frame)."""
+    w, h = size
+    if max(w, h) <= long_edge:
+        return w, h
+    scale = long_edge / max(w, h)
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def draft_decode(im, long_edge):
+    """Ask libjpeg for a scaled decode toward long_edge, before load.
+
+    No-op for non-JPEG formats and modes draft would convert
+    (alpha/deep/wide paths must keep their pixels); callers capture
+    EXIF orientation first and transpose after downscale."""
+    if getattr(im, "format", None) not in ("JPEG", "MPO"):
+        return im
+    if im.mode not in ("RGB", "L", "CMYK"):
+        return im
+    try:
+        im.draft(im.mode, draft_box(im.size, long_edge))
+    except Exception:
+        pass
+    return im
+
+
+_ORIENTATION_TRANSPOSE = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+
+def apply_orientation(im, orientation):
+    """EXIF-transpose an already-downscaled image.
+
+    Same mapping as ImageOps.exif_transpose, but driven by the
+    orientation captured before draft/downscale (which may drop or
+    stale the tag), and the stored tag is reset so a saver that
+    carries EXIF through cannot rotate the result a second time."""
+    method = _ORIENTATION_TRANSPOSE.get(orientation)
+    if method is None:
+        return im
+    out = im.transpose(method)
+    try:
+        exif = out.getexif()
+        if exif and 0x0112 in exif:
+            exif[0x0112] = 1
+            out.info["exif"] = exif.tobytes()
+    except Exception:
+        out.info.pop("exif", None)
+    return out
+
+
 def downscale(im, long_edge):
     """Shrink ``im`` so its long edge is <= long_edge, in place-ish.
 

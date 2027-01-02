@@ -1,7 +1,6 @@
 import asyncio
 import io
 import threading
-import json
 import math
 import os
 import re
@@ -9,6 +8,7 @@ import re
 import aiohttp
 from PIL import Image, ImageChops
 
+from core import fastjson as json
 from core.database import DATABASE_DIR
 from core.shared import (
     await_thread,

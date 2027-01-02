@@ -36,7 +36,7 @@ def normalize_tags(value):
     """Tag tokens deduped (case-insensitive, first spelling kept),
     whitespace/comma split for strings, junk entries dropped."""
     if isinstance(value, str):
-        items = value.replace(",", " ").split()
+        items = value.replace(",", " ").split() if "," in value else value.split()
     elif isinstance(value, (list, tuple, set)):
         items = value
     else:
@@ -46,8 +46,9 @@ def normalize_tags(value):
         if not isinstance(t, str):
             continue
         t = t.strip()
-        if t and t.lower() not in seen:
-            seen.add(t.lower()); out.append(t)
+        key = t.lower()
+        if t and key not in seen:
+            seen.add(key); out.append(t)
     return out
 
 

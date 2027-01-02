@@ -3,10 +3,11 @@ tag table (written by the eshuushuu worker), then the site's tag API;
 posts come from the search-page thumbs regex. No created_at in the
 listing -> the baseline swallows everything (conservative)."""
 
-import json
 import os
 import re
+import threading
 
+from core import fastjson as json
 from core.database import DATABASE_DIR
 from core.watchers.net import get
 from core.fastjson import response_json
@@ -17,17 +18,45 @@ TAGS_DB = os.path.join(DATABASE_DIR, "eshuushuu_tags.json")
 NAME = "E-shuushuu"
 
 
+# (path, mtime_ns, size) -> {lower title: tag_id}; the DB is tens of
+# thousands of rows and _tag_id runs per query token — re-reading and
+# linear-scanning it per call was the watcher poll's hot spot. First
+# row wins on duplicate titles, matching the old linear scan.
+_TAG_DB_CACHE = {}
+_TAG_DB_LOCK = threading.Lock()
+
+
+def _cached_tag_ids():
+    try:
+        st = os.stat(TAGS_DB)
+    except OSError:
+        return {}
+    key = (TAGS_DB, st.st_mtime_ns, st.st_size)
+    with _TAG_DB_LOCK:
+        hit = _TAG_DB_CACHE.get(key)
+        if hit is not None:
+            return hit
+        try:
+            with open(TAGS_DB, "rb") as f:
+                rows = json.load(f)
+            ids = {}
+            for t in rows if isinstance(rows, list) else []:
+                if isinstance(t, dict):
+                    ids.setdefault(str(t.get("title", "")).lower(),
+                                   str(t.get("tag_id") or ""))
+        except Exception:
+            return {}
+        _TAG_DB_CACHE.clear()
+        _TAG_DB_CACHE[key] = ids
+        return ids
+
+
 def _tag_id(name):
     """Cached tag id, then a live API lookup (exact title, one alias
     hop). Returns '' when unknown."""
-    if os.path.exists(TAGS_DB):
-        try:
-            with open(TAGS_DB, encoding="utf-8") as f:
-                for t in json.load(f):
-                    if str(t.get("title", "")).lower() == name.lower():
-                        return str(t.get("tag_id") or "")
-        except Exception:
-            pass
+    hit = _cached_tag_ids().get(name.lower())
+    if hit is not None:
+        return hit
     try:
         resp = get("https://e-shuushuu.net/api/v1/tags",
                    params={"search": name}, timeout=15)

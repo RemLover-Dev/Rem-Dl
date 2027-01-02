@@ -130,17 +130,22 @@ class SafebooruWorker(BaseWorker):
                 self.log("API keeps returning the same page — stopping.")
                 break
             seen_pages.add(page_sig)
+            # parse once (see gelbooru): lookup + enqueue shared the split
+            parsed_tags = []
             all_tag_names = set()
             for post in posts:
                 if not isinstance(post, dict):
+                    parsed_tags.append([])
                     continue
                 tags_raw = str_field(post, "tag_string") or str_field(post, "tags")
                 # post tags arrive entity-encoded (kal&#039;tsit_...) — normalize before cache lookup
-                all_tag_names.update(html.unescape(t.strip()) for t in tags_raw.split() if t.strip())
+                tags = [html.unescape(t) for t in tags_raw.split()]
+                parsed_tags.append(tags)
+                all_tag_names.update(tags)
 
             cache = await self._fetch_tag_types(all_tag_names)
 
-            for post in posts:
+            for post, raw_tag_tokens in zip(posts, parsed_tags):
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
@@ -174,8 +179,7 @@ class SafebooruWorker(BaseWorker):
                 safe_ensure_dir(safe_dir)
                 filepath = os.path.join(safe_dir, filename)
 
-                tags_raw = str_field(post, "tag_string") or str_field(post, "tags")
-                tag_names = normalize_tags([html.unescape(t) for t in tags_raw.split()])
+                tag_names = normalize_tags(raw_tag_tokens)
                 cats = self._categorize_tags_dict(tag_names, cache)
                 artists = cats["artist"]
                 characters = cats["character"]

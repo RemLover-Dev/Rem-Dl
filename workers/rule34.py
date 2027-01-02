@@ -219,15 +219,19 @@ class Rule34Worker(BaseWorker):
                     tags_list = [t.strip() for t in tags_raw if t.strip()]
                     artists, characters, copyrights, metadata_tags = [], [], [], []
                 elif isinstance(tags_raw, list):
-                    def _of(ttype):
-                        return [t.tag for t in tags_raw
-                                if getattr(t, 'type', None) == ttype
-                                and isinstance(getattr(t, 'tag', None), str) and t.tag]
-                    artists = _of(TagType.ARTIST)
-                    characters = _of(TagType.CHARACTER)
-                    copyrights = _of(TagType.COPYRIGHT)
-                    metadata_tags = _of(TagType.METADATA)
-                    tags_list = _of(TagType.TAG)
+                    buckets = {TagType.ARTIST: [], TagType.CHARACTER: [],
+                               TagType.COPYRIGHT: [], TagType.METADATA: [],
+                               TagType.TAG: []}
+                    for t in tags_raw:
+                        bucket = buckets.get(getattr(t, 'type', None))
+                        if bucket is not None and isinstance(
+                                getattr(t, 'tag', None), str) and t.tag:
+                            bucket.append(t.tag)
+                    artists = buckets[TagType.ARTIST]
+                    characters = buckets[TagType.CHARACTER]
+                    copyrights = buckets[TagType.COPYRIGHT]
+                    metadata_tags = buckets[TagType.METADATA]
+                    tags_list = buckets[TagType.TAG]
                     if not (tags_list or artists or characters or copyrights):
                         # tag_info missing upstream: fall back to the raw
                         # tag string the lib kept, if any
@@ -235,15 +239,21 @@ class Rule34Worker(BaseWorker):
                         if isinstance(raw_str, list):
                             tags_list = [t for t in raw_str if isinstance(t, str) and t]
                 elif isinstance(tags_raw, str):
-                    tags_list = [t.strip() for t in tags_raw.split() if t.strip()]
-                    artists = [t.replace("artist:", "", 1) for t in tags_list if t.startswith("artist:")]
-                    tags_list = [t for t in tags_list if not t.startswith("artist:")]
-                    characters = [t.replace("character:", "", 1) for t in tags_list if t.startswith("character:")]
-                    tags_list = [t for t in tags_list if not t.startswith("character:")]
-                    copyrights = [t.replace("copyright:", "", 1) for t in tags_list if t.startswith("copyright:")]
-                    tags_list = [t for t in tags_list if not t.startswith("copyright:")]
-                    metadata_tags = [t.replace("meta:", "", 1) for t in tags_list if t.startswith("meta:")]
-                    tags_list = [t for t in tags_list if not t.startswith("meta:")]
+                    # single pass; prefix order artist>character>copyright
+                    # >meta matches the old sequential strip chain
+                    artists, characters, copyrights, metadata_tags = [], [], [], []
+                    tags_list = []
+                    for t in tags_raw.split():
+                        if t.startswith("artist:"):
+                            artists.append(t[7:])
+                        elif t.startswith("character:"):
+                            characters.append(t[10:])
+                        elif t.startswith("copyright:"):
+                            copyrights.append(t[10:])
+                        elif t.startswith("meta:"):
+                            metadata_tags.append(t[5:])
+                        else:
+                            tags_list.append(t)
                 else:
                     tags_list = []
                     artists, characters, copyrights, metadata_tags = [], [], [], []

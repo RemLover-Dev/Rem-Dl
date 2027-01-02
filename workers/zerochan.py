@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import io
-import json as _json
 import os
 import re
 import shutil
@@ -17,6 +16,7 @@ from typing import Any
 import urllib3
 from curl_cffi import requests as curl_requests
 
+from core import fastjson as _json
 from core import media_sandbox
 from core.shared import (
     await_thread,
@@ -788,12 +788,12 @@ class ZerochanWorker(BaseWorker):
                 self.log(f"JSON listing page {page} failed: HTTP {status}.")
                 return [], False
             try:
-                text = raw.decode("utf-8", "ignore")
                 try:
-                    data = _json.loads(text)
+                    data = _json.loads(raw)
                 except Exception:
                     # re-anchor on the payload and stop at the object's end,
                     # ignoring the ad script / broken-markup wrapper
+                    text = raw.decode("utf-8", "ignore")
                     pos = text.find('"items"')
                     if pos < 0:
                         raise

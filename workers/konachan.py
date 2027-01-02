@@ -161,15 +161,17 @@ class KonachanWorker(BaseWorker):
             seen_pages.add(page_sig)
 
 
+            parsed_tags = []
             all_tags = set()
             for post in posts:
-                if isinstance(post, dict):
-                    for t in str_field(post, "tags").split():
-                        all_tags.add(t.strip())
+                tags = normalize_tags(str_field(post, "tags")) \
+                    if isinstance(post, dict) else []
+                parsed_tags.append(tags)
+                all_tags.update(tags)
             if all_tags:
                 await self._fetch_tag_types(all_tags)
 
-            for post in posts:
+            for post, parsed in zip(posts, parsed_tags):
                 if self.stop_event.is_set() or (0 < self.amount <= collected_count):
                     break
                 if not isinstance(post, dict):
@@ -203,8 +205,7 @@ class KonachanWorker(BaseWorker):
                 safe_ensure_dir(rating_dir)
                 filepath = os.path.join(rating_dir, filename)
 
-                tags_list = normalize_tags(str_field(post, "tags"))
-                tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(tags_list)
+                tags_list, artists, characters, copyrights, metadata_tags = self._categorize_tags(parsed)
 
                 if await self.enqueue_download(url, filepath, filename, tags_list, artists, characters, copyrights, metadata_tags, source_md5=post.get("md5")):
                     collected_count += 1

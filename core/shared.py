@@ -2104,7 +2104,8 @@ def _write_mp4_metadata_streaming(filepath, payload):
     absolute stco/co64 chunk offset and makes the video undecodable
     (readers walk all top-level boxes, so trailing works)."""
     tmp = _unique_meta_tmp(filepath)
-    with open(filepath, "rb") as src, open_no_follow(tmp) as out:
+    _src, _size, _mode = _meta_source(filepath, None)
+    with _src as src, open_no_follow(tmp) as out:
         def copy_n(n):
             while n > 0:
                 chunk = src.read(min(n, 1 << 20))
@@ -2185,7 +2186,7 @@ def _write_mp4_metadata_streaming(filepath, payload):
                 pass
             return False
         out.write((len(payload) + 8).to_bytes(4, "big") + b"rems" + payload)
-    os.replace(tmp, filepath)
+    _publish_meta_tmp(tmp, filepath, _mode)
     return True
 
 
@@ -2194,6 +2195,8 @@ def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None
                              groups=None, hair=None, eyes=None, *, extra_sites=None):
     """Embed tags via the media-sandbox worker (downloaded bytes are
     decoded by PIL in a child process, not here); in-process fallback."""
+    if os.path.splitext(str(filepath))[1].lower() not in EMBEDDABLE:
+        return  # no container mechanism: don't spawn a child to no-op
     from core import media_sandbox
 
     def _s(v):
@@ -2212,46 +2215,123 @@ def _embed_metadata_isolated(filepath, tags_list, artists, site, characters=None
                          extra_sites=extra_sites)
 
 
+def _meta_source(filepath, data):
+    """(seekable source, size, mode|None) for a streaming embed.
+
+    data is the legacy in-memory form (direct callers/tests); the
+    download path passes None and the file is streamed, never read
+    whole. mode is the file's permission bits, restored on publish
+    (the temp is created 0600 and os.replace used to reset them)."""
+    import io
+    import stat as _stat
+    mode = None
+    try:
+        st = os.lstat(filepath)
+        if _stat.S_ISREG(st.st_mode):
+            mode = _stat.S_IMODE(st.st_mode)
+    except OSError:
+        pass
+    if data is not None:
+        return io.BytesIO(data), len(data), mode
+    src = open(filepath, "rb")
+    try:
+        size = os.fstat(src.fileno()).st_size
+    except OSError:
+        src.seek(0, os.SEEK_END)
+        size = src.tell()
+        src.seek(0)
+    return src, size, mode
+
+
+def _copy_range(src, out, start, end):
+    """Stream src[start:end] to out in 1MiB chunks; False if short."""
+    src.seek(start)
+    remaining = end - start
+    while remaining > 0:
+        chunk = src.read(min(remaining, 1 << 20))
+        if not chunk:
+            return False
+        out.write(chunk)
+        remaining -= len(chunk)
+    return True
+
+
+def _publish_meta_tmp(tmp, filepath, mode):
+    """Replace filepath with tmp, preserving permission bits."""
+    try:
+        if mode is not None:
+            os.chmod(tmp, mode)
+        os.replace(tmp, filepath)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _discard_meta_tmp(tmp):
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+
+
 def _embed_jpeg(filepath, data, meta_text):
     # inject a COM segment at byte level — saving through PIL here would
-    # recompress the image (3MB originals were shrinking to ~1.4MB)
+    # recompress the image (3MB originals were shrinking to ~1.4MB).
+    # Streaming: only header segments are read; the entropy data is
+    # copied in chunks, so RAM is O(segment), not O(file) x copies.
     payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-    if not data.startswith(b"\xff\xd8"):
-        return
-    # strip any existing Rems_Dl COM segments first (rewrite replaces,
-    # never stacks; an oversize new payload must not leave stale tags)
-    body = data[2:]
-    out = bytearray()
-    while len(body) >= 4 and body[0] == 0xFF and body[1] != 0xDA:
-        marker = body[1]
-        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
-            out += body[:2]; body = body[2:]; continue
-        seglen = int.from_bytes(body[2:4], "big")
-        if seglen < 2 or 2 + seglen > len(body):
-            break
-        seg = body[:2 + seglen]
-        if not (marker == 0xFE and seg[4:].startswith(b"Rems_Dl\n")):
-            out += seg
-        body = body[2 + seglen:]
-    stripped = data[:2] + bytes(out) + body
-    if len(payload) > 65531:
+    src, size, mode = _meta_source(filepath, data)
+    with src:
+        if src.read(2) != b"\xff\xd8":
+            return
         tmp = _unique_meta_tmp(filepath)
-        with open_no_follow(tmp) as f:
-            f.write(stripped)
-        os.replace(tmp, filepath)
+        try:
+            with open_no_follow(tmp) as out:
+                out.write(b"\xff\xd8")
+                if len(payload) <= 65531:
+                    out.write(b"\xff\xfe" +
+                              (len(payload) + 2).to_bytes(2, "big") + payload)
+                # copy header segments, dropping stale Rems_Dl COMs
+                # (rewrite replaces, never stacks); at SOS or a
+                # malformed segment the rest is copied verbatim
+                pos = 2
+                while pos + 4 <= size:
+                    src.seek(pos)
+                    head = src.read(4)
+                    if len(head) < 4 or head[0] != 0xFF or head[1] == 0xDA:
+                        break
+                    marker = head[1]
+                    if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                        out.write(head[:2])
+                        pos += 2
+                        continue
+                    seglen = int.from_bytes(head[2:4], "big")
+                    if seglen < 2 or pos + 2 + seglen > size:
+                        break
+                    seg = head + src.read(seglen - 2)
+                    if not (marker == 0xFE and
+                            seg[4:].startswith(b"Rems_Dl\n")):
+                        out.write(seg)
+                    pos += 2 + seglen
+                _copy_range(src, out, pos, size)
+            _publish_meta_tmp(tmp, filepath, mode)
+        except BaseException:
+            _discard_meta_tmp(tmp)
+            raise
+    if len(payload) > 65531:
+        # stale tags were stripped above; an oversize payload must
+        # not leave them behind pretending to be current
         raise ValueError('JPEG tag metadata exceeds the COM segment limit')
-    seg = b"\xff\xfe" + (len(payload) + 2).to_bytes(2, "big") + payload
-    tmp = _unique_meta_tmp(filepath)
-    with open_no_follow(tmp) as f:
-        f.write(stripped[:2] + seg + stripped[2:])
-    os.replace(tmp, filepath)
 
 
 def _embed_png(filepath, data, meta_text):
-    # byte-level chunk insert after IHDR. The old PIL img.save() path
-    # both re-encoded the whole image (slow) AND failed outright: the
-    # ".meta" temp name made PIL infer the format from the extension,
-    # raising "unknown file extension" — so PNGs never got metadata.
+    # byte-level chunk insert after IHDR, streaming chunk payloads
+    # (IDAT can be most of a multi-MB file — never held in RAM).
+    # A truncated tail is copied verbatim; no IHDR (nothing to
+    # insert after) leaves the file untouched.
     raw = meta_text.encode("utf-8")
     try:
         ctype = b"tEXt"
@@ -2260,119 +2340,267 @@ def _embed_png(filepath, data, meta_text):
         # PIL PngInfo.add_text semantics: non-latin1 falls back to iTXt
         ctype = b"iTXt"
         payload = b"Rems_Dl\x00\x00\x00\x00\x00" + raw
-    if data[:8] != b"\x89PNG\r\n\x1a\n":
-        return
-    chunk = (len(payload).to_bytes(4, "big") + ctype + payload +
-             (zlib.crc32(ctype + payload) & 0xFFFFFFFF).to_bytes(4, "big"))
-    out = bytearray(data[:8])
-    i, inserted = 8, False
-    while i + 12 <= len(data):
-        ln = int.from_bytes(data[i:i + 4], "big")
-        kind = data[i + 4:i + 8]
-        if kind in (b"tEXt", b"iTXt") and data[i + 8:i + 16] == b"Rems_Dl\x00":
-            i += 12 + ln  # drop a stale entry from a previous write
-            continue
-        out += data[i:i + 12 + ln]
-        if kind == b"IHDR" and not inserted:
-            out += chunk
-            inserted = True
-        i += 12 + ln
-    tmp = _unique_meta_tmp(filepath)
-    with open_no_follow(tmp) as f:
-        f.write(out)
-    os.replace(tmp, filepath)
+    src, size, mode = _meta_source(filepath, data)
+    with src:
+        if src.read(8) != b"\x89PNG\r\n\x1a\n":
+            return
+        chunk = (len(payload).to_bytes(4, "big") + ctype + payload +
+                 (zlib.crc32(ctype + payload) & 0xFFFFFFFF).to_bytes(4, "big"))
+        tmp = _unique_meta_tmp(filepath)
+        try:
+            inserted = False
+            pos = 8
+            with open_no_follow(tmp) as out:
+                out.write(b"\x89PNG\r\n\x1a\n")
+                while pos + 12 <= size:
+                    src.seek(pos)
+                    head = src.read(8)
+                    ln = int.from_bytes(head[:4], "big")
+                    kind = head[4:8]
+                    end = pos + 12 + ln
+                    if end > size:
+                        # truncated tail: copy it verbatim rather
+                        # than publishing a shortened rewrite
+                        _copy_range(src, out, pos, size)
+                        pos = size
+                        break
+                    stale = False
+                    if kind in (b"tEXt", b"iTXt") and ln >= 8:
+                        stale = src.read(8) == b"Rems_Dl\x00"
+                    if not stale:
+                        if not _copy_range(src, out, pos, end):
+                            raise ValueError("short PNG read")
+                        if kind == b"IHDR" and not inserted:
+                            out.write(chunk)
+                            inserted = True
+                    pos = end
+                if pos < size:
+                    _copy_range(src, out, pos, size)
+                if not inserted:
+                    raise ValueError("PNG without IHDR")
+            _publish_meta_tmp(tmp, filepath, mode)
+        except BaseException:
+            _discard_meta_tmp(tmp)
+            raise
 
 
 def _embed_riff(filepath, data, meta_text, ext):
     # RIFF: append an unknown chunk (spec says readers skip them) and
-    # fix the RIFF size field — bitstream untouched
+    # fix the RIFF size field — bitstream untouched. Chunk headers
+    # are walked by seeking; payloads stream through in chunks.
     payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-    if not data.startswith(b"RIFF"):
-        return
-    form = data[8:12]
-    if (ext == 'webp' and form != b"WEBP") or (ext == 'avi' and form != b"AVI "):
-        return
-    chunks = _riff_chunks(data)
-    if chunks is None:
-        return
-    out = bytearray(data[:12])
-    for kind, s, e in chunks:
-        if kind != b"Rems":
-            out += data[s:e]
-    out += b"Rems" + len(payload).to_bytes(4, "little") + payload
-    if len(payload) & 1:
-        out.append(0)
-    out[4:8] = (len(out) - 8).to_bytes(4, "little")
-    tmp = _unique_meta_tmp(filepath)
-    with open_no_follow(tmp) as f:
-        f.write(out)
-    os.replace(tmp, filepath)
+    src, size, mode = _meta_source(filepath, data)
+    with src:
+        head = src.read(12)
+        if len(head) < 12 or head[:4] != b"RIFF":
+            return
+        form = head[8:12]
+        if (ext == 'webp' and form != b"WEBP") or (ext == 'avi' and form != b"AVI "):
+            return
+        chunks = []
+        pos = 12
+        while pos + 8 <= size:
+            src.seek(pos)
+            hdr = src.read(8)
+            ln = int.from_bytes(hdr[4:8], "little")
+            end = pos + 8 + ln + (ln & 1)
+            if end > size:
+                if ln & 1 and end - 1 == size:
+                    end = size  # last chunk's pad byte omitted
+                else:
+                    return
+            chunks.append((hdr[:4], pos, end))
+            pos = end
+        if pos != size:
+            return
+        kept = [(s, e) for kind, s, e in chunks if kind != b"Rems"]
+        total = 12 + sum(e - s for s, e in kept) + 8 + len(payload) + \
+            (len(payload) & 1)
+        tmp = _unique_meta_tmp(filepath)
+        try:
+            with open_no_follow(tmp) as out:
+                out.write(head[:4] + (total - 8).to_bytes(4, "little") + form)
+                for s, e in kept:
+                    if not _copy_range(src, out, s, e):
+                        raise ValueError("short RIFF read")
+                out.write(b"Rems" + len(payload).to_bytes(4, "little") + payload)
+                if len(payload) & 1:
+                    out.write(b"\x00")
+            _publish_meta_tmp(tmp, filepath, mode)
+        except BaseException:
+            _discard_meta_tmp(tmp)
+            raise
+
+
+def _gif_block_ranges(src, size):
+    """(gct_end, [(start, end, label, stale_rems)]) or None when
+    malformed — the streaming twin of _gif_blocks: sub-block payloads
+    are seeked over, only headers and comment prefixes are read."""
+    src.seek(0)
+    head = src.read(13)
+    if size < 14 or len(head) < 13 or not head.startswith(b"GIF8"):
+        return None
+    packed = head[10]
+    gct_end = 13 + (3 * (1 << ((packed & 7) + 1)) if packed & 0x80 else 0)
+    if gct_end > size:
+        return None
+
+    def subblocks_end(j):
+        """End offset past a sub-block chain starting at j, or None."""
+        while j < size:
+            src.seek(j)
+            sz = src.read(1)
+            if not sz:
+                return None
+            j += 1
+            if sz[0] == 0:
+                return j
+            j += sz[0]
+        return None
+
+    blocks, i = [], gct_end
+    while i < size:
+        src.seek(i)
+        b = src.read(1)[0]
+        if b == 0x00:  # stray padding some encoders leave between blocks
+            i += 1
+            continue
+        if b == 0x21:
+            if i + 2 > size:
+                return None
+            src.seek(i + 1)
+            label = src.read(1)[0]
+            j = subblocks_end(i + 2)
+            if j is None or j > size:
+                return None
+            stale = False
+            if label == 0xFE:
+                # only the payload prefix decides staleness
+                prefix = bytearray()
+                k = i + 2
+                while len(prefix) < 8 and k < j:
+                    src.seek(k)
+                    sz = src.read(1)[0]
+                    if sz == 0:
+                        break
+                    prefix += src.read(min(sz, 8 - len(prefix)))
+                    k += 1 + sz
+                stale = bytes(prefix).startswith(b"Rems_Dl\n")
+            blocks.append((i, j, label, stale))
+            i = j
+        elif b == 0x2C:
+            if i + 10 > size:
+                return None
+            src.seek(i + 9)
+            lp = src.read(1)[0]
+            j = i + 10 + (3 * (1 << ((lp & 7) + 1)) if lp & 0x80 else 0)
+            if j + 1 > size:
+                return None
+            j = subblocks_end(j + 1)  # + LZW minimum code size byte
+            if j is None or j > size:
+                return None
+            blocks.append((i, j, 0x2C, False))
+            i = j
+        elif b == 0x3B:
+            blocks.append((i, size, 0x3B, False))
+            i = size
+        else:
+            return None
+    return gct_end, blocks
 
 
 def _embed_gif(filepath, data, meta_text):
-    # Comment Extension after the color table — decoders skip comments
+    # Comment Extension after the color table — decoders skip comments.
+    # Blocks stream through; image sub-block data is never held whole.
     payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-    parsed = _gif_blocks(data)
-    if not parsed:
-        return
-    gct_end, blocks = parsed
-    rest = bytearray()
-    for s, e, label in blocks:
-        if label == 0xFE and _gif_subblocks(data[s + 2:e - 1]).startswith(b"Rems_Dl\n"):
-            continue  # drop a stale comment from a previous write
-        rest += data[s:e]
-    out = data[:gct_end] + _gif_comment_block(payload) + bytes(rest)
-    tmp = _unique_meta_tmp(filepath)
-    with open_no_follow(tmp) as f:
-        f.write(out)
-    os.replace(tmp, filepath)
+    src, size, mode = _meta_source(filepath, data)
+    with src:
+        parsed = _gif_block_ranges(src, size)
+        if not parsed:
+            return
+        gct_end, blocks = parsed
+        tmp = _unique_meta_tmp(filepath)
+        try:
+            with open_no_follow(tmp) as out:
+                if not _copy_range(src, out, 0, gct_end):
+                    raise ValueError("short GIF read")
+                out.write(_gif_comment_block(payload))
+                for s, e, _label, stale in blocks:
+                    if stale:
+                        continue  # drop a stale comment from a previous write
+                    if not _copy_range(src, out, s, e):
+                        raise ValueError("short GIF read")
+            _publish_meta_tmp(tmp, filepath, mode)
+        except BaseException:
+            _discard_meta_tmp(tmp)
+            raise
 
 
 def _embed_mkv(filepath, data, meta_text):
     # standard Matroska <Tags> appended at the end of the Segment and
-    # the Segment size patched — nothing before it shifts
+    # the Segment size patched — nothing before it shifts. The body
+    # streams through in chunks (webm/mkv can be gigabytes).
     payload = b"Rems_Dl\n" + meta_text.encode("utf-8")
-    if data[:4] != b"\x1a\x45\xdf\xa3":
-        return
-    hdr = _ebml_size(data, 4)
-    if not hdr or hdr[1] is None:
-        return
-    seg = hdr[0] + hdr[1]
-    if data[seg:seg + 4] != b"\x18\x53\x80\x67":
-        return
-    sp = _ebml_size(data, seg + 4)
-    if not sp:
-        return
-    pstart, psize = sp
-    simple = _ebml_elem(b"\x67\xc8",
-                        _ebml_elem(b"\x45\xa3", b"Rems_Dl") +
-                        _ebml_elem(b"\x44\x87", payload))
-    tags = _ebml_elem(b"\x12\x54\xc3\x27", _ebml_elem(b"\x73\x73", simple))
-    if psize is None:
-        out = bytearray(data + tags)  # unknown-size Segment = runs to EOF
-    else:
-        seg_end = pstart + psize
-        if seg_end > len(data):
+    src, size, mode = _meta_source(filepath, data)
+    with src:
+        head = src.read(64)
+        if head[:4] != b"\x1a\x45\xdf\xa3":
             return
-        new_size = psize + len(tags)
-        vw = pstart - (seg + 4)
-        w = vw
-        while w < 8 and new_size >= (1 << (7 * w)) - 1:
-            w += 1
-        if w == vw:
-            out = bytearray(data[:seg_end] + tags + data[seg_end:])
-            out[seg + 4:pstart] = (new_size | (1 << (7 * vw))).to_bytes(vw, "big")
-        else:
-            # ponytail: widening the Segment vint shifts every
-            # SeekHead/Cues offset — only reachable within bytes of a
-            # vint boundary, i.e. never for real gallery files
-            out = bytearray(data[:seg + 4] +
-                            (new_size | (1 << (7 * w))).to_bytes(w, "big") +
-                            data[pstart:seg_end] + tags + data[seg_end:])
-    tmp = _unique_meta_tmp(filepath)
-    with open_no_follow(tmp) as f:
-        f.write(out)
-    os.replace(tmp, filepath)
+        hdr = _ebml_size(head, 4)
+        if not hdr or hdr[1] is None:
+            return
+        seg = hdr[0] + hdr[1]
+        if seg + 12 > len(head) or head[seg:seg + 4] != b"\x18\x53\x80\x67":
+            return
+        sp = _ebml_size(head, seg + 4)
+        if not sp:
+            return
+        pstart, psize = sp
+        simple = _ebml_elem(b"\x67\xc8",
+                            _ebml_elem(b"\x45\xa3", b"Rems_Dl") +
+                            _ebml_elem(b"\x44\x87", payload))
+        tags = _ebml_elem(b"\x12\x54\xc3\x27", _ebml_elem(b"\x73\x73", simple))
+        if psize is not None and pstart + psize > size:
+            return
+        tmp = _unique_meta_tmp(filepath)
+        try:
+            with open_no_follow(tmp) as out:
+                if psize is None:
+                    # unknown-size Segment = runs to EOF
+                    if not _copy_range(src, out, 0, size):
+                        raise ValueError("short MKV read")
+                    out.write(tags)
+                else:
+                    seg_end = pstart + psize
+                    new_size = psize + len(tags)
+                    vw = pstart - (seg + 4)
+                    w = vw
+                    while w < 8 and new_size >= (1 << (7 * w)) - 1:
+                        w += 1
+                    if w == vw:
+                        if not _copy_range(src, out, 0, seg_end):
+                            raise ValueError("short MKV read")
+                        out.write(tags)
+                        if not _copy_range(src, out, seg_end, size):
+                            raise ValueError("short MKV read")
+                        out.seek(seg + 4)
+                        out.write((new_size | (1 << (7 * vw))).to_bytes(vw, "big"))
+                    else:
+                        # ponytail: widening the Segment vint shifts every
+                        # SeekHead/Cues offset — only reachable within bytes
+                        # of a vint boundary, i.e. never for real gallery files
+                        if not _copy_range(src, out, 0, seg + 4):
+                            raise ValueError("short MKV read")
+                        out.write((new_size | (1 << (7 * w))).to_bytes(w, "big"))
+                        if not _copy_range(src, out, pstart, seg_end):
+                            raise ValueError("short MKV read")
+                        out.write(tags)
+                        if not _copy_range(src, out, seg_end, size):
+                            raise ValueError("short MKV read")
+            _publish_meta_tmp(tmp, filepath, mode)
+        except BaseException:
+            _discard_meta_tmp(tmp)
+            raise
 
 
 def write_image_metadata(filepath, tags_list, artists, site, characters=None,
@@ -2412,19 +2640,20 @@ def _write_image_metadata_locked(filepath, tags_list, artists, site, characters=
             _write_mp4_metadata_streaming(
                 filepath, b"Rems_Dl\n" + meta_text.encode("utf-8"))
             return
-        with open(filepath, "rb") as f:
-            data = f.read()
+        # streaming embeds: data=None streams from disk in chunks;
+        # the whole file is never read into RAM here
         if ext in ('jpg', 'jpeg'):
-            _embed_jpeg(filepath, data, meta_text)
+            _embed_jpeg(filepath, None, meta_text)
         elif ext == 'png':
-            _embed_png(filepath, data, meta_text)
+            _embed_png(filepath, None, meta_text)
         elif ext in ('webp', 'avi'):
-            _embed_riff(filepath, data, meta_text, ext)
+            _embed_riff(filepath, None, meta_text, ext)
         elif ext == 'gif':
-            _embed_gif(filepath, data, meta_text)
+            _embed_gif(filepath, None, meta_text)
         elif ext in ('mkv', 'webm'):
-            _embed_mkv(filepath, data, meta_text)
-        # bmp/tiff: no container mechanism to hang metadata on — stay skipped
+            _embed_mkv(filepath, None, meta_text)
+        # bmp/tiff/etc: no container mechanism to hang metadata on —
+        # skipped without reading the file at all
     except Exception as e:
         # unique per-writer tmp names: never unlink a fixed ".meta"
         # here — that could be another writer's in-flight temp
@@ -2793,11 +3022,29 @@ def pace_session(session):
 
 
 def _write_prefetched(path, data):
-    """Write worker-supplied bytes to the .part file (no transfer)."""
+    """Write worker-supplied bytes to the .part file (no transfer);
+    returns the (md5, sha1, sha256) hashers fed with the same bytes,
+    computed here in the writer thread, not on the event loop."""
     if len(data) > MAX_DOWNLOAD_BYTES:
         raise RuntimeError(f"download exceeds {MAX_DOWNLOAD_BYTES} bytes")
+    digests = (hashlib.md5(), hashlib.sha1(), hashlib.sha256())
     with open_no_follow(path) as f:
         f.write(data)
+    for digest in digests:
+        digest.update(data)
+    return digests
+
+
+def _write_and_hash(f, data, digests):
+    """Writer-thread unit: append one coalesced buffer and feed the
+    incremental hashes. Hashing on the event loop stalled every
+    other download task per chunk (triple hash ~200MiB/s aggregate);
+    in the writer thread it overlaps the other workers' transfers.
+    Write first: a failed write must not advance the hashes past
+    what is on disk (resume re-seeds from the .part anyway)."""
+    f.write(data)
+    for digest in digests:
+        digest.update(data)
 
 
 def _part_sidecar(part_path):
@@ -3412,10 +3659,11 @@ class BaseDownloader:
             try:
                 h_md5, h_sha1, h_sha256 = hashlib.md5(), hashlib.sha1(), hashlib.sha256()
                 if prefetched is not None:
-                    # worker already fetched these bytes (X strips stitched into one image)
-                    h_md5.update(prefetched); h_sha1.update(prefetched); h_sha256.update(prefetched)
+                    # worker already fetched these bytes (X strips
+                    # stitched into one image); write+hash in a thread
                     downloaded = total_expected = len(prefetched)
-                    await await_thread(_write_prefetched, part_path, prefetched)
+                    h_md5, h_sha1, h_sha256 = await await_thread(
+                        _write_prefetched, part_path, prefetched)
                 else:
                     referer = session.headers.get("Referer") or url
                     # a truncated attempt keeps its .part — the retry resumes it
@@ -3506,10 +3754,9 @@ class BaseDownloader:
                                             data = b"".join(write_buf)
                                             write_buf = []
                                             write_len = 0
-                                            await await_thread(f.write, data)
-                                        h_md5.update(chunk)
-                                        h_sha1.update(chunk)
-                                        h_sha256.update(chunk)
+                                            await await_thread(
+                                                _write_and_hash, f, data,
+                                                (h_md5, h_sha1, h_sha256))
                                         downloaded += len(chunk)
                                         # live bar updates ~5/s while bytes stream in
                                         now = time.monotonic()
@@ -3521,11 +3768,16 @@ class BaseDownloader:
                                     # chunks already yielded belong in the file — flush
                                     # so a truncated stream resumes where it broke
                                     if write_buf:
-                                        await await_thread(f.write, b"".join(write_buf))
+                                        await await_thread(
+                                            _write_and_hash, f,
+                                            b"".join(write_buf),
+                                            (h_md5, h_sha1, h_sha256))
                                         write_buf = []
                                     raise
                                 if write_buf:
-                                    await await_thread(f.write, b"".join(write_buf))
+                                    await await_thread(
+                                        _write_and_hash, f, b"".join(write_buf),
+                                        (h_md5, h_sha1, h_sha256))
                             finally:
                                 await await_thread(f.close)
 
@@ -3633,24 +3885,41 @@ class BaseDownloader:
         queue = self.download_queue
         if queue is None:
             return
-        while not self.stop_event.is_set():
-            if queue.empty():
-                if not self.is_scanning: break
-                await asyncio.sleep(0.5)
-                continue
-            item = await queue.get()
-            try:
-                await self._async_download_file(*item)
-            except Exception as e:
-                # one bad item must not kill the worker (all 4 dead =
-                # queue.join() hangs until STOP)
-                self.log(f"[FAILED] download worker: {e}")
-            finally:
-                self._inflight.pop(item[1], None)
+        # Wait on queue.get() directly: poll-sleep(0.5) added up to
+        # 500ms pickup latency to every item enqueued while scanning.
+        # The get task is kept across wakeups (never cancelled by a
+        # timeout) so an item arriving at the wakeup boundary cannot
+        # be consumed and lost; the 0.5s tick only re-checks
+        # stop/scanning state.
+        get_task = None
+        try:
+            while not self.stop_event.is_set():
+                if get_task is None:
+                    if queue.empty() and not self.is_scanning:
+                        break
+                    get_task = asyncio.ensure_future(queue.get())
+                done, _pending = await asyncio.wait({get_task}, timeout=0.5)
+                if not done:
+                    if not self.is_scanning and queue.empty():
+                        break
+                    continue
+                item = get_task.result()
+                get_task = None
                 try:
-                    await await_thread(self._release_source_claims, (item[1],))
+                    await self._async_download_file(*item)
+                except Exception as e:
+                    # one bad item must not kill the worker (all 4 dead =
+                    # queue.join() hangs until STOP)
+                    self.log(f"[FAILED] download worker: {e}")
                 finally:
-                    queue.task_done()
+                    self._inflight.pop(item[1], None)
+                    try:
+                        await await_thread(self._release_source_claims, (item[1],))
+                    finally:
+                        queue.task_done()
+        finally:
+            if get_task is not None and not get_task.done():
+                get_task.cancel()
 
     async def scraper_task(self):
         raise NotImplementedError

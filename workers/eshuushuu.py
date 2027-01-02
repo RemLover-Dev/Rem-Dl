@@ -1,5 +1,4 @@
 import asyncio
-import json
 import os
 import re
 from urllib.parse import quote
@@ -14,6 +13,7 @@ from core.shared import (
     sanitize_filename,
 )
 from workers import BaseWorker
+from core import fastjson as json
 from core.fastjson import response_json
 
 # same allowlist as danbooru/anime_dl — zip/svg/exe never land on disk

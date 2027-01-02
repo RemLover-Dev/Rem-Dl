@@ -312,3 +312,50 @@ def test_curl_segment_strips_range_and_reports_expected_total(monkeypatch, tmp_p
         hashlib.md5(), hashlib.sha1(), hashlib.sha256(), file_size=1000)
     assert "Range" not in seen["headers"]
     assert (downloaded, total) == (400, 1000)  # mismatch is caller's raise
+
+
+def test_write_and_hash_matches_hashlib(tmp_path):
+    data = b"x" * 100000 + b"tail"
+    part = tmp_path / "f.jpg.part"
+    digests = (hashlib.md5(), hashlib.sha1(), hashlib.sha256())
+    with open(part, "wb") as f:
+        shared._write_and_hash(f, data[:50000], digests)
+        shared._write_and_hash(f, data[50000:], digests)
+    assert part.read_bytes() == data
+    assert digests[0].hexdigest() == hashlib.md5(data).hexdigest()
+    assert digests[1].hexdigest() == hashlib.sha1(data).hexdigest()
+    assert digests[2].hexdigest() == hashlib.sha256(data).hexdigest()
+    # prefetched path: same digests, computed with the write
+    got = shared._write_prefetched(str(tmp_path / "g.jpg.part"), data)
+    assert [d.hexdigest() for d in got] == [d.hexdigest() for d in digests]
+
+
+def test_download_worker_pickup_not_poll_delayed(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setattr(shared, "MASTER_FOLDER", str(tmp_path))
+    dl = BaseDownloader.__new__(BaseDownloader)
+    dl.stop_event = __import__("threading").Event()
+    dl.is_scanning = True
+    dl._inflight = {}
+    dl.log = lambda *a, **k: None
+    dl._release_source_claims = lambda paths: None
+    seen = []
+
+    async def fake_download(*item):
+        seen.append((item[0], time.monotonic()))
+        dl.is_scanning = False
+        return True
+
+    dl._async_download_file = fake_download
+
+    async def run():
+        dl.download_queue = asyncio.Queue()
+        worker = asyncio.create_task(dl._download_worker())
+        await asyncio.sleep(0.05)  # worker is waiting on get()
+        t0 = time.monotonic()
+        await dl.download_queue.put(("u", str(tmp_path / "a.jpg")))
+        await asyncio.wait_for(worker, timeout=5)
+        return t0
+
+    t0 = asyncio.run(run())
+    assert seen and seen[0][1] - t0 < 0.4  # no 0.5s poll latency
