@@ -203,6 +203,80 @@ _ALPHA_HINT_MAX = 4096
 _probe_cache = {}
 _hdr_meta_cache = {}
 
+_FD_UNSUPPORTED_MARKERS = (
+    b"unrecognized option 'fd'", b"option fd not found",
+    b"protocol 'fd'", b"pass file descriptor",
+    b"error opening input file fd:", b"bad file descriptor")
+
+
+def _run_media_file_input(cmd, fh, timeout, **kwargs):
+    """run_media with `fh` as a seekable ffmpeg/ffprobe input.
+
+    `cmd` carries the pipe form ("-i", "pipe:0" or a bare "pipe:0"
+    for ffprobe). On POSIX the already-open, containment-checked
+    file is stdin and ffmpeg reads it as fd:0 instead of pipe:0:
+    the fd protocol can seek (MP4 moov-at-end, PNG/JXL box walks)
+    without ffmpeg ever opening a path itself, so no symlink-swap
+    window opens. (pass_fds cannot be used: the sandbox spawn
+    deliberately strips it.) An ffmpeg too old for -fd fails with
+    a recognizable stderr and the pipe form retries once; genuine
+    decode failures do not retry. Windows keeps the pipe."""
+    if os.name != "posix":
+        return media_sandbox.run_media(cmd, stdin=fh, timeout=timeout,
+                                       **kwargs)
+    try:
+        fh.fileno()
+        fh.seek(0)
+    except (OSError, ValueError):
+        return media_sandbox.run_media(cmd, stdin=fh, timeout=timeout,
+                                       **kwargs)
+    fd_cmd = []
+    i = 0
+    while i < len(cmd):
+        if cmd[i] == "-protocol_whitelist" and i + 1 < len(cmd):
+            value = cmd[i + 1]
+            if "fd" not in value.split(","):
+                value += ",fd"
+            fd_cmd += [cmd[i], value]
+            i += 2
+        elif cmd[i] == "-i" and i + 1 < len(cmd) and cmd[i + 1] == "pipe:0":
+            fd_cmd += ["-fd", "0", "-i", "fd:"]
+            i += 2
+        elif cmd[i] == "pipe:0":
+            fd_cmd += ["-fd", "0", "fd:"]
+            i += 1
+        else:
+            fd_cmd.append(cmd[i])
+            i += 1
+    if not kwargs.get("capture_output"):
+        kwargs.setdefault("stderr", subprocess.PIPE)
+    proc = media_sandbox.run_media(
+        fd_cmd, stdin=fh, timeout=timeout, **kwargs)
+    if proc.returncode != 0:
+        err = proc.stderr or b""
+        if isinstance(err, str):
+            err = err.encode(errors="replace")
+        if any(marker in err.lower()
+               for marker in _FD_UNSUPPORTED_MARKERS):
+            fh.seek(0)
+            return media_sandbox.run_media(cmd, stdin=fh,
+                                           timeout=timeout, **kwargs)
+    return proc
+
+
+def _prepare_tmp_output(tmp):
+    """Create `tmp` as a fresh regular file for an ffmpeg output.
+
+    The deterministic per-thread tmp name must never be a planted
+    symlink ffmpeg -y would follow out of the cache dir: unlink any
+    existing entry, then O_EXCL-create 0600."""
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+
 
 def _probe_stream(contained):
     """ONE ffprobe for (width, height, pix_fmt), memoized per stat version.
@@ -221,14 +295,14 @@ def _probe_stream(contained):
     dims, fmt, transfer, primaries, space, color_range = None, "", "", "", "", ""
     try:
         with open(contained, "rb") as fh:
-            proc = media_sandbox.run_media(
+            proc = _run_media_file_input(
                 ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                  "-select_streams", "v:0",
                  "-show_entries", "stream=width,height,pix_fmt,color_transfer,color_primaries,color_space,color_range:stream_side_data=max_luminance,max_content,max_average",
                  # key=value, not csv: ffprobe csv field order is the
                  # stream's internal order, not the requested order
-                 "-of", "default=nw=1", "pipe:0"],
-                stdin=fh, capture_output=True, text=True, timeout=20, check=False,
+                 "-of", "default=nw=1", "pipe:0"], fh,
+                capture_output=True, text=True, timeout=20, check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         fields = {}
         for line in (proc.stdout or "").splitlines():
@@ -427,22 +501,27 @@ def _display_copy_via_ffmpeg(full, cache_path, deep=False, p3=False):
            "-y", "-i", "pipe:0", "-vf", vf, "-frames:v", "1"]
     if png:
         pix_fmt = "rgba64be" if (alpha and deep) else "rgb48be" if deep else "rgba"
-        cmd += ["-pix_fmt", pix_fmt, "-f", "image2pipe", "-vcodec", "png"]
+        # tmp-file output (not image2pipe capture): a 2560px 16-bit
+        # PNG payload no longer round-trips through proc.stdout RAM.
+        # compression_level 1 matches the PIL display encode.
+        cmd += ["-pix_fmt", pix_fmt, "-f", "image2", "-vcodec", "png",
+                "-compression_level", "1"]
     else:
         cmd += ["-q:v", "3", "-pix_fmt", "yuvj444p"]
-    cmd.append("pipe:1" if png else tmp)
+    cmd.append(tmp)
     in_fh = open(contained, "rb")
     try:
-        proc = media_sandbox.run_media(cmd, stdin=in_fh, capture_output=True, timeout=120, check=False,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        payload = proc.stdout if png else None
-        if proc.returncode != 0 or (not png and not os.path.isfile(tmp)):
+        _prepare_tmp_output(tmp)
+        proc = _run_media_file_input(
+            cmd, in_fh, timeout=120, check=False,
+            stdout=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if proc.returncode != 0 or not os.path.getsize(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
             return False
-        if png:
-            if not payload:
-                return False
-            with open(tmp, "wb") as fh:
-                fh.write(payload)
         os.replace(tmp, cache_path)
         return True
     except Exception:
@@ -1176,22 +1255,22 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
         if sys.platform.startswith("linux"):
             try:
                 with open(full, "rb") as fh:
-                    proc = media_sandbox.run_media(
+                    proc = _run_media_file_input(
                         ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
                          "-threads", "1", "-filter_threads", "1",
                          "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi",
                          "-y", "-i", "pipe:0", "-vframes", "1", "-ss", "0",
                          "-vf", f"scale_vaapi=w={px}:h={px}:force_original_aspect_ratio=decrease,"
                          f"hwdownload,format=nv12,format=yuvj420p",
-                         *endargs],
-                        stdin=fh, capture_output=True, timeout=10, check=False,
+                         *endargs], fh,
+                        capture_output=True, timeout=10, check=False,
                         creationflags=no_window)
                 if proc.returncode == 0 and proc.stdout:
                     return proc.stdout, ".jpg", "image/jpeg"
             except Exception:
                 pass  # documented VAAPI probe: hardware decode unavailable on this system
         with open(full, "rb") as fh:
-            proc = media_sandbox.run_media(cmd_soft, stdin=fh, capture_output=True, timeout=10,
+            proc = _run_media_file_input(cmd_soft, fh, capture_output=True, timeout=10,
                                   check=False, creationflags=no_window)
         if proc.returncode == 0 and proc.stdout:
             return proc.stdout, ".jpg", "image/jpeg"
@@ -1272,11 +1351,19 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
             return _pillow_thumb()
         except Exception:
             pass  # fall through to ffmpeg/PIL below
-    try:
-        small_non_jxl = ext != ".jxl" and os.path.getsize(full) <= _BIG_SOURCE_BYTES
-    except OSError:
-        small_non_jxl = False
-    if small_non_jxl:
+    # Route by pixels, not bytes: a >12MiB JPEG is usually just a
+    # high-quality 24MP file the worker draft-decodes in ~100ms,
+    # while ffmpeg full-decodes it through a pipe; a 2MiB flat
+    # 100MP PNG is the reverse (worker materialises the frame,
+    # ffmpeg scales streaming). JPEG always worker-first (draft
+    # decode is bounded at any pixel count); other formats worker
+    # up to the pixel-buffer cap, ffmpeg beyond it. Unknown dims
+    # keep the ffmpeg-first order below.
+    dims = _fast_image_dimensions(full, ext) if ext != ".jxl" else None
+    worker_first = ext in (".jpg", ".jpeg") or (
+        dims is not None
+        and dims[0] * dims[1] <= _THUMB_WORKER_MAX_PIXELS)
+    if worker_first:
         try:
             return _pillow_thumb()
         except Exception:
@@ -1295,9 +1382,9 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
     with _thumb_child_slot:
         try:
             with open(full, "rb") as fh:
-                proc = media_sandbox.run_media(
+                proc = _run_media_file_input(
                     ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0", "-vframes", "1",
-                     "-vf", vf, *codec], stdin=fh, capture_output=True, timeout=120,
+                     "-vf", vf, *codec], fh, capture_output=True, timeout=120,
                     check=False, creationflags=no_window)
         except FileNotFoundError:
             proc = None
@@ -1308,6 +1395,10 @@ def _generate_thumb_bytes(full, px=THUMB_PX):
 
 
 _BIG_SOURCE_BYTES = 12 * 1024 * 1024
+# Thumb routing cap (pixels, not bytes — see _generate_thumb_bytes):
+# matches the float pixel-buffer cap; beyond it ffmpeg's streaming
+# scale beats materialising the frame in the PIL worker.
+_THUMB_WORKER_MAX_PIXELS = 64 * 1024 * 1024
 _big_decode_slot = threading.Semaphore(1)
 _thumb_child_slot = threading.Semaphore(2)
 
@@ -1906,18 +1997,23 @@ def _pixel_via_ffmpeg(info, cache_base, long_edge):
           f":matrix=gbr:range=full,format=gbrapf16le")
     tmp = f"{cache_base}.{threading.get_ident()}.tmp"
     try:
+        # Tmp-file output: the f16 payload (up to ~512MB at the
+        # 64MP cap) streams to disk instead of capture_output RAM.
+        _prepare_tmp_output(tmp)
         with open(contained, "rb") as fh:
-            proc = media_sandbox.run_media(
+            proc = _run_media_file_input(
                 ["ffmpeg", "-nostdin", "-v", "error",
                  "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0",
-                 "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
-                stdin=fh, capture_output=True, timeout=180, check=False,
+                 "-vf", vf, "-frames:v", "1", "-f", "rawvideo", tmp],
+                fh, timeout=180, check=False,
+                stdout=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        payload = proc.stdout or b""
-        if proc.returncode != 0 or len(payload) != w * h * 8:
+        if proc.returncode != 0 or os.path.getsize(tmp) != w * h * 8:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
             return None
-        with open(tmp, "wb") as fh:
-            fh.write(payload)
     except Exception:
         try:
             os.remove(tmp)

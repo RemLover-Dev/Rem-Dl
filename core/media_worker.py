@@ -341,16 +341,54 @@ def _task_pixels_icc(args, long_edge):
         return _result(False, reason="too_large")
     w, h = _target_dims(natural, long_edge)
     vf = f"scale={w}:{h}:flags=lanczos,format=rgba64le"
-    with open(src, "rb") as fh:
-        proc = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error",
-             "-protocol_whitelist", "file,pipe", "-y", "-i", "pipe:0",
-             "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
-            stdin=fh, capture_output=True, timeout=240, check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    raw = proc.stdout or b""
-    if proc.returncode != 0 or len(raw) != w * h * 8:
-        return _result(False, reason="ffmpeg_failed")
+    # Tmp-file output + seekable fd input: the rgba64le payload
+    # (w*h*8, up to ~512MB) streams to disk instead of a
+    # capture_output RAM copy, and ffmpeg seeks the opened file
+    # instead of reading a pipe. Old ffmpeg without -fd retries
+    # the pipe form once (recognizable stderr only).
+    fd_tmp, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(args["out"])),
+        prefix=os.path.basename(args["out"]) + ".tmp-")
+    os.close(fd_tmp)
+    try:
+        base_cmd = ["ffmpeg", "-nostdin", "-v", "error",
+                    "-protocol_whitelist", "file,pipe", "-y"]
+        tail = ["-vf", vf, "-frames:v", "1", "-f", "rawvideo", tmp]
+        no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        with open(src, "rb") as fh:
+            if os.name == "posix":
+                proc = subprocess.run(
+                    [*base_cmd[:5], "file,pipe,fd", "-y", "-fd",
+                     str(fh.fileno()), "-i", "fd:", *tail],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE, timeout=240, check=False,
+                    pass_fds=(fh.fileno(),), creationflags=no_window)
+                err = (proc.stderr or b"").lower()
+                if proc.returncode != 0 and any(
+                        m in err for m in (b"unrecognized option 'fd'",
+                                           b"protocol 'fd'",
+                                           b"pass file descriptor",
+                                           b"error opening input file fd:")):
+                    fh.seek(0)
+                    proc = subprocess.run(
+                        [*base_cmd, "-i", "pipe:0", *tail], stdin=fh,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE, timeout=240, check=False,
+                        creationflags=no_window)
+            else:
+                proc = subprocess.run(
+                    [*base_cmd, "-i", "pipe:0", *tail], stdin=fh,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    timeout=240, check=False, creationflags=no_window)
+        if proc.returncode != 0 or os.path.getsize(tmp) != w * h * 8:
+            return _result(False, reason="ffmpeg_failed")
+        with open(tmp, "rb") as fh:
+            raw = fh.read()
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
     planes = [_plane_from_u16(raw, (w, h), i) for i in range(4)]
     converted = color.channels_to_p3_encoded(
         planes[:3], profile=profile, space="srgb")
@@ -446,10 +484,19 @@ def _task_pixels_codecs(args, long_edge):
     w, h, fmt, hdr, payload = out
     if w * h > 64 * 1024 * 1024:
         return _result(False, reason="too_large")
-    tmp = args["out"] + ".part"
-    with open(tmp, "wb") as fh:
-        fh.write(payload)
-    os.replace(tmp, args["out"])
+    fd_tmp, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(args["out"])),
+        prefix=os.path.basename(args["out"]) + ".tmp-")
+    try:
+        with os.fdopen(fd_tmp, "wb") as fh:
+            fh.write(payload)
+        os.replace(tmp, args["out"])
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
     return _result(True, width=w, height=h, format=fmt, hdr=hdr)
 
 
